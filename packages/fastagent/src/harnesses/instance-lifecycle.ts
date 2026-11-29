@@ -39,6 +39,7 @@ import { log } from "../log.ts";
 import { openMcpClients } from "../mcp/client.ts";
 import { declareMcp, resolveMcpServers } from "../mcp/config.ts";
 import { DATABASE_URL_ENV, resolveStateRoot } from "../paths.ts";
+import { readCredentialsKeyEnv } from "../process-env.ts";
 import {
   type PostgresDatabase,
   type SharedPostgresDatabase,
@@ -451,14 +452,17 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
       }),
       (store) => release(() => store.close()),
     );
+    const credentialsKey = readCredentialsKeyEnv(env);
     const durableCreds: ManagedDurableCredentialStore | undefined =
       chosen === "instance"
         ? yield* Effect.acquireRelease(
             Effect.try({
               try: () =>
                 database !== undefined
-                  ? postgresDurableCredentialStore(database, place.name as string)
-                  : sqliteDurableCredentialStore(join(stateRoot, "credentials.sqlite")),
+                  ? postgresDurableCredentialStore(database, place.name as string, { encryptionKey: credentialsKey })
+                  : sqliteDurableCredentialStore(join(stateRoot, "credentials.sqlite"), {
+                      encryptionKey: credentialsKey,
+                    }),
               catch: (cause) => new PromiseFailure(cause),
             }),
             (store) => release(() => store.close()),

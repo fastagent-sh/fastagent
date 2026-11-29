@@ -19,9 +19,6 @@ describe("init: scaffoldAgent", () => {
     expect(created.sort()).toEqual(
       [
         "SYSTEM.md",
-        join("skills", "writing-great-skills", "SKILL.md"),
-        join("skills", "writing-great-skills", "GLOSSARY.md"),
-        join("skills", "writing-great-skills", "LICENSE"),
         "fastagent.config.ts",
         "package.json",
         ".gitignore",
@@ -47,6 +44,8 @@ describe("init: scaffoldAgent", () => {
     const envExample = await readFile(join(dir, ".secrets", ".env.example"), "utf8");
     expect(envExample).toMatch(/fastagent login/);
     expect(envExample).toMatch(/set a provider API key/);
+    expect(envExample).toMatch(/FASTAGENT_DATABASE_URL/);
+    expect(envExample).toMatch(/FASTAGENT_CREDENTIALS_KEY/);
     expect(envExample).not.toMatch(/FASTAGENT_AGENT/);
     for (const line of envExample.split("\n")) {
       if (line.trim() !== "") expect(line.startsWith("#")).toBe(true);
@@ -78,7 +77,7 @@ describe("init: scaffoldAgent", () => {
     const definition = await loadSourceDefinition(dir);
     expect(definition.name).toBe("reviewer");
     expect(buildDefinition(definition, {})).toMatchObject({ tools: [] });
-    expect(readSkills(dir).map((s) => s.name)).toEqual(["writing-great-skills"]);
+    expect(readSkills(dir)).toEqual([]);
   });
 
   it("treats empty, placeholder-only, or Git-only directories as fresh starts and refuses unrelated non-empty directories", async () => {
@@ -96,7 +95,6 @@ describe("init: scaffoldAgent", () => {
     const freshResult = await scaffoldAgent(noisy);
     expect(freshResult.mode).toBe("fresh");
     expect(freshResult.created).toContain("SYSTEM.md");
-    expect(freshResult.created).toContain(join("skills", "writing-great-skills", "SKILL.md"));
 
     const deep = join(await freshDir(), "some", "agent");
     await scaffoldAgent(deep);
@@ -140,7 +138,23 @@ describe("init: scaffoldAgent", () => {
     expect(rerun.updated).toEqual([]);
     expect(rerun.dependenciesChanged).toBe(false);
     expect(await readFile(join(dir, "package.json"), "utf8")).toBe(rawManifest);
-    expect(await exists(join(dir, "skills", "writing-great-skills"))).toBe(false);
+
+    // Adopting a standalone AGENTS.md directory preserves AGENTS.md without injecting a duplicate SYSTEM.md.
+    const agentsOnly = await freshDir();
+    await writeFile(join(agentsOnly, "AGENTS.md"), "You answer cloud deployment questions.\n");
+    const adoptedAgentsMd = await scaffoldAgent(agentsOnly);
+    expect(adoptedAgentsMd.mode).toBe("existing");
+    expect(adoptedAgentsMd.preserved).toContain("AGENTS.md");
+    expect(adoptedAgentsMd.created).not.toContain("SYSTEM.md");
+    expect(await exists(join(agentsOnly, "SYSTEM.md"))).toBe(false);
+    expect(await exists(join(agentsOnly, "fastagent.config.ts"))).toBe(true);
+
+    // When both AGENTS.md and SYSTEM.md exist, both are recorded in preserved.
+    const bothPrompts = await freshDir();
+    await writeFile(join(bothPrompts, "AGENTS.md"), "Repo instructions.\n");
+    await writeFile(join(bothPrompts, "SYSTEM.md"), "Standing system prompt.\n");
+    const adoptedBoth = await scaffoldAgent(bothPrompts);
+    expect(adoptedBoth.preserved).toEqual(expect.arrayContaining(["AGENTS.md", "SYSTEM.md"]));
   });
 
   it("checks effective ignore rules including later negations while preserving author rules", async () => {

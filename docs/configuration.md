@@ -146,7 +146,7 @@ Every file placed directly in `src/tools/` is auto-loaded by default export—no
 
 Provider credentials resolve in this priority order:
 
-1. **Instance durable credentials** — saved via remote `fastagent login --url` / `--remote` or `/v1/auth/*` in `<root>/.state/credentials.sqlite` or PostgreSQL.
+1. **Instance durable credentials** — saved via remote `fastagent login --url` / `--remote` or `/v1/auth/*` in `<root>/.state/credentials.sqlite` or PostgreSQL (set `FASTAGENT_CREDENTIALS_KEY` >= 16 characters to encrypt stored tokens at rest with `AES-256-GCM`).
 2. **Project auth file** — `.secrets/auth.json` (written by local `fastagent login`).
 3. **Provider environment variables** — `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`, etc., from the environment or `.secrets/.env` (`--env-file`).
 4. **Global auth file** — `~/.fastagent/.secrets/auth.json` (written by `fastagent login -g` or `fastagent login` outside an agent).

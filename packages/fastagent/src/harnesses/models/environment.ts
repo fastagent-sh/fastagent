@@ -95,7 +95,12 @@ export async function modelEnvironment(
         }
       }
       // `read` never refreshes: this is the kind on file, whatever became of it.
-      const stored = (await credentials.read(provider))?.type;
+      let stored: Credential["type"] | undefined;
+      try {
+        stored = (await credentials.read(provider))?.type;
+      } catch (error) {
+        resolved = { error: String((error as Error).message).split("\n")[0] as string };
+      }
       const fromEnvironment =
         stored === undefined ? undefined : (await environmentAuth(provider, environment, undefined, providers))?.source;
       const shadowed =

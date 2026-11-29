@@ -4,12 +4,15 @@
  * agent reads. The write path refuses to overwrite a corrupt file, so a torn read never clobbers the other providers'
  * credentials.
  */
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { globalHome, SECRETS_DIRNAME, resolveOverridePath, resolveSecretsDir } from "../../paths.ts";
-import { log } from "../../log.ts";
+import { mkdir, readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import type { Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
+import { writeFileAtomic } from "../../atomic-write.ts";
 import { withLockedFile } from "../../locked-file.ts";
+import { log } from "../../log.ts";
+import { SECRETS_DIRNAME, globalHome, resolveOverridePath, resolveSecretsDir } from "../../paths.ts";
 
 /**
  * The GLOBAL fastagent credentials file (distinct from pi's `~/.pi`), under the user-global machinery home
@@ -24,14 +27,44 @@ export interface FastagentAuthOptions {
 
 type Creds = Record<string, Credential>;
 
+export interface DurableCredentialStore extends CredentialStore {
+  /** Stable installation identity for OAuth providers that require one, persisted alongside credentials. */
+  getOrCreateDeviceId(): Promise<string>;
+  /** Whether a durable record exists for `providerId`, even when undecodable under the current encryption key. */
+  has?(providerId: string): Promise<boolean>;
+}
+
 /** A credential store over fastagent's files, which can also say which file a provider belongs to. */
-export type FastagentCredentialStore = CredentialStore & {
+export type FastagentCredentialStore = DurableCredentialStore & {
   /**
    * The file this store reads a provider from and writes its refresh to: where it already is, else the primary. The
    * one answer to "which file do I edit", so a report naming a file cannot disagree with the store that reads it.
    */
   layerOf(providerId: string): Promise<string>;
 };
+
+async function readOrCreateFileDeviceId(authPath: string): Promise<string> {
+  const path = join(dirname(authPath), "device.json");
+  try {
+    let text: string | undefined;
+    try {
+      text = await readFile(path, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    if (text !== undefined) {
+      const stored = (JSON.parse(text) as { deviceId?: unknown }).deviceId;
+      if (typeof stored !== "string" || stored === "") throw new Error("it holds no deviceId");
+      return stored;
+    }
+    const deviceId = randomUUID();
+    await mkdir(dirname(path), { recursive: true });
+    writeFileAtomic(path, `${JSON.stringify({ deviceId })}\n`);
+    return deviceId;
+  } catch (error) {
+    throw new Error(`could not persist login device ID in ${path}: ${(error as Error).message}`, { cause: error });
+  }
+}
 
 /** A valid stored credential, or undefined — a foreign/old entry reads as not-configured, not a crash. */
 function pick(creds: Creds, providerId: string): Credential | undefined {
@@ -172,6 +205,7 @@ export function fastagentCredentialStore(
         return { result: undefined, next: `${JSON.stringify(creds, null, 2)}\n` };
       });
     },
+    getOrCreateDeviceId: () => readOrCreateFileDeviceId(authPath),
   };
 }
 
@@ -198,15 +232,22 @@ export function resolveAuthLayers(agentDir: string, authPath?: string): AuthLaye
   return authPath === undefined ? { path, fallback: GLOBAL_AUTH_PATH } : { path };
 }
 
-export interface DurableCredentialStore extends CredentialStore {
-  /** Stable installation identity for OAuth providers that require one, persisted in instance storage. */
-  getOrCreateDeviceId(): Promise<string>;
-}
-
 /**
  * Layer a late-bound primary `CredentialStore` (instance durable storage) over an optional fallback store (local file
  * layers). Reads prefer `primary`; refreshes write back to whichever store holds the credential.
  */
+async function storeHoldsProvider(store: CredentialStore | undefined, providerId: string): Promise<boolean> {
+  if (store === undefined) return false;
+  if ("has" in store && typeof (store as DurableCredentialStore).has === "function") {
+    return Boolean(await (store as DurableCredentialStore).has?.(providerId));
+  }
+  try {
+    return (await store.read(providerId)) !== undefined;
+  } catch {
+    return true;
+  }
+}
+
 export function overlayCredentialStore(
   primary: () => CredentialStore | undefined,
   fallback?: CredentialStore,
@@ -226,8 +267,8 @@ export function overlayCredentialStore(
     async modify(providerId, fn) {
       const first = primary();
       if (first !== undefined) {
-        const inPrimary = (await first.read(providerId)) !== undefined;
-        if (inPrimary || fallback === undefined || (await fallback.read(providerId)) === undefined) {
+        const inPrimary = await storeHoldsProvider(first, providerId);
+        if (inPrimary || !(await storeHoldsProvider(fallback, providerId))) {
           return first.modify(providerId, fn);
         }
       }
@@ -236,7 +277,7 @@ export function overlayCredentialStore(
     },
     async delete(providerId) {
       const first = primary();
-      if (first !== undefined && (await first.read(providerId)) !== undefined) {
+      if (first !== undefined && (await storeHoldsProvider(first, providerId))) {
         await first.delete(providerId);
         return;
       }

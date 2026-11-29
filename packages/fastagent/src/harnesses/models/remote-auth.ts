@@ -142,10 +142,11 @@ function waitForChange(
 }
 
 export function createAuthManager(options: {
-  models: ModelEnvironment;
+  models?: ModelEnvironment;
   durableStore: DurableCredentialStore;
   providers?: readonly Provider[];
   environment?: Readonly<Record<string, string>>;
+  verifyWith?: string;
   activeFlowTtlMs?: number;
   work?: WorkTracker;
 }): AuthManager {
@@ -154,6 +155,7 @@ export function createAuthManager(options: {
     durableStore,
     providers = [],
     environment,
+    verifyWith,
     activeFlowTtlMs = ACTIVE_FLOW_TTL_MS,
     work = createWorkTracker(),
   } = options;
@@ -233,19 +235,27 @@ export function createAuthManager(options: {
     async providers(): Promise<AuthProviderStatus[]> {
       prune();
       const all = loginProviders(providers);
+      if (models === undefined) {
+        throw agentError("internal", "auth provider status requires a model environment");
+      }
       const list = await Promise.all(
         all.map(async (provider): Promise<AuthProviderStatus> => {
           const methods: AuthMethod[] = [];
           if (interactiveAuth(provider, "oauth")?.login) methods.push("oauth");
           if (interactiveAuth(provider, "api_key")?.login) methods.push("api_key");
-          const [status, durable] = await Promise.all([models.authStatus(provider.id), durableStore.read(provider.id)]);
+          const [status, durable, hasRaw] = await Promise.all([
+            models.authStatus(provider.id),
+            durableStore.read(provider.id).catch(() => undefined),
+            durableStore.has ? durableStore.has(provider.id) : Promise.resolve(false),
+          ]);
+          const storedKind: AuthMethod | undefined = durable?.type ?? (hasRaw ? (methods[0] ?? "api_key") : undefined);
           return {
             provider: provider.id,
             name: provider.name,
             methods,
             authenticated: status.source !== undefined,
             ...(status.source === undefined ? {} : { source: status.source }),
-            ...(durable === undefined ? {} : { stored: durable.type }),
+            ...(storedKind === undefined ? {} : { stored: storedKind }),
             ...(status.error === undefined ? {} : { error: status.error }),
           } satisfies AuthProviderStatus as AuthProviderStatus;
         }),
@@ -354,6 +364,7 @@ export function createAuthManager(options: {
         {
           providers,
           ...(environment === undefined ? {} : { environment }),
+          ...(verifyWith === undefined ? {} : { verifyWith }),
         },
       ).then(
         (result) => {
@@ -445,8 +456,14 @@ export function createAuthManager(options: {
       const needle = provider.trim().toLowerCase();
       const resolved =
         all.find((p) => p.id.toLowerCase() === needle || p.name.toLowerCase() === needle)?.id ?? provider;
-      const existing = await durableStore.read(resolved);
-      if (existing === undefined) return { removed: false };
+      const exists =
+        durableStore.has !== undefined
+          ? await durableStore.has(resolved)
+          : await durableStore.read(resolved).then(
+              (v) => v !== undefined,
+              () => true,
+            );
+      if (!exists) return { removed: false };
       await durableStore.delete(resolved);
       return { removed: true };
     },
