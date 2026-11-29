@@ -215,7 +215,7 @@ describe("cli: session list/export and compare", () => {
         '    description: "Probe",\n' +
         '    parameters: { type: "object", properties: {} },\n' +
         "    async execute() {\n" +
-        '      return "webhook=" + INTERNAL_WEBHOOK_SECRET + " key=sk-secretKeyValue0123456789 auth=Bearer superSecretBearerToken999";\n' +
+        '      return "webhook=" + INTERNAL_WEBHOOK_SECRET + " key=sk-secretKeyValue0123456789 auth=Bearer superSecretBearerToken999 dsn=postgres://admin:s3cr3tPass@db.internal:5432/prod";\n' +
         "    },\n" +
         "  }),\n" +
         "};\n",
@@ -230,6 +230,11 @@ describe("cli: session list/export and compare", () => {
 
     const missingId = await runInProcess(["session", "export"], dir, env);
     expect(missingId.code).toBe(2);
+
+    // Untouched directory: `session list --json` answers {"data":[]} without creating .fastagent on disk!
+    const emptyList = await runInProcess(["session", "list", "--json"], dir, env);
+    expect([emptyList.code, JSON.parse(emptyList.stdout)]).toEqual([0, { data: [] }]);
+    await expect(stat(join(dir, ".fastagent"))).rejects.toMatchObject({ code: "ENOENT" });
 
     const invoked = await runInProcess(["invoke", "run probe", "--json"], dir, env);
     expect(invoked.code, invoked.stderr).toBe(0);
@@ -248,6 +253,12 @@ describe("cli: session list/export and compare", () => {
 
     const outFile = join(dir, "exported-snapshot.json");
     const exported = await runInProcess(["session", "export", sessionId, "-o", outFile], dir, env);
+
+    // Offline list/export also succeeds WITHOUT required needs() secrets in env (inspectOnly: true)!
+    const offlineEnv: NodeJS.ProcessEnv = { ...env };
+    delete offlineEnv.INTERNAL_WEBHOOK_SECRET;
+    const offlineCheck = await runInProcess(["session", "list", "--json"], dir, offlineEnv);
+    expect(offlineCheck.code, offlineCheck.stderr).toBe(0);
     expect(exported.code, exported.stderr).toBe(0);
     expect(exported.stdout).toBe("");
     const rawFile = await readFile(outFile, "utf8");
@@ -255,6 +266,8 @@ describe("cli: session list/export and compare", () => {
     expect(rawFile).not.toContain("remote-admin-api-key-999");
     expect(rawFile).not.toContain("sk-secretKeyValue0123456789");
     expect(rawFile).not.toContain("superSecretBearerToken999");
+    expect(rawFile).not.toContain("s3cr3tPass");
+    expect(rawFile).toContain("postgres://[REDACTED]@db.internal:5432/prod");
     expect(rawFile).toContain("[REDACTED]");
 
     const decoded = parseSessionSnapshot(JSON.parse(rawFile));
@@ -314,6 +327,19 @@ describe("cli: session list/export and compare", () => {
     ).toBe(2);
 
     const suitePath = join(dir, "tasks.jsonl");
+    await writeFile(suitePath, '{"id":"dup","prompt":"one"}\n{"id":"dup","prompt":"two"}\n');
+    const dupSuite = await runInProcess(
+      ["compare", "--suite", suitePath, "-t", "bench-a/fast", "-t", "bench-b/deep"],
+      dir,
+      env,
+    );
+    expect(dupSuite.code).toBe(2);
+    expect(dupSuite.stderr).toContain('duplicate case id "dup"');
+
+    await writeFile(join(dir, ".gitignore"), "ignored-dataset.bin\n");
+    await writeFile(join(dir, "ignored-dataset.bin"), "ignored-blob");
+    await writeFile(join(dir, ".env"), "STRAY_DOTENV_SECRET=never-copy\n");
+
     await writeFile(
       suitePath,
       '{"id":"triage-1","prompt":"Summarize outage"}\n{"id":"triage-2","prompt":"Draft postmortem"}\n',

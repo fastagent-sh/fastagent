@@ -1,8 +1,11 @@
 /**
  * `fastagent session list` & `fastagent session export <sessionId>`: inspect sessions and export sanitized,
- * credential-free `SessionSnapshot` fixtures from a remote deployment, a running local serve, or local storage.
+ * credential-free `SessionSnapshot` fixtures from a remote deployment, a running local serve, or local storage
+ * without resuming unfinished turns, requiring `needs()` secrets, or creating database files on untouched directories.
  */
-import { resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
+import * as Redacted from "effect/Redacted";
 import { type Agent, AgentError } from "@fastagent-sh/client/agent-api";
 import { connectAgent } from "@fastagent-sh/client";
 import { writeFileAtomic } from "../../atomic-write.ts";
@@ -10,7 +13,7 @@ import { loadSourceDefinition, modelSpecFor } from "../../harnesses/assembly.ts"
 import { resolveHarnessSelection } from "../../harnesses/config.ts";
 import { openServing } from "../../harnesses/instance-lifecycle.ts";
 import { resolveOverridePath, resolveStateRoot } from "../../paths.ts";
-import { readProcessEnv } from "../../process-env.ts";
+import { readDatabaseUrlEnv, readProcessEnv } from "../../process-env.ts";
 import { type RemoteTargetFlags, resolveRemoteTarget } from "../deployment.ts";
 import { agentDirOrExit, failStartup, failUsage } from "../fail.ts";
 import { type InstanceFlags, enterInstance, instanceInputs } from "../instance.ts";
@@ -32,6 +35,7 @@ const refusal = (error: unknown) =>
 async function withTargetAgent<T>(
   dirArg: string,
   opts: SessionCommandOptions,
+  onEmptyLocalStorage: () => T,
   work: (agent: Agent, secretValues: readonly string[]) => Promise<T>,
 ): Promise<T> {
   const remoteTarget = await resolveRemoteTarget(dirArg, opts, opts.instance);
@@ -71,11 +75,19 @@ async function withTargetAgent<T>(
       return failUsage(error instanceof Error ? error.message : String(error));
     }
   })();
+
+  const dbUrl = readDatabaseUrlEnv();
+  const hasPg = dbUrl !== undefined && Redacted.value(dbUrl).trim() !== "";
+  if (!hasPg && !existsSync(join(stateRoot, "agent.sqlite"))) {
+    return onEmptyLocalStorage();
+  }
+
   const modelSpec = modelSpecFor(definition.config, undefined, instance.configEnv);
   const opened = await openServing(definition, {
     ...(modelSpec === undefined ? {} : { model: modelSpec }),
     harness: selection.harness,
     ...(selection.sandbox === undefined ? {} : { sandbox: selection.sandbox }),
+    inspectOnly: true,
     ...instanceInputs(agentDir, { instance }),
   }).catch(failStartup);
 
@@ -97,26 +109,34 @@ function parsePositiveLimit(raw: string | undefined): number | undefined {
 
 export async function runSessionList(dirArg: string, opts: SessionCommandOptions): Promise<void> {
   const limit = parsePositiveLimit(opts.limit);
-  await withTargetAgent(dirArg, opts, async (agent) => {
-    const page = await agent.sessions
-      .list(limit === undefined ? {} : { limit })
-      .catch((err: unknown) => failStartup(refusal(err)));
-    if (opts.json) {
-      console.log(JSON.stringify(page));
-      return;
-    }
-    if (page.data.length === 0) {
-      console.error("[fastagent] no sessions");
-      return;
-    }
-    for (const s of page.data) {
-      const totals = summarizeUsage(s.usage);
-      const title = s.title ? `  "${s.title}"` : "";
-      console.log(
-        `${s.id}  ${s.status.padEnd(17)}  in:${totals.inputTokens} out:${totals.outputTokens}  $${totals.costUsd.toFixed(4)}${title}`,
-      );
-    }
-  });
+  await withTargetAgent(
+    dirArg,
+    opts,
+    () => {
+      if (opts.json) console.log(JSON.stringify({ data: [] }));
+      else console.error("[fastagent] no sessions");
+    },
+    async (agent) => {
+      const page = await agent.sessions
+        .list(limit === undefined ? {} : { limit })
+        .catch((err: unknown) => failStartup(refusal(err)));
+      if (opts.json) {
+        console.log(JSON.stringify(page));
+        return;
+      }
+      if (page.data.length === 0) {
+        console.error("[fastagent] no sessions");
+        return;
+      }
+      for (const s of page.data) {
+        const totals = summarizeUsage(s.usage);
+        const title = s.title ? `  "${s.title}"` : "";
+        console.log(
+          `${s.id}  ${s.status.padEnd(17)}  in:${totals.inputTokens} out:${totals.outputTokens}  $${totals.costUsd.toFixed(4)}${title}`,
+        );
+      }
+    },
+  );
 }
 
 export async function runSessionExport(
@@ -133,16 +153,21 @@ export async function runSessionExport(
     failUsage("--output requires a non-empty file path");
   }
 
-  await withTargetAgent(dirArg, opts, async (agent, secretValues) => {
-    const snapshot = await exportSessionSnapshot(agent, trimmedId, { secretValues }).catch((err: unknown) =>
-      failStartup(refusal(err)),
-    );
-    const serialized = `${JSON.stringify(snapshot, null, 2)}\n`;
-    if (outPath !== undefined) {
-      writeFileAtomic(outPath, serialized);
-      console.error(`[fastagent] exported session ${trimmedId} (${snapshot.entries.length} entries) to ${outPath}`);
-      return;
-    }
-    process.stdout.write(serialized);
-  });
+  await withTargetAgent(
+    dirArg,
+    opts,
+    () => failStartup(new Error(`not_found: Session ${trimmedId} not found`)),
+    async (agent, secretValues) => {
+      const snapshot = await exportSessionSnapshot(agent, trimmedId, { secretValues }).catch((err: unknown) =>
+        failStartup(refusal(err)),
+      );
+      const serialized = `${JSON.stringify(snapshot, null, 2)}\n`;
+      if (outPath !== undefined) {
+        writeFileAtomic(outPath, serialized);
+        console.error(`[fastagent] exported session ${trimmedId} (${snapshot.entries.length} entries) to ${outPath}`);
+        return;
+      }
+      process.stdout.write(serialized);
+    },
+  );
 }

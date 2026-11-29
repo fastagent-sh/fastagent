@@ -22,7 +22,7 @@ import type { AgentConfig } from "./define.ts";
 import { type PortableTool, normalizePortableTool } from "./tool.ts";
 
 /** What a process does with messages an earlier process accepted and did not finish. */
-export type Unfinished = "resume" | "refuse";
+export type Unfinished = "resume" | "refuse" | "hold";
 
 async function loadConfig(dir: string): Promise<AgentConfig> {
   const { value, file } = await loadRawProgramConfig(dir);

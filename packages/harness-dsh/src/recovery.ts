@@ -47,6 +47,7 @@ export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise
         `this instance has ${runningMsgs.length + queuedMsgs.length} unfinished message(s) from a stopped serve; start the serve (\`fastagent dev\` or \`fastagent start\`) to finish them`,
       );
     }
+    if (options.unfinished === "hold") continue;
 
     const dshAgent = await ensureDshAgent(state, live);
     for (const q of queuedMsgs) {

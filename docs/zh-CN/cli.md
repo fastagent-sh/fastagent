@@ -50,23 +50,23 @@ fastagent <command> --help     # 由源码生成的权威参数与示例
 | --- | --- | --- |
 | `-C <dir>` | 任意命令之前 | 切换到 `<dir>` 运行（包含项目本地 CLI 版本委托） |
 | `--model <provider/modelId>` | `dev`、`start`、`invoke`、`info` | 覆盖模型（`--model` > `FASTAGENT_MODEL` > 配置文件） |
-| `--harness <pi-durable\|dsh>` | `dev`、`start`、`invoke`、`info` | 覆盖运行时 Harness（`--harness` > `FASTAGENT_HARNESS` > 配置 > `pi-durable`） |
-| `--sandbox <workspace\|read-only\|off>` | `dev`、`start`、`invoke`、`info` | `harness: "dsh"` 下的 OS 沙箱模式 |
+| `--harness <pi-durable\|dsh>` | `dev`、`start`、`invoke`、`session`、`info` | 覆盖运行时 Harness（`--harness` > `FASTAGENT_HARNESS` > 配置 > `pi-durable`） |
+| `--sandbox <workspace\|read-only\|off>` | `dev`、`start`、`invoke`、`session`、`compare`、`info` | 支持沙箱的 Harness 下的 OS 沙箱模式 |
 | `--port <n>` | `dev`、`start` | HTTP 端口（`dev` 默认 `8787`；`start`：`--port` > `PORT` > `8787`） |
 | `--bind <addr>` | `dev`、`start` | 绑定 IP 或 `localhost`（`dev`：`127.0.0.1`；`start`：`0.0.0.0`） |
-| `--root <dir>` | `dev`、`start`、`invoke`、`info` | 覆盖实例根目录（`--root` > `FASTAGENT_ROOT` > `.fastagent/<mode>`） |
-| `--name <name>` | `dev`、`start`、`invoke`、`info` | 覆盖实例名称（`--name` > `FASTAGENT_NAME`） |
-| `--env-file <file>` | `dev`、`start`、`invoke`、`info`、`login`、`logout` | 覆盖环境密钥文件（默认 `.secrets/.env`；文件必须存在） |
+| `--root <dir>` | `dev`、`start`、`invoke`、`session`、`info` | 覆盖实例根目录（`--root` > `FASTAGENT_ROOT` > `.fastagent/<mode>`） |
+| `--name <name>` | `dev`、`start`、`invoke`、`session`、`info` | 覆盖实例名称（`--name` > `FASTAGENT_NAME`） |
+| `--env-file <file>` | `dev`、`start`、`invoke`、`session`、`compare`、`info`、`login`、`logout` | 覆盖环境密钥文件（默认 `.secrets/.env`；文件必须存在） |
 | `--session <id>` | `invoke`、`remote add` | 续接指定会话 ID（`invoke`）或设置远程默认会话 ID（`remote add`） |
 | `--conversation <name>` | `invoke` | 复用或创建调用方命名对话会话 |
-| `--url <base>`、`--remote <name>`、`--key <key>` | `invoke`、`login`、`logout`、`remote add`（`--key`） | 指向线上部署而非本地目录（或用 `remote add` 保存 API Key / `$ENV_VAR` 引用）。推荐优先使用 `FASTAGENT_API_KEY` 或 `$ENV_VAR` 而非明文 `--key` |
+| `--url <base>`、`--remote <name>`、`--key <key>` | `invoke`、`session`、`login`、`logout`、`remote add`（`--key`） | 指向线上部署而非本地目录（或用 `remote add` 保存 API Key / `$ENV_VAR` 引用）。推荐优先使用 `FASTAGENT_API_KEY` 或 `$ENV_VAR` 而非明文 `--key` |
 | `--default` | `remote add` | 将新增或更新的远程端点设为默认 |
 | `-g, --global` | `login`、`logout`、`models` | 操作全局 `~/.fastagent/.secrets/auth.json`（`login`/`logout`）或仅列出内置模型（`models`） |
 | `--check` | `login` | 仅检查提供商/模型认证就绪状态，不触发登录（退出码 `0` 就绪、`1` 未就绪、`2` 无效） |
 | `--method <account\|api-key>` | `login` | 非交互式指定登录方式 |
 | `--timeout <seconds>` | `login` | 交互式登录超时秒数 |
 | `--no-input` | `dev`、`start`、`invoke`、`login`、`logout` | 绝不等待终端交互；缺少必填项或需人工认证时直接退出码 `2` |
-| `--json` | `info`、`models`、`invoke`、`login`、`build`、`deploy check`、`remote list` | 向 `stdout` 输出机器可读 JSON（`invoke` 为 NDJSON） |
+| `--json` | `info`、`models`、`invoke`、`session list`、`compare`、`login`、`build`、`deploy check`、`remote list` | 向 `stdout` 输出机器可读 JSON（`invoke` 为 NDJSON） |
 
 ## 退出码
 

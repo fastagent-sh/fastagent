@@ -904,7 +904,7 @@ export async function createInterruptCoordinator(options: {
     wrapAgent<T extends Agent & { busy(): boolean; close(): Promise<void> }>(inner: T): T {
       innerAgent = inner;
 
-      for (const state of states.values()) {
+      for (const state of options.unfinished === "hold" ? [] : states.values()) {
         if (state.activeMessageId === undefined) continue;
         const active = state.messages[state.activeMessageId];
         if (active === undefined || active.phase !== "resuming") continue;

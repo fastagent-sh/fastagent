@@ -32,6 +32,7 @@ const INLINE_TOKEN_PATTERNS: readonly RegExp[] = [
   /\bsk-[A-Za-z0-9_-]{16,}\b/g,
   /\bBearer\s+[A-Za-z0-9._~+/=-]{16,}/gi,
 ];
+const DSN_CREDENTIAL_PATTERN = /\b(postgres(?:ql)?:\/\/)([^\s/@"']+):([^\s@"']+)@/gi;
 
 /** Collect candidate secret values (length >= 6) from declared secret names and ambient secret-shaped env vars. */
 export function collectSecretValuesForRedaction(
@@ -63,6 +64,7 @@ function scrubString(input: string, sortedSecrets: readonly string[]): string {
       match.toLowerCase().startsWith("bearer ") ? "Bearer [REDACTED]" : "[REDACTED]",
     );
   }
+  current = current.replace(DSN_CREDENTIAL_PATTERN, "$1[REDACTED]@");
   return current;
 }
 

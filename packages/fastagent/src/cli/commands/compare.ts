@@ -5,8 +5,9 @@
  */
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { performance } from "node:perf_hooks";
+import ignore from "ignore";
 import { writeFileAtomic } from "../../atomic-write.ts";
 import { baseEnv } from "../../child-env.ts";
 import { redactValues } from "../../declared-secrets.ts";
@@ -149,6 +150,14 @@ async function readCompareCases(
       failUsage(`cannot read --suite ${suitePath}: ${(error as Error).message}`);
     }
     const cases: CompareCase[] = [];
+    const seenCaseIds = new Set<string>();
+    const pushCase = (id: string, prompt: string, lineNo: number): void => {
+      if (seenCaseIds.has(id)) {
+        failUsage(`${suitePath}:${lineNo}: duplicate case id "${id}"`);
+      }
+      seenCaseIds.add(id);
+      cases.push({ id, prompt });
+    };
     const lines = rawText.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {
       const line = (lines[i] ?? "").trim();
@@ -160,14 +169,14 @@ async function readCompareCases(
         failUsage(`${suitePath}:${i + 1}: invalid JSON: ${(error as Error).message}`);
       }
       if (typeof parsed === "string" && parsed.trim() !== "") {
-        cases.push({ id: `case-${cases.length + 1}`, prompt: parsed });
+        pushCase(`case-${cases.length + 1}`, parsed, i + 1);
         continue;
       }
       if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
         const obj = parsed as { id?: unknown; prompt?: unknown };
         if (typeof obj.prompt === "string" && obj.prompt.trim() !== "") {
           const id = typeof obj.id === "string" && obj.id.trim() !== "" ? obj.id.trim() : `case-${cases.length + 1}`;
-          cases.push({ id, prompt: obj.prompt });
+          pushCase(id, obj.prompt, i + 1);
           continue;
         }
       }
@@ -200,10 +209,25 @@ async function readCompareCases(
 
 async function stageIsolatedWorkdir(agentDir: string): Promise<string> {
   const tempRoot = await mkdtemp(join(tmpdir(), "fastagent-compare-"));
+  const ig = ignore({ ignorecase: false }).add([".env", ".env.*"]);
+  const gitignoreRaw = await readFile(join(agentDir, ".gitignore"), "utf8").catch(() => undefined);
+  if (gitignoreRaw !== undefined) ig.add(gitignoreRaw);
+
   const entries = await readdir(agentDir, { withFileTypes: true });
   for (const entry of entries) {
     if (SKIPPED_WORKSPACE_ENTRIES.has(entry.name)) continue;
-    await cp(join(agentDir, entry.name), join(tempRoot, entry.name), { recursive: true });
+    if (entry.name === ".env" || entry.name.startsWith(".env.")) continue;
+    if (ig.ignores(entry.isDirectory() ? `${entry.name}/` : entry.name)) continue;
+    await cp(join(agentDir, entry.name), join(tempRoot, entry.name), {
+      recursive: true,
+      filter: (srcPath) => {
+        const rel = relative(agentDir, srcPath).split(sep).join("/");
+        if (rel === "") return true;
+        const base = rel.split("/").at(-1) ?? "";
+        if (base === ".env" || base.startsWith(".env.")) return false;
+        return !ig.ignores(rel);
+      },
+    });
   }
   const hostModules = join(agentDir, "node_modules");
   await symlink(hostModules, join(tempRoot, "node_modules"), "dir").catch(() => undefined);
@@ -218,13 +242,15 @@ async function executeCell(params: {
   readonly definition: AgentDefinition;
   readonly agentDir: string;
   readonly target: CompareTarget;
+  readonly caseIndex: number;
   readonly testCase: CompareCase;
   readonly timeoutSeconds: number;
   readonly hostEnv: NodeJS.ProcessEnv;
   readonly secretValues: readonly string[];
   readonly snapshotsDir?: string;
 }): Promise<CompareCellResult> {
-  const { definition, agentDir, target, testCase, timeoutSeconds, hostEnv, secretValues, snapshotsDir } = params;
+  const { definition, agentDir, target, caseIndex, testCase, timeoutSeconds, hostEnv, secretValues, snapshotsDir } =
+    params;
   const workdir = await stageIsolatedWorkdir(agentDir);
   const stateRoot = join(workdir, ".state");
   const startedAt = performance.now();
@@ -262,9 +288,10 @@ async function executeCell(params: {
       let snapshotFile: string | undefined;
       if (snapshotsDir !== undefined) {
         await mkdir(snapshotsDir, { recursive: true });
+        const prefix = String(caseIndex + 1).padStart(3, "0");
         snapshotFile = join(
           snapshotsDir,
-          `${sanitizeFileSegment(testCase.id)}__${sanitizeFileSegment(target.label)}.json`,
+          `${prefix}-${sanitizeFileSegment(testCase.id)}__${sanitizeFileSegment(target.label)}.json`,
         );
         writeFileAtomic(snapshotFile, `${JSON.stringify(snapshot, null, 2)}\n`);
       }
@@ -437,10 +464,16 @@ export async function runCompare(
     definition.inputs.secrets.map((s) => s.name),
   );
 
-  const jobs: Array<{ readonly idx: number; readonly testCase: CompareCase; readonly target: CompareTarget }> = [];
-  for (const testCase of cases) {
+  const jobs: Array<{
+    readonly idx: number;
+    readonly caseIndex: number;
+    readonly testCase: CompareCase;
+    readonly target: CompareTarget;
+  }> = [];
+  for (let caseIndex = 0; caseIndex < cases.length; caseIndex++) {
+    const testCase = cases[caseIndex] as CompareCase;
     for (const target of targets) {
-      jobs.push({ idx: jobs.length, testCase, target });
+      jobs.push({ idx: jobs.length, caseIndex, testCase, target });
     }
   }
 
@@ -455,6 +488,7 @@ export async function runCompare(
         definition,
         agentDir,
         target: next.target,
+        caseIndex: next.caseIndex,
         testCase: next.testCase,
         timeoutSeconds,
         hostEnv,
