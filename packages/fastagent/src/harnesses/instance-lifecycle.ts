@@ -532,6 +532,22 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
     let leaseFenceBroken = false;
     let openedReady = false;
 
+    const isRuntimeBusy = (): boolean => work.active() > 0 || (currentRuntime?.busy?.() ?? false);
+    const waitUntilRuntimeIdle = async (timeoutMs: number): Promise<boolean> => {
+      if (!isRuntimeBusy() || timeoutMs <= 0) return !isRuntimeBusy();
+      const deadline = Date.now() + timeoutMs;
+      while (isRuntimeBusy()) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) return false;
+        if (work.active() > 0) {
+          await work.waitForIdle(remaining);
+        } else {
+          await new Promise((resolve) => setTimeout(resolve, Math.min(20, remaining)));
+        }
+      }
+      return true;
+    };
+
     const handoffInstance = (): void => {
       leaseFenceBroken = true;
       log.info(`[fastagent] handing off idle instance "${name}" to another process`);
@@ -557,8 +573,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
           database,
           onLost: stopOnLeaseLoss,
           handoff: {
-            canYield: () =>
-              currentClose !== undefined && !closeSignal.isClosing() && work.active() === 0 && !currentRuntime?.busy(),
+            canYield: () => currentClose !== undefined && !closeSignal.isClosing() && !isRuntimeBusy(),
             onHandoff: handoffInstance,
           },
         }),
@@ -591,7 +606,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
           await workspaceHooks.hydrate(workspaceCtx);
         }
         return work.onIdle(() => {
-          if (!openedReady || closeSignal.isClosing() || leaseFenceBroken) return;
+          if (!openedReady || closeSignal.isClosing() || leaseFenceBroken || isRuntimeBusy()) return;
           void enqueueWorkspaceFlush(false);
         });
       }),
@@ -759,8 +774,8 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
     return {
       agent: wrappedAgent,
       invoker,
-      busy: () => work.active() > 0 || (runtimeAgent.busy?.() ?? false),
-      waitForIdle: (timeoutMs: number) => work.waitForIdle(timeoutMs),
+      busy: isRuntimeBusy,
+      waitForIdle: waitUntilRuntimeIdle,
       harness: selection.harness,
       ...(selection.sandbox === undefined ? {} : { sandbox: selection.sandbox }),
       ...(auth === undefined ? {} : { auth }),

@@ -15,6 +15,10 @@ function assertSqlIdent(value: string, what: string): void {
   }
 }
 
+function escapeLikePrefix(prefix: string): string {
+  return `${prefix.replace(/[\\%_]/g, "\\$&")}%`;
+}
+
 interface ScopedKvRow {
   readonly key: string;
   readonly value: string;
@@ -111,7 +115,7 @@ CREATE TABLE IF NOT EXISTS ${spec.table} (
         `SELECT ${spec.keyColumn} AS k, ${spec.valueColumn} AS val FROM ${spec.table} ORDER BY ${spec.keyColumn} ASC`,
       ),
       listPrefixStmt: store.db.prepare(
-        `SELECT ${spec.keyColumn} AS k, ${spec.valueColumn} AS val FROM ${spec.table} WHERE ${spec.keyColumn} LIKE ? ORDER BY ${spec.keyColumn} ASC`,
+        `SELECT ${spec.keyColumn} AS k, ${spec.valueColumn} AS val FROM ${spec.table} WHERE ${spec.keyColumn} LIKE ? ESCAPE '\\' ORDER BY ${spec.keyColumn} ASC`,
       ),
     };
     return opened;
@@ -142,7 +146,7 @@ CREATE TABLE IF NOT EXISTS ${spec.table} (
     async list(prefix = "") {
       const db = openIfPresent();
       if (db === undefined) return [];
-      const rows = (prefix === "" ? db.listAllStmt.all() : db.listPrefixStmt.all(`${prefix}%`)) as Array<{
+      const rows = (prefix === "" ? db.listAllStmt.all() : db.listPrefixStmt.all(escapeLikePrefix(prefix))) as Array<{
         k: string;
         val: string;
       }>;
@@ -183,7 +187,7 @@ CREATE TABLE IF NOT EXISTS ${spec.table} (
     ON CONFLICT (instance, ${spec.keyColumn}) DO UPDATE SET ${spec.valueColumn} = EXCLUDED.${spec.valueColumn}, updated_at = EXCLUDED.updated_at`;
   const deleteSql = `DELETE FROM ${spec.table} WHERE instance = $1 AND ${spec.keyColumn} = $2`;
   const listAllSql = `SELECT ${spec.keyColumn} AS k, ${spec.valueColumn} AS val FROM ${spec.table} WHERE instance = $1 ORDER BY ${spec.keyColumn} ASC`;
-  const listPrefixSql = `SELECT ${spec.keyColumn} AS k, ${spec.valueColumn} AS val FROM ${spec.table} WHERE instance = $1 AND ${spec.keyColumn} LIKE $2 ORDER BY ${spec.keyColumn} ASC`;
+  const listPrefixSql = `SELECT ${spec.keyColumn} AS k, ${spec.valueColumn} AS val FROM ${spec.table} WHERE instance = $1 AND ${spec.keyColumn} LIKE $2 ESCAPE '\\' ORDER BY ${spec.keyColumn} ASC`;
 
   return {
     async get(key) {
@@ -200,7 +204,7 @@ CREATE TABLE IF NOT EXISTS ${spec.table} (
       const rows =
         prefix === ""
           ? await store.queryIfExists<{ k: string; val: string }>(listAllSql, [instance])
-          : await store.queryIfExists<{ k: string; val: string }>(listPrefixSql, [instance, `${prefix}%`]);
+          : await store.queryIfExists<{ k: string; val: string }>(listPrefixSql, [instance, escapeLikePrefix(prefix)]);
       return (rows ?? []).map((r) => ({ key: r.k, value: r.val }));
     },
     close: () => store.close(),

@@ -191,168 +191,174 @@ export async function createInterruptCoordinator(options: {
     readonly attempt: ActiveAttempt;
     readonly outcomesToProject?: readonly RewrittenToolResult[];
   }): Promise<void> => {
-    const { sessionId, outerMessage, innerMessageId, attempt, outcomesToProject } = params;
-    attempt.innerMessageId = innerMessageId;
-    attemptsByInnerId.set(innerMessageId, attempt);
-    const agent = requireInner();
-    let settledInner: Message;
+    const doneRunWork = work.begin();
     try {
-      for (;;) {
-        settledInner = await agent.messages.get({ sessionId, messageId: innerMessageId }, { wait: 60 });
-        if (hasEnded(settledInner) || closed) break;
-      }
-      if (!hasEnded(settledInner)) {
-        attempt.parkReady.resolve(undefined);
-        return;
-      }
-    } catch (error) {
-      attempt.parkReady.resolve(undefined);
-      activeAttempts.delete(sessionId);
-      log.warn(`[fastagent] interrupt monitor failed for session ${sessionId}: ${String(error)}`);
-      return;
-    }
-
-    await withSessionLock(sessionId, async () => {
+      const { sessionId, outerMessage, innerMessageId, attempt, outcomesToProject } = params;
+      attempt.innerMessageId = innerMessageId;
+      attemptsByInnerId.set(innerMessageId, attempt);
+      const agent = requireInner();
+      let settledInner: Message;
       try {
-        const currentState = states.get(sessionId) ?? emptySessionState(sessionId);
-        const existingOuter = currentState.messages[outerMessage.id] ?? outerMessage;
-        const hiddenEntryIds = [...currentState.hiddenEntryIds];
-        let rewrittenEntries = { ...currentState.rewrittenEntries };
-
-        if (outcomesToProject !== undefined && outcomesToProject.length > 0) {
-          for (let i = 0; i < outcomesToProject.length - 1; i++) {
-            const outcome = outcomesToProject[i];
-            const placeholderId = existingOuter.items[i]?.placeholderEntryId;
-            if (outcome !== undefined && placeholderId !== undefined) {
-              const idx = hiddenEntryIds.indexOf(placeholderId);
-              if (idx !== -1) hiddenEntryIds.splice(idx, 1);
-              rewrittenEntries = { ...rewrittenEntries, [placeholderId]: outcome };
-            }
-          }
-          const primary = outcomesToProject.at(-1);
-          if (primary !== undefined && settledInner.entryId !== undefined) {
-            rewrittenEntries = { ...rewrittenEntries, [settledInner.entryId]: primary };
-          }
+        for (;;) {
+          settledInner = await agent.messages.get({ sessionId, messageId: innerMessageId }, { wait: 60 });
+          if (hasEnded(settledInner) || closed) break;
         }
-
-        const entryId = existingOuter.entryId ?? settledInner.entryId;
-
-        if (attempt.staged.length > 0 && settledInner.status !== "canceled") {
-          const placeholdersByCall = await collectToolResultEntriesByCallId(
-            sessionId,
-            settledInner.entryId,
-            attempt.stagedToolCallIds,
-          );
-          for (const pid of placeholdersByCall.values()) {
-            if (!hiddenEntryIds.includes(pid)) hiddenEntryIds.push(pid);
-          }
-          const items: StoredInterruptItem[] = attempt.staged.map((staged) => {
-            const placeholderEntryId = placeholdersByCall.get(staged.toolCallId);
-            return {
-              interrupt: {
-                id: staged.id,
-                sessionId,
-                messageId: existingOuter.id,
-                kind: staged.kind,
-                toolCallId: staged.toolCallId,
-                toolName: staged.toolName,
-                summary: staged.summary,
-                ...(staged.args === undefined ? {} : { args: staged.args }),
-                ...(staged.inputSchema === undefined ? {} : { inputSchema: staged.inputSchema }),
-                createdAt: staged.createdAt,
-              },
-              rawArgs: staged.rawArgs,
-              ...(placeholderEntryId === undefined ? {} : { placeholderEntryId }),
-              state: { status: "pending" },
-            };
-          });
-          const parkedMsg: StoredInterruptMessage = {
-            id: existingOuter.id,
-            sessionId,
-            ...(existingOuter.idempotencyKey === undefined ? {} : { idempotencyKey: existingOuter.idempotencyKey }),
-            ...(existingOuter.metadata === undefined ? {} : { metadata: existingOuter.metadata }),
-            ...(entryId === undefined ? {} : { entryId }),
-            phase: "parked",
-            status: parkedStatusOf(items),
-            items,
-            createdAt: existingOuter.createdAt,
-            updatedAt: Date.now(),
-          };
-          const parkedInterruptIds = [
-            ...new Set([...(currentState.parkedInterruptIds ?? []), ...items.map((i) => i.interrupt.id)]),
-          ];
-          const nextState: SessionInterruptState = {
-            ...currentState,
-            messages: { ...currentState.messages, [parkedMsg.id]: parkedMsg },
-            activeMessageId: parkedMsg.id,
-            hiddenEntryIds,
-            rewrittenEntries,
-            parkedInterruptIds,
-          };
-          const rawSessionBeforeSave = await agent.sessions.get(sessionId);
-          await saveState(nextState);
-          const snap = overlaySession(rawSessionBeforeSave, nextState);
-          activeAttempts.delete(sessionId);
-          attempt.parkReady.resolve([
-            ...items.map((item): SessionEvent => ({ type: "interrupt_requested", interrupt: item.interrupt })),
-            { type: "state", session: snap },
-          ]);
-          notifyWaiters(toPublicInterruptMessage(parkedMsg));
+        if (!hasEnded(settledInner)) {
+          attempt.parkReady.resolve(undefined);
           return;
         }
-
+      } catch (error) {
+        attempt.parkReady.resolve(undefined);
         activeAttempts.delete(sessionId);
-        if (states.has(sessionId) || outcomesToProject !== undefined) {
-          const finalMsg: StoredInterruptMessage = {
-            id: existingOuter.id,
-            sessionId,
-            ...(existingOuter.idempotencyKey === undefined ? {} : { idempotencyKey: existingOuter.idempotencyKey }),
-            ...(existingOuter.metadata === undefined ? {} : { metadata: existingOuter.metadata }),
-            ...(entryId === undefined ? {} : { entryId }),
-            phase: "settled",
-            status: settledInner.status as MessageStatus,
-            ...(settledInner.answer === undefined ? {} : { answer: settledInner.answer }),
-            ...(settledInner.error === undefined ? {} : { error: settledInner.error }),
-            items: [],
-            createdAt: existingOuter.createdAt,
-            updatedAt: Date.now(),
-          };
-          const clearedActive = currentState.activeMessageId === finalMsg.id ? undefined : currentState.activeMessageId;
-          const nextState: SessionInterruptState = {
-            ...currentState,
-            messages: { ...currentState.messages, [finalMsg.id]: finalMsg },
-            ...(clearedActive === undefined ? {} : { activeMessageId: clearedActive }),
-            hiddenEntryIds,
-            rewrittenEntries,
-          };
-          if (clearedActive === undefined) {
-            const { activeMessageId: _dropped, ...withoutActive } = nextState;
-            await saveState(withoutActive);
-          } else {
-            await saveState(nextState);
+        log.warn(`[fastagent] interrupt monitor failed for session ${sessionId}: ${String(error)}`);
+        return;
+      }
+
+      await withSessionLock(sessionId, async () => {
+        try {
+          const currentState = states.get(sessionId) ?? emptySessionState(sessionId);
+          const existingOuter = currentState.messages[outerMessage.id] ?? outerMessage;
+          const hiddenEntryIds = [...currentState.hiddenEntryIds];
+          let rewrittenEntries = { ...currentState.rewrittenEntries };
+
+          if (outcomesToProject !== undefined && outcomesToProject.length > 0) {
+            for (let i = 0; i < outcomesToProject.length - 1; i++) {
+              const outcome = outcomesToProject[i];
+              const placeholderId = existingOuter.items[i]?.placeholderEntryId;
+              if (outcome !== undefined && placeholderId !== undefined) {
+                const idx = hiddenEntryIds.indexOf(placeholderId);
+                if (idx !== -1) hiddenEntryIds.splice(idx, 1);
+                rewrittenEntries = { ...rewrittenEntries, [placeholderId]: outcome };
+              }
+            }
+            const primary = outcomesToProject.at(-1);
+            if (primary !== undefined && settledInner.entryId !== undefined) {
+              rewrittenEntries = { ...rewrittenEntries, [settledInner.entryId]: primary };
+            }
           }
-          const pub = toPublicInterruptMessage(finalMsg);
-          if (outcomesToProject !== undefined) {
-            const snap = overlaySession(await agent.sessions.get(sessionId), states.get(sessionId));
+
+          const entryId = existingOuter.entryId ?? settledInner.entryId;
+
+          if (attempt.staged.length > 0 && settledInner.status !== "canceled") {
+            const placeholdersByCall = await collectToolResultEntriesByCallId(
+              sessionId,
+              settledInner.entryId,
+              attempt.stagedToolCallIds,
+            );
+            for (const pid of placeholdersByCall.values()) {
+              if (!hiddenEntryIds.includes(pid)) hiddenEntryIds.push(pid);
+            }
+            const items: StoredInterruptItem[] = attempt.staged.map((staged) => {
+              const placeholderEntryId = placeholdersByCall.get(staged.toolCallId);
+              return {
+                interrupt: {
+                  id: staged.id,
+                  sessionId,
+                  messageId: existingOuter.id,
+                  kind: staged.kind,
+                  toolCallId: staged.toolCallId,
+                  toolName: staged.toolName,
+                  summary: staged.summary,
+                  ...(staged.args === undefined ? {} : { args: staged.args }),
+                  ...(staged.inputSchema === undefined ? {} : { inputSchema: staged.inputSchema }),
+                  createdAt: staged.createdAt,
+                },
+                rawArgs: staged.rawArgs,
+                ...(placeholderEntryId === undefined ? {} : { placeholderEntryId }),
+                state: { status: "pending" },
+              };
+            });
+            const parkedMsg: StoredInterruptMessage = {
+              id: existingOuter.id,
+              sessionId,
+              ...(existingOuter.idempotencyKey === undefined ? {} : { idempotencyKey: existingOuter.idempotencyKey }),
+              ...(existingOuter.metadata === undefined ? {} : { metadata: existingOuter.metadata }),
+              ...(entryId === undefined ? {} : { entryId }),
+              phase: "parked",
+              status: parkedStatusOf(items),
+              items,
+              createdAt: existingOuter.createdAt,
+              updatedAt: Date.now(),
+            };
+            const parkedInterruptIds = [
+              ...new Set([...(currentState.parkedInterruptIds ?? []), ...items.map((i) => i.interrupt.id)]),
+            ];
+            const nextState: SessionInterruptState = {
+              ...currentState,
+              messages: { ...currentState.messages, [parkedMsg.id]: parkedMsg },
+              activeMessageId: parkedMsg.id,
+              hiddenEntryIds,
+              rewrittenEntries,
+              parkedInterruptIds,
+            };
+            const rawSessionBeforeSave = await agent.sessions.get(sessionId);
+            await saveState(nextState);
+            const snap = overlaySession(rawSessionBeforeSave, nextState);
+            activeAttempts.delete(sessionId);
             attempt.parkReady.resolve([
-              { type: "done", message: pub },
+              ...items.map((item): SessionEvent => ({ type: "interrupt_requested", interrupt: item.interrupt })),
               { type: "state", session: snap },
             ]);
+            notifyWaiters(toPublicInterruptMessage(parkedMsg));
+            return;
+          }
+
+          activeAttempts.delete(sessionId);
+          if (states.has(sessionId) || outcomesToProject !== undefined) {
+            const finalMsg: StoredInterruptMessage = {
+              id: existingOuter.id,
+              sessionId,
+              ...(existingOuter.idempotencyKey === undefined ? {} : { idempotencyKey: existingOuter.idempotencyKey }),
+              ...(existingOuter.metadata === undefined ? {} : { metadata: existingOuter.metadata }),
+              ...(entryId === undefined ? {} : { entryId }),
+              phase: "settled",
+              status: settledInner.status as MessageStatus,
+              ...(settledInner.answer === undefined ? {} : { answer: settledInner.answer }),
+              ...(settledInner.error === undefined ? {} : { error: settledInner.error }),
+              items: [],
+              createdAt: existingOuter.createdAt,
+              updatedAt: Date.now(),
+            };
+            const clearedActive =
+              currentState.activeMessageId === finalMsg.id ? undefined : currentState.activeMessageId;
+            const nextState: SessionInterruptState = {
+              ...currentState,
+              messages: { ...currentState.messages, [finalMsg.id]: finalMsg },
+              ...(clearedActive === undefined ? {} : { activeMessageId: clearedActive }),
+              hiddenEntryIds,
+              rewrittenEntries,
+            };
+            if (clearedActive === undefined) {
+              const { activeMessageId: _dropped, ...withoutActive } = nextState;
+              await saveState(withoutActive);
+            } else {
+              await saveState(nextState);
+            }
+            const pub = toPublicInterruptMessage(finalMsg);
+            if (outcomesToProject !== undefined) {
+              const snap = overlaySession(await agent.sessions.get(sessionId), states.get(sessionId));
+              attempt.parkReady.resolve([
+                { type: "done", message: pub },
+                { type: "state", session: snap },
+              ]);
+            } else {
+              attempt.parkReady.resolve(undefined);
+            }
+            notifyWaiters(pub);
+            await drainQueuedMessagesLocked(sessionId);
           } else {
             attempt.parkReady.resolve(undefined);
+            notifyWaiters(settledInner);
           }
-          notifyWaiters(pub);
-          await drainQueuedMessagesLocked(sessionId);
-        } else {
+        } catch (error) {
+          activeAttempts.delete(sessionId);
           attempt.parkReady.resolve(undefined);
-          notifyWaiters(settledInner);
+          throw error;
         }
-      } catch (error) {
-        activeAttempts.delete(sessionId);
-        attempt.parkReady.resolve(undefined);
-        throw error;
-      }
-    });
+      });
+    } finally {
+      doneRunWork();
+    }
   };
 
   const dispatchAdmittedSendLocked = async (request: SendRequest): Promise<{ message: Message; replayed: boolean }> => {
@@ -428,6 +434,7 @@ export async function createInterruptCoordinator(options: {
 
     const attempt: ActiveAttempt = { sessionId, staged: [], stagedToolCallIds: new Set(), parkReady: makeParkReady() };
     activeAttempts.set(sessionId, attempt);
+    const doneAdmitWork = work.begin();
     try {
       const admitted = await agent.messages.send(request);
       attempt.outerMessageId = admitted.id;
@@ -459,6 +466,8 @@ export async function createInterruptCoordinator(options: {
       activeAttempts.delete(sessionId);
       attempt.parkReady.resolve(undefined);
       throw error;
+    } finally {
+      doneAdmitWork();
     }
   };
 

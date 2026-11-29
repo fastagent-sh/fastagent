@@ -193,6 +193,8 @@ export interface ServeOptions {
   remoteAuth?: boolean;
   /** Optional bounded window (ms) during `close()` to let in-flight turns settle after listener teardown. */
   drainTimeoutMs?: number;
+  /** Also close `opened.agent` (flushing workspace and releasing storage locks/leases) when `service.close()` runs. */
+  closeAgent?: boolean;
 }
 
 /** What the assembly serves: the opened agent, its invoker, and its optional auth manager. */
@@ -200,6 +202,7 @@ interface ServableAgent {
   agent: Agent & {
     ready?(): boolean;
     subscribeClose?(listener: () => void): () => void;
+    close?(): Promise<void>;
   };
   invoker?: InvokeApi;
   auth?: AuthApi;
@@ -261,6 +264,9 @@ const serveAgentEffect = Effect.fn("service.serveAgent")(function* (opened: Serv
           await opened.waitForIdle(drainMs);
         }
         await runPromise(shutdown);
+        if (options.closeAgent === true && agent.close !== undefined) {
+          await agent.close();
+        }
       },
       async () => {
         serviceClose.mark();

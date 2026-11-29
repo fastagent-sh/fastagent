@@ -8,8 +8,10 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HarnessProvider } from "@fastagent-sh/fastagent/harness";
+import { MessageId, SessionId } from "@fastagent-sh/client/agent-api";
 import { openAgent } from "../../../packages/fastagent/src/index.ts";
 import { loadSourceDefinition } from "../../../packages/fastagent/src/harnesses/assembly.ts";
+import { openSqliteKvStore } from "../../../packages/fastagent/src/storage/kv.ts";
 import { scriptedAgent } from "../../doubles/scripted-agent.ts";
 import { openSource } from "../../harnesses/open-source.ts";
 
@@ -214,28 +216,33 @@ export default defineTool({
           },
         };
       },
-      openAgent: async (ctx) => {
+      openAgent: async () => {
         events.push("agent:opened");
-        const inner = scriptedAgent(() => []);
+        let activeTurns = 0;
+        let msgSeq = 0;
+        const inner = scriptedAgent(async function* (req) {
+          const msgId = MessageId.make(`m-${++msgSeq}`);
+          const sid = SessionId.make(req.sessionId);
+          activeTurns += 1;
+          events.push("turn:start");
+          yield { type: "message", message: { id: msgId, sessionId: sid, status: "running" } };
+          try {
+            if (req.content === "slow") {
+              await new Promise<void>((resolve) => {
+                finishSlowTurn = resolve;
+              });
+            }
+            yield { type: "delta", channel: "text", text: "ok" };
+            yield { type: "done", message: { id: msgId, sessionId: sid, status: "completed" } };
+          } finally {
+            events.push("turn:end");
+            activeTurns -= 1;
+          }
+        });
         return {
           ...inner,
-          messages: {
-            ...inner.messages,
-            send: async (req, opts) => {
-              const doneWork = ctx.work.begin();
-              events.push("turn:start");
-              if (req.content === "slow") {
-                await new Promise<void>((resolve) => {
-                  finishSlowTurn = resolve;
-                });
-              }
-              const res = await inner.messages.send(req, opts);
-              events.push("turn:end");
-              doneWork();
-              return res;
-            },
-          },
-          busy: () => ctx.work.active() > 0,
+          // Mirrors @fastagent-sh/harness-dsh: reports busy() directly without calling ctx.work.begin() itself!
+          busy: () => activeTurns > 0,
           close: async () => {
             events.push("agent:closed");
           },
@@ -261,7 +268,13 @@ export default defineTool({
 
     const service = await agent1.serve({ drainTimeoutMs: 2_000 });
     const session = await agent1.sessions.create();
-    const inFlight = agent1.messages.send({ sessionId: session.id, content: "slow" });
+    // Quick turn settles to idle and triggers per-turn workspace.flush even when harness only uses busy()!
+    await agent1.messages.send({ sessionId: session.id, content: "fast" }, { wait: 5 });
+    while (!events.includes("workspace:flush")) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+
+    const inFlight = agent1.messages.send({ sessionId: session.id, content: "slow" }, { wait: 5 });
     while (finishSlowTurn === undefined) {
       await new Promise((r) => setTimeout(r, 5));
     }
@@ -312,5 +325,23 @@ export default defineTool({
     await agent2.close();
     expect(fencedEvents).toEqual(["lease:acquired", "workspace:hydrate", "agent:closed", "lease:released"]);
     expect(fencedEvents).not.toContain("workspace:flush");
+
+    // ScopedKvStore escapes SQL LIKE wildcards (_, %, \) during prefix listing.
+    const kv = openSqliteKvStore(join(base, "kv-wildcard.sqlite"), {
+      table: "fastagent_kv_test",
+      keyColumn: "key",
+      valueColumn: "value_json",
+      label: "test kv",
+      journalMode: "WAL",
+    });
+    try {
+      await kv.put("ns_1:a", "ok");
+      await kv.put("nsX1:b", "wildcard-should-not-match");
+      await kv.put("ns%1:c", "pct");
+      expect(await kv.list("ns_1:")).toEqual([{ key: "ns_1:a", value: "ok" }]);
+      expect(await kv.list("ns%1:")).toEqual([{ key: "ns%1:c", value: "pct" }]);
+    } finally {
+      await kv.close();
+    }
   });
 });

@@ -35,7 +35,12 @@ const DEFAULT_DRAIN_TIMEOUT_MS = 10_000;
 
 /** What the CLI adds to the assembly: the API's keys, remote provider auth endpoints, and graceful drain budget. */
 export function cliMountOptions(): ServeOptions {
-  return { apiKeys: apiKeysFrom(readApiKeyEnv()), remoteAuth: true, drainTimeoutMs: DEFAULT_DRAIN_TIMEOUT_MS };
+  return {
+    apiKeys: apiKeysFrom(readApiKeyEnv()),
+    remoteAuth: true,
+    drainTimeoutMs: DEFAULT_DRAIN_TIMEOUT_MS,
+    closeAgent: true,
+  };
 }
 
 interface ServeHooks {

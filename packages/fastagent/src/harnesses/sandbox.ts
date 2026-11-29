@@ -24,7 +24,7 @@ function isInsideRoot(root: string, candidate: string): boolean {
  */
 export function resolveConfinedPath(workdir: string, targetPath: string): string {
   if (!isAbsolute(workdir)) {
-    throw new Error(`DSH workdir must be an absolute path, got ${JSON.stringify(workdir)}`);
+    throw new Error(`Sandbox workdir must be an absolute path, got ${JSON.stringify(workdir)}`);
   }
   if (!targetPath || typeof targetPath !== "string" || targetPath.includes("\0")) {
     throw new Error("Path must be a non-empty string without NUL bytes");
