@@ -188,6 +188,17 @@ export default needs(["BILLING_API_KEY"], ({ BILLING_API_KEY }) => {
       peerDependencies: { "@fastagent-sh/fastagent": expect.stringMatching(/^\^/) },
     });
 
+    // Malformed AAIF SKILL.md (such as name mismatching its directory) surfaces in build warnings.
+    const badSkillDir = join(bareDir, "skills", "mismatch");
+    mkdirSync(badSkillDir, { recursive: true });
+    writeFileSync(join(badSkillDir, "SKILL.md"), "---\nname: wrong-name\ndescription: Mismatched.\n---\nBody.\n");
+    const rebuiltWithWarn = await buildProject(bareDir);
+    expect(rebuiltWithWarn.warnings).toContain(
+      'skills/mismatch/SKILL.md: "name" ("wrong-name") must match skill directory "mismatch"',
+    );
+    rmSync(badSkillDir, { recursive: true, force: true });
+    await buildProject(bareDir);
+
     // Adding fastagent.config.ts after building a bare directory invalidates the build fingerprint.
     expect((await loadProjectBuild(bareDir, { checkSources: true })).name).toBe("_Incident_Responder");
     writeFileSync(join(bareDir, "fastagent.config.ts"), "export default { codingTools: false };\n");

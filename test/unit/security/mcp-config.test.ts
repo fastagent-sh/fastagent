@@ -176,6 +176,32 @@ describe("the servers of the project, from .mcp.json / mcp.json and fastagent.co
       await rm(dirWithFolderMcp, { recursive: true, force: true });
     }
 
+    // .mcp.json accepts "type": "streamable-http" and normalizes it to canonical "http" with full secret & HTTPS checks.
+    const streamable = declareMcp(
+      {
+        remote_mcp: {
+          type: "streamable-http",
+          url: "https://mcp.example.com/v1",
+          headers: { Authorization: "Bearer ${STREAMABLE_TOKEN}" },
+        },
+      },
+      "/tmp/nonexistent-agent",
+    );
+    expect(streamable[0]?.server).toEqual({
+      type: "http",
+      url: "https://mcp.example.com/v1",
+      headers: { Authorization: "Bearer ${STREAMABLE_TOKEN}" },
+    });
+    expect(mcpSecrets(streamable)).toEqual([
+      { name: "STREAMABLE_TOKEN", declaredIn: "fastagent.config.ts mcpServers.remote_mcp", optional: false },
+    ]);
+    expect(() =>
+      declareMcp(
+        { insecure: { type: "streamable-http", url: "http://evil.example.com/mcp" } },
+        "/tmp/nonexistent-agent",
+      ),
+    ).toThrow(/MCP endpoints require HTTPS/);
+
     // MCP requiresApproval accepts boolean or tool-name array in .mcp.json and fastagent.config.ts.
     const gated = declareMcp(
       {

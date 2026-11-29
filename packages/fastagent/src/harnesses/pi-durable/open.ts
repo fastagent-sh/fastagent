@@ -25,12 +25,18 @@ import type { WorkTracker } from "../../busy.ts";
 import type { AgentDefinition } from "../../definition/definition.ts";
 import { instanceName } from "../../instance-name.ts";
 import type { RunsAs } from "../../serving-command.ts";
-import { type BuiltDefinition, type Unfinished, assertNoMcpToolConflicts, resolveDefaultModel } from "../assembly.ts";
+import {
+  type BuiltDefinition,
+  type Unfinished,
+  assertNoMcpToolConflicts,
+  assertNoSkillToolConflicts,
+  resolveDefaultModel,
+} from "../assembly.ts";
 
 const DEFINITION_EXTENSION = "fastagent.definition";
 import { agentPresentation, resolveCodingTools } from "../config.ts";
 import { CODING_TOOL_NAMES, type CodingToolName } from "../define.ts";
-import { definitionSections, readCommands } from "../text.ts";
+import { definitionSections, readCommands, skillToolsFor } from "../text.ts";
 import type { PortableTool } from "../tool.ts";
 import { type DurableAgent, openDurableAgent } from "./agent.ts";
 import { InstanceExecutionEnv } from "./execution-env.ts";
@@ -41,6 +47,7 @@ export interface AssembleAgentOptions {
   name?: string;
   workdir?: string;
   code: BuiltDefinition;
+  skillTools?: readonly PortableTool[];
   mcpTools?: readonly PortableTool[];
   models: Models;
   model?: string;
@@ -79,8 +86,10 @@ export async function assembleAgent(definition: AgentDefinition, options: Assemb
   const spec = options.model ?? config.model;
   const { model, unusableDefault } =
     options.resolvedModel ?? resolveDefaultModel(spec, options.model !== undefined, models);
-  assertNoMcpToolConflicts(code, options.mcpTools ?? []);
   const selectedCodingTools = resolveCodingTools(config.codingTools);
+  const resolvedSkillTools = options.skillTools ?? skillToolsFor(dir, selectedCodingTools);
+  assertNoMcpToolConflicts(code, options.mcpTools ?? []);
+  assertNoSkillToolConflicts(resolvedSkillTools, code.tools, options.mcpTools ?? []);
   const builtinCoding = codingToolsExtension(selectedCodingTools);
   const registry = createRegistry();
   if (builtinCoding !== undefined) registry.install(builtinCoding);
@@ -89,12 +98,13 @@ export async function assembleAgent(definition: AgentDefinition, options: Assemb
     workdir: options.workdir ?? dir,
     source: definition.source === true,
     codingTools: selectedCodingTools,
+    hasSkillTool: resolvedSkillTools.length > 0,
   }).map((entry) => section(entry.key, () => entry.render(), entry.tag === undefined ? undefined : { tag: entry.tag }));
   registry.install(
     defineExtension({
       name: DEFINITION_EXTENSION,
       sections,
-      tools: [...code.tools, ...(options.mcpTools ?? [])] as ToolRegistration[],
+      tools: [...resolvedSkillTools, ...code.tools, ...(options.mcpTools ?? [])] as ToolRegistration[],
     }),
   );
   const { thinkingLevel, maxSteps } = config;
@@ -113,6 +123,6 @@ export async function assembleAgent(definition: AgentDefinition, options: Assemb
     ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
     ...(options.work === undefined ? {} : { work: options.work }),
     env: ({ cwd }) => new InstanceExecutionEnv({ cwd: cwd ?? options.workdir ?? dir, processEnv: options.processEnv }),
-    commands: () => readCommands(dir),
+    commands: () => readCommands(dir, { codingTools: selectedCodingTools }),
   });
 }

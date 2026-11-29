@@ -19,23 +19,23 @@ FastAgent 是面向嵌入式、后台运行和自托管 AI Agent 的开源 TypeS
 
 ## Agent 项目目录结构
 
-任何包含开放标准 `AGENTS.md`、`skills/<name>/SKILL.md` 或 `.mcp.json` 的目录均可零配置直接运行与构建；需要强类型默认配置或自定义 TypeScript 工具时，再按需添加 `fastagent.config.ts` 与 `src/tools/`：
+任何包含 AAIF 开放标准 `AGENTS.md`、`skills/<name>/SKILL.md` 或 `.mcp.json` 的目录均可零配置直接运行与构建。需要强类型运行时配置或进程内 TypeScript 工具时，再按需添加 `fastagent.config.ts` 与 `src/tools/`：
 
 ```text
 my-agent/
-├── AGENTS.md             # 常驻指令 / AAIF 开放标准提示词（每条消息自动重新读取）
+├── AGENTS.md             # AAIF 开放标准常驻指令（每条消息自动重新读取）
 ├── SYSTEM.md             # 可选的独立系统提示词（每条消息自动重新读取）
-├── .mcp.json             # 可选的开放标准 MCP 服务器声明（支持 ${VAR} 密钥占位符）
+├── .mcp.json             # 可选的 AAIF MCP 服务器声明（支持 stdio、http / streamable-http 与 ${VAR} 密钥占位符）
 ├── fastagent.config.ts   # 可选的 defineAgent({ model, harness, sandbox, codingTools, providers, mcpServers, starters })
 ├── package.json          # 纯 Markdown/MCP Agent 可省略；包含 TypeScript 代码时必填
-├── skills/               # 可选的 Agent Skills（skills/<name>/SKILL.md），可通过 /skill:<name> 调用
+├── skills/               # 可选的 AAIF Agent Skills（skills/<name>/SKILL.md），支持渐进式按需加载与 /skill:<name> 调用
 ├── prompts/              # 可选的提示词模板（prompts/<name>.md），可通过 /<name> 调用
-├── src/tools/            # 可选的 100% 跨 Harness 可移植 TypeScript 工具（defineTool 或 Standard JSON Schema v1）
+├── src/tools/            # 可选的进程内 TypeScript 工具（基于 defineTool 与 Standard JSON Schema v1）
 ├── .secrets/             # 已加入 .gitignore 的本地密钥（.env、auth.json），绝不进入构建产物或镜像
 └── .fastagent/           # 已加入 .gitignore 的本地运行时实例（dev/、start/）
 ```
 
-`fastagent init` 会将该目录初始化为独立的 Git 仓库。修改提示词、`AGENTS.md`、Skills 与模板无需重启，在下一条消息即刻生效。`fastagent build` 将 Agent 编译到 `dist/`，产出不可变的标准 npm 包，供 `fastagent start`、宿主应用嵌入或容器直接加载。
+源码层遵循开放标准（`AGENTS.md`、`Agent Skills`、`MCP`，以及 TypeScript 工具参数的 Standard JSON Schema v1）。`fastagent init` 会将该目录初始化为独立的 Git 仓库；修改提示词、`AGENTS.md`、Skills 与模板无需重启，在下一条消息即刻生效。面向 CI 门禁、容器部署与 Node.js 应用嵌入时，`fastagent build` 会将目录打包为标准的 SemVer ESM npm 制品（`dist/`）。
 
 ## 核心概念
 

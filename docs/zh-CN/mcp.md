@@ -37,6 +37,8 @@ export default defineAgent({
 
 ## 远程服务器（Streamable HTTP）
 
+将 `type` 设为 `"http"`（在 `.mcp.json` 或 `mcpServers` 中也兼容 `"streamable-http"` 别名）：
+
 ```ts
 import { defineAgent } from "@fastagent-sh/fastagent";
 

@@ -15,7 +15,8 @@ const withoutModel = (): NodeJS.ProcessEnv => {
 describe("cli: info", () => {
   it("info reports what the directory builds into as JSON, read-only (no state root)", async () => {
     const dir = await agentWorkspace("fa-info-", {
-      "skills/greet/SKILL.md": "---\nname: greet\ndescription: Greet warmly.\n---\nHi.\n",
+      "skills/greet/SKILL.md":
+        "---\nname: greet\ndescription: Greet warmly.\nlicense: MIT\ncompatibility: Node 22+\nmetadata:\n  owner: platform\nallowed-tools: lookup\n---\nHi.\n",
       "skills/bad/SKILL.md": "---\nname: bad\n---\nno description.\n", // malformed: skipped
       "src/tools/lookup.mjs":
         'export default { name: "lookup", description: "Lookup", parameters: { type: "object" }, async execute() { return {}; } };\n',
@@ -33,6 +34,20 @@ describe("cli: info", () => {
     expect(info.sandbox).toBeNull();
     expect(info.codingTools).toEqual(["read", "write", "edit", "bash"]);
     expect(info.tools).toEqual(["lookup"]);
+    expect(info.skills).toEqual([
+      {
+        name: "greet",
+        description: "Greet warmly.",
+        license: "MIT",
+        compatibility: "Node 22+",
+        metadata: { owner: "platform" },
+        allowedTools: ["lookup"],
+        disableModelInvocation: false,
+      },
+    ]);
+    expect(info.skillWarnings).toEqual([
+      'skills/bad/SKILL.md: "description" must be a text of at most 1024 characters',
+    ]);
     expect(info.commands.map((command: { name: string }) => command.name)).toEqual(["skill:greet"]);
     await expect(stat(join(dir, ".state"))).rejects.toMatchObject({ code: "ENOENT" }); // read-only: never creates the state root
   });

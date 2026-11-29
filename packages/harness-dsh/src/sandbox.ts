@@ -7,10 +7,10 @@ import { isAbsolute, resolve } from "node:path";
 import type { SandboxPolicy as DshRuntimeSandboxPolicy, SandboxProvider } from "@deepseek-ai/dsh-sandbox";
 import type { SessionId } from "@deepseek-ai/dsh-session";
 import { agentError } from "@fastagent-sh/client/agent-api";
-import { resolveConfinedPath } from "@fastagent-sh/fastagent/harness";
+import { resolveConfinedPath, resolveReadablePath } from "@fastagent-sh/fastagent/harness";
 import type { DshSandboxMode, DshSandboxPolicy } from "./types.ts";
 
-export { resolveConfinedPath };
+export { resolveConfinedPath, resolveReadablePath };
 
 function safeRealpath(target: string): string {
   try {

@@ -30,6 +30,7 @@ import { buildDefinition, loadSourceDefinition } from "../../../packages/fastage
 import { type AssembleAgentOptions, assembleAgent } from "../../../packages/fastagent/src/harnesses/pi-durable/open.ts";
 import type { LocalAgent } from "../../../packages/fastagent/src/harnesses/local-agent.ts";
 import { openLockedStorage } from "../../../packages/fastagent/src/harnesses/pi-durable/storage.ts";
+import { inspectSkills, skillWarnings } from "../../../packages/fastagent/src/harnesses/text.ts";
 import { log } from "../../../packages/fastagent/src/log.ts";
 import { NOT_HOSTED } from "../../../packages/fastagent/src/serving-command.ts";
 import { openSource } from "../../harnesses/open-source.ts";
@@ -164,9 +165,10 @@ describe("an agent definition on pi-durable", () => {
       return (await conversation.agent(BACKGROUND_CONTEXT)).tools.map(({ name }) => name);
     };
 
-    it("codingTools: false disables read/write/edit/bash, refuses enabling them on a session, and omits workspace and skills prompts even with a custom read tool", async () => {
+    it("codingTools: false disables workspace coding tools, preserves custom read, and progressively loads skills via confined read_skill without leaking host paths", async () => {
       const noCoding = {
         ...FILES,
+        "skills/lookup-order/references/codes.md": "ERR_42: retry shipment\n",
         "fastagent.config.ts": `import { faux } from "./model.ts";
 export default { model: "fixture/m", thinkingLevel: "low", codingTools: false, providers: [faux.provider] };
 `,
@@ -180,10 +182,12 @@ export default defineTool({
 `,
       };
       const { dir, agent, faux } = await open(noCoding, { runsAs: { dev: false, deployed: true } });
+      symlinkSync(join(dir, "fastagent.config.ts"), join(dir, "skills/lookup-order/references/escape-link.md"));
       const tools = await offered(agent);
       for (const name of ["write", "edit", "bash"]) expect(tools).not.toContain(name);
       expect(tools).toContain("weather");
       expect(tools).toContain("read");
+      expect(tools).toContain("read_skill");
 
       await expect(agent.sessions.create({ tools: ["bash"] })).rejects.toMatchObject({
         code: "invalid_request",
@@ -191,32 +195,164 @@ export default defineTool({
       });
 
       const prompts: string[] = [];
+      const toolOutputs: string[] = [];
       faux.setResponses([
         (context: TranscriptContext) => {
           prompts.push(getCurrentSystemPrompt(context.messages));
-          return fauxAssistantMessage("ok");
+          return toolCall("read_skill", { name: "lookup-order" });
+        },
+        (context: TranscriptContext) => {
+          toolOutputs.push(lastToolResult(context));
+          return toolCall("read_skill", { name: "lookup-order", path: "references/codes.md" });
+        },
+        (context: TranscriptContext) => {
+          toolOutputs.push(lastToolResult(context));
+          return toolCall("read_skill", { name: "lookup-order", path: "../Not_Valid/SKILL.md" });
+        },
+        (context: TranscriptContext) => {
+          toolOutputs.push(lastToolResult(context));
+          return toolCall("read_skill", { name: "lookup-order", path: "references/escape-link.md" });
+        },
+        (context: TranscriptContext) => {
+          toolOutputs.push(lastToolResult(context));
+          return toolCall("read_skill", { name: "lookup-order", path: "references/missing.md" });
+        },
+        (context: TranscriptContext) => {
+          toolOutputs.push(lastToolResult(context));
+          return fauxAssistantMessage("done");
         },
       ]);
-      await ask(agent, "hi");
+      expect((await ask(agent, "help with order")).answer?.text).toBe("done");
       const prompt = prompts[0]!;
       expect(prompt).toContain("You are Support.");
       expect(prompt).not.toContain("Your working directory");
       expect(prompt).not.toContain(dir);
+      expect(prompt).not.toContain("<location>");
       expect(prompt).not.toContain("apt-get");
-      expect(prompt).not.toContain("<available_skills>");
+      expect(prompt).toContain("<available_skills>");
+      expect(prompt).toContain("call the read_skill tool");
+      expect(prompt).toContain("<name>lookup-order</name>");
 
-      // /skill:<name> command still expands the skill directly without needing the read tool.
+      expect(toolOutputs[0]).toContain('<skill_content name="lookup-order">');
+      expect(toolOutputs[0]).toContain("<file>references/codes.md</file>");
+      expect(toolOutputs[0]).not.toContain("escape-link.md");
+      expect(toolOutputs[0]).not.toContain(dir);
+      expect(toolOutputs[1]).toContain("ERR_42: retry shipment");
+      expect(toolOutputs[2]).toContain("Path escapes workspace: ../Not_Valid/SKILL.md");
+      expect(toolOutputs[3]).toContain("Path escapes workspace: references/escape-link.md");
+      expect(toolOutputs[4]).toBe("Skill resource not found: references/missing.md");
+      for (const out of toolOutputs) expect(out).not.toContain(dir);
+
+      // /skill:<name> command also omits host directory paths when codingTools: false.
       const info = await agent.info();
       expect(info.commands.map((command) => command.name)).toContain("skill:lookup-order");
+      let expandedCmd = "";
+      faux.setResponses([
+        (context: TranscriptContext) => {
+          const last = context.messages.at(-1);
+          expandedCmd = typeof last?.content === "string" ? last.content : JSON.stringify(last?.content);
+          return fauxAssistantMessage("ok");
+        },
+      ]);
+      await ask(agent, "/skill:lookup-order order 9");
+      expect(JSON.parse(expandedCmd)[0].text).toContain('<skill name="lookup-order">');
+      expect(expandedCmd).not.toContain(dir);
 
-      const emptyArray = {
+      // When no model-invocable skills exist under codingTools: [], neither <available_skills> nor read_skill is added.
+      const noSkillsFiles = { ...FILES };
+      delete noSkillsFiles["skills/lookup-order/SKILL.md"];
+      delete noSkillsFiles["skills/Not_Valid/SKILL.md"];
+      noSkillsFiles["fastagent.config.ts"] = `import { faux } from "./model.ts";
+export default { model: "fixture/m", thinkingLevel: "low", codingTools: [], providers: [faux.provider] };
+`;
+      const { agent: skilllessAgent, faux: skilllessFaux } = await open(noSkillsFiles);
+      const emptyTools = await offered(skilllessAgent);
+      for (const name of ["read", "write", "edit", "bash", "read_skill"]) expect(emptyTools).not.toContain(name);
+      let skilllessPrompt = "";
+      skilllessFaux.setResponses([
+        (context: TranscriptContext) => {
+          skilllessPrompt = getCurrentSystemPrompt(context.messages);
+          return fauxAssistantMessage("ok");
+        },
+      ]);
+      await ask(skilllessAgent, "hi");
+      expect(skilllessPrompt).not.toContain("<available_skills>");
+
+      // Authored tool colliding with built-in read_skill fails assembly visibly.
+      const colliding = agentPackage({
         ...FILES,
         "fastagent.config.ts": `import { faux } from "./model.ts";
-export default { model: "fixture/m", thinkingLevel: "low", codingTools: [], providers: [faux.provider] };
+export default { model: "fixture/m", codingTools: false, providers: [faux.provider] };
 `,
-      };
-      const emptyTools = await offered((await open(emptyArray)).agent);
-      for (const name of ["read", "write", "edit", "bash"]) expect(emptyTools).not.toContain(name);
+        "src/tools/conflict.ts": `import { defineTool } from "@fastagent-sh/fastagent";
+export default defineTool({
+  name: "read_skill",
+  description: "Collision",
+  parameters: { type: "object", properties: {} } as const,
+  execute: async () => "no",
+});
+`,
+      });
+      const collidingDef = await loadSourceDefinition(colliding);
+      const collidingCode = buildDefinition(collidingDef, ENV);
+      await expect(
+        assembleAgent(collidingDef, {
+          storage: new MemoryStorage(),
+          runsAs: NOT_HOSTED,
+          processEnv: {},
+          models: modelsOver(new InMemoryCredentialStore(), collidingCode.providers),
+          code: collidingCode,
+        }),
+      ).rejects.toThrow('authored tool "read_skill" conflicts with built-in skill tool "read_skill"');
+    });
+
+    it("validates AAIF Agent Skills frontmatter fields (directory-matching name, compatibility, metadata, allowed-tools) and reports issues", () => {
+      const dir = agentPackage({
+        "skills/valid-full/SKILL.md": [
+          "---",
+          "name: valid-full",
+          "description: Full portable AAIF skill.",
+          "license: Apache-2.0",
+          "compatibility: Requires Python 3.12+ and git",
+          "metadata:",
+          '  author: "acme"',
+          '  version: "1.2.0"',
+          "allowed-tools: Read Bash(git:*)",
+          "vendor-extra: ignored-safely",
+          "---",
+          "Follow steps.",
+        ].join("\n"),
+        "skills/mismatch-dir/SKILL.md": "---\nname: other-name\ndescription: Wrong name.\n---\nBody.\n",
+        "skills/missing-name/SKILL.md": "---\ndescription: Missing required name.\n---\nBody.\n",
+        "skills/no-frontmatter/SKILL.md": "Plain markdown without frontmatter.\n",
+        "skills/bad-compat/SKILL.md": `---\nname: bad-compat\ndescription: Ok.\ncompatibility: ${"x".repeat(501)}\n---\nBody.\n`,
+        "skills/bad-meta/SKILL.md": "---\nname: bad-meta\ndescription: Ok.\nmetadata:\n  count: 42\n---\nBody.\n",
+        "skills/bad-allowed/SKILL.md":
+          "---\nname: bad-allowed\ndescription: Ok.\nallowed-tools:\n  - Read\n---\nBody.\n",
+      });
+      const inspection = inspectSkills(dir);
+      expect(inspection.skills).toEqual([
+        expect.objectContaining({
+          name: "valid-full",
+          description: "Full portable AAIF skill.",
+          license: "Apache-2.0",
+          compatibility: "Requires Python 3.12+ and git",
+          metadata: { author: "acme", version: "1.2.0" },
+          allowedTools: ["Read", "Bash(git:*)"],
+          disableModelInvocation: false,
+        }),
+      ]);
+      const warnings = skillWarnings(dir);
+      expect(warnings).toEqual(
+        expect.arrayContaining([
+          'skills/mismatch-dir/SKILL.md: "name" ("other-name") must match skill directory "mismatch-dir"',
+          'skills/missing-name/SKILL.md: "name" must be lowercase letters, digits and single hyphens, at most 64 characters',
+          "skills/no-frontmatter/SKILL.md: missing YAML frontmatter",
+          'skills/bad-compat/SKILL.md: "compatibility" must be a non-empty text of at most 500 characters',
+          'skills/bad-meta/SKILL.md: "metadata.count" must be a string value',
+          'skills/bad-allowed/SKILL.md: "allowed-tools" must be a space-separated string of tool names',
+        ]),
+      );
     });
 
     it("codingTools subsets tailor installed tools and prompt guidance for read-only and no-bash agents", async () => {

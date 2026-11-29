@@ -6,6 +6,7 @@ import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 import type { DeclaredSecret } from "../declared-secrets.ts";
 import { isEnvName } from "../needs.ts";
 import { McpError } from "../mcp-api.ts";
@@ -21,15 +22,24 @@ const Stdio = Schema.Struct({
   env: Schema.optional(Strings),
   requiresApproval: Schema.optional(ApprovalRule),
 });
+const HttpTransport = Schema.Literals(["http", "streamable-http"]).pipe(
+  Schema.decodeTo(
+    Schema.Literal("http"),
+    SchemaTransformation.transform({
+      decode: (_: "http" | "streamable-http"): "http" => "http",
+      encode: (_: "http"): "http" | "streamable-http" => "http",
+    }),
+  ),
+);
 const Http = Schema.Struct({
-  type: Schema.Literal("http"),
+  type: HttpTransport,
   url: Schema.String,
   headers: Schema.optional(Strings),
   requiresApproval: Schema.optional(ApprovalRule),
 });
 const Declaration = Schema.Union([Stdio, Http]);
 const Servers = Schema.Record(Schema.String, Declaration);
-/** One server as an `mcpServers` map holds it. */
+/** One server as an `mcpServers` map holds it (with `"streamable-http"` normalized to `"http"`). */
 export type McpServerDeclaration = typeof Declaration.Type;
 export type McpServer =
   | {
@@ -72,7 +82,7 @@ export function declareServers(raw: unknown, file: string): Record<string, McpSe
         : [];
     throw new McpError(
       "configuration",
-      `${file}: invalid MCP configuration at ${JSON.stringify(paths)}; expected stdio command/args/env or http url/headers; unknown fields are refused`,
+      `${file}: invalid MCP configuration at ${JSON.stringify(paths)}; expected stdio command/args/env or http (or streamable-http) url/headers; unknown fields are refused`,
     );
   }
   for (const [name, server] of Object.entries(servers)) {

@@ -15,7 +15,7 @@ import {
 } from "@deepseek-ai/dsh-sandbox";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import type { PortableTool } from "@fastagent-sh/fastagent/harness";
-import { resolveConfinedPath, toRuntimeSandboxPolicy } from "./sandbox.ts";
+import { resolveConfinedPath, resolveReadablePath, toRuntimeSandboxPolicy } from "./sandbox.ts";
 import type { DshCodingToolName, DshSandboxMode, FastAgentToolApi } from "./types.ts";
 
 const ALL_CODING_TOOLS: readonly DshCodingToolName[] = ["read", "write", "edit", "bash"];
@@ -51,6 +51,8 @@ export interface CodingToolsContext {
   readonly getSandboxProvider: () => SandboxProvider | undefined;
   /** Canonical paths inside workdir that `write` and `edit` must never modify (e.g. `.fastagent`). */
   readonly protectedPaths?: readonly string[];
+  /** Additional read-only roots allowed for `read` (such as `definition.dir/skills`). */
+  readonly extraReadablePaths?: readonly string[];
   /** Sanitized environment variables for `bash` child processes. */
   readonly env?: Readonly<Record<string, string>>;
 }
@@ -70,7 +72,7 @@ function isProtectedPath(resolvedPath: string, protectedPaths: readonly string[]
   return false;
 }
 
-function makeReadTool(workdir: string): PortableTool {
+function makeReadTool(workdir: string, extraReadablePaths?: readonly string[]): PortableTool {
   return {
     name: "read",
     description: "Read a UTF-8 text file inside the workspace.",
@@ -85,7 +87,7 @@ function makeReadTool(workdir: string): PortableTool {
     },
     execute: (async (args: { path: string; offset?: number; limit?: number }) => {
       try {
-        const resolved = resolveConfinedPath(workdir, args.path);
+        const resolved = resolveReadablePath(workdir, args.path, extraReadablePaths);
         const stat = statSync(resolved);
         if (stat.isDirectory()) {
           return { isError: true, output: [{ type: "text", text: `Cannot read directory: ${args.path}` }] };
@@ -384,7 +386,7 @@ function makeBashTool(ctx: CodingToolsContext): PortableTool {
 export function buildCodingTools(enabled: readonly DshCodingToolName[], ctx: CodingToolsContext): PortableTool[] {
   const tools: PortableTool[] = [];
   for (const name of enabled) {
-    if (name === "read") tools.push(makeReadTool(ctx.workdir));
+    if (name === "read") tools.push(makeReadTool(ctx.workdir, ctx.extraReadablePaths));
     else if (name === "write") tools.push(makeWriteTool(ctx.workdir, ctx.sandbox, ctx.protectedPaths));
     else if (name === "edit") tools.push(makeEditTool(ctx.workdir, ctx.sandbox, ctx.protectedPaths));
     else if (name === "bash") tools.push(makeBashTool(ctx));

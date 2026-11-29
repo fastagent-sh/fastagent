@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspect } from "node:util";
@@ -18,6 +18,7 @@ import { apiKeysFrom } from "../../../packages/fastagent/src/http/server.ts";
 import { INSTANCE_NAME_ENV, checkInstanceName, instanceName } from "../../../packages/fastagent/src/instance-name.ts";
 import { INSTANCE_ROOT_ENV } from "../../../packages/fastagent/src/paths.ts";
 import { secretEquals } from "../../../packages/fastagent/src/http/secret.ts";
+import { resolveReadablePath } from "../../../packages/fastagent/src/harnesses/sandbox.ts";
 import { browserCommand } from "../../../packages/fastagent/src/open-url.ts";
 
 describe("browserCommand: only a web page reaches the platform's opener", () => {
@@ -261,6 +262,47 @@ describe("security & parser property invariants (Arbitrary)", () => {
     },
     { arbitrary: { runs: 50 } },
   );
+
+  it("resolveReadablePath allows workspace and explicit extraReadableRoots while blocking .., relative root-hopping, and symlinks", () => {
+    const base = mkdtempSync(join(tmpdir(), "fa-readable-"));
+    const workdir = join(base, "work");
+    const distDir = join(base, "dist");
+    const skillsRoot = join(distDir, "skills");
+    const secretFile = join(base, "secret.env");
+    try {
+      mkdirSync(workdir, { recursive: true });
+      mkdirSync(join(skillsRoot, "triage"), { recursive: true });
+      writeFileSync(join(workdir, "note.txt"), "ok");
+      writeFileSync(join(skillsRoot, "triage", "SKILL.md"), "skill");
+      writeFileSync(join(distDir, "index.js"), "code");
+      writeFileSync(secretFile, "SECRET=1");
+      symlinkSync(secretFile, join(skillsRoot, "triage", "escape.md"));
+      symlinkSync(join(base, "missing-target"), join(skillsRoot, "triage", "dangling.md"));
+
+      expect(resolveReadablePath(workdir, "note.txt", [skillsRoot])).toBe(realpathSync(join(workdir, "note.txt")));
+      expect(resolveReadablePath(workdir, join(skillsRoot, "triage", "SKILL.md"), [skillsRoot])).toBe(
+        realpathSync(join(skillsRoot, "triage", "SKILL.md")),
+      );
+
+      // Relative traversal never hops into extraReadableRoots.
+      expect(() => resolveReadablePath(workdir, "../dist/skills/triage/SKILL.md", [skillsRoot])).toThrow(
+        /Path escapes workspace/,
+      );
+      // Files outside extraReadableRoots (sibling dist/index.js or parent secret.env) are refused.
+      expect(() => resolveReadablePath(workdir, join(distDir, "index.js"), [skillsRoot])).toThrow(
+        /Path escapes workspace/,
+      );
+      // Symlinks inside extraReadableRoots escaping outside extraReadableRoots or dangling are refused.
+      expect(() => resolveReadablePath(workdir, join(skillsRoot, "triage", "escape.md"), [skillsRoot])).toThrow(
+        /Path escapes workspace/,
+      );
+      expect(() => resolveReadablePath(workdir, join(skillsRoot, "triage", "dangling.md"), [skillsRoot])).toThrow(
+        /Refusing dangling symlink/,
+      );
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
 
   it.prop(
     "instanceName always derives a valid single path segment accepted by checkInstanceName",
