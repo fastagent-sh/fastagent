@@ -3,9 +3,9 @@
  * server harnesses: idempotent DDL migration, OCC conflict detection, pooled batch lease renewal, and cooperative idle
  * lease handoff.
  */
-import { log } from "./log.ts";
-import type { PgDatabase, PgExecutor, SharedPostgresHandle } from "./postgres.ts";
-import { Unavailable } from "./unavailable.ts";
+import { log } from "../log.ts";
+import type { PgDatabase, PgExecutor, SharedPostgresHandle } from "../postgres.ts";
+import { Unavailable } from "../unavailable.ts";
 
 /**
  * PostgreSQL SQLSTATE codes raised when two processes race on `CREATE ... IF NOT EXISTS`:
@@ -462,4 +462,86 @@ export async function acquirePgInstanceLease<TTake = void>(
       );
     },
   };
+}
+
+export interface FencedPgWriter {
+  /** Execute `work` inside a serialized PostgreSQL transaction verified against `lease.owner`. */
+  run<T>(work: (tx: PgExecutor) => Promise<T>): Promise<T>;
+  /** Wait for all currently queued fenced writes to settle. */
+  drain(): Promise<void>;
+}
+
+/**
+ * Create a serialized single-writer PostgreSQL transaction runner that verifies `ownerColumn = lease.owner`
+ * on `metadataTable` before running `work` and converts `40001` conflicts into lease loss.
+ */
+export function createFencedPgWriter(options: {
+  readonly db: PgDatabase;
+  readonly metadataTable: string;
+  readonly instance: string;
+  readonly lease: PgInstanceLease<unknown>;
+  readonly assertOpen: () => void;
+}): FencedPgWriter {
+  if (!SAFE_IDENTIFIER.test(options.metadataTable)) {
+    throw new Error(`Invalid PostgreSQL metadata table name: ${JSON.stringify(options.metadataTable)}`);
+  }
+  let writeChain: Promise<unknown> = Promise.resolve();
+  const fenceSql = `UPDATE ${options.metadataTable} SET owner = $2 WHERE instance = $1 AND owner = $2 RETURNING instance`;
+
+  return {
+    run<T>(work: (tx: PgExecutor) => Promise<T>): Promise<T> {
+      const execute = async (): Promise<T> => {
+        options.assertOpen();
+        if (options.lease.lost !== undefined) throw options.lease.lost;
+        try {
+          return await options.db.transaction(async (tx) => {
+            const [fenced] = await tx.query(fenceSql, [options.instance, options.lease.owner]);
+            if (fenced === undefined) throw options.lease.lose(undefined, true);
+            return work(tx);
+          });
+        } catch (error) {
+          if (isPgConflict(error)) throw options.lease.lose(undefined, true);
+          throw error;
+        }
+      };
+      const next = writeChain.then(execute, execute);
+      writeChain = next.then(
+        () => undefined,
+        () => undefined,
+      );
+      return next;
+    },
+    drain: () => writeChain.then(() => undefined),
+  };
+}
+
+/**
+ * Run a harness PostgreSQL opener on a `SharedPostgresHandle` with single-flight schema migration,
+ * post-open pool-close race protection, and uniform `InstanceHeld` / `Unavailable` error mapping.
+ */
+export async function openSharedPgHarnessStorage<T>(options: {
+  readonly shared: SharedPostgresHandle;
+  readonly urlDescription: string;
+  readonly namespace: string;
+  readonly migrate: (db: PgDatabase) => Promise<void>;
+  readonly open: (db: PgDatabase, shared: SharedPostgresHandle) => Promise<T>;
+  readonly closeOnRace: (opened: T) => Promise<void>;
+  readonly isTransientError: (error: unknown) => boolean;
+}): Promise<T> {
+  const { shared } = options;
+  shared.assertOpen();
+  try {
+    await shared.ensureMigrated(options.namespace, options.migrate);
+    shared.assertOpen();
+    const opened = await options.open(shared.borrowed, shared);
+    if (shared.isClosed()) {
+      await options.closeOnRace(opened).catch(() => undefined);
+      shared.assertOpen();
+    }
+    return opened;
+  } catch (error) {
+    if (error instanceof InstanceHeld || shared.isClosed()) throw error;
+    const Failure = options.isTransientError(error) ? Unavailable : Error;
+    throw new Failure(`the database ${options.urlDescription}: ${(error as Error).message}`, { cause: error });
+  }
 }

@@ -51,6 +51,8 @@ Key options on `openAgent(definition, options)`:
 - **`model`:** Optional `provider/modelId` override over `fastagent.config.ts`.
 - **`harness` / `sandbox`:** Optional `"pi-durable"` (default) or `"dsh"` (requires `@fastagent-sh/harness-dsh`), with `sandbox: "workspace" | "read-only" | "off"` on `dsh`.
 - **`database`:** PostgreSQL descriptor (`{ url }` or `openPostgresDatabase(...)`).
+- **`workspace`:** Optional `{ hydrate?(ctx), flush?(ctx) }` hooks for syncing `workdir` files with object storage inside the single-writer storage lock/lease boundary (`hydrate` runs right after acquiring the lease; `flush` runs after turns settle and on `close()` before releasing the lease, and is skipped if the lease was lost).
+- **`workspace`:** Optional `{ hydrate?(ctx), flush?(ctx) }` hooks for syncing `workdir` files with object storage inside the single-writer storage lock/lease boundary (`hydrate` runs right after acquiring the lease; `flush` runs after turns settle and on `close()` before releasing the lease, and is skipped if the lease was lost).
 
 ### Hosting multiple instances on one PostgreSQL pool
 

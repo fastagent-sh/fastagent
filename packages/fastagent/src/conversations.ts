@@ -26,7 +26,7 @@ import {
   agentError,
   decodeRequest,
 } from "@fastagent-sh/client/agent-api";
-import { type SqliteStoreHandle, openPostgresStore, openSqliteStore } from "./instance-store.ts";
+import { type SqliteStoreHandle, openPostgresStore, openSqliteStore } from "./storage/instance-store.ts";
 import { log } from "./log.ts";
 import type { PostgresDatabase } from "./postgres.ts";
 

@@ -10,7 +10,7 @@ import { enterAgentEnv } from "../env.ts";
 import * as Redacted from "effect/Redacted";
 import { HARNESS_ENV, SANDBOX_ENV } from "../harnesses/config.ts";
 import { decodeRuntimeCliEnv, readDatabaseUrlEnv, readProcessEnv } from "../process-env.ts";
-import type { OpenServingOptions } from "../harnesses/serving.ts";
+import type { OpenServingOptions } from "../harnesses/instance-lifecycle.ts";
 import {
   DATABASE_URL_ENV,
   DEPLOYED_ENV,

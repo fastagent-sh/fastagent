@@ -1,8 +1,7 @@
 /**
  * Durable persistence & pure state projections for serving-layer human-in-the-loop interrupts
- * (`interrupts.sqlite`, PostgreSQL `fastagent_interrupts`, or in-memory).
+ * (`interrupts.sqlite`, PostgreSQL `fastagent_interrupts`, or in-memory), backed by `ScopedKvStore`.
  */
-import { existsSync } from "node:fs";
 import {
   type AgentErrorData,
   type ContentPart,
@@ -23,12 +22,19 @@ import {
   type SessionId,
   agentError,
 } from "@fastagent-sh/client/agent-api";
-import type { ToolApprovalDecision } from "./harnesses/tool.ts";
-import { type SqliteStoreHandle, openPostgresStore, openSqliteStore } from "./instance-store.ts";
-import type { PostgresDatabase } from "./postgres.ts";
+import type { ToolApprovalDecision } from "../harnesses/tool.ts";
+import type { PostgresDatabase } from "../postgres.ts";
+import { type ScopedKvStore, openMemoryKvStore, openPostgresKvStore, openSqliteKvStore } from "../storage/kv.ts";
 
 const CONTINUATION_HEADER = "[fastagent:interrupt-resume]";
 export const PLACEHOLDER_PREFIX = "[fastagent:interrupt-parked:";
+
+const INTERRUPT_KV_SPEC = {
+  table: "fastagent_interrupts",
+  keyColumn: "session_id",
+  valueColumn: "state_json",
+  label: "Interrupt store",
+} as const;
 
 export interface StoredInterruptItem {
   readonly interrupt: PendingInterrupt;
@@ -93,24 +99,6 @@ export interface InterruptStore {
   close(): Promise<void>;
 }
 
-const SQLITE_SCHEMA = `
-CREATE TABLE IF NOT EXISTS fastagent_interrupts (
-  session_id TEXT PRIMARY KEY,
-  state_json TEXT NOT NULL,
-  updated_at INTEGER NOT NULL
-);
-`;
-
-const PG_SCHEMA = `
-CREATE TABLE IF NOT EXISTS fastagent_interrupts (
-  instance   TEXT NOT NULL,
-  session_id TEXT NOT NULL,
-  state_json TEXT NOT NULL,
-  updated_at BIGINT NOT NULL,
-  PRIMARY KEY (instance, session_id)
-);
-`;
-
 export function emptySessionState(sessionId: SessionId): SessionInterruptState {
   return {
     sessionId,
@@ -124,114 +112,45 @@ export function emptySessionState(sessionId: SessionId): SessionInterruptState {
   };
 }
 
-export function memoryInterruptStore(): InterruptStore {
-  const rows = new Map<string, string>();
+function interruptStoreOver(kv: ScopedKvStore): InterruptStore {
   return {
     async list() {
-      return [...rows.values()].map((raw) => JSON.parse(raw) as SessionInterruptState);
+      const rows = await kv.list();
+      return rows.map((row) => JSON.parse(row.value) as SessionInterruptState);
     },
     async get(sessionId) {
-      const raw = rows.get(sessionId);
+      const raw = await kv.get(sessionId);
       return raw === undefined ? undefined : (JSON.parse(raw) as SessionInterruptState);
     },
     async put(state) {
-      rows.set(state.sessionId, JSON.stringify(state));
+      await kv.put(state.sessionId, JSON.stringify(state));
     },
     async delete(sessionId) {
-      rows.delete(sessionId);
+      await kv.del(sessionId);
     },
-    async close() {},
+    close: () => kv.close(),
   };
 }
 
+export function memoryInterruptStore(): InterruptStore {
+  return interruptStoreOver(openMemoryKvStore());
+}
+
 export function sqliteInterruptStore(filePath: string): InterruptStore {
-  let handle: SqliteStoreHandle | undefined;
-  let closed = false;
-
-  const ensureOpen = (): SqliteStoreHandle => {
-    if (closed) throw agentError("unavailable", "Interrupt store is closed");
-    handle ??= openSqliteStore(filePath, SQLITE_SCHEMA, { journalMode: "WAL" });
-    return handle;
-  };
-
-  return {
-    async list() {
-      if (handle === undefined && !existsSync(filePath)) return [];
-      const rows = ensureOpen().db.prepare("SELECT state_json FROM fastagent_interrupts").all() as Array<{
-        state_json: string;
-      }>;
-      return rows.map((row) => JSON.parse(row.state_json) as SessionInterruptState);
-    },
-    async get(sessionId) {
-      if (handle === undefined && !existsSync(filePath)) return undefined;
-      const row = ensureOpen()
-        .db.prepare("SELECT state_json FROM fastagent_interrupts WHERE session_id = ?")
-        .get(sessionId) as { state_json: string } | undefined;
-      return row === undefined ? undefined : (JSON.parse(row.state_json) as SessionInterruptState);
-    },
-    async put(state) {
-      ensureOpen()
-        .db.prepare(
-          `INSERT INTO fastagent_interrupts (session_id, state_json, updated_at)
-           VALUES (?, ?, ?)
-           ON CONFLICT(session_id) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at`,
-        )
-        .run(state.sessionId, JSON.stringify(state), Date.now());
-    },
-    async delete(sessionId) {
-      if (handle === undefined && !existsSync(filePath)) return;
-      ensureOpen().db.prepare("DELETE FROM fastagent_interrupts WHERE session_id = ?").run(sessionId);
-    },
-    async close() {
-      closed = true;
-      if (handle !== undefined) {
-        const current = handle;
-        handle = undefined;
-        await current.close();
-      }
-    },
-  };
+  return interruptStoreOver(
+    openSqliteKvStore(filePath, {
+      ...INTERRUPT_KV_SPEC,
+      journalMode: "WAL",
+      closedError: () => agentError("unavailable", "Interrupt store is closed"),
+    }),
+  );
 }
 
 export function postgresInterruptStore(database: PostgresDatabase, instanceName: string): InterruptStore {
   if (!instanceName) {
     throw new Error("postgresInterruptStore requires a non-empty instance name");
   }
-  const pg = openPostgresStore(database, PG_SCHEMA, "Interrupt store");
-
-  return {
-    async list() {
-      const rows = await pg.queryIfExists<{ state_json: string }>(
-        "SELECT state_json FROM fastagent_interrupts WHERE instance = $1",
-        [instanceName],
-      );
-      return (rows ?? []).map((row) => JSON.parse(row.state_json) as SessionInterruptState);
-    },
-    async get(sessionId) {
-      const rows = await pg.queryIfExists<{ state_json: string }>(
-        "SELECT state_json FROM fastagent_interrupts WHERE instance = $1 AND session_id = $2",
-        [instanceName, sessionId],
-      );
-      const first = rows?.[0];
-      return first === undefined ? undefined : (JSON.parse(first.state_json) as SessionInterruptState);
-    },
-    async put(state) {
-      await pg.query(
-        `INSERT INTO fastagent_interrupts (instance, session_id, state_json, updated_at)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (instance, session_id) DO UPDATE
-         SET state_json = EXCLUDED.state_json, updated_at = EXCLUDED.updated_at`,
-        [instanceName, state.sessionId, JSON.stringify(state), Date.now()],
-      );
-    },
-    async delete(sessionId) {
-      await pg.queryIfExists("DELETE FROM fastagent_interrupts WHERE instance = $1 AND session_id = $2", [
-        instanceName,
-        sessionId,
-      ]);
-    },
-    close: () => pg.close(),
-  };
+  return interruptStoreOver(openPostgresKvStore(database, instanceName, INTERRUPT_KV_SPEC));
 }
 
 export interface StagedInterruptItem {

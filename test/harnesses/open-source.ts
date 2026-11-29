@@ -1,5 +1,9 @@
 import { loadSourceDefinition } from "../../packages/fastagent/src/harnesses/assembly.ts";
-import { type LocalAgent, type OpenAgentOptions, openAgent } from "../../packages/fastagent/src/harnesses/serving.ts";
+import {
+  type LocalAgent,
+  type OpenAgentOptions,
+  openAgent,
+} from "../../packages/fastagent/src/harnesses/local-agent.ts";
 
 type SourceOptions = Omit<OpenAgentOptions, "root">;
 

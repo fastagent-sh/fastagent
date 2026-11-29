@@ -3,7 +3,7 @@
  * harness-neutral conversation & credential stores, MCP clients, remote auth manager, and single-writer
  * close-to-reopen serialization across all harnesses (`pi-durable` and `dsh`).
  */
-import { realpathSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -25,7 +25,7 @@ import {
   memoryInterruptStore,
   postgresInterruptStore,
   sqliteInterruptStore,
-} from "../interrupts.ts";
+} from "../interrupts/index.ts";
 import { type RedactedSecrets, type SecretValuesInput, redactValues, revealValues } from "../declared-secrets.ts";
 import type { AgentDefinition } from "../definition/definition.ts";
 import type {
@@ -71,6 +71,25 @@ import { type ModelEnvironment, modelEnvironment } from "./models/environment.ts
 import { type AuthManager, createAuthManager } from "./models/remote-auth.ts";
 import { otlpTraces } from "./telemetry/otlp.ts";
 import { readCommands, renderDefinitionPrompt } from "./text.ts";
+
+export interface WorkspaceContext {
+  readonly name: string;
+  readonly workdir: string;
+  readonly stateRoot: string;
+}
+
+export interface WorkspaceHooks {
+  /**
+   * Invoked once after acquiring the single-writer storage lock/lease and before starting MCP servers or
+   * resuming unfinished turns. Rejecting aborts startup and releases the storage lock/lease cleanly.
+   */
+  hydrate?(ctx: WorkspaceContext): Promise<void> | void;
+  /**
+   * Invoked after active turns settle to idle and once more during clean `close()` while the single-writer
+   * storage lock/lease is still held. Never called once the single-writer lease has been lost or handed off.
+   */
+  flush?(ctx: WorkspaceContext): Promise<void> | void;
+}
 
 export interface OpenServingOptions {
   /**
@@ -130,6 +149,8 @@ export interface OpenServingOptions {
   stateRoot?: string;
   /** The PostgreSQL database the instance's storage is in, over the one `FASTAGENT_DATABASE_URL` names. */
   database?: PostgresDatabase;
+  /** Optional cloud workspace hydrate/flush lifecycle hooks executed inside the single-writer lease boundary. */
+  workspace?: WorkspaceHooks;
 }
 
 type ServingStorage = "instance" | { file: string; holders?: string } | "memory";
@@ -152,6 +173,8 @@ export interface OpenedServing {
   invoker: InvokeApi;
   /** Whether this instance has any unsettled turn or active remote auth flow. */
   busy(): boolean;
+  /** Wait up to `timeoutMs` for unsettled work to finish (resolves immediately when idle). */
+  waitForIdle(timeoutMs: number): Promise<boolean>;
   /** The active runtime harness (`"pi-durable"` or `"dsh"`). */
   harness: HarnessName;
   /** The active OS sandbox mode when `harness === "dsh"`. */
@@ -478,6 +501,24 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
     );
     const work = createWorkTracker();
     const codingTools = resolveCodingTools(config.codingTools);
+    if (codingTools.length > 0 && (selection.sandbox === "workspace" || selection.sandbox === "read-only")) {
+      yield* Effect.try({
+        try: () => {
+          let isDir = false;
+          try {
+            isDir = statSync(workdir).isDirectory();
+          } catch {
+            isDir = false;
+          }
+          if (!isDir) {
+            throw new Error(
+              `sandbox (${JSON.stringify(selection.sandbox)}) requires an existing directory workdir: ${workdir}`,
+            );
+          }
+        },
+        catch: (cause) => new PromiseFailure(cause),
+      });
+    }
     const presentation = agentPresentation(definition);
     const modelSpec = options.model ?? config.model;
     const { model: modelRef, unusableDefault } = yield* Effect.try({
@@ -488,14 +529,34 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
     let currentRuntime: HarnessRuntimeAgent | undefined;
     let currentClose: (() => Promise<void>) | undefined;
     let earlyLost: Error | undefined;
+    let leaseFenceBroken = false;
+    let openedReady = false;
+
+    const isRuntimeBusy = (): boolean => work.active() > 0 || (currentRuntime?.busy?.() ?? false);
+    const waitUntilRuntimeIdle = async (timeoutMs: number): Promise<boolean> => {
+      if (!isRuntimeBusy() || timeoutMs <= 0) return !isRuntimeBusy();
+      const deadline = Date.now() + timeoutMs;
+      while (isRuntimeBusy()) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) return false;
+        if (work.active() > 0) {
+          await work.waitForIdle(remaining);
+        } else {
+          await new Promise((resolve) => setTimeout(resolve, Math.min(20, remaining)));
+        }
+      }
+      return true;
+    };
 
     const handoffInstance = (): void => {
+      leaseFenceBroken = true;
       log.info(`[fastagent] handing off idle instance "${name}" to another process`);
       currentClose?.().catch((cause: unknown) =>
         log.warn(`[fastagent] handing off instance "${name}" failed: ${String(cause)}`),
       );
     };
     const stopOnLeaseLoss = (error: Error): void => {
+      leaseFenceBroken = true;
       log.error(`[fastagent] ${error.message}: stopping its runs`);
       if (currentClose === undefined) {
         earlyLost = error;
@@ -512,8 +573,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
           database,
           onLost: stopOnLeaseLoss,
           handoff: {
-            canYield: () =>
-              currentClose !== undefined && !closeSignal.isClosing() && work.active() === 0 && !currentRuntime?.busy(),
+            canYield: () => currentClose !== undefined && !closeSignal.isClosing() && !isRuntimeBusy(),
             onHandoff: handoffInstance,
           },
         }),
@@ -523,6 +583,40 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
     if (chosen === "instance" && database !== undefined) {
       log.info(`[fastagent] storage: ${storageDescription}`);
     }
+
+    const workspaceCtx: WorkspaceContext = { name, workdir, stateRoot };
+    const workspaceHooks = options.workspace;
+    let flushChain: Promise<void> = Promise.resolve();
+    const enqueueWorkspaceFlush = (strict: boolean): Promise<void> => {
+      if (workspaceHooks?.flush === undefined || leaseFenceBroken) return flushChain;
+      const run = async () => {
+        if (leaseFenceBroken) return;
+        await workspaceHooks.flush?.(workspaceCtx);
+      };
+      const next = flushChain.then(run, run);
+      flushChain = next.catch((err: unknown) => {
+        if (!strict) log.warn(`[fastagent] workspace flush for "${name}" failed: ${String(err)}`);
+      });
+      return strict ? next : flushChain;
+    };
+
+    yield* Effect.acquireRelease(
+      fromPromise(async () => {
+        if (workspaceHooks?.hydrate !== undefined) {
+          await workspaceHooks.hydrate(workspaceCtx);
+        }
+        return work.onIdle(() => {
+          if (!openedReady || closeSignal.isClosing() || leaseFenceBroken || isRuntimeBusy()) return;
+          void enqueueWorkspaceFlush(false);
+        });
+      }),
+      (unsubIdle) =>
+        release(async () => {
+          unsubIdle();
+          if (!openedReady || leaseFenceBroken) return;
+          await enqueueWorkspaceFlush(true);
+        }),
+    );
 
     const mcp = yield* Effect.acquireRelease(
       fromPromise(() => openMcpClients(resolveMcpServers(mcpServers, secrets, undefined, workdir, processEnv))),
@@ -675,11 +769,13 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
         }),
     );
     const invoker = createInvoker(wrappedAgent, conversations, { keyPrefix: `${selection.harness}:` });
+    openedReady = true;
 
     return {
       agent: wrappedAgent,
       invoker,
-      busy: () => work.active() > 0 || (runtimeAgent.busy?.() ?? false),
+      busy: isRuntimeBusy,
+      waitForIdle: waitUntilRuntimeIdle,
       harness: selection.harness,
       ...(selection.sandbox === undefined ? {} : { sandbox: selection.sandbox }),
       ...(auth === undefined ? {} : { auth }),

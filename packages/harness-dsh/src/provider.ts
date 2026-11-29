@@ -7,10 +7,9 @@ import { join } from "node:path";
 import {
   DEFAULT_LEASE_WAIT_MS,
   INSTANCE_NAME_ENV,
-  InstanceHeld,
-  Unavailable,
   describeDatabase,
   isTransientPgError,
+  openSharedPgHarnessStorage,
   sharedHandleOf,
   type HarnessAgentOpenContext,
   type HarnessProvider,
@@ -20,10 +19,11 @@ import {
 } from "@fastagent-sh/fastagent/harness";
 import { openDshAgent } from "./agent.ts";
 import { MemoryDshEventStore } from "./persistence.ts";
-import { openPostgresDshStore } from "./postgres-store.ts";
+import { migratePostgresDshSchema, openPostgresDshStore } from "./postgres-store.ts";
 import { openSqliteDshStore } from "./sqlite-store.ts";
 import type { DshEventStoreBackend } from "./types.ts";
 
+const INSTANCE_HOLDERS = "another fastagent dev or start command";
 const NAMED_INSTANCE_HOLDERS =
   "another `fastagent dev` or `start` command of an instance of this name, on this machine or another";
 
@@ -31,21 +31,9 @@ interface DshStorageHandle extends HarnessStorageHandle {
   readonly store: DshEventStoreBackend;
 }
 
-function openSqliteHandle(filePath: string): DshStorageHandle {
-  try {
-    const store = openSqliteDshStore(filePath);
-    return { store, close: () => store.close() };
-  } catch (error) {
-    const errcode = (error as { errcode?: unknown }).errcode;
-    const msg = error instanceof Error ? error.message : String(error);
-    if (errcode === 5 || msg.includes("database is locked")) {
-      throw new Error(
-        `the storage ${filePath} is held by another process: another fastagent dev or start command is running. Stop that one first`,
-        { cause: error },
-      );
-    }
-    throw error;
-  }
+function openSqliteHandle(filePath: string, holders: string | undefined = INSTANCE_HOLDERS): DshStorageHandle {
+  const store = openSqliteDshStore(filePath, { ...(holders === undefined ? {} : { holders }) });
+  return { store, close: () => store.close() };
 }
 
 export const harnessProvider: HarnessProvider<DshStorageHandle> = {
@@ -57,7 +45,7 @@ export const harnessProvider: HarnessProvider<DshStorageHandle> = {
       return { store: new MemoryDshEventStore(), close: () => {} };
     }
     if (ctx.chosen !== "instance") {
-      return openSqliteHandle(ctx.chosen.file);
+      return openSqliteHandle(ctx.chosen.file, ctx.chosen.holders ?? INSTANCE_HOLDERS);
     }
     if (ctx.database !== undefined) {
       if (ctx.place.name === undefined) {
@@ -69,27 +57,24 @@ export const harnessProvider: HarnessProvider<DshStorageHandle> = {
       if (shared === undefined) {
         throw new Error("DSH PostgreSQL storage requires a SharedPostgresDatabase handle");
       }
-      shared.assertOpen();
-      try {
-        const store = await openPostgresDshStore(shared.borrowed, ctx.place.name, {
-          pool: shared,
-          waitMs: DEFAULT_LEASE_WAIT_MS,
-          holders: NAMED_INSTANCE_HOLDERS,
-          handoff: ctx.handoff,
-          onLost: ctx.onLost,
-        });
-        if (shared.isClosed()) {
-          await store.close().catch(() => {});
-          shared.assertOpen();
-        }
-        return { store, close: () => store.close() };
-      } catch (error) {
-        if (error instanceof InstanceHeld || shared.isClosed()) throw error;
-        const failed = isTransientPgError(error) ? Unavailable : Error;
-        throw new failed(`the database ${describeDatabase(ctx.database.url)}: ${(error as Error).message}`, {
-          cause: error,
-        });
-      }
+      const instanceName = ctx.place.name;
+      const store = await openSharedPgHarnessStorage({
+        shared,
+        urlDescription: describeDatabase(ctx.database.url),
+        namespace: "dsh",
+        migrate: (db) => migratePostgresDshSchema(db),
+        open: (db, pool) =>
+          openPostgresDshStore(db, instanceName, {
+            pool,
+            waitMs: DEFAULT_LEASE_WAIT_MS,
+            holders: NAMED_INSTANCE_HOLDERS,
+            handoff: ctx.handoff,
+            onLost: ctx.onLost,
+          }),
+        closeOnRace: (opened) => opened.close(),
+        isTransientError: isTransientPgError,
+      });
+      return { store, close: () => store.close() };
     }
     return openSqliteHandle(join(ctx.place.stateRoot, "agent.sqlite"));
   },

@@ -67,7 +67,8 @@ import {
   type PgLeaseHandoff,
   acquirePgInstanceLease,
   isPgConflict,
-} from "../../../postgres-kit.ts";
+  openSharedPgHarnessStorage,
+} from "../../../storage/postgres-kit.ts";
 import { migrate } from "./schema.ts";
 
 type StoredTask = TaskRecord<JsonValue, JsonValue, JsonValue>;
@@ -712,21 +713,15 @@ export async function openPostgresStorage(
   const { password: _p, ...openOpts } = options;
 
   if (shared !== undefined) {
-    shared.assertOpen();
-    try {
-      await shared.ensureMigrated("pi-durable", (db) => migrate(db));
-      shared.assertOpen();
-      const storage = await PostgresStorage.open(shared.borrowed, instance, { ...openOpts, pool: shared });
-      if (shared.isClosed()) {
-        await storage.close(BACKGROUND_CONTEXT).catch(() => undefined);
-        shared.assertOpen();
-      }
-      return storage;
-    } catch (error) {
-      if (error instanceof InstanceHeld || shared.isClosed()) throw error;
-      const failed = isTransientPgError(error) ? Unavailable : Error;
-      throw new failed(`the database ${describeDatabase(url)}: ${(error as Error).message}`, { cause: error });
-    }
+    return openSharedPgHarnessStorage({
+      shared,
+      urlDescription: describeDatabase(url),
+      namespace: "pi-durable",
+      migrate: (db) => migrate(db),
+      open: (db, pool) => PostgresStorage.open(db, instance, { ...openOpts, pool }),
+      closeOnRace: (storage) => storage.close(BACKGROUND_CONTEXT),
+      isTransientError: isTransientPgError,
+    });
   }
 
   const db = openPgDatabase(url, password === undefined ? {} : { password });

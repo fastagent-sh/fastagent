@@ -7,7 +7,7 @@ import { log, setLogLevel } from "../../log.ts";
 import { loadProjectBuild } from "../../definition/built.ts";
 import type { AgentDefinition } from "../../definition/definition.ts";
 import { resolveHarnessSelection } from "../../harnesses/config.ts";
-import { openServing } from "../../harnesses/serving.ts";
+import { openServing } from "../../harnesses/instance-lifecycle.ts";
 import { type InstanceFlags, instanceInputs } from "../instance.ts";
 import { DEFAULT_HTTP_PORT, serveAgent, type ServedAgent } from "../../service.ts";
 import { failStartup, failUsage } from "../fail.ts";

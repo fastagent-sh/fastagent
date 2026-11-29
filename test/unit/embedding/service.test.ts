@@ -7,7 +7,8 @@ import { registerSessionResourceCleanup } from "@earendil-works/pi-ai/session-re
 import { afterAll, describe, expect, it } from "vitest";
 import { serveService } from "../../../packages/fastagent/src/cli/serve.ts";
 import { DEFINITION_FORMAT, defineDefinition } from "../../../packages/fastagent/src/definition/definition.ts";
-import { type ServingAgent, openAgent, openServing } from "../../../packages/fastagent/src/harnesses/serving.ts";
+import { type ServingAgent, openServing } from "../../../packages/fastagent/src/harnesses/instance-lifecycle.ts";
+import { openAgent } from "../../../packages/fastagent/src/harnesses/local-agent.ts";
 import { defineTool } from "../../../packages/fastagent/src/harnesses/tool.ts";
 import { openSource } from "../../harnesses/open-source.ts";
 import { fauxAgent } from "../../doubles/cli-run.ts";

@@ -17,7 +17,8 @@ import { classifyLlmFailure, isRetryableLlmFailure } from "../../../packages/har
 import { bridgeDshRuntimeTool } from "../../../packages/harness-dsh/src/tools.ts";
 import { openPgDatabase, openPostgresDatabase } from "../../../packages/fastagent/src/postgres.ts";
 import { loadSourceDefinition } from "../../../packages/fastagent/src/harnesses/assembly.ts";
-import { openAgent, resolveHarnessProvider } from "../../../packages/fastagent/src/harnesses/serving.ts";
+import { resolveHarnessProvider } from "../../../packages/fastagent/src/harnesses/harness-loader.ts";
+import { openAgent } from "../../../packages/fastagent/src/harnesses/local-agent.ts";
 import { type ServedPostgres, freshInstance, servedPostgres } from "../../doubles/postgres-double.ts";
 import { agentApiConformance } from "../../harnesses/agent-api-conformance.ts";
 import { dshSubject } from "../../harnesses/dsh-subject.ts";

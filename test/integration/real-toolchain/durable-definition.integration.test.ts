@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { fauxAssistantMessage, type fauxProvider } from "@earendil-works/pi-ai";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { loadSourceDefinition } from "../../../packages/fastagent/src/harnesses/assembly.ts";
-import { openAgent, openServing } from "../../../packages/fastagent/src/harnesses/serving.ts";
+import { openServing } from "../../../packages/fastagent/src/harnesses/instance-lifecycle.ts";
+import { openAgent } from "../../../packages/fastagent/src/harnesses/local-agent.ts";
 import { DEV_SERVE_ENV, NOT_HOSTED } from "../../../packages/fastagent/src/serving-command.ts";
 import { made, agentPackage, FILES, toolCall, lastToolResult } from "../../fixtures/durable-definition-fixtures.ts";
 

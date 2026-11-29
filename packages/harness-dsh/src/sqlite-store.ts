@@ -3,17 +3,7 @@
  * Stores DSH session headers + append-only event logs alongside FastAgent's session metadata,
  * message ledger, and binary attachments in 4 tables with atomic contiguous-seq transactions.
  */
-import { mkdirSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname } from "node:path";
-import type { DatabaseSync } from "node:sqlite";
-
-const requireSqlite = createRequire(import.meta.url);
-let CachedDatabaseSync: typeof DatabaseSync | undefined;
-function openDatabaseSync(path: string, timeout: number): DatabaseSync {
-  CachedDatabaseSync ??= (requireSqlite("node:sqlite") as typeof import("node:sqlite")).DatabaseSync;
-  return new CachedDatabaseSync(path, { timeout });
-}
+import { openExclusiveSqliteDatabase } from "@fastagent-sh/fastagent/harness";
 import type {
   DshEventStoreBackend,
   DshSessionEvent,
@@ -28,6 +18,8 @@ import type {
 export interface SqliteDshStoreOptions {
   /** Busy timeout in milliseconds when another process holds the SQLite lock. Default: 5000. */
   readonly busyTimeoutMs?: number;
+  /** Optional holder description included in single-writer lock refusals. */
+  readonly holders?: string;
 }
 
 export interface SqliteDshEventStore extends DshEventStoreBackend {
@@ -81,34 +73,16 @@ const clone = <T>(value: T): T => structuredClone(value);
  * @public
  */
 export function openSqliteDshStore(filePath: string, options: SqliteDshStoreOptions = {}): SqliteDshEventStore {
-  if (filePath !== ":memory:") {
-    mkdirSync(dirname(filePath), { recursive: true });
-  }
-  const busyTimeoutMs = options.busyTimeoutMs ?? 5000;
-  const db = openDatabaseSync(filePath, busyTimeoutMs);
-  try {
-    db.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.trunc(busyTimeoutMs))};`);
-    if (filePath !== ":memory:") {
-      // Set WAL first, then acquire a kernel-managed exclusive OS lock (via a real page write)
-      // so a second process cannot open this store concurrently while SIGKILL releases it cleanly.
-      db.exec("PRAGMA journal_mode = WAL;");
-      db.exec("PRAGMA locking_mode = EXCLUSIVE;");
-      db.exec("PRAGMA synchronous = FULL;");
-    }
-    db.exec(SCHEMA_SQL);
-    if (filePath !== ":memory:") {
-      // Touch a DSH-owned table (never global PRAGMA user_version) so sharing agent.sqlite with
-      // pi-durable keeps schema metadata isolated while acquiring the OS exclusive lock.
-      db.exec("BEGIN IMMEDIATE; INSERT OR REPLACE INTO dsh_meta (key, value) VALUES ('schema_version', '1'); COMMIT;");
-    }
-  } catch (error) {
-    try {
-      db.close();
-    } catch {
-      // Ignore close error on failed open.
-    }
-    throw error;
-  }
+  const bootstrapSql =
+    filePath === ":memory:"
+      ? SCHEMA_SQL
+      : `${SCHEMA_SQL}\nBEGIN IMMEDIATE; INSERT OR REPLACE INTO dsh_meta (key, value) VALUES ('schema_version', '1'); COMMIT;`;
+  const db = openExclusiveSqliteDatabase(filePath, {
+    busyTimeoutMs: options.busyTimeoutMs ?? 5000,
+    synchronous: "FULL",
+    ...(options.holders === undefined ? {} : { holders: options.holders }),
+    bootstrapSql,
+  });
 
   const writers = new Set<string>();
   let dbClosed = false;

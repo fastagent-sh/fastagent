@@ -25,7 +25,7 @@ import {
   type InterruptStore,
   createInterruptCoordinator,
   sqliteInterruptStore,
-} from "../../packages/fastagent/src/interrupts.ts";
+} from "../../packages/fastagent/src/interrupts/index.ts";
 import type { AgentApiSubject } from "./agent-api-conformance.ts";
 
 const PROVIDER = "subject";

@@ -15,7 +15,7 @@ import { buildProject } from "../../packages/fastagent/src/harnesses/build.ts";
 import { resolveStateRoot, resolveWorkdir } from "../../packages/fastagent/src/paths.ts";
 import { announceOwner, ownerKey } from "../../packages/fastagent/src/cli/owner.ts";
 import { loadSourceDefinition } from "../../packages/fastagent/src/harnesses/assembly.ts";
-import { openAgent } from "../../packages/fastagent/src/harnesses/serving.ts";
+import { openAgent } from "../../packages/fastagent/src/harnesses/local-agent.ts";
 import { CHILD_REFUSALS } from "../guards/network-guard.ts";
 
 const CLI = fileURLToPath(new URL("../../packages/fastagent/src/cli.ts", import.meta.url));

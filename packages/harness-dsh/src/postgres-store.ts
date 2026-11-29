@@ -5,7 +5,7 @@
 import { randomUUID } from "node:crypto";
 import {
   acquirePgInstanceLease,
-  isPgConflict,
+  createFencedPgWriter,
   migratePgSchema,
   type PgDatabase,
   type PgExecutor,
@@ -101,7 +101,7 @@ const MIGRATION_STATEMENTS: readonly string[] = [
 
 const clone = <T>(value: T): T => structuredClone(value);
 
-async function migratePostgresDshSchema(db: PgExecutor): Promise<void> {
+export async function migratePostgresDshSchema(db: PgExecutor): Promise<void> {
   await migratePgSchema(db, MIGRATION_STATEMENTS, {
     version: { table: DSH_SCHEMA_TABLE, current: DSH_SCHEMA_VERSION, minimum: DSH_SCHEMA_VERSION },
   });
@@ -147,7 +147,6 @@ export async function openPostgresDshStore(
 
   let storeClosed = false;
   let closing: Promise<void> | undefined;
-  let writeChain: Promise<unknown> = Promise.resolve();
   const writers = new Set<string>();
 
   const assertStoreOpen = (): void => {
@@ -155,30 +154,14 @@ export async function openPostgresDshStore(
     if (lease.lost !== undefined) throw lease.lost;
   };
 
-  const runFencedWrite = <T>(work: (tx: PgExecutor) => Promise<T>): Promise<T> => {
-    const run = async (): Promise<T> => {
-      assertStoreOpen();
-      try {
-        return await database.transaction(async (tx) => {
-          const [fenced] = await tx.query(
-            "UPDATE dsh_metadata SET owner = $2 WHERE instance = $1 AND owner = $2 RETURNING instance",
-            [instance, lease.owner],
-          );
-          if (fenced === undefined) throw lease.lose(undefined, true);
-          return work(tx);
-        });
-      } catch (error) {
-        if (isPgConflict(error)) throw lease.lose(undefined, true);
-        throw error;
-      }
-    };
-    const next = writeChain.then(run, run);
-    writeChain = next.then(
-      () => undefined,
-      () => undefined,
-    );
-    return next;
-  };
+  const fencedWriter = createFencedPgWriter({
+    db: database,
+    metadataTable: "dsh_metadata",
+    instance,
+    lease,
+    assertOpen: assertStoreOpen,
+  });
+  const runFencedWrite = <T>(work: (tx: PgExecutor) => Promise<T>): Promise<T> => fencedWriter.run(work);
 
   const makeHandle = (
     id: string,
@@ -343,7 +326,7 @@ export async function openPostgresDshStore(
 
     async flush() {
       assertStoreOpen();
-      await writeChain;
+      await fencedWriter.drain();
     },
 
     async stat(id) {
@@ -519,7 +502,7 @@ export async function openPostgresDshStore(
       storeClosed = true;
       closing ??= (async () => {
         writers.clear();
-        await writeChain;
+        await fencedWriter.drain();
         await lease.release().catch(() => {});
       })();
       return closing;

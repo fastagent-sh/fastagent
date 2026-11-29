@@ -53,6 +53,8 @@ export {
   type LocalAgent,
   type OpenAgentOptions,
   type ServeAgentOptions,
+  type WorkspaceContext,
+  type WorkspaceHooks,
 } from "./harnesses/local-agent.ts";
 export type { Service } from "./service.ts";
 export {

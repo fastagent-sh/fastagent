@@ -762,6 +762,16 @@ export default { model: "remote-keyed/m1", providers: [provider] };
         /cannot decrypt stored credential for "openai-codex": check FASTAGENT_CREDENTIALS_KEY/,
       );
       await rotatedStore.modify("google", async () => ({ type: "api_key", key: "sk-google-fresh" }));
+      // Insert a non-cred key matching SQLite LIKE wildcard 'cred_' if '_' were unescaped, proving literal prefix matching!
+      const { DatabaseSync: RawDb } = await import("node:sqlite");
+      const probeDb = new RawDb(dbPath);
+      try {
+        probeDb
+          .prepare("INSERT INTO fastagent_credentials (key, value_json, updated_at) VALUES (?, ?, ?)")
+          .run("credXbogus", '{"type":"api_key","key":"bad"}', Date.now());
+      } finally {
+        probeDb.close();
+      }
       expect(await rotatedStore.list()).toEqual([{ providerId: "google", type: "api_key" }]);
 
       // Re-login preflight (fn -> undefined) does not throw, and a new login overwrites the stale encrypted row!
