@@ -46,6 +46,7 @@ import {
 } from "./harnesses/tool.ts";
 import {
   CONTINUATION_HEADER,
+  PLACEHOLDER_PREFIX,
   type InterruptStore,
   type RewrittenToolResult,
   type SessionInterruptState,
@@ -190,22 +191,24 @@ export async function createInterruptCoordinator(options: {
     return innerAgent;
   };
 
-  const collectToolResultIds = async (
+  const collectToolResultEntriesByCallId = async (
     sessionId: string,
     afterEntryId: string | undefined,
     callIds: ReadonlySet<string>,
-  ): Promise<string[]> => {
+  ): Promise<Map<string, string>> => {
     const page = await requireInner().sessions.entries(sessionId, {
       ...(afterEntryId === undefined ? {} : { after: afterEntryId }),
       limit: 100,
     });
-    return page.data
-      .filter((entry) => {
-        if (entry.kind !== "tool_result") return false;
-        const callId = (entry.data as { toolCallId?: unknown } | null)?.toolCallId;
-        return typeof callId === "string" && callIds.has(callId);
-      })
-      .map((entry) => entry.id);
+    const byCallId = new Map<string, string>();
+    for (const entry of page.data) {
+      if (entry.kind !== "tool_result") continue;
+      const callId = (entry.data as { toolCallId?: unknown } | null)?.toolCallId;
+      if (typeof callId === "string" && callIds.has(callId)) {
+        byCallId.set(callId, entry.id);
+      }
+    }
+    return byCallId;
   };
 
   const monitorInnerRun = async (params: {
@@ -243,9 +246,20 @@ export async function createInterruptCoordinator(options: {
         const hiddenEntryIds = [...currentState.hiddenEntryIds];
         let rewrittenEntries = { ...currentState.rewrittenEntries };
 
-        if (outcomesToProject !== undefined && outcomesToProject.length > 0 && settledInner.entryId !== undefined) {
+        if (outcomesToProject !== undefined && outcomesToProject.length > 0) {
+          // For multi-tool rounds, unhide and rewrite the N - 1 earlier placeholder entries so every tool call
+          // keeps its own distinct tool_result entry, while the final outcome maps onto the continuation entry.
+          for (let i = 0; i < outcomesToProject.length - 1; i++) {
+            const outcome = outcomesToProject[i];
+            const placeholderId = existingOuter.items[i]?.placeholderEntryId;
+            if (outcome !== undefined && placeholderId !== undefined) {
+              const idx = hiddenEntryIds.indexOf(placeholderId);
+              if (idx !== -1) hiddenEntryIds.splice(idx, 1);
+              rewrittenEntries = { ...rewrittenEntries, [placeholderId]: outcome };
+            }
+          }
           const primary = outcomesToProject.at(-1);
-          if (primary !== undefined) {
+          if (primary !== undefined && settledInner.entryId !== undefined) {
             rewrittenEntries = { ...rewrittenEntries, [settledInner.entryId]: primary };
           }
         }
@@ -253,26 +267,34 @@ export async function createInterruptCoordinator(options: {
         const entryId = existingOuter.entryId ?? settledInner.entryId;
 
         if (attempt.staged.length > 0 && settledInner.status !== "canceled") {
-          const placeholderIds = await collectToolResultIds(sessionId, settledInner.entryId, attempt.stagedToolCallIds);
-          for (const pid of placeholderIds) {
+          const placeholdersByCall = await collectToolResultEntriesByCallId(
+            sessionId,
+            settledInner.entryId,
+            attempt.stagedToolCallIds,
+          );
+          for (const pid of placeholdersByCall.values()) {
             if (!hiddenEntryIds.includes(pid)) hiddenEntryIds.push(pid);
           }
-          const items: StoredInterruptItem[] = attempt.staged.map((staged) => ({
-            interrupt: {
-              id: staged.id,
-              sessionId,
-              messageId: existingOuter.id,
-              kind: staged.kind,
-              toolCallId: staged.toolCallId,
-              toolName: staged.toolName,
-              summary: staged.summary,
-              ...(staged.args === undefined ? {} : { args: staged.args }),
-              ...(staged.inputSchema === undefined ? {} : { inputSchema: staged.inputSchema }),
-              createdAt: staged.createdAt,
-            },
-            rawArgs: staged.rawArgs,
-            state: { status: "pending" },
-          }));
+          const items: StoredInterruptItem[] = attempt.staged.map((staged) => {
+            const placeholderEntryId = placeholdersByCall.get(staged.toolCallId);
+            return {
+              interrupt: {
+                id: staged.id,
+                sessionId,
+                messageId: existingOuter.id,
+                kind: staged.kind,
+                toolCallId: staged.toolCallId,
+                toolName: staged.toolName,
+                summary: staged.summary,
+                ...(staged.args === undefined ? {} : { args: staged.args }),
+                ...(staged.inputSchema === undefined ? {} : { inputSchema: staged.inputSchema }),
+                createdAt: staged.createdAt,
+              },
+              rawArgs: staged.rawArgs,
+              ...(placeholderEntryId === undefined ? {} : { placeholderEntryId }),
+              state: { status: "pending" },
+            };
+          });
           const parkedMsg: StoredInterruptMessage = {
             id: existingOuter.id,
             sessionId,
@@ -733,7 +755,17 @@ export async function createInterruptCoordinator(options: {
         const cur = states.get(sessionId);
         const curMsg = cur?.messages[messageId];
         if (cur === undefined || curMsg === undefined) return;
+        const hiddenEntryIds = [...cur.hiddenEntryIds];
         let rewrittenEntries = { ...cur.rewrittenEntries };
+        for (let i = 0; i < outcomes.length - 1; i++) {
+          const outcome = outcomes[i];
+          const placeholderId = outer.items[i]?.placeholderEntryId;
+          if (outcome !== undefined && placeholderId !== undefined) {
+            const idx = hiddenEntryIds.indexOf(placeholderId);
+            if (idx !== -1) hiddenEntryIds.splice(idx, 1);
+            rewrittenEntries = { ...rewrittenEntries, [placeholderId]: outcome };
+          }
+        }
         if (continuationAdmitted.entryId !== undefined && outcomes.at(-1) !== undefined) {
           rewrittenEntries = {
             ...rewrittenEntries,
@@ -746,6 +778,7 @@ export async function createInterruptCoordinator(options: {
             ...cur.messages,
             [messageId]: { ...curMsg, activeInnerMessageId: continuationAdmitted.id, updatedAt: Date.now() },
           },
+          hiddenEntryIds,
           rewrittenEntries,
         });
       });
@@ -903,7 +936,7 @@ export async function createInterruptCoordinator(options: {
             attempt.staged.push(staged);
             attempt.stagedToolCallIds.add(callId);
             return {
-              output: [{ type: "text", text: `[Paused awaiting approval (${interruptId}): ${normalized.summary}]` }],
+              output: [{ type: "text", text: `${PLACEHOLDER_PREFIX}${interruptId}] ${normalized.summary}` }],
               control: { terminate: true },
             };
           }
@@ -952,9 +985,7 @@ export async function createInterruptCoordinator(options: {
               attempt.stagedToolCallIds.add(callId);
             }
             return {
-              output: [
-                { type: "text", text: `[Paused awaiting user input (${error.item.id}): ${error.item.summary}]` },
-              ],
+              output: [{ type: "text", text: `${PLACEHOLDER_PREFIX}${error.item.id}] ${error.item.summary}` }],
               control: { terminate: true },
             };
           }
@@ -1041,10 +1072,9 @@ export async function createInterruptCoordinator(options: {
 
       const readProjectedEntries = async (sessionId: string, entriesOptions?: EntriesOptions): Promise<Page<Entry>> => {
         const state = states.get(sessionId);
-        if (
-          state === undefined ||
-          (state.hiddenEntryIds.length === 0 && Object.keys(state.rewrittenEntries).length === 0)
-        ) {
+        const hasRunningContinuation = activeAttempts.get(sessionId)?.pendingOutcome !== undefined;
+        const hasActivePark = (activeAttempts.get(sessionId)?.staged.length ?? 0) > 0;
+        if (state === undefined && !hasRunningContinuation && !hasActivePark) {
           return inner.sessions.entries(sessionId, entriesOptions);
         }
         const decoded = decodeRequest(EntriesOptions, entriesOptions ?? {}, "sessions.entries");
@@ -1098,7 +1128,7 @@ export async function createInterruptCoordinator(options: {
           };
         }
         const rawPage = await inner.sessions.entries(sessionId, {
-          limit: Math.min(500, limit + state.hiddenEntryIds.length + 4),
+          limit: Math.min(500, limit + (state?.hiddenEntryIds.length ?? 0) + 4),
         });
         const projected = rawPage.data.flatMap((e) => {
           const p = applyEntryProjection(e, state);
@@ -1272,6 +1302,20 @@ export async function createInterruptCoordinator(options: {
         },
         sessions: {
           ...inner.sessions,
+          async create(createOptions) {
+            const created = await inner.sessions.create(createOptions);
+            if (createOptions?.forkFrom !== undefined) {
+              const sourceState = states.get(createOptions.forkFrom.sessionId);
+              if (sourceState !== undefined) {
+                await saveState({
+                  ...emptySessionState(created.id),
+                  hiddenEntryIds: [...sourceState.hiddenEntryIds],
+                  rewrittenEntries: { ...sourceState.rewrittenEntries },
+                });
+              }
+            }
+            return created;
+          },
           async get(sessionId) {
             return overlaySession(await inner.sessions.get(sessionId), states.get(sessionId));
           },

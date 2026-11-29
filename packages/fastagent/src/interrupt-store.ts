@@ -28,10 +28,12 @@ import { type SqliteStoreHandle, openPostgresStore, openSqliteStore } from "./in
 import type { PostgresDatabase } from "./postgres.ts";
 
 export const CONTINUATION_HEADER = "[fastagent:interrupt-resume]";
+export const PLACEHOLDER_PREFIX = "[fastagent:interrupt-parked:";
 
 export interface StoredInterruptItem {
   readonly interrupt: PendingInterrupt;
   readonly rawArgs: Json;
+  readonly placeholderEntryId?: string;
   readonly state:
     | { readonly status: "pending" }
     | { readonly status: "approved"; readonly key?: IdempotencyKey }
@@ -373,23 +375,63 @@ export function formatContinuationPrompt(outcomes: readonly RewrittenToolResult[
   return sections.join("\n---\n");
 }
 
+function toToolResultEntry(id: string, timestamp: number, rewritten: RewrittenToolResult): Entry {
+  return {
+    id,
+    timestamp,
+    kind: "tool_result",
+    data: {
+      toolCallId: rewritten.toolCallId,
+      toolName: rewritten.toolName,
+      isError: rewritten.isError,
+      content: rewritten.content.map((part) => ({ ...part })),
+      ...(rewritten.details === undefined ? {} : { details: rewritten.details }),
+    },
+  };
+}
+
+function parseContinuationBlock(block: string): RewrittenToolResult | undefined {
+  if (!block.startsWith(CONTINUATION_HEADER)) return undefined;
+  const toolCallId = /^toolCallId:\s*(.+)$/m.exec(block)?.[1]?.trim();
+  const toolName = /^toolName:\s*(.+)$/m.exec(block)?.[1]?.trim();
+  const status = /^status:\s*(.+)$/m.exec(block)?.[1]?.trim();
+  const outIdx = block.indexOf("\noutput:\n");
+  if (!toolCallId || !toolName || outIdx === -1) return undefined;
+  const text = block.slice(outIdx + "\noutput:\n".length);
+  return {
+    toolCallId,
+    toolName,
+    isError: status === "error",
+    content: [{ type: "text", text }],
+  };
+}
+
+function parseContinuationEntry(entry: Entry): RewrittenToolResult | undefined {
+  const content = (entry.data as { content?: readonly ContentPart[] } | null)?.content;
+  const firstText = content?.[0]?.type === "text" ? content[0].text : "";
+  if (!firstText.startsWith(CONTINUATION_HEADER)) return undefined;
+  const blocks = firstText.split("\n---\n");
+  const lastBlock = blocks.at(-1);
+  return lastBlock === undefined ? undefined : parseContinuationBlock(lastBlock);
+}
+
+function isInternalParkPlaceholder(entry: Entry): boolean {
+  if (entry.kind !== "tool_result") return false;
+  const content = (entry.data as { content?: readonly ContentPart[] } | null)?.content;
+  const firstText = content?.[0]?.type === "text" ? content[0].text : "";
+  return firstText.startsWith(PLACEHOLDER_PREFIX);
+}
+
 export function applyEntryProjection(entry: Entry, state: SessionInterruptState | undefined): Entry | undefined {
-  if (state === undefined) return entry;
-  if (state.hiddenEntryIds.includes(entry.id)) return undefined;
-  const rewritten = state.rewrittenEntries[entry.id];
+  if (state?.hiddenEntryIds.includes(entry.id)) return undefined;
+  const rewritten = state?.rewrittenEntries[entry.id];
   if (rewritten !== undefined) {
-    return {
-      id: entry.id,
-      timestamp: entry.timestamp,
-      kind: "tool_result",
-      data: {
-        toolCallId: rewritten.toolCallId,
-        toolName: rewritten.toolName,
-        isError: rewritten.isError,
-        content: rewritten.content.map((part) => ({ ...part })),
-        ...(rewritten.details === undefined ? {} : { details: rewritten.details }),
-      },
-    };
+    return toToolResultEntry(entry.id, entry.timestamp, rewritten);
+  }
+  if (isInternalParkPlaceholder(entry)) return undefined;
+  if (entry.kind === "user") {
+    const parsed = parseContinuationEntry(entry);
+    if (parsed !== undefined) return toToolResultEntry(entry.id, entry.timestamp, parsed);
   }
   return entry;
 }

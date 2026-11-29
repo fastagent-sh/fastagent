@@ -453,6 +453,7 @@ export function connectAgent(url: string, options: ConnectOptions): RemoteAgent 
       },
       resolve: async (resolveRequest, resolveOptions) => {
         const { sessionId, interruptId, key, resolution } = keyedResolve(resolveRequest, "messages.resolve");
+        const stage: SendStage = { sessionId, key };
         return waited(
           (wait) =>
             request(
@@ -462,8 +463,10 @@ export function connectAgent(url: string, options: ConnectOptions): RemoteAgent 
                 payload: { ...resolution, ...(wait === undefined ? {} : { wait }) },
               }),
               resolveOptions?.signal,
+              sent(stage),
             ),
           resolveOptions,
+          (message) => sent({ ...stage, messageId: message.id }),
         );
       },
     },

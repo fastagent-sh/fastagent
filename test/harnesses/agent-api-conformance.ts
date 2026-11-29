@@ -1304,6 +1304,16 @@ export function agentApiConformance(name: string, subject: AgentApiSubject): voi
           isError: false,
           content: [{ type: "text", text: "deployed:prod:1" }],
         });
+
+        // Forking a session after an approved interrupt inherits clean projected entries without leaking internal markers.
+        const forked = await agent.sessions.create({ forkFrom: { sessionId } });
+        const forkedEntries = await history(agent, forked.id);
+        expect(forkedEntries.map((e) => e.kind)).toEqual(["user", "assistant", "tool_result", "assistant"]);
+        expect(forkedEntries[2]?.data).toMatchObject({
+          toolName: "approve_hold",
+          isError: false,
+          content: [{ type: "text", text: "deployed:prod:1" }],
+        });
       });
 
       it("supports deny, queued/rejected sends while parked, structured input_required across restart, and sessions.cancel while parked", async () => {
@@ -1376,7 +1386,47 @@ export function agentApiConformance(name: string, subject: AgentApiSubject): voi
         expect(submitted.status).toBe("completed");
         expect(submitted.answer?.text).toBe("answer: ask_input:ok:region:eu-west-1:1");
 
-        // 3) sessions.cancel while parked cancels the parked message cleanly
+        // 3) Multi-tool round (approve_pair) preserves BOTH tool_result entries in sessions.entries
+        const sPair = await newSession(agent);
+        const pPair = await send({ sessionId: sPair, content: "approve_pair" }, { wait: WAIT });
+        expect(pPair.status).toBe("awaiting_approval");
+        expect(pPair.interrupts).toHaveLength(2);
+        const [pairFirst, pairSecond] = pPair.interrupts ?? [];
+        if (!pairFirst || !pairSecond) throw new Error("expected 2 interrupts on approve_pair");
+        const midPair = await agent.messages.resolve({
+          sessionId: sPair,
+          interruptId: pairFirst.id,
+          resolution: { action: "approve" },
+        });
+        expect(midPair.status).toBe("awaiting_approval");
+        expect(midPair.interrupts).toHaveLength(1);
+        const donePair = await agent.messages.resolve(
+          {
+            sessionId: sPair,
+            interruptId: pairSecond.id,
+            resolution: { action: "approve" },
+          },
+          { wait: WAIT },
+        );
+        expect(donePair.status).toBe("completed");
+        const pairEntries = await history(agent, sPair);
+        expect(pairEntries.map((e) => e.kind)).toEqual([
+          "user",
+          "assistant",
+          "tool_result",
+          "tool_result",
+          "assistant",
+        ]);
+        expect(pairEntries[2]?.data).toMatchObject({
+          toolName: "approve_step",
+          content: [{ type: "text", text: expect.stringMatching(/^step:first:/) }],
+        });
+        expect(pairEntries[3]?.data).toMatchObject({
+          toolName: "approve_step",
+          content: [{ type: "text", text: expect.stringMatching(/^step:second:/) }],
+        });
+
+        // 4) sessions.cancel while parked cancels the parked message cleanly
         const s3 = await newSession(agent);
         const p3 = await send({ sessionId: s3, content: "approve_hold" }, { wait: WAIT });
         expect(p3.status).toBe("awaiting_approval");

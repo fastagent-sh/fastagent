@@ -87,6 +87,11 @@ function respond(text: string) {
       return fauxAssistantMessage([fauxToolCall(text, {})], { stopReason: "toolUse" });
     case "approve_hold":
       return fauxAssistantMessage([fauxToolCall("approve_hold", { target: "prod" })], { stopReason: "toolUse" });
+    case "approve_pair":
+      return fauxAssistantMessage(
+        [fauxToolCall("approve_step", { step: "first" }), fauxToolCall("approve_step", { step: "second" })],
+        { stopReason: "toolUse" },
+      );
     case "fail":
       return fauxAssistantMessage("", { stopReason: "error", errorMessage: "The model refused the request" });
     case "long":
@@ -338,6 +343,16 @@ export function dshSubject(openStore: DshSubjectStore = sqliteIn): AgentApiSubje
             { once: true },
           );
         });
+      },
+    }),
+    defineTool({
+      name: "approve_step",
+      description: "Fast gated step used to verify multi-tool approval rounds",
+      parameters: { type: "object", properties: { step: { type: "string" } }, required: ["step"] } as const,
+      requiresApproval: (args) => `Approve step ${args.step}`,
+      execute: async (args) => {
+        effects++;
+        return `step:${args.step}:${effects}`;
       },
     }),
     defineTool({

@@ -541,6 +541,45 @@ describe("deterministic Effect TestClock & Schema Arbitrary invariants", () => {
         type: "done",
         message: { status: "completed", answer: { text: "answer: approve_hold:ok:deployed:prod:1" } },
       });
+
+      // A transport drop after POST .../resolve leaves returns unconfirmed carrying the generated idempotencyKey so retry succeeds!
+      const s2 = await client.sessions.create();
+      const parked2 = await client.messages.send({ sessionId: s2.id, content: "approve_hold" }, { wait: 15 });
+      const int2 = parked2.interrupts?.[0];
+      if (!int2) throw new Error("expected interrupt on parked2");
+      let dropResolveOnce = true;
+      const flakyClient = connectAgent(localServer.url, {
+        apiKey: KEY,
+        fetch: async (input, init) => {
+          const response = await fetch(input, init);
+          const urlStr = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+          if (dropResolveOnce && urlStr.endsWith("/resolve")) {
+            dropResolveOnce = false;
+            throw new TypeError("socket hang up after server accepted resolve");
+          }
+          return response;
+        },
+      });
+      const unconfirmedErr = await flakyClient.messages
+        .resolve({ sessionId: s2.id, interruptId: int2.id, resolution: { action: "approve" } })
+        .catch((e: unknown) => e);
+      expect(unconfirmedErr).toMatchObject({
+        code: "unconfirmed",
+        details: { sessionId: s2.id, idempotencyKey: expect.any(String) },
+      });
+      await vi.waitFor(() => expect(localSubj.held()).toBe(1), { interval: 5 });
+      localSubj.release();
+      const recoveredKey = (unconfirmedErr as { details: { idempotencyKey: string } }).details.idempotencyKey;
+      const retried = await flakyClient.messages.resolve(
+        {
+          sessionId: s2.id,
+          interruptId: int2.id,
+          resolution: { action: "approve" },
+          idempotencyKey: recoveredKey,
+        },
+        { wait: 15 },
+      );
+      expect(retried.status).toBe("completed");
     } finally {
       await localServer.close();
       await localSubj.stop();

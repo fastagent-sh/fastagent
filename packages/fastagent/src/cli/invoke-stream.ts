@@ -5,6 +5,7 @@ import {
   type MessageStreamEvent,
   type SessionEvent,
   errorData,
+  isAwaitingAction,
 } from "@fastagent-sh/client/agent-api";
 
 /** Live deltas plus any assistant entry text missed before subscribing. */
@@ -60,11 +61,17 @@ async function readMessage(
  * The answer as text on `out`, what the tools did and why it failed on `err`. `authHint` is what to do when the failure
  * is a model with no credential, which depends on where the agent runs.
  */
+export interface InvokeStreamOptions {
+  /** Exit immediately (code 2) if the turn parks in `awaiting_approval` / `input_required` with no server to resolve it. */
+  readonly stopOnInterrupt?: boolean;
+}
+
 export async function runInvokeStream(
   events: AsyncIterable<MessageStreamEvent>,
   out: (text: string) => void,
   err: (line: string) => void,
   authHint?: string,
+  options?: InvokeStreamOptions,
 ): Promise<number> {
   const toolName = new Map<string, string>(); // a tool result carries the id; its name came with tool_started
   const textOf = answerText();
@@ -80,6 +87,20 @@ export async function runInvokeStream(
           return undefined;
         case "tool_progress":
           err(`[tool] ${toolName.get(event.toolCallId) ?? event.toolCallId} › ${clipStatus(event.text)}`);
+          return undefined;
+        case "interrupt_requested":
+          err(`[interrupt] ${event.interrupt.toolName}: ${event.interrupt.summary} (${event.interrupt.id})`);
+          return undefined;
+        case "interrupt_resolved":
+          err(`[interrupt] ${event.interruptId} ${event.resolution}`);
+          return undefined;
+        case "state":
+          if (options?.stopOnInterrupt && isAwaitingAction(event.session)) {
+            err(
+              `[fastagent] paused (${event.session.status}): run \`fastagent dev\` or \`fastagent start\` to resolve interrupts over the Agent API`,
+            );
+            return 2;
+          }
           return undefined;
         case "retrying":
           // Operator-facing: include the reason.
@@ -123,12 +144,17 @@ export async function runInvokeStream(
 export async function runInvokeJson(
   events: AsyncIterable<MessageStreamEvent>,
   line: (json: string) => void,
+  options?: InvokeStreamOptions,
 ): Promise<number> {
   const exit = await readMessage(
     events,
     (event) => {
       line(JSON.stringify(event));
       if (event.type === "stream_error") return 1;
+      if (options?.stopOnInterrupt && event.type === "state" && isAwaitingAction(event.session)) {
+        line(JSON.stringify({ type: "unfinished", reason: event.session.status }));
+        return 2;
+      }
       return event.type === "done" ? exitCodeOf(event.message) : undefined;
     },
     (error) => line(JSON.stringify({ type: "rejected", error: errorData(error) })),
