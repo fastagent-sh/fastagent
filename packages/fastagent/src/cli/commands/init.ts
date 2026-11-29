@@ -1,11 +1,11 @@
 /** `fastagent init [dir]`: create or initialize an agent directory and safely resume dependency installation. */
 import { spawn } from "node:child_process";
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { writeFileAtomic } from "../../atomic-write.ts";
 import { INSTANCES_DIRNAME, displayPath, exists } from "../../paths.ts";
-import { detectRuntime, isBunRuntime, readPackageJson, resolveFromProject } from "../../runtime.ts";
+import { detectRuntime, isBunRuntime, readPackageJson } from "../../runtime.ts";
 import { assertCompatibleDepSpec, assertSafeWriteTarget, initRepository, scaffoldAgent } from "../../scaffold/init.ts";
 import { expectedManifestDeps } from "../../scaffold/templates.ts";
 import { fastagentBuild } from "../../version.ts";
@@ -130,8 +130,13 @@ async function areDependenciesInstalled(
     return false;
   }
 
+  const workspaceRoot = findEnclosingWorkspaceRoot(targetRealPath);
+  const candidateRoots = [targetRealPath, ...(workspaceRoot === undefined ? [] : [workspaceRoot])];
+
   for (const [pkgName, required] of Object.entries(requiredSpecs)) {
-    const manifestPath = resolveFromProject(dir, `${pkgName}/package.json`);
+    const manifestPath = candidateRoots
+      .map((root) => join(root, "node_modules", pkgName, "package.json"))
+      .find((candidate) => existsSync(candidate));
     if (manifestPath === undefined) return false;
     try {
       const installed = JSON.parse(readFileSync(manifestPath, "utf8")) as { version?: unknown };
@@ -143,7 +148,6 @@ async function areDependenciesInstalled(
   }
 
   if (pm === "npm" && targetName !== undefined) {
-    const workspaceRoot = findEnclosingWorkspaceRoot(targetRealPath);
     if (workspaceRoot !== undefined) {
       try {
         const linked = realpathSync(join(workspaceRoot, "node_modules", targetName));

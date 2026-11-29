@@ -243,17 +243,19 @@ export function createAuthManager(options: {
           const methods: AuthMethod[] = [];
           if (interactiveAuth(provider, "oauth")?.login) methods.push("oauth");
           if (interactiveAuth(provider, "api_key")?.login) methods.push("api_key");
-          const [status, durable] = await Promise.all([
+          const [status, durable, hasRaw] = await Promise.all([
             models.authStatus(provider.id),
             durableStore.read(provider.id).catch(() => undefined),
+            durableStore.has ? durableStore.has(provider.id) : Promise.resolve(false),
           ]);
+          const storedKind: AuthMethod | undefined = durable?.type ?? (hasRaw ? (methods[0] ?? "api_key") : undefined);
           return {
             provider: provider.id,
             name: provider.name,
             methods,
             authenticated: status.source !== undefined,
             ...(status.source === undefined ? {} : { source: status.source }),
-            ...(durable === undefined ? {} : { stored: durable.type }),
+            ...(storedKind === undefined ? {} : { stored: storedKind }),
             ...(status.error === undefined ? {} : { error: status.error }),
           } satisfies AuthProviderStatus as AuthProviderStatus;
         }),
@@ -454,8 +456,14 @@ export function createAuthManager(options: {
       const needle = provider.trim().toLowerCase();
       const resolved =
         all.find((p) => p.id.toLowerCase() === needle || p.name.toLowerCase() === needle)?.id ?? provider;
-      const existing = await durableStore.read(resolved);
-      if (existing === undefined) return { removed: false };
+      const exists =
+        durableStore.has !== undefined
+          ? await durableStore.has(resolved)
+          : await durableStore.read(resolved).then(
+              (v) => v !== undefined,
+              () => true,
+            );
+      if (!exists) return { removed: false };
       await durableStore.delete(resolved);
       return { removed: true };
     },

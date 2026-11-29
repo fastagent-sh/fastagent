@@ -524,7 +524,13 @@ export async function scaffoldAgent(dir: string): Promise<ScaffoldResult> {
     const existingAgentsMd = await lstatOrMissing(join(dir, "AGENTS.md"));
     const hasAgentsMd =
       existingAgentsMd !== undefined && (existingAgentsMd.isFile() || existingAgentsMd.isSymbolicLink());
-    if (hasAgentsMd) preserved.push("AGENTS.md");
+    if (hasAgentsMd) {
+      preserved.push("AGENTS.md");
+      const existingSystemMd = await lstatOrMissing(join(dir, "SYSTEM.md"));
+      if (existingSystemMd !== undefined && (existingSystemMd.isFile() || existingSystemMd.isSymbolicLink())) {
+        preserved.push("SYSTEM.md");
+      }
+    }
 
     const optionalCreates: Array<{ rel: string; content: string }> = [
       ...(hasAgentsMd ? [] : [{ rel: "SYSTEM.md", content: baseTemplate("SYSTEM.md") }]),

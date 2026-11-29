@@ -53,6 +53,8 @@ interface KvBackend {
   close(): Promise<void>;
 }
 
+class CredentialDecodeError extends Error {}
+
 interface CredentialCodec {
   encode(key: string, plainJson: string): string;
   decode(key: string, storedValue: string): string;
@@ -74,7 +76,7 @@ function buildCredentialCodec(
       encode: (_key, plainJson) => plainJson,
       decode(key, storedValue) {
         if (storedValue.startsWith(ENCRYPTED_PREFIX)) {
-          throw new Error(
+          throw new CredentialDecodeError(
             `stored credential for "${key.replace(/^cred:/, "")}" is encrypted: set FASTAGENT_CREDENTIALS_KEY`,
           );
         }
@@ -107,13 +109,13 @@ function buildCredentialCodec(
     },
     decode(key, storedValue) {
       if (!storedValue.startsWith(ENCRYPTED_PREFIX)) {
-        throw new Error(
+        throw new CredentialDecodeError(
           `stored credential for "${key.replace(/^cred:/, "")}" is unencrypted while FASTAGENT_CREDENTIALS_KEY is set`,
         );
       }
       const parts = storedValue.slice(ENCRYPTED_PREFIX.length).split(":");
       if (parts.length !== 3) {
-        throw new Error(`malformed encrypted credential for "${key.replace(/^cred:/, "")}"`);
+        throw new CredentialDecodeError(`malformed encrypted credential for "${key.replace(/^cred:/, "")}"`);
       }
       try {
         const iv = Buffer.from(parts[0] as string, "base64url");
@@ -125,7 +127,7 @@ function buildCredentialCodec(
         decipher.setAuthTag(tag);
         return Buffer.concat([decipher.update(ct), decipher.final()]).toString("utf8");
       } catch {
-        throw new Error(
+        throw new CredentialDecodeError(
           `cannot decrypt stored credential for "${key.replace(/^cred:/, "")}": check FASTAGENT_CREDENTIALS_KEY`,
         );
       }
@@ -176,20 +178,35 @@ function credentialStoreOver(backend: KvBackend, codec: CredentialCodec): Manage
 
   return {
     read: readDecoded,
+    async has(providerId) {
+      return (await backend.get(`${CRED_PREFIX}${providerId}`)) !== undefined;
+    },
     async list() {
       const rows = await backend.listPrefix(CRED_PREFIX);
       const out: CredentialInfo[] = [];
       for (const { key, valueJson } of rows) {
         const providerId = key.slice(CRED_PREFIX.length);
-        const cred = parseCredential(providerId, codec.decode(key, valueJson));
-        if (cred !== undefined) out.push({ providerId, type: cred.type });
+        try {
+          const cred = parseCredential(providerId, codec.decode(key, valueJson));
+          if (cred !== undefined) out.push({ providerId, type: cred.type });
+        } catch (error) {
+          log.warn(
+            `[fastagent] skipping unreadable stored credential for ${providerId}: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
       }
       return out;
     },
     modify(providerId, fn) {
       return serialized(providerId, async () => {
         const fullKey = `${CRED_PREFIX}${providerId}`;
-        const current = await readDecoded(providerId);
+        let current: Credential | undefined;
+        try {
+          current = await readDecoded(providerId);
+        } catch (error) {
+          if (!(error instanceof CredentialDecodeError)) throw error;
+          current = undefined;
+        }
         const next = await fn(current);
         if (next === undefined) return current;
         await backend.put(fullKey, codec.encode(fullKey, JSON.stringify(next)));

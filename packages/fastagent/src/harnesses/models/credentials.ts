@@ -30,6 +30,8 @@ type Creds = Record<string, Credential>;
 export interface DurableCredentialStore extends CredentialStore {
   /** Stable installation identity for OAuth providers that require one, persisted alongside credentials. */
   getOrCreateDeviceId(): Promise<string>;
+  /** Whether a durable record exists for `providerId`, even when undecodable under the current encryption key. */
+  has?(providerId: string): Promise<boolean>;
 }
 
 /** A credential store over fastagent's files, which can also say which file a provider belongs to. */
@@ -234,6 +236,18 @@ export function resolveAuthLayers(agentDir: string, authPath?: string): AuthLaye
  * Layer a late-bound primary `CredentialStore` (instance durable storage) over an optional fallback store (local file
  * layers). Reads prefer `primary`; refreshes write back to whichever store holds the credential.
  */
+async function storeHoldsProvider(store: CredentialStore | undefined, providerId: string): Promise<boolean> {
+  if (store === undefined) return false;
+  if ("has" in store && typeof (store as DurableCredentialStore).has === "function") {
+    return Boolean(await (store as DurableCredentialStore).has?.(providerId));
+  }
+  try {
+    return (await store.read(providerId)) !== undefined;
+  } catch {
+    return true;
+  }
+}
+
 export function overlayCredentialStore(
   primary: () => CredentialStore | undefined,
   fallback?: CredentialStore,
@@ -253,8 +267,8 @@ export function overlayCredentialStore(
     async modify(providerId, fn) {
       const first = primary();
       if (first !== undefined) {
-        const inPrimary = (await first.read(providerId)) !== undefined;
-        if (inPrimary || fallback === undefined || (await fallback.read(providerId)) === undefined) {
+        const inPrimary = await storeHoldsProvider(first, providerId);
+        if (inPrimary || !(await storeHoldsProvider(fallback, providerId))) {
           return first.modify(providerId, fn);
         }
       }
@@ -263,7 +277,7 @@ export function overlayCredentialStore(
     },
     async delete(providerId) {
       const first = primary();
-      if (first !== undefined && (await first.read(providerId)) !== undefined) {
+      if (first !== undefined && (await storeHoldsProvider(first, providerId))) {
         await first.delete(providerId);
         return;
       }

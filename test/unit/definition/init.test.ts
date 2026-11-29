@@ -148,6 +148,13 @@ describe("init: scaffoldAgent", () => {
     expect(adoptedAgentsMd.created).not.toContain("SYSTEM.md");
     expect(await exists(join(agentsOnly, "SYSTEM.md"))).toBe(false);
     expect(await exists(join(agentsOnly, "fastagent.config.ts"))).toBe(true);
+
+    // When both AGENTS.md and SYSTEM.md exist, both are recorded in preserved.
+    const bothPrompts = await freshDir();
+    await writeFile(join(bothPrompts, "AGENTS.md"), "Repo instructions.\n");
+    await writeFile(join(bothPrompts, "SYSTEM.md"), "Standing system prompt.\n");
+    const adoptedBoth = await scaffoldAgent(bothPrompts);
+    expect(adoptedBoth.preserved).toEqual(expect.arrayContaining(["AGENTS.md", "SYSTEM.md"]));
   });
 
   it("checks effective ignore rules including later negations while preserving author rules", async () => {

@@ -751,16 +751,34 @@ export default { model: "remote-keyed/m1", providers: [provider] };
       await missingKeyReader.close();
     }
 
-    // Wrong key fails closed naming FASTAGENT_CREDENTIALS_KEY.
-    const wrongKeyReader = sqliteDurableCredentialStore(dbPath, {
-      encryptionKey: "different-master-key-9876543210",
+    // Wrong/rotated key fails closed on read(), skips unreadable rows in list() without crashing healthy ones,
+    // and still allows recovery via re-login (modify overwrite) or logout (delete)!
+    const rotatedKey = "different-master-key-9876543210";
+    const rotatedStore = sqliteDurableCredentialStore(dbPath, {
+      encryptionKey: rotatedKey,
     });
     try {
-      await expect(wrongKeyReader.read("openai-codex")).rejects.toThrow(
+      await expect(rotatedStore.read("openai-codex")).rejects.toThrow(
         /cannot decrypt stored credential for "openai-codex": check FASTAGENT_CREDENTIALS_KEY/,
       );
+      await rotatedStore.modify("google", async () => ({ type: "api_key", key: "sk-google-fresh" }));
+      expect(await rotatedStore.list()).toEqual([{ providerId: "google", type: "api_key" }]);
+
+      // Re-login preflight (fn -> undefined) does not throw, and a new login overwrites the stale encrypted row!
+      await expect(rotatedStore.modify("openai-codex", async () => undefined)).resolves.toBeUndefined();
+      await rotatedStore.modify("openai-codex", async () => ({ type: "api_key", key: "sk-rotated" }));
+      expect(await rotatedStore.read("openai-codex")).toEqual({ type: "api_key", key: "sk-rotated" });
+
+      // AuthManager.logout also removes an unreadable row (such as the swapped cred:anthropic) without failing to decrypt!
+      const env = await modelEnvironment(undefined, { authPath: null }, [], {
+        credentialStore: () => rotatedStore,
+      });
+      const auth = createAuthManager({ models: env, durableStore: rotatedStore });
+      expect(await auth.logout("anthropic")).toEqual({ removed: true });
+      expect(await auth.logout("anthropic")).toEqual({ removed: false });
+      auth.close();
     } finally {
-      await wrongKeyReader.close();
+      await rotatedStore.close();
     }
   });
 
