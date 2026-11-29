@@ -3,13 +3,13 @@ import { tmpdir } from "node:os";
 import { afterAll, beforeAll, describe, it, vi } from "vitest";
 import { loadBuiltDefinition, loadProjectBuild } from "../../../packages/fastagent/src/definition/built.ts";
 import { FIXTURES, installProbe } from "../../harnesses/probe-package.ts";
-import { openAgent } from "../../../packages/fastagent/src/harnesses/serving.ts";
+import { openAgent } from "../../../packages/fastagent/src/harnesses/local-agent.ts";
 import { DEFINITION_FORMAT } from "../../../packages/fastagent/src/definition/definition.ts";
 import { createHash } from "node:crypto";
 import { chmodSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "vitest";
-import type { LocalAgent } from "../../../packages/fastagent/src/harnesses/serving.ts";
+import type { LocalAgent } from "../../../packages/fastagent/src/harnesses/local-agent.ts";
 
 vi.mock(
   "../../../packages/fastagent/src/harnesses/pi-durable/storage.ts",

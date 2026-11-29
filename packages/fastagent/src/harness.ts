@@ -14,23 +14,33 @@ import type { CodingToolName } from "./harnesses/define.ts";
 import type { AgentCommand } from "./harnesses/text.ts";
 import type { PortableTool } from "./harnesses/tool.ts";
 import type { PostgresDatabase, SharedPostgresDatabase } from "./postgres.ts";
-import type { PgLeaseHandoff } from "./postgres-kit.ts";
+import type { PgLeaseHandoff } from "./storage/postgres-kit.ts";
 import type { RunsAs } from "./serving-command.ts";
 
 export { INSTANCE_NAME_ENV } from "./instance-name.ts";
 export { type Handler, serveHandler } from "./http/serve.ts";
 export { Unavailable } from "./unavailable.ts";
+export { resolveConfinedPath } from "./harnesses/sandbox.ts";
 export {
   DEFAULT_LEASE_MS,
   DEFAULT_LEASE_WAIT_MS,
   InstanceHeld,
   acquirePgInstanceLease,
+  createFencedPgWriter,
   isPgConflict,
   migratePgSchema,
+  openSharedPgHarnessStorage,
+  type FencedPgWriter,
   type MigratePgSchemaOptions,
   type PgInstanceLease,
   type PgLeaseHandoff,
-} from "./postgres-kit.ts";
+} from "./storage/postgres-kit.ts";
+export {
+  formatSqliteHeldError,
+  isSqliteBusyError,
+  openExclusiveSqliteDatabase,
+  type ExclusiveSqliteOptions,
+} from "./storage/sqlite.ts";
 export {
   describeDatabase,
   isTransientPgError,
@@ -49,7 +59,7 @@ export {
   sqliteInterruptStore,
   type InterruptRuntimeHandle,
   type InterruptStore,
-} from "./interrupts.ts";
+} from "./interrupts/index.ts";
 export {
   retainToolOutput,
   type PortableTool,

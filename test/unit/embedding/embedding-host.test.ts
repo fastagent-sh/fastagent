@@ -181,5 +181,136 @@ export default defineTool({
     expect(session.id).toBeTruthy();
     await opened.close();
     expect([runtimeClosed, storageClosed]).toEqual([true, true]);
+
+    // Confining sandbox mode also refuses a missing or non-directory root at openAgent().
+    const missingRoot = join(base, "does-not-exist");
+    await expect(
+      openAgent(definition, { root: missingRoot, harness: sandboxOverrideProvider, sandbox: "workspace" }),
+    ).rejects.toThrow(/sandbox \("workspace"\) requires an existing directory workdir/);
+  });
+
+  it("runs workspace hydrate/flush deterministically inside the single-writer lease boundary, skips flush on lease loss, and drains active work on service.close()", async () => {
+    const base = await mkdtemp(join(tmpdir(), "fa-workspace-hooks-"));
+    const dir = join(base, "agent");
+    await mkdir(dir);
+    await writeFile(join(dir, "fastagent.config.ts"), "export default {};\n");
+    const definition = await loadSourceDefinition(dir);
+    const root = join(base, "root");
+    await mkdir(root);
+
+    const events: string[] = [];
+    let loseLease: ((err: Error) => void) | undefined;
+    let finishSlowTurn: (() => void) | undefined;
+
+    const trackedProvider: HarnessProvider = {
+      name: "lease-tracked",
+      supportsSandbox: false,
+      openStorage: (ctx) => {
+        loseLease = ctx.onLost;
+        events.push("lease:acquired");
+        return {
+          close: () => {
+            events.push("lease:released");
+          },
+        };
+      },
+      openAgent: async (ctx) => {
+        events.push("agent:opened");
+        const inner = scriptedAgent(() => []);
+        return {
+          ...inner,
+          messages: {
+            ...inner.messages,
+            send: async (req, opts) => {
+              const doneWork = ctx.work.begin();
+              events.push("turn:start");
+              if (req.content === "slow") {
+                await new Promise<void>((resolve) => {
+                  finishSlowTurn = resolve;
+                });
+              }
+              const res = await inner.messages.send(req, opts);
+              events.push("turn:end");
+              doneWork();
+              return res;
+            },
+          },
+          busy: () => ctx.work.active() > 0,
+          close: async () => {
+            events.push("agent:closed");
+          },
+        };
+      },
+    };
+
+    // 1) Normal lifecycle + drainTimeoutMs: hydrate after lease acquire, drain active turn on service.close(), flush before lease release.
+    const agent1 = await openAgent(definition, {
+      root,
+      harness: trackedProvider,
+      workspace: {
+        hydrate: async (wctx) => {
+          expect(wctx.workdir).toBe(root);
+          events.push("workspace:hydrate");
+        },
+        flush: async () => {
+          events.push("workspace:flush");
+        },
+      },
+    });
+    expect(events).toEqual(["lease:acquired", "workspace:hydrate", "agent:opened"]);
+
+    const service = await agent1.serve({ drainTimeoutMs: 2_000 });
+    const session = await agent1.sessions.create();
+    const inFlight = agent1.messages.send({ sessionId: session.id, content: "slow" });
+    while (finishSlowTurn === undefined) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    const closing = service.close();
+    // Service marks itself unready right away while waiting for the active turn to finish!
+    expect(service.ready()).toBe(false);
+    expect(events).not.toContain("agent:closed");
+    finishSlowTurn();
+    await inFlight;
+    await closing;
+    await agent1.close();
+
+    const hydrateIdx = events.indexOf("workspace:hydrate");
+    const agentOpenIdx = events.indexOf("agent:opened");
+    const lastFlushIdx = events.lastIndexOf("workspace:flush");
+    const releaseIdx = events.lastIndexOf("lease:released");
+    expect(hydrateIdx).toBeGreaterThan(events.indexOf("lease:acquired"));
+    expect(hydrateIdx).toBeLessThan(agentOpenIdx);
+    expect(lastFlushIdx).toBeGreaterThan(events.indexOf("agent:closed"));
+    expect(lastFlushIdx).toBeLessThan(releaseIdx);
+
+    // 2) Lease loss fences off workspace.flush completely so an evicted replica never overwrites object storage!
+    const fencedEvents: string[] = [];
+    const agent2 = await openAgent(definition, {
+      root,
+      harness: {
+        ...trackedProvider,
+        openStorage: (ctx) => {
+          loseLease = ctx.onLost;
+          fencedEvents.push("lease:acquired");
+          return {
+            close: () => {
+              fencedEvents.push("lease:released");
+            },
+          };
+        },
+        openAgent: async () => {
+          const inner = scriptedAgent(() => []);
+          return { ...inner, busy: () => false, close: async () => void fencedEvents.push("agent:closed") };
+        },
+      },
+      workspace: {
+        hydrate: () => void fencedEvents.push("workspace:hydrate"),
+        flush: () => void fencedEvents.push("workspace:flush"),
+      },
+    });
+    loseLease?.(new Error("lease stolen by replica 2"));
+    await agent2.close();
+    expect(fencedEvents).toEqual(["lease:acquired", "workspace:hydrate", "agent:closed", "lease:released"]);
+    expect(fencedEvents).not.toContain("workspace:flush");
   });
 });

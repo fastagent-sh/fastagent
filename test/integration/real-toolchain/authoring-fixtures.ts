@@ -15,7 +15,7 @@ export function createAndOpen(dir: string): Promise<string> {
   const script = `
     import { scaffoldAgent } from ${JSON.stringify(join(SRC, "scaffold/init.ts"))};
     import { loadSourceDefinition } from ${JSON.stringify(join(SRC, "harnesses/assembly.ts"))};
-    import { openServing } from ${JSON.stringify(join(SRC, "harnesses/serving.ts"))};
+    import { openServing } from ${JSON.stringify(join(SRC, "harnesses/instance-lifecycle.ts"))};
     await scaffoldAgent(${JSON.stringify(dir)});
     await loadSourceDefinition(${JSON.stringify(dir)}).then((definition) => openServing(definition, { secrets: {}, env: {}, ownEnv: process.env, runsAs: { dev: false, deployed: false }, storage: "memory" })).then(
       async (opened) => {

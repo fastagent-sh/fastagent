@@ -4,7 +4,7 @@
  * enforces single-writer instance ownership (storage.ts).
  */
 import type { PgDatabase } from "../../../postgres.ts";
-import { migratePgSchema } from "../../../postgres-kit.ts";
+import { migratePgSchema } from "../../../storage/postgres-kit.ts";
 
 const VERSION = 2;
 

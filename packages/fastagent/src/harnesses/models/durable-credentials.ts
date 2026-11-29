@@ -1,16 +1,14 @@
 /**
  * Harness-neutral durable instance credential store (SQLite via `node:sqlite`, shared PostgreSQL,
- * or in-memory) with optional authenticated `AES-256-GCM` at-rest encryption (`FASTAGENT_CREDENTIALS_KEY`).
- * Persists remote OAuth logins, refreshed tokens, and device IDs across restarts and across harness
- * switches (`pi-durable` <-> `dsh`) without per-harness store code.
+ * or in-memory) with optional authenticated `AES-256-GCM` at-rest encryption (`FASTAGENT_CREDENTIALS_KEY`),
+ * backed by `ScopedKvStore`.
  */
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import type { Credential, CredentialInfo } from "@earendil-works/pi-ai";
 import * as Redacted from "effect/Redacted";
-import { type SqliteStoreHandle, openPostgresStore, openSqliteStore } from "../../instance-store.ts";
 import { log } from "../../log.ts";
 import type { PostgresDatabase } from "../../postgres.ts";
+import { type ScopedKvStore, openMemoryKvStore, openPostgresKvStore, openSqliteKvStore } from "../../storage/kv.ts";
 import type { DurableCredentialStore } from "./credentials.ts";
 
 export interface ManagedDurableCredentialStore extends DurableCredentialStore {
@@ -27,31 +25,12 @@ const DEVICE_KEY = "device_id";
 const ENCRYPTED_PREFIX = "enc:v1:";
 const MIN_ENCRYPTION_KEY_LENGTH = 16;
 
-const SQLITE_SCHEMA = `
-CREATE TABLE IF NOT EXISTS fastagent_credentials (
-  key        TEXT PRIMARY KEY,
-  value_json TEXT NOT NULL,
-  updated_at INTEGER NOT NULL
-);
-`;
-
-const PG_SCHEMA = `
-CREATE TABLE IF NOT EXISTS fastagent_credentials (
-  instance   TEXT NOT NULL,
-  key        TEXT NOT NULL,
-  value_json TEXT NOT NULL,
-  updated_at BIGINT NOT NULL,
-  PRIMARY KEY (instance, key)
-);
-`;
-
-interface KvBackend {
-  get(key: string): Promise<string | undefined>;
-  put(key: string, valueJson: string): Promise<void>;
-  del(key: string): Promise<void>;
-  listPrefix(prefix: string): Promise<Array<{ key: string; valueJson: string }>>;
-  close(): Promise<void>;
-}
+const CREDENTIAL_KV_SPEC = {
+  table: "fastagent_credentials",
+  keyColumn: "key",
+  valueColumn: "value_json",
+  label: "credential store",
+} as const;
 
 class CredentialDecodeError extends Error {}
 
@@ -157,7 +136,7 @@ function parseCredential(providerId: string, raw: string | undefined): Credentia
   }
 }
 
-function credentialStoreOver(backend: KvBackend, codec: CredentialCodec): ManagedDurableCredentialStore {
+function credentialStoreOver(backend: ScopedKvStore, codec: CredentialCodec): ManagedDurableCredentialStore {
   const queues = new Map<string, Promise<unknown>>();
   const serialized = <T>(key: string, work: () => Promise<T>): Promise<T> => {
     const previous = queues.get(key) ?? Promise.resolve();
@@ -182,12 +161,12 @@ function credentialStoreOver(backend: KvBackend, codec: CredentialCodec): Manage
       return (await backend.get(`${CRED_PREFIX}${providerId}`)) !== undefined;
     },
     async list() {
-      const rows = await backend.listPrefix(CRED_PREFIX);
+      const rows = await backend.list(CRED_PREFIX);
       const out: CredentialInfo[] = [];
-      for (const { key, valueJson } of rows) {
+      for (const { key, value } of rows) {
         const providerId = key.slice(CRED_PREFIX.length);
         try {
-          const cred = parseCredential(providerId, codec.decode(key, valueJson));
+          const cred = parseCredential(providerId, codec.decode(key, value));
           if (cred !== undefined) out.push({ providerId, type: cred.type });
         } catch (error) {
           log.warn(
@@ -240,30 +219,7 @@ function credentialStoreOver(backend: KvBackend, codec: CredentialCodec): Manage
 }
 
 export function memoryDurableCredentialStore(options: DurableCredentialOptions = {}): ManagedDurableCredentialStore {
-  const codec = buildCredentialCodec("memory", options.encryptionKey);
-  const entries = new Map<string, string>();
-  return credentialStoreOver(
-    {
-      async get(key) {
-        return entries.get(key);
-      },
-      async put(key, valueJson) {
-        entries.set(key, valueJson);
-      },
-      async del(key) {
-        entries.delete(key);
-      },
-      async listPrefix(prefix) {
-        const out: Array<{ key: string; valueJson: string }> = [];
-        for (const [key, valueJson] of entries) {
-          if (key.startsWith(prefix)) out.push({ key, valueJson });
-        }
-        return out;
-      },
-      async close() {},
-    },
-    codec,
-  );
+  return credentialStoreOver(openMemoryKvStore(), buildCredentialCodec("memory", options.encryptionKey));
 }
 
 export function sqliteDurableCredentialStore(
@@ -271,74 +227,9 @@ export function sqliteDurableCredentialStore(
   options: DurableCredentialOptions = {},
 ): ManagedDurableCredentialStore {
   const codec = buildCredentialCodec("sqlite", options.encryptionKey);
-  interface OpenedSqliteCreds {
-    readonly store: SqliteStoreHandle;
-    readonly selectStmt: ReturnType<SqliteStoreHandle["db"]["prepare"]>;
-    readonly upsertStmt: ReturnType<SqliteStoreHandle["db"]["prepare"]>;
-    readonly deleteStmt: ReturnType<SqliteStoreHandle["db"]["prepare"]>;
-    readonly listStmt: ReturnType<SqliteStoreHandle["db"]["prepare"]>;
-  }
-  let opened: OpenedSqliteCreds | undefined;
-  let closed = false;
-
-  const openOrCreate = (): OpenedSqliteCreds => {
-    if (closed) throw new Error("credential store is closed");
-    if (opened !== undefined) return opened;
-    // DELETE journal avoids persistent -wal/-shm sidecar files holding tokens on disk.
-    const store = openSqliteStore(filePath, SQLITE_SCHEMA, { journalMode: "DELETE", mode: 0o600 });
-    opened = {
-      store,
-      selectStmt: store.db.prepare("SELECT value_json FROM fastagent_credentials WHERE key = ?"),
-      upsertStmt: store.db.prepare(
-        `INSERT INTO fastagent_credentials (key, value_json, updated_at)
-         VALUES (?, ?, ?)
-         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
-      ),
-      deleteStmt: store.db.prepare("DELETE FROM fastagent_credentials WHERE key = ?"),
-      listStmt: store.db.prepare("SELECT key, value_json FROM fastagent_credentials WHERE key LIKE ? ORDER BY key ASC"),
-    };
-    return opened;
-  };
-
-  const openIfPresent = (): OpenedSqliteCreds | undefined => {
-    if (closed) throw new Error("credential store is closed");
-    if (opened !== undefined) return opened;
-    return existsSync(filePath) ? openOrCreate() : undefined;
-  };
-
-  // Fail fast when an existing credentials file is unreadable/corrupt, without creating one on disk eagerly.
-  if (existsSync(filePath)) openOrCreate();
-
-  return credentialStoreOver(
-    {
-      async get(key) {
-        const db = openIfPresent();
-        if (db === undefined) return undefined;
-        const row = db.selectStmt.get(key) as { value_json?: string } | undefined;
-        return row?.value_json;
-      },
-      async put(key, valueJson) {
-        openOrCreate().upsertStmt.run(key, valueJson, Date.now());
-      },
-      async del(key) {
-        openIfPresent()?.deleteStmt.run(key);
-      },
-      async listPrefix(prefix) {
-        const db = openIfPresent();
-        if (db === undefined) return [];
-        const rows = db.listStmt.all(`${prefix}%`) as Array<{ key: string; value_json: string }>;
-        return rows.map((row) => ({ key: row.key, valueJson: row.value_json }));
-      },
-      async close() {
-        if (closed) return;
-        closed = true;
-        const current = opened;
-        opened = undefined;
-        if (current !== undefined) await current.store.close();
-      },
-    },
-    codec,
-  );
+  // DELETE journal avoids persistent -wal/-shm sidecar files holding tokens on disk.
+  const kv = openSqliteKvStore(filePath, { ...CREDENTIAL_KV_SPEC, journalMode: "DELETE", mode: 0o600 });
+  return credentialStoreOver(kv, codec);
 }
 
 export function postgresDurableCredentialStore(
@@ -347,39 +238,6 @@ export function postgresDurableCredentialStore(
   options: DurableCredentialOptions = {},
 ): ManagedDurableCredentialStore {
   const codec = buildCredentialCodec(`pg:${instance}`, options.encryptionKey);
-  const store = openPostgresStore(database, PG_SCHEMA, "credential store");
-  return credentialStoreOver(
-    {
-      async get(key) {
-        const rows = await store.queryIfExists<{ value_json: string }>(
-          "SELECT value_json FROM fastagent_credentials WHERE instance = $1 AND key = $2",
-          [instance, key],
-        );
-        return rows?.[0]?.value_json;
-      },
-      async put(key, valueJson) {
-        await store.query(
-          `INSERT INTO fastagent_credentials (instance, key, value_json, updated_at)
-           VALUES ($1, $2, $3, $4)
-           ON CONFLICT (instance, key) DO UPDATE SET value_json = EXCLUDED.value_json, updated_at = EXCLUDED.updated_at`,
-          [instance, key, valueJson, Date.now()],
-        );
-      },
-      async del(key) {
-        await store.queryIfExists("DELETE FROM fastagent_credentials WHERE instance = $1 AND key = $2", [
-          instance,
-          key,
-        ]);
-      },
-      async listPrefix(prefix) {
-        const rows = await store.queryIfExists<{ key: string; value_json: string }>(
-          "SELECT key, value_json FROM fastagent_credentials WHERE instance = $1 AND key LIKE $2 ORDER BY key ASC",
-          [instance, `${prefix}%`],
-        );
-        return (rows ?? []).map((row) => ({ key: row.key, valueJson: row.value_json }));
-      },
-      close: () => store.close(),
-    },
-    codec,
-  );
+  const kv = openPostgresKvStore(database, instance, CREDENTIAL_KV_SPEC);
+  return credentialStoreOver(kv, codec);
 }

@@ -31,9 +31,11 @@ export function parseBind(value: string | undefined): string | undefined {
   return bindAddress(trimmed);
 }
 
-/** What the CLI adds to the assembly: the API's keys and remote provider auth endpoints. */
+const DEFAULT_DRAIN_TIMEOUT_MS = 10_000;
+
+/** What the CLI adds to the assembly: the API's keys, remote provider auth endpoints, and graceful drain budget. */
 export function cliMountOptions(): ServeOptions {
-  return { apiKeys: apiKeysFrom(readApiKeyEnv()), remoteAuth: true };
+  return { apiKeys: apiKeysFrom(readApiKeyEnv()), remoteAuth: true, drainTimeoutMs: DEFAULT_DRAIN_TIMEOUT_MS };
 }
 
 interface ServeHooks {
@@ -87,8 +89,8 @@ function bindLine(host: string | undefined, boundPort: number): string {
   return `[fastagent] http host on ${classifyBind(host) === "wildcard" ? `:${boundPort} (all interfaces)` : bindLabel(host, boundPort)}`;
 }
 
-/** The hard exit that follows the whole close, beyond the server's own grace for requests in flight (http/serve.ts). */
-const FORCED_EXIT_MS = 1_500;
+/** The hard exit that follows the whole close, covering listener grace + active-turn drain budget. */
+const FORCED_EXIT_MS = 15_000;
 
 /** Listen, and report ready once bound, until a signal or unexpected runtime shutdown closes it. */
 function serve(

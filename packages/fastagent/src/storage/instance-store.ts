@@ -1,12 +1,12 @@
 /**
  * Shared SQLite and PostgreSQL store opening, schema migration, and transient-error mapping
- * used by harness-neutral persistence modules (`conversations.ts`, `durable-credentials.ts`).
+ * used by harness-neutral persistence modules (`conversations.ts`, `kv.ts`).
  */
 import { chmodSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { agentError } from "@fastagent-sh/client/agent-api";
-import { type PostgresDatabase, acquirePgDatabase, isTransientPgError } from "./postgres.ts";
+import { type PostgresDatabase, acquirePgDatabase, isTransientPgError } from "../postgres.ts";
 import { PG_CONCURRENT_DDL } from "./postgres-kit.ts";
 import { openDatabaseSync } from "./sqlite.ts";
 

@@ -7,7 +7,7 @@ import { setLogLevel } from "../../log.ts";
 import { markDevServe } from "../../serving-command.ts";
 import { loadSourceDefinition } from "../../harnesses/assembly.ts";
 import { HARNESS_ENV, SANDBOX_ENV, resolveHarnessSelection } from "../../harnesses/config.ts";
-import { openServing } from "../../harnesses/serving.ts";
+import { openServing } from "../../harnesses/instance-lifecycle.ts";
 import { INSTANCE_NAME_ENV } from "../../instance-name.ts";
 import { INSTANCE_ROOT_ENV } from "../../paths.ts";
 import { decodeRuntimeCliEnv } from "../../process-env.ts";

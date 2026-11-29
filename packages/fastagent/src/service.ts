@@ -191,6 +191,8 @@ export interface ServeOptions {
   apiKeys?: readonly SecretInput[];
   /** Mount `/v1/auth/*` endpoints for remote OAuth / API-key provider sign-in. Default: false. */
   remoteAuth?: boolean;
+  /** Optional bounded window (ms) during `close()` to let in-flight turns settle after listener teardown. */
+  drainTimeoutMs?: number;
 }
 
 /** What the assembly serves: the opened agent, its invoker, and its optional auth manager. */
@@ -201,6 +203,7 @@ interface ServableAgent {
   };
   invoker?: InvokeApi;
   auth?: AuthApi;
+  waitForIdle?(timeoutMs: number): Promise<boolean>;
 }
 
 /** `GET /health` (and its HEAD) reflects agent readiness (200 ok, 503 unavailable once closing); nothing else outside the Agent API is here. */
@@ -250,9 +253,15 @@ const serveAgentEffect = Effect.fn("service.serveAgent")(function* (opened: Serv
     if (api !== undefined) yield* Effect.addFinalizer(() => cleanupQuietly("closing the Agent API", api.dispose));
     const serviceClose = createCloseSignal();
     const isReady = () => !serviceClose.isClosing() && !runtimeClose.isClosing();
+    const drainMs = options.drainTimeoutMs ?? 0;
     const base = serviceOver(
       surface(api, isReady),
-      () => runPromise(shutdown),
+      async () => {
+        if (drainMs > 0 && !runtimeClose.isClosing() && opened.waitForIdle !== undefined) {
+          await opened.waitForIdle(drainMs);
+        }
+        await runPromise(shutdown);
+      },
       async () => {
         serviceClose.mark();
         await api?.endStreams();

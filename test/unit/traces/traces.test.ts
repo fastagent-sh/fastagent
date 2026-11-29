@@ -4,7 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { createTelemetryAdapterConformance } from "@earendil-works/pi-telemetry/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadSourceDefinition } from "../../../packages/fastagent/src/harnesses/assembly.ts";
-import { openServing } from "../../../packages/fastagent/src/harnesses/serving.ts";
+import { openServing } from "../../../packages/fastagent/src/harnesses/instance-lifecycle.ts";
 import { otlpTraces } from "../../../packages/fastagent/src/harnesses/telemetry/otlp.ts";
 import { type FinishedSpan, recordingTelemetry } from "../../../packages/fastagent/src/harnesses/telemetry/spans.ts";
 import { log } from "../../../packages/fastagent/src/log.ts";

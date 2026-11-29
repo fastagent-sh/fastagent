@@ -17,7 +17,7 @@ import {
   loadSourceDefinition,
   modelSpecFor,
 } from "../harnesses/assembly.ts";
-import type { OpenedServing } from "../harnesses/serving.ts";
+import type { OpenedServing } from "../harnesses/instance-lifecycle.ts";
 import { log } from "../log.ts";
 import { globalHome, isDeployedWorkspace } from "../paths.ts";
 import { readProcessEnv } from "../process-env.ts";

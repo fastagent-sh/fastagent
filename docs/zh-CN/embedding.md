@@ -51,6 +51,8 @@ await agent.close();
 - **`model`：** 可选的 `provider/modelId`，覆盖 `fastagent.config.ts`。
 - **`harness` / `sandbox`：** 可选 `"pi-durable"`（默认）或 `"dsh"`（需安装 `@fastagent-sh/harness-dsh`），`dsh` 下支持 `sandbox: "workspace" | "read-only" | "off"`。
 - **`database`：** PostgreSQL 描述符（`{ url }` 或 `openPostgresDatabase(...)`）。
+- **`workspace`：** 可选的 `{ hydrate?(ctx), flush?(ctx) }` 钩子，用于在单写者存储锁/租约边界内与对象存储同步 `workdir` 文件（`hydrate` 在获取租约后立即执行；`flush` 在轮次结束回到空闲时及 `close()` 释放租约前执行，若租约已丢失则自动跳过以防旧副本覆盖）。
+- **`workspace`：** 可选的 `{ hydrate?(ctx), flush?(ctx) }` 钩子，用于在单写者存储锁/租约边界内与对象存储同步 `workdir` 文件（`hydrate` 在获取租约后立即执行；`flush` 在轮次结束回到空闲时及 `close()` 释放租约前执行，若租约已丢失则自动跳过以防旧副本覆盖）。
 
 ### 在单进程中通过一个 PostgreSQL 连接池托管多租户实例
 

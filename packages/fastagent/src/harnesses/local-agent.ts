@@ -17,7 +17,15 @@ import { type Service, serveAgent } from "../service.ts";
 import { NOT_HOSTED } from "../serving-command.ts";
 import type { HarnessProvider } from "../harness.ts";
 import type { HarnessName, SandboxMode } from "./define.ts";
-import { openServing, runServingPromise, trackInFlightClose } from "./instance-lifecycle.ts";
+import {
+  type WorkspaceContext,
+  type WorkspaceHooks,
+  openServing,
+  runServingPromise,
+  trackInFlightClose,
+} from "./instance-lifecycle.ts";
+
+export type { WorkspaceContext, WorkspaceHooks };
 
 /** An agent opened in this process: the Agent API, and how it is served and operated. */
 export interface LocalAgent extends Agent, InvokeApi {
@@ -44,6 +52,8 @@ export interface ServeAgentOptions {
   apiKeys?: readonly SecretInput[];
   /** Mount `/v1/auth/*` endpoints for remote OAuth / API-key provider sign-in. Default: false. */
   remoteAuth?: boolean;
+  /** Optional bounded drain window (ms) during `service.close()` for active turns to settle before closing. */
+  drainTimeoutMs?: number;
 }
 
 export interface OpenAgentOptions {
@@ -74,6 +84,8 @@ export interface OpenAgentOptions {
    * `secrets.FASTAGENT_DATABASE_URL`. Requires `name` to identify the instance.
    */
   database?: PostgresDatabase;
+  /** Optional cloud workspace hydrate/flush lifecycle hooks executed inside the single-writer lease boundary. */
+  workspace?: WorkspaceHooks;
 }
 
 function locationOf({ root }: { root: unknown }): { workdir: string; stateRoot: string } {
@@ -103,6 +115,7 @@ export async function openAgent(definition: AgentDefinition, options: OpenAgentO
     ...(options.harness === undefined ? {} : { harness: options.harness }),
     ...(options.sandbox === undefined ? {} : { sandbox: options.sandbox }),
     ...(options.database === undefined ? {} : { database: options.database }),
+    ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
   });
   const { agent, invoker } = opened;
   type LocalAgentState =

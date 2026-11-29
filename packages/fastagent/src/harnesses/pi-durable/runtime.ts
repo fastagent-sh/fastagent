@@ -1,6 +1,6 @@
 /**
  * Built-in `pi-durable` `HarnessProvider` implementation: opens SQLite/PostgreSQL/memory storage in phase 1 and
- * assembles a `DurableAgent` in phase 2 while `harnesses/serving.ts` owns MCP, conflict checks, and shutdown.
+ * assembles a `DurableAgent` in phase 2 while `harnesses/instance-lifecycle.ts` owns MCP, conflict checks, and shutdown.
  */
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";

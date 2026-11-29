@@ -28,7 +28,7 @@ import { type DurableAgent, openDurableAgent } from "../../../packages/fastagent
 import { DEFINITION_FORMAT, defineDefinition } from "../../../packages/fastagent/src/definition/definition.ts";
 import { buildDefinition, loadSourceDefinition } from "../../../packages/fastagent/src/harnesses/assembly.ts";
 import { type AssembleAgentOptions, assembleAgent } from "../../../packages/fastagent/src/harnesses/pi-durable/open.ts";
-import type { LocalAgent } from "../../../packages/fastagent/src/harnesses/serving.ts";
+import type { LocalAgent } from "../../../packages/fastagent/src/harnesses/local-agent.ts";
 import { openLockedStorage } from "../../../packages/fastagent/src/harnesses/pi-durable/storage.ts";
 import { log } from "../../../packages/fastagent/src/log.ts";
 import { NOT_HOSTED } from "../../../packages/fastagent/src/serving-command.ts";

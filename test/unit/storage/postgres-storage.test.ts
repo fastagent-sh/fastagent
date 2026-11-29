@@ -7,7 +7,7 @@ import type { Storage, StorageWrite } from "@earendil-works/pi-durable";
 import { registerStorageConformance } from "@earendil-works/pi-durable/testing";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { DEFINITION_FORMAT, defineDefinition } from "../../../packages/fastagent/src/definition/definition.ts";
-import { openAgent } from "../../../packages/fastagent/src/harnesses/serving.ts";
+import { openAgent } from "../../../packages/fastagent/src/harnesses/local-agent.ts";
 import { defineTool } from "../../../packages/fastagent/src/harnesses/tool.ts";
 import {
   type PgDatabase,
@@ -15,7 +15,11 @@ import {
   openPostgresDatabase,
   sharedHandleOf,
 } from "../../../packages/fastagent/src/postgres.ts";
-import { acquirePgInstanceLease, isPgConflict, migratePgSchema } from "../../../packages/fastagent/src/postgres-kit.ts";
+import {
+  acquirePgInstanceLease,
+  isPgConflict,
+  migratePgSchema,
+} from "../../../packages/fastagent/src/storage/postgres-kit.ts";
 import { migrate } from "../../../packages/fastagent/src/harnesses/pi-durable/postgres/schema.ts";
 import {
   InstanceHeld,
