@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { runInvokeStream } from "../../../packages/fastagent/src/cli/invoke-stream.ts";
+import { runInvokeJson, runInvokeStream } from "../../../packages/fastagent/src/cli/invoke-stream.ts";
 import {
   type AgentErrorData,
+  InterruptId,
   MessageId,
   type MessageStreamEvent,
   SessionId,
@@ -49,5 +50,65 @@ describe("runInvokeStream", () => {
     expect(code).toBe(1);
     expect(s.err.join("\n")).toMatch(/failed: model_error: boom \(retryable\)/);
     expect(s.out.join("")).toBe("hmm"); // text still went to out, never err
+  });
+
+  it("prints interrupt diagnostics on stderr, and exits 2 immediately when stopOnInterrupt is enabled", async () => {
+    const interrupt = {
+      id: InterruptId.make("int_1"),
+      sessionId,
+      messageId: id,
+      kind: "approval" as const,
+      toolCallId: "tc_1",
+      toolName: "deploy",
+      summary: "Approve deploy to prod",
+      createdAt: 1,
+    };
+    let closedEarly = false;
+    const hangingStream: AsyncIterable<MessageStreamEvent> = {
+      async *[Symbol.asyncIterator]() {
+        try {
+          yield { type: "message", message };
+          yield { type: "interrupt_requested", interrupt };
+          yield {
+            type: "state",
+            session: {
+              id: sessionId,
+              status: "awaiting_approval",
+              interrupts: [interrupt],
+              usage: { models: {}, tools: {} },
+            },
+          };
+          await new Promise<never>(() => {});
+        } finally {
+          closedEarly = true;
+        }
+      },
+    };
+    const s = sinks();
+    const stopCode = await runInvokeStream(hangingStream, s.outFn, s.errFn, undefined, { stopOnInterrupt: true });
+    expect(stopCode).toBe(2);
+    expect(closedEarly).toBe(true);
+    expect(s.err.join("\n")).toContain("[interrupt] deploy: Approve deploy to prod (int_1)");
+    expect(s.err.join("\n")).toContain("paused (awaiting_approval)");
+
+    const jsonLines: string[] = [];
+    const jsonCode = await runInvokeJson(hangingStream, (l) => jsonLines.push(l), { stopOnInterrupt: true });
+    expect(jsonCode).toBe(2);
+    expect(JSON.parse(jsonLines.at(-1) ?? "{}")).toEqual({ type: "unfinished", reason: "awaiting_approval" });
+
+    const liveSinks = sinks();
+    const liveCode = await runInvokeStream(
+      stream(
+        { type: "interrupt_requested", interrupt },
+        { type: "interrupt_resolved", interruptId: interrupt.id, messageId: id, resolution: "approved" },
+        delta("deployed"),
+        ended(),
+      ),
+      liveSinks.outFn,
+      liveSinks.errFn,
+    );
+    expect(liveCode).toBe(0);
+    expect(liveSinks.out.join("")).toBe("deployed");
+    expect(liveSinks.err).toEqual(["[interrupt] deploy: Approve deploy to prod (int_1)", "[interrupt] int_1 approved"]);
   });
 });

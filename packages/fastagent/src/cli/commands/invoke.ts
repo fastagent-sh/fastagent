@@ -52,11 +52,13 @@ async function answer(
   events: AsyncIterable<MessageStreamEvent>,
   json: boolean | undefined,
   authHint: string,
+  stopOnInterrupt?: boolean,
 ): Promise<number> {
   // Both renderers exit 1 unless the message completed: CI gates on it.
+  const streamOpts = stopOnInterrupt ? { stopOnInterrupt: true } : undefined;
   let wrote = false;
   const exitCode = json
-    ? await runInvokeJson(events, (line) => process.stdout.write(`${line}\n`))
+    ? await runInvokeJson(events, (line) => process.stdout.write(`${line}\n`), streamOpts)
     : await runInvokeStream(
         events,
         (text) => {
@@ -65,6 +67,7 @@ async function answer(
         },
         (line) => console.error(line),
         authHint,
+        streamOpts,
       );
   if (!json && wrote) process.stdout.write("\n");
   return exitCode;
@@ -132,6 +135,7 @@ interface InvokeOverApiOptions {
   settings?: SessionSettings;
   json?: boolean;
   authHint: string;
+  stopOnInterrupt?: boolean;
   /** The flags printed after `continue it with …`; defaults to `--session <sessionId>`. */
   continueFlags?: (sessionId: string) => string;
 }
@@ -153,7 +157,7 @@ async function invokeOverApi(
       ...(opts.conversation === undefined ? {} : { conversation: opts.conversation }),
       ...(opts.settings === undefined ? {} : { session: opts.settings }),
     });
-    return answer(announceSession(events, opts.continueFlags), opts.json, opts.authHint);
+    return answer(announceSession(events, opts.continueFlags), opts.json, opts.authHint, opts.stopOnInterrupt);
   }
   if (opts.conversation !== undefined) {
     throw new Error(`--conversation is not supported by ${where}`);
@@ -163,7 +167,7 @@ async function invokeOverApi(
   });
   const flags = opts.continueFlags ? opts.continueFlags(sessionId) : `--session ${sessionId}`;
   console.error(`[fastagent] session ${sessionId} (continue it with ${flags})`);
-  return answer(agent.messages.stream({ sessionId, content: message }), opts.json, opts.authHint);
+  return answer(agent.messages.stream({ sessionId, content: message }), opts.json, opts.authHint, opts.stopOnInterrupt);
 }
 
 /** Send `message` through the Agent API of a served instance: a deployment's, or the local serve that owns this one. */
@@ -325,6 +329,7 @@ export async function runInvoke(given: string | undefined, dirArg: string, opts:
       settings,
       ...(opts.json === undefined ? {} : { json: opts.json }),
       authHint: LOCAL_AUTH_HINT,
+      stopOnInterrupt: true,
     });
   } catch (error) {
     await agent.close().catch((closeError: unknown) => {
