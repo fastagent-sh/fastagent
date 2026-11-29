@@ -29,6 +29,8 @@ fastagent <command> --help     # authoritative flags and examples generated from
 | Command | What it does |
 | --- | --- |
 | `invoke [message]` | Send one message (positional, `-`, or piped `stdin`), stream the answer to `stdout`, and exit (`--session`, `--conversation`, `--url`, `--remote`, `--json`) |
+| `session list\|export` | List sessions or export a credential-free `SessionSnapshot` JSON fixture locally or from `--url` / `--remote` (`-o <file>`, `--json`) |
+| `compare [message]` | Run one prompt or `--suite <file.jsonl>` concurrently across 2+ `-t, --target <[harness:]provider/modelId>` specs in isolated ephemeral workspaces (`--save-snapshots`, `--json`) |
 | `login [provider]` | Sign in to a model provider locally, globally (`-g`), or on a remote deployment (`--url` / `--remote`). With `--check`, report readiness (`ready`, `not_ready`, `invalid`) |
 | `logout [provider]` | Remove a stored provider credential locally, globally (`-g`), or on a remote deployment (`--url` / `--remote`) |
 | `remote list\|add\|remove\|default` | Manage saved remote endpoints in `~/.config/fastagent/remotes.json` ([Remotes & clients](remotes.md)) |
@@ -48,23 +50,23 @@ Global options (`-C <dir>`, `-v`/`--version`) come before the command name; comm
 | --- | --- | --- |
 | `-C <dir>` | before any command | Run as if started in `<dir>` (including project CLI version forwarding) |
 | `--model <provider/modelId>` | `dev`, `start`, `invoke`, `info` | Model override (`--model` > `FASTAGENT_MODEL` > config) |
-| `--harness <pi-durable\|dsh>` | `dev`, `start`, `invoke`, `info` | Runtime harness override (`--harness` > `FASTAGENT_HARNESS` > config > `pi-durable`) |
-| `--sandbox <workspace\|read-only\|off>` | `dev`, `start`, `invoke`, `info` | OS sandbox mode for `harness: "dsh"` |
+| `--harness <pi-durable\|dsh>` | `dev`, `start`, `invoke`, `session`, `info` | Runtime harness override (`--harness` > `FASTAGENT_HARNESS` > config > `pi-durable`) |
+| `--sandbox <workspace\|read-only\|off>` | `dev`, `start`, `invoke`, `session`, `compare`, `info` | OS sandbox mode on sandbox-capable harnesses |
 | `--port <n>` | `dev`, `start` | HTTP port (`dev`: default `8787`; `start`: `--port` > `PORT` > `8787`) |
 | `--bind <addr>` | `dev`, `start` | Bind IP or `localhost` (`dev`: `127.0.0.1`; `start`: `0.0.0.0`) |
-| `--root <dir>` | `dev`, `start`, `invoke`, `info` | Instance root override (`--root` > `FASTAGENT_ROOT` > `.fastagent/<mode>`) |
-| `--name <name>` | `dev`, `start`, `invoke`, `info` | Instance name override (`--name` > `FASTAGENT_NAME`) |
-| `--env-file <file>` | `dev`, `start`, `invoke`, `info`, `login`, `logout` | Secret/value file override (default `.secrets/.env`; must exist) |
+| `--root <dir>` | `dev`, `start`, `invoke`, `session`, `info` | Instance root override (`--root` > `FASTAGENT_ROOT` > `.fastagent/<mode>`) |
+| `--name <name>` | `dev`, `start`, `invoke`, `session`, `info` | Instance name override (`--name` > `FASTAGENT_NAME`) |
+| `--env-file <file>` | `dev`, `start`, `invoke`, `session`, `compare`, `info`, `login`, `logout` | Secret/value file override (default `.secrets/.env`; must exist) |
 | `--session <id>` | `invoke`, `remote add` | Continue an existing session id (`invoke`) or set a default session id for a saved remote (`remote add`) |
 | `--conversation <name>` | `invoke` | Reuse or create a caller-named conversation session |
-| `--url <base>`, `--remote <name>`, `--key <key>` | `invoke`, `login`, `logout`, `remote add` (`--key`) | Target a served deployment instead of the local directory (or save an API key / `$ENV_VAR` reference with `remote add`). Prefer `FASTAGENT_API_KEY` or `$ENV_VAR` in `remotes.json` over literal `--key` |
+| `--url <base>`, `--remote <name>`, `--key <key>` | `invoke`, `session`, `login`, `logout`, `remote add` (`--key`) | Target a served deployment instead of the local directory (or save an API key / `$ENV_VAR` reference with `remote add`). Prefer `FASTAGENT_API_KEY` or `$ENV_VAR` in `remotes.json` over literal `--key` |
 | `--default` | `remote add` | Make the added or updated remote the default in `remotes.json` |
 | `-g, --global` | `login`, `logout`, `models` | Target global `~/.fastagent/.secrets/auth.json` (`login`/`logout`) or built-in models only (`models`) |
 | `--check` | `login` | Report provider/model auth readiness without signing in (exit `0` ready, `1` not_ready, `2` invalid) |
 | `--method <account\|api-key>` | `login` | Select sign-in method non-interactively |
 | `--timeout <seconds>` | `login` | Interactive sign-in timeout |
 | `--no-input` | `dev`, `start`, `invoke`, `login`, `logout` | Never prompt; exit `2` when required input or interactive auth is missing |
-| `--json` | `info`, `models`, `invoke`, `login`, `build`, `deploy check`, `remote list` | Machine-readable JSON (or NDJSON for `invoke`) on `stdout` |
+| `--json` | `info`, `models`, `invoke`, `session list`, `compare`, `login`, `build`, `deploy check`, `remote list` | Machine-readable JSON (or NDJSON for `invoke`) on `stdout` |
 
 ## Exit codes
 

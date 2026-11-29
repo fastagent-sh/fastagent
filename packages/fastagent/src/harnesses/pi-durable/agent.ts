@@ -126,7 +126,7 @@ export async function openDurableAgent(options: DurableAgentOptions): Promise<Du
     const inspection = await harness.inspect(context);
     const unsettled = inspection.submissions.filter(isInput);
     const unfinished = options.unfinished ?? "resume";
-    if (unsettled.length > 0 && unfinished !== "resume") {
+    if (unsettled.length > 0 && unfinished === "refuse") {
       const where = [...new Set(unsettled.map((record) => record.conversationId))]
         .filter((id) => sessions.has(id))
         .map((id) => ids.encode(id));
@@ -134,16 +134,17 @@ export async function openDurableAgent(options: DurableAgentOptions): Promise<Du
       throw new Error(
         `the storage holds ${said}, which this process would not finish: serve the agent until they end, then try again`,
       );
-    } else {
+    }
+    if (unfinished === "resume") {
       await warnRemovedWork(harness, inspection, options.registry, ids, sessions, context);
       // What an earlier process accepted and did not settle runs on in this one: it is this process's work now.
       for (const record of unsettled) {
         const submission = await harness.submission(record.id, context);
         if (submission !== undefined) countUntilSettled(submission, work);
       }
+      harness.resume();
+      await Effect.runPromise(Scope.provide(releaseWaitingQueues(harness, context), lifetime));
     }
-    harness.resume();
-    await Effect.runPromise(Scope.provide(releaseWaitingQueues(harness, context), lifetime));
     return durableAgent(harness, ids, sessions, lifetime, work, options);
   } catch (error) {
     await Effect.runPromise(Scope.close(lifetime, Exit.void));

@@ -55,6 +55,7 @@ import {
   type Unfinished,
   assertNoMcpToolConflicts,
   buildDefinition,
+  buildDefinitionShape,
   resolveDefaultModel,
 } from "./assembly.ts";
 import { agentPresentation, resolveCodingTools, resolveHarnessSelection } from "./config.ts";
@@ -134,6 +135,8 @@ export interface OpenServingOptions {
   storage?: ServingStorage;
   /** What becomes of the messages an earlier process left unfinished in the storage. Default `"resume"`. */
   unfinished?: Unfinished;
+  /** Open storage for read-only session/entry inspection without requiring `needs()` secrets, MCP servers, or turn recovery. */
+  inspectOnly?: boolean;
   /**
    * The instance's directory: its working directory, where its secrets and, by default, its state are. Default: the
    * definition's own, which is how a source project runs. A built package is read-only and is opened with a directory
@@ -359,8 +362,9 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
   });
   const redactedSecrets = redactValues(options.secrets);
   const secrets = revealValues(redactedSecrets);
+  const effectiveUnfinished: Unfinished | undefined = options.inspectOnly ? "hold" : options.unfinished;
   const code = yield* Effect.try({
-    try: () => buildDefinition(definition, secrets),
+    try: () => (options.inspectOnly ? buildDefinitionShape(definition, secrets) : buildDefinition(definition, secrets)),
     catch: (cause) => new PromiseFailure(cause),
   });
   const env = { ...options.ownEnv, ...secrets };
@@ -618,10 +622,12 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
         }),
     );
 
-    const mcp = yield* Effect.acquireRelease(
-      fromPromise(() => openMcpClients(resolveMcpServers(mcpServers, secrets, undefined, workdir, processEnv))),
-      (clients) => release(() => clients.close()),
-    );
+    const mcp = options.inspectOnly
+      ? { tools: [], close: async () => {} }
+      : yield* Effect.acquireRelease(
+          fromPromise(() => openMcpClients(resolveMcpServers(mcpServers, secrets, undefined, workdir, processEnv))),
+          (clients) => release(() => clients.close()),
+        );
     const bridgedMcpTools = yield* Effect.try({
       try: () => {
         const built = mcpTools(mcp.tools);
@@ -635,7 +641,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
       createInterruptCoordinator({
         store: interrupts,
         work,
-        ...(options.unfinished === undefined ? {} : { unfinished: options.unfinished }),
+        ...(effectiveUnfinished === undefined ? {} : { unfinished: effectiveUnfinished }),
       }),
     );
 
@@ -660,7 +666,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
           ...(modelRef === undefined ? {} : { model: modelRef }),
           ...(unusableDefault === undefined ? {} : { unusableDefault }),
           runsAs: options.runsAs,
-          ...(options.unfinished === undefined ? {} : { unfinished: options.unfinished }),
+          ...(effectiveUnfinished === undefined ? {} : { unfinished: effectiveUnfinished }),
           ...(traces?.context === undefined ? {} : { telemetry: traces.context as HarnessTelemetryContext }),
           work,
           commands: () => readCommands(dir),

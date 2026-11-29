@@ -107,6 +107,8 @@ it("every top-level CLI command in packages/fastagent/src/cli/program.ts and cor
     ["remote", "add"],
     ["remote", "remove"],
     ["remote", "default"],
+    ["session", "list"],
+    ["session", "export"],
   ];
   const uncoveredSubs = subcommands.filter(
     ([group, sub]) =>

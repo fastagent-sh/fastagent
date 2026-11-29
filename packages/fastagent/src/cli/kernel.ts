@@ -16,6 +16,7 @@ interface ArgSpec {
 export interface FlagSpec {
   flags: string;
   description: string;
+  repeatable?: boolean;
 }
 
 interface ExampleSpec {
@@ -133,7 +134,11 @@ function register(parent: Command, spec: CommandSpec): void {
     cmd.addArgument(arg);
   }
   for (const f of spec.flags ?? []) {
-    cmd.addOption(new Option(f.flags, f.description));
+    const opt = new Option(f.flags, f.description);
+    if (f.repeatable) {
+      opt.argParser((value: string, previous: string[] = []) => [...previous, value]);
+    }
+    cmd.addOption(opt);
   }
   for (const sub of spec.subcommands ?? []) register(cmd, sub);
   const run = spec.run;

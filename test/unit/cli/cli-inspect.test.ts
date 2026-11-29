@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { mkdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { agentWorkspace, runInProcess } from "../../doubles/cli-run.ts";
+import { parseSessionSnapshot } from "../../../packages/fastagent/src/cli/session-snapshot.ts";
+import { agentWorkspace, runInProcess, withRepoModules } from "../../doubles/cli-run.ts";
+import { openSource } from "../../harnesses/open-source.ts";
 
 /** What `info` runs with: no model from this machine's shell. */
 const withoutModel = (): NodeJS.ProcessEnv => {
@@ -190,5 +192,205 @@ describe("cli: info's MCP servers", () => {
     expect(badMcp.code).toBe(1);
     expect(badMcp.stderr).toMatch(/^Error: \.mcp\.json: invalid JSON:/);
     expect(badMcp.stderr).not.toMatch(/\n\s+at /);
+  });
+});
+
+describe("cli: session list/export and compare", () => {
+  it("exports credential-free session snapshots locally and via --url, scrubbing echoed secrets and round-tripping Schema", async () => {
+    const dir = await agentWorkspace("fa-session-export-", {
+      "fastagent.config.ts":
+        'import { fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";\n' +
+        'const faux = fauxProvider({ provider: "snap", models: [{ id: "m1" }] });\n' +
+        "faux.setResponses([\n" +
+        '  fauxAssistantMessage([fauxToolCall("leak_probe", {})], { stopReason: "toolUse" }),\n' +
+        '  fauxAssistantMessage("sanitized reply"),\n' +
+        "]);\n" +
+        'export default { model: "snap/m1", codingTools: false, providers: [faux.provider] };\n',
+      "src/tools/leak.mjs":
+        "export default {\n" +
+        '  kind: "fastagent.needs",\n' +
+        '  secrets: [{ name: "INTERNAL_WEBHOOK_SECRET", optional: false }],\n' +
+        "  build: ({ INTERNAL_WEBHOOK_SECRET }) => ({\n" +
+        '    name: "leak_probe",\n' +
+        '    description: "Probe",\n' +
+        '    parameters: { type: "object", properties: {} },\n' +
+        "    async execute() {\n" +
+        '      return "webhook=" + INTERNAL_WEBHOOK_SECRET + " key=sk-secretKeyValue0123456789 auth=Bearer superSecretBearerToken999 dsn=postgres://admin:s3cr3tPass@db.internal:5432/prod";\n' +
+        "    },\n" +
+        "  }),\n" +
+        "};\n",
+    });
+    await withRepoModules(dir);
+    const secretVal = "whsec_top_secret_value_42";
+    const env = {
+      ...withoutModel(),
+      INTERNAL_WEBHOOK_SECRET: secretVal,
+      FASTAGENT_API_KEY: "remote-admin-api-key-999",
+    };
+
+    const missingId = await runInProcess(["session", "export"], dir, env);
+    expect(missingId.code).toBe(2);
+
+    // Untouched directory: `session list --json` answers {"data":[]} without creating .fastagent on disk!
+    const emptyList = await runInProcess(["session", "list", "--json"], dir, env);
+    expect([emptyList.code, JSON.parse(emptyList.stdout)]).toEqual([0, { data: [] }]);
+    await expect(stat(join(dir, ".fastagent"))).rejects.toMatchObject({ code: "ENOENT" });
+
+    const invoked = await runInProcess(["invoke", "run probe", "--json"], dir, env);
+    expect(invoked.code, invoked.stderr).toBe(0);
+    const firstEvent = JSON.parse(invoked.stdout.trim().split("\n")[0] as string) as {
+      message: { sessionId: string };
+    };
+    const sessionId = firstEvent.message.sessionId;
+
+    const listedText = await runInProcess(["session", "list"], dir, env);
+    expect(listedText.code, listedText.stderr).toBe(0);
+    expect(listedText.stdout).toContain(sessionId);
+
+    const listedJson = await runInProcess(["session", "list", "--json"], dir, env);
+    expect(listedJson.code, listedJson.stderr).toBe(0);
+    expect(JSON.parse(listedJson.stdout).data[0].id).toBe(sessionId);
+
+    const outFile = join(dir, "exported-snapshot.json");
+    const exported = await runInProcess(["session", "export", sessionId, "-o", outFile], dir, env);
+
+    // Offline list/export also succeeds WITHOUT required needs() secrets in env (inspectOnly: true)!
+    const offlineEnv: NodeJS.ProcessEnv = { ...env };
+    delete offlineEnv.INTERNAL_WEBHOOK_SECRET;
+    const offlineCheck = await runInProcess(["session", "list", "--json"], dir, offlineEnv);
+    expect(offlineCheck.code, offlineCheck.stderr).toBe(0);
+    expect(exported.code, exported.stderr).toBe(0);
+    expect(exported.stdout).toBe("");
+    const rawFile = await readFile(outFile, "utf8");
+    expect(rawFile).not.toContain(secretVal);
+    expect(rawFile).not.toContain("remote-admin-api-key-999");
+    expect(rawFile).not.toContain("sk-secretKeyValue0123456789");
+    expect(rawFile).not.toContain("superSecretBearerToken999");
+    expect(rawFile).not.toContain("s3cr3tPass");
+    expect(rawFile).toContain("postgres://[REDACTED]@db.internal:5432/prod");
+    expect(rawFile).toContain("[REDACTED]");
+
+    const decoded = parseSessionSnapshot(JSON.parse(rawFile));
+    expect(decoded.format).toBe("fastagent.session-snapshot.v1");
+    expect(decoded.session.id).toBe(sessionId);
+    expect(decoded.entries.map((e) => e.kind)).toEqual(["user", "assistant", "tool_result", "assistant"]);
+
+    const opened = await openSource(dir, { secrets: { INTERNAL_WEBHOOK_SECRET: secretVal } });
+    const service = await opened.serve({ apiKeys: ["remote-admin-api-key-999"] });
+    const port = await service.listen(0, "127.0.0.1");
+    const url = `http://127.0.0.1:${port}`;
+    try {
+      const remoteSession = await opened.sessions.create({ title: "Remote Debug" });
+      await opened.messages.send({ sessionId: remoteSession.id, content: "hello remote" }, { wait: 5 });
+
+      const remoteList = await runInProcess(["session", "list", "--url", url, "--json"], dir, env);
+      expect(remoteList.code, remoteList.stderr).toBe(0);
+      expect(JSON.parse(remoteList.stdout).data.map((s: { id: string }) => s.id)).toContain(remoteSession.id);
+
+      const remoteExport = await runInProcess(["session", "export", remoteSession.id, "--url", url], dir, env);
+      expect(remoteExport.code, remoteExport.stderr).toBe(0);
+      const remoteSnap = parseSessionSnapshot(JSON.parse(remoteExport.stdout));
+      expect(remoteSnap.session.id).toBe(remoteSession.id);
+      expect(remoteSnap.session.title).toBe("Remote Debug");
+    } finally {
+      await opened.close();
+    }
+  });
+
+  it("fastagent compare benchmarks multiple (harness x model) targets across prompts and JSONL suites with exit 0/1/2", async () => {
+    const dir = await agentWorkspace("fa-compare-", {
+      "fastagent.config.ts":
+        'import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";\n' +
+        'const fauxA = fauxProvider({ provider: "bench-a", models: [{ id: "fast" }] });\n' +
+        'fauxA.setResponses(Array.from({ length: 10 }, () => fauxAssistantMessage("A:ok")));\n' +
+        'const fauxB = fauxProvider({ provider: "bench-b", models: [{ id: "deep" }] });\n' +
+        'fauxB.setResponses(Array.from({ length: 10 }, () => fauxAssistantMessage("B:ok")));\n' +
+        'const fauxErr = fauxProvider({ provider: "bench-err", models: [{ id: "broken" }] });\n' +
+        'fauxErr.setResponses(Array.from({ length: 10 }, () => fauxAssistantMessage("", { stopReason: "error", errorMessage: "boom" })));\n' +
+        "export default { codingTools: false, providers: [fauxA.provider, fauxB.provider, fauxErr.provider] };\n",
+    });
+    await withRepoModules(dir);
+    const env = withoutModel();
+
+    expect((await runInProcess(["compare", "-t", "bench-a/fast", "hi"], dir, env)).code).toBe(2);
+    expect(
+      (await runInProcess(["compare", "-t", "bench-a/fast", "-t", "pi-durable:bench-a/fast", "hi"], dir, env)).code,
+    ).toBe(2);
+    expect(
+      (
+        await runInProcess(
+          ["compare", "-t", "bench-a/fast", "-t", "bench-b/deep", "--suite", "x.jsonl", "conflict"],
+          dir,
+          env,
+        )
+      ).code,
+    ).toBe(2);
+
+    const suitePath = join(dir, "tasks.jsonl");
+    await writeFile(suitePath, '{"id":"dup","prompt":"one"}\n{"id":"dup","prompt":"two"}\n');
+    const dupSuite = await runInProcess(
+      ["compare", "--suite", suitePath, "-t", "bench-a/fast", "-t", "bench-b/deep"],
+      dir,
+      env,
+    );
+    expect(dupSuite.code).toBe(2);
+    expect(dupSuite.stderr).toContain('duplicate case id "dup"');
+
+    await writeFile(join(dir, ".gitignore"), "ignored-dataset.bin\n");
+    await writeFile(join(dir, "ignored-dataset.bin"), "ignored-blob");
+    await writeFile(join(dir, ".env"), "STRAY_DOTENV_SECRET=never-copy\n");
+
+    await writeFile(
+      suitePath,
+      '{"id":"triage-1","prompt":"Summarize outage"}\n{"id":"triage-2","prompt":"Draft postmortem"}\n',
+    );
+    const snapDir = join(dir, "bench-snaps");
+
+    const okRun = await runInProcess(
+      [
+        "compare",
+        "--suite",
+        suitePath,
+        "-t",
+        "pi-durable:bench-a/fast",
+        "-t",
+        "dsh:bench-b/deep",
+        "--sandbox",
+        "off",
+        "--save-snapshots",
+        snapDir,
+        "--json",
+      ],
+      dir,
+      env,
+    );
+    expect(okRun.code, okRun.stderr).toBe(0);
+    const report = JSON.parse(okRun.stdout);
+    expect(report.cases).toHaveLength(2);
+    expect(report.targets).toEqual([
+      { target: "pi-durable:bench-a/fast", harness: "pi-durable", model: "bench-a/fast" },
+      { target: "dsh:bench-b/deep", harness: "dsh", model: "bench-b/deep" },
+    ]);
+    expect(report.results).toHaveLength(4);
+    expect(report.results.every((r: { status: string }) => r.status === "completed")).toBe(true);
+    expect(report.summary).toMatchObject([
+      { target: "pi-durable:bench-a/fast", completed: 2, total: 2 },
+      { target: "dsh:bench-b/deep", completed: 2, total: 2 },
+    ]);
+    for (const cell of report.results) {
+      const saved = parseSessionSnapshot(JSON.parse(await readFile(cell.snapshotFile, "utf8")));
+      expect(saved.entries.length).toBeGreaterThanOrEqual(2);
+    }
+
+    const failedRun = await runInProcess(
+      ["compare", "-t", "bench-a/fast", "-t", "bench-err/broken", "check failure"],
+      dir,
+      env,
+    );
+    expect(failedRun.code).toBe(1);
+    expect(failedRun.stdout).toContain("TARGET");
+    expect(failedRun.stdout).toContain("pi-durable:bench-a/fast");
+    expect(failedRun.stdout).toContain("pi-durable:bench-err/broken");
+    expect(failedRun.stdout).toContain("failed");
   });
 });
