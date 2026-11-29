@@ -62,7 +62,7 @@ function responder() {
       flaked = true;
       return fauxAssistantMessage("", { stopReason: "error", errorMessage: "503 the model is overloaded" });
     }
-    if (text.startsWith("[fastagent:interrupt-resume]")) {
+    if (text.startsWith("[fastagent:interrupt-resume]\nnonce: ")) {
       const toolMatch = /^toolName:\s*(.+)$/m.exec(text)?.[1] ?? "tool";
       const statusMatch = /^status:\s*(.+)$/m.exec(text)?.[1] ?? "ok";
       const outIdx = text.indexOf("\noutput:\n");

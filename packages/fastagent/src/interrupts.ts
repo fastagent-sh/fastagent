@@ -45,7 +45,6 @@ import {
   toolCallIdOf,
 } from "./harnesses/tool.ts";
 import {
-  CONTINUATION_HEADER,
   PLACEHOLDER_PREFIX,
   type InterruptStore,
   type RewrittenToolResult,
@@ -56,6 +55,7 @@ import {
   type StoredQueuedSend,
   applyEntryProjection,
   emptySessionState,
+  extractVerifiedContinuation,
   formatContinuationPrompt,
   memoryInterruptStore,
   normalizeApprovalDecision,
@@ -64,6 +64,7 @@ import {
   postgresInterruptStore,
   sqliteInterruptStore,
   toPublicInterruptMessage,
+  toToolResultEntry,
   validateResolutionPayload,
 } from "./interrupt-store.ts";
 import { log } from "./log.ts";
@@ -79,11 +80,17 @@ class ToolParkedSignal {
   }
 }
 
+interface PendingStreamToolEntry {
+  readonly placeholderId?: string;
+  readonly outcome: RewrittenToolResult;
+}
+
 interface ActiveAttempt {
   readonly sessionId: SessionId;
   outerMessageId?: MessageId;
   innerMessageId?: MessageId;
-  pendingOutcome?: RewrittenToolResult;
+  continuationNonce?: string;
+  pendingToolEntries?: readonly PendingStreamToolEntry[];
   readonly staged: StagedInterruptItem[];
   readonly stagedToolCallIds: Set<string>;
   readonly parkReady: PromiseWithResolvers<readonly SessionEvent[] | undefined>;
@@ -307,12 +314,16 @@ export async function createInterruptCoordinator(options: {
             createdAt: existingOuter.createdAt,
             updatedAt: Date.now(),
           };
+          const parkedInterruptIds = [
+            ...new Set([...(currentState.parkedInterruptIds ?? []), ...items.map((i) => i.interrupt.id)]),
+          ];
           const nextState: SessionInterruptState = {
             ...currentState,
             messages: { ...currentState.messages, [parkedMsg.id]: parkedMsg },
             activeMessageId: parkedMsg.id,
             hiddenEntryIds,
             rewrittenEntries,
+            parkedInterruptIds,
           };
           const rawSessionBeforeSave = await agent.sessions.get(sessionId);
           await saveState(nextState);
@@ -684,10 +695,12 @@ export async function createInterruptCoordinator(options: {
                 items: [nextItem],
                 updatedAt: Date.now(),
               };
+              const parkedInterruptIds = [...new Set([...(cur.parkedInterruptIds ?? []), nextItem.interrupt.id])];
               const nextState: SessionInterruptState = {
                 ...cur,
                 messages: { ...cur.messages, [messageId]: reParked },
                 activeMessageId: messageId,
+                parkedInterruptIds,
               };
               const rawSnap = await requireInner().sessions.get(sessionId);
               await saveState(nextState);
@@ -736,10 +749,27 @@ export async function createInterruptCoordinator(options: {
         return;
       }
 
+      const nonce = randomUUID();
+      const pendingToolEntries: PendingStreamToolEntry[] = outcomes.map((outcome, idx) => {
+        const placeholderId = idx < outcomes.length - 1 ? outer.items[idx]?.placeholderEntryId : undefined;
+        return {
+          ...(placeholderId === undefined ? {} : { placeholderId }),
+          outcome,
+        };
+      });
+      await withSessionLock(sessionId, async () => {
+        const cur = states.get(sessionId);
+        if (cur === undefined) return;
+        await saveState({
+          ...cur,
+          continuationNonces: [...(cur.continuationNonces ?? []), nonce],
+        });
+      });
       const attempt: ActiveAttempt = {
         sessionId,
         outerMessageId: messageId,
-        ...(outcomes.at(-1) === undefined ? {} : { pendingOutcome: outcomes.at(-1) as RewrittenToolResult }),
+        continuationNonce: nonce,
+        pendingToolEntries,
         staged: [],
         stagedToolCallIds: new Set(),
         parkReady: makeParkReady(),
@@ -747,7 +777,7 @@ export async function createInterruptCoordinator(options: {
       activeAttempts.set(sessionId, attempt);
       const continuationAdmitted = await requireInner().messages.send({
         sessionId,
-        content: formatContinuationPrompt(outcomes),
+        content: formatContinuationPrompt(nonce, outcomes),
       });
       attempt.innerMessageId = continuationAdmitted.id;
       attemptsByInnerId.set(continuationAdmitted.id, attempt);
@@ -1043,12 +1073,23 @@ export async function createInterruptCoordinator(options: {
                   },
                 ],
               }));
+              const nonce = randomUUID();
+              const cur = states.get(state.sessionId);
+              if (cur !== undefined) {
+                await saveState({
+                  ...cur,
+                  continuationNonces: [...(cur.continuationNonces ?? []), nonce],
+                });
+              }
               const attempt: ActiveAttempt = {
                 sessionId: state.sessionId,
                 outerMessageId: active.id,
-                ...(interruptedOutcomes.at(-1) === undefined
-                  ? {}
-                  : { pendingOutcome: interruptedOutcomes.at(-1) as RewrittenToolResult }),
+                continuationNonce: nonce,
+                pendingToolEntries: interruptedOutcomes.map((outcome, idx) => {
+                  const placeholderId =
+                    idx < interruptedOutcomes.length - 1 ? active.items[idx]?.placeholderEntryId : undefined;
+                  return { ...(placeholderId === undefined ? {} : { placeholderId }), outcome };
+                }),
                 staged: [],
                 stagedToolCallIds: new Set(),
                 parkReady: makeParkReady(),
@@ -1056,7 +1097,7 @@ export async function createInterruptCoordinator(options: {
               activeAttempts.set(state.sessionId, attempt);
               const cont = await inner.messages.send({
                 sessionId: state.sessionId,
-                content: formatContinuationPrompt(interruptedOutcomes),
+                content: formatContinuationPrompt(nonce, interruptedOutcomes),
               });
               void monitorInnerRun({
                 sessionId: state.sessionId,
@@ -1072,11 +1113,16 @@ export async function createInterruptCoordinator(options: {
 
       const readProjectedEntries = async (sessionId: string, entriesOptions?: EntriesOptions): Promise<Page<Entry>> => {
         const state = states.get(sessionId);
-        const hasRunningContinuation = activeAttempts.get(sessionId)?.pendingOutcome !== undefined;
-        const hasActivePark = (activeAttempts.get(sessionId)?.staged.length ?? 0) > 0;
+        const activeAttempt = activeAttempts.get(sessionId);
+        const hasRunningContinuation = activeAttempt?.continuationNonce !== undefined;
+        const hasActivePark = (activeAttempt?.staged.length ?? 0) > 0;
         if (state === undefined && !hasRunningContinuation && !hasActivePark) {
           return inner.sessions.entries(sessionId, entriesOptions);
         }
+        const extraNonce = activeAttempt?.continuationNonce;
+        const extraInterruptIds =
+          activeAttempt && activeAttempt.staged.length > 0 ? new Set(activeAttempt.staged.map((s) => s.id)) : undefined;
+        const projectOne = (e: Entry) => applyEntryProjection(e, state, extraNonce, extraInterruptIds);
         const decoded = decodeRequest(EntriesOptions, entriesOptions ?? {}, "sessions.entries");
         const limit = decoded.limit ?? LIMITS.pageDefault;
         if (decoded.before !== undefined && decoded.after === undefined) {
@@ -1086,7 +1132,7 @@ export async function createInterruptCoordinator(options: {
           for (;;) {
             const page = await inner.sessions.entries(sessionId, { before: cursor, limit });
             const projected = page.data.flatMap((e) => {
-              const p = applyEntryProjection(e, state);
+              const p = projectOne(e);
               return p === undefined ? [] : [p];
             });
             collected.unshift(...projected);
@@ -1110,7 +1156,7 @@ export async function createInterruptCoordinator(options: {
           for (;;) {
             const page = await inner.sessions.entries(sessionId, { after: cursor, limit });
             const projected = page.data.flatMap((e) => {
-              const p = applyEntryProjection(e, state);
+              const p = projectOne(e);
               return p === undefined ? [] : [p];
             });
             collected.push(...projected);
@@ -1131,7 +1177,7 @@ export async function createInterruptCoordinator(options: {
           limit: Math.min(500, limit + (state?.hiddenEntryIds.length ?? 0) + 4),
         });
         const projected = rawPage.data.flatMap((e) => {
-          const p = applyEntryProjection(e, state);
+          const p = projectOne(e);
           return p === undefined ? [] : [p];
         });
         const data = projected.slice(-limit);
@@ -1173,6 +1219,7 @@ export async function createInterruptCoordinator(options: {
               try {
                 const firstInner = await innerIter.next();
                 if (firstInner.done) return;
+                const emittedEntryIds = new Set<string>();
 
                 type StreamStep = { readonly src: "inner" | "extra"; readonly res: IteratorResult<SessionEvent> };
                 let nextInner: Promise<StreamStep> | undefined = Promise.resolve({ src: "inner", res: firstInner });
@@ -1204,33 +1251,51 @@ export async function createInterruptCoordinator(options: {
                         if (typeof callId === "string" && attempt?.stagedToolCallIds.has(callId)) continue;
                       }
                       if (ev.entry.kind === "user") {
-                        const content = (ev.entry.data as { content?: readonly ContentPart[] } | null)?.content;
-                        const firstText = content?.[0]?.type === "text" ? content[0].text : "";
-                        if (firstText.startsWith(CONTINUATION_HEADER)) {
-                          const rewritten =
-                            states.get(sessionId)?.rewrittenEntries[ev.entry.id] ?? attempt?.pendingOutcome;
-                          if (rewritten !== undefined) {
+                        const latestState = states.get(sessionId);
+                        const validNonces = new Set([
+                          ...(latestState?.continuationNonces ?? []),
+                          ...(attempt?.continuationNonce === undefined ? [] : [attempt.continuationNonce]),
+                        ]);
+                        const verified = extractVerifiedContinuation(ev.entry, validNonces);
+                        if (verified !== undefined) {
+                          const entriesToEmit: readonly PendingStreamToolEntry[] =
+                            attempt?.pendingToolEntries !== undefined && attempt.continuationNonce === verified.nonce
+                              ? attempt.pendingToolEntries
+                              : verified.outcomes.map((outcome, idx) => {
+                                  if (idx === verified.outcomes.length - 1) return { outcome };
+                                  const matchEntryId = Object.entries(latestState?.rewrittenEntries ?? {}).find(
+                                    ([eid, r]) => eid !== ev.entry.id && r.toolCallId === outcome.toolCallId,
+                                  )?.[0];
+                                  return {
+                                    ...(matchEntryId === undefined ? {} : { placeholderId: matchEntryId }),
+                                    outcome,
+                                  };
+                                });
+                          for (let i = 0; i < entriesToEmit.length; i++) {
+                            const item = entriesToEmit[i];
+                            if (item === undefined) continue;
+                            const isLast = i === entriesToEmit.length - 1;
+                            const entryId = isLast ? ev.entry.id : (item.placeholderId ?? `${ev.entry.id}:${i}`);
+                            if (emittedEntryIds.has(entryId)) continue;
+                            emittedEntryIds.add(entryId);
                             yield {
                               type: "entry",
-                              entry: {
-                                id: ev.entry.id,
-                                timestamp: ev.entry.timestamp,
-                                kind: "tool_result",
-                                data: {
-                                  toolCallId: rewritten.toolCallId,
-                                  toolName: rewritten.toolName,
-                                  isError: rewritten.isError,
-                                  content: rewritten.content.map((p) => ({ ...p })),
-                                  ...(rewritten.details === undefined ? {} : { details: rewritten.details }),
-                                },
-                              },
+                              entry: toToolResultEntry(entryId, ev.entry.timestamp, item.outcome),
                             };
                           }
                           continue;
                         }
                       }
-                      const projected = applyEntryProjection(ev.entry, state);
-                      if (projected !== undefined) yield { type: "entry", entry: projected };
+                      const projected = applyEntryProjection(
+                        ev.entry,
+                        state,
+                        attempt?.continuationNonce,
+                        attempt && attempt.staged.length > 0 ? new Set(attempt.staged.map((s) => s.id)) : undefined,
+                      );
+                      if (projected !== undefined && !emittedEntryIds.has(projected.id)) {
+                        emittedEntryIds.add(projected.id);
+                        yield { type: "entry", entry: projected };
+                      }
                       continue;
                     }
                     if (ev.type === "done") {
@@ -1311,6 +1376,8 @@ export async function createInterruptCoordinator(options: {
                   ...emptySessionState(created.id),
                   hiddenEntryIds: [...sourceState.hiddenEntryIds],
                   rewrittenEntries: { ...sourceState.rewrittenEntries },
+                  continuationNonces: [...(sourceState.continuationNonces ?? [])],
+                  parkedInterruptIds: [...(sourceState.parkedInterruptIds ?? [])],
                 });
               }
             }

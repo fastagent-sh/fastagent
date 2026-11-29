@@ -27,7 +27,7 @@ import type { ToolApprovalDecision } from "./harnesses/tool.ts";
 import { type SqliteStoreHandle, openPostgresStore, openSqliteStore } from "./instance-store.ts";
 import type { PostgresDatabase } from "./postgres.ts";
 
-export const CONTINUATION_HEADER = "[fastagent:interrupt-resume]";
+const CONTINUATION_HEADER = "[fastagent:interrupt-resume]";
 export const PLACEHOLDER_PREFIX = "[fastagent:interrupt-parked:";
 
 export interface StoredInterruptItem {
@@ -81,6 +81,8 @@ export interface SessionInterruptState {
   readonly resolvedKeys: Readonly<Record<string, { readonly key: IdempotencyKey; readonly messageId: MessageId }>>;
   readonly hiddenEntryIds: readonly string[];
   readonly rewrittenEntries: Readonly<Record<string, RewrittenToolResult>>;
+  readonly continuationNonces?: readonly string[];
+  readonly parkedInterruptIds?: readonly string[];
 }
 
 export interface InterruptStore {
@@ -117,6 +119,8 @@ export function emptySessionState(sessionId: SessionId): SessionInterruptState {
     resolvedKeys: {},
     hiddenEntryIds: [],
     rewrittenEntries: {},
+    continuationNonces: [],
+    parkedInterruptIds: [],
   };
 }
 
@@ -360,11 +364,12 @@ export function validateResolutionPayload(item: StoredInterruptItem, resolution:
   }
 }
 
-export function formatContinuationPrompt(outcomes: readonly RewrittenToolResult[]): string {
+export function formatContinuationPrompt(nonce: string, outcomes: readonly RewrittenToolResult[]): string {
   const sections = outcomes.map((outcome) => {
     const text = outcome.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
     return [
       CONTINUATION_HEADER,
+      `nonce: ${nonce}`,
       `toolCallId: ${outcome.toolCallId}`,
       `toolName: ${outcome.toolName}`,
       `status: ${outcome.isError ? "error" : "ok"}`,
@@ -375,7 +380,7 @@ export function formatContinuationPrompt(outcomes: readonly RewrittenToolResult[
   return sections.join("\n---\n");
 }
 
-function toToolResultEntry(id: string, timestamp: number, rewritten: RewrittenToolResult): Entry {
+export function toToolResultEntry(id: string, timestamp: number, rewritten: RewrittenToolResult): Entry {
   return {
     id,
     timestamp,
@@ -390,49 +395,77 @@ function toToolResultEntry(id: string, timestamp: number, rewritten: RewrittenTo
   };
 }
 
-function parseContinuationBlock(block: string): RewrittenToolResult | undefined {
+function parseContinuationBlock(
+  block: string,
+): { readonly nonce: string; readonly outcome: RewrittenToolResult } | undefined {
   if (!block.startsWith(CONTINUATION_HEADER)) return undefined;
+  const nonce = /^nonce:\s*(.+)$/m.exec(block)?.[1]?.trim();
   const toolCallId = /^toolCallId:\s*(.+)$/m.exec(block)?.[1]?.trim();
   const toolName = /^toolName:\s*(.+)$/m.exec(block)?.[1]?.trim();
   const status = /^status:\s*(.+)$/m.exec(block)?.[1]?.trim();
   const outIdx = block.indexOf("\noutput:\n");
-  if (!toolCallId || !toolName || outIdx === -1) return undefined;
+  if (!nonce || !toolCallId || !toolName || outIdx === -1) return undefined;
   const text = block.slice(outIdx + "\noutput:\n".length);
   return {
-    toolCallId,
-    toolName,
-    isError: status === "error",
-    content: [{ type: "text", text }],
+    nonce,
+    outcome: {
+      toolCallId,
+      toolName,
+      isError: status === "error",
+      content: [{ type: "text", text }],
+    },
   };
 }
 
-function parseContinuationEntry(entry: Entry): RewrittenToolResult | undefined {
+export function extractVerifiedContinuation(
+  entry: Entry,
+  validNonces: ReadonlySet<string>,
+): { readonly nonce: string; readonly outcomes: readonly RewrittenToolResult[] } | undefined {
+  if (entry.kind !== "user" || validNonces.size === 0) return undefined;
   const content = (entry.data as { content?: readonly ContentPart[] } | null)?.content;
   const firstText = content?.[0]?.type === "text" ? content[0].text : "";
   if (!firstText.startsWith(CONTINUATION_HEADER)) return undefined;
-  const blocks = firstText.split("\n---\n");
-  const lastBlock = blocks.at(-1);
-  return lastBlock === undefined ? undefined : parseContinuationBlock(lastBlock);
+  const parsedBlocks = firstText
+    .split("\n---\n")
+    .map(parseContinuationBlock)
+    .filter((b): b is { readonly nonce: string; readonly outcome: RewrittenToolResult } => b !== undefined);
+  const first = parsedBlocks[0];
+  if (first === undefined || !validNonces.has(first.nonce)) return undefined;
+  if (parsedBlocks.some((b) => b.nonce !== first.nonce)) return undefined;
+  return { nonce: first.nonce, outcomes: parsedBlocks.map((b) => b.outcome) };
 }
 
-function isInternalParkPlaceholder(entry: Entry): boolean {
-  if (entry.kind !== "tool_result") return false;
+function isVerifiedParkPlaceholder(entry: Entry, validInterruptIds: ReadonlySet<string>): boolean {
+  if (entry.kind !== "tool_result" || validInterruptIds.size === 0) return false;
   const content = (entry.data as { content?: readonly ContentPart[] } | null)?.content;
   const firstText = content?.[0]?.type === "text" ? content[0].text : "";
-  return firstText.startsWith(PLACEHOLDER_PREFIX);
+  if (!firstText.startsWith(PLACEHOLDER_PREFIX)) return false;
+  const endBracket = firstText.indexOf("]", PLACEHOLDER_PREFIX.length);
+  if (endBracket === -1) return false;
+  const id = firstText.slice(PLACEHOLDER_PREFIX.length, endBracket);
+  return validInterruptIds.has(id);
 }
 
-export function applyEntryProjection(entry: Entry, state: SessionInterruptState | undefined): Entry | undefined {
+export function applyEntryProjection(
+  entry: Entry,
+  state: SessionInterruptState | undefined,
+  extraNonce?: string,
+  extraInterruptIds?: ReadonlySet<string>,
+): Entry | undefined {
   if (state?.hiddenEntryIds.includes(entry.id)) return undefined;
   const rewritten = state?.rewrittenEntries[entry.id];
   if (rewritten !== undefined) {
     return toToolResultEntry(entry.id, entry.timestamp, rewritten);
   }
-  if (isInternalParkPlaceholder(entry)) return undefined;
-  if (entry.kind === "user") {
-    const parsed = parseContinuationEntry(entry);
-    if (parsed !== undefined) return toToolResultEntry(entry.id, entry.timestamp, parsed);
-  }
+  const validInterrupts = new Set([...(state?.parkedInterruptIds ?? []), ...(extraInterruptIds ?? [])]);
+  if (isVerifiedParkPlaceholder(entry, validInterrupts)) return undefined;
+  const validNonces = new Set([
+    ...(state?.continuationNonces ?? []),
+    ...(extraNonce === undefined ? [] : [extraNonce]),
+  ]);
+  const verified = extractVerifiedContinuation(entry, validNonces);
+  const lastOutcome = verified?.outcomes.at(-1);
+  if (lastOutcome !== undefined) return toToolResultEntry(entry.id, entry.timestamp, lastOutcome);
   return entry;
 }
 
