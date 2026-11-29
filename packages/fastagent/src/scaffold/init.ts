@@ -92,8 +92,24 @@ export async function assertSafeWriteTarget(dir: string, rel: string, mode: "cre
   }
 }
 
-/** Recognize actual agent assets (never `AGENTS.md` alone, which host repositories commonly hold). */
-async function hasAgentAssets(dir: string): Promise<boolean> {
+const PURE_AGENT_COMPANIONS: ReadonlySet<string> = new Set([
+  "AGENTS.md",
+  "README.md",
+  "package.json",
+  "package-lock.json",
+  "bun.lock",
+  "bun.lockb",
+  "node_modules",
+  ".gitignore",
+  SECRETS_DIRNAME,
+  ".fastagent",
+  ".state",
+  ".cache",
+  DIST_DIR,
+]);
+
+/** Recognize actual agent assets, or a standalone zero-ceremony `AGENTS.md` directory without unrelated host files. */
+async function hasAgentAssets(dir: string, occupants: readonly string[]): Promise<boolean> {
   const checks: Array<{ path: string; kind: "file" | "dir" }> = [
     { path: AGENT_CONFIG_FILE, kind: "file" },
     { path: "SYSTEM.md", kind: "file" },
@@ -107,6 +123,10 @@ async function hasAgentAssets(dir: string): Promise<boolean> {
     if (st === undefined || st.isSymbolicLink()) continue;
     if (check.kind === "file" && st.isFile()) return true;
     if (check.kind === "dir" && st.isDirectory()) return true;
+  }
+  const agentsMd = await lstatOrMissing(join(dir, "AGENTS.md"));
+  if (agentsMd?.isFile() && !agentsMd.isSymbolicLink()) {
+    return occupants.every((entry) => PURE_AGENT_COMPANIONS.has(entry));
   }
   return false;
 }
@@ -196,7 +216,7 @@ function compareSemver(a: ParsedSemver, b: ParsedSemver): number {
   return a.patch - b.patch;
 }
 
-function assertCompatibleDepSpec(pkgName: string, existing: unknown, required: string): void {
+export function assertCompatibleDepSpec(pkgName: string, existing: unknown, required: string): void {
   if (typeof existing !== "string" || existing.trim() === "") {
     throw new Error(`package.json: dependency "${pkgName}" must be a non-empty version string`);
   }
@@ -455,9 +475,9 @@ function detectTrackedSecrets(dir: string): string[] {
 
 /**
  * Preflight and scaffold a runnable agent into `dir`:
- * - Fresh (missing, empty, or only Git metadata + placeholders): write the complete starter including example skill.
- * - Existing agent (has `fastagent.config.ts` or agent assets `SYSTEM.md`, `skills/`, `src/tools/`): preserve author
- *   files, fill only missing setup/compatible manifest fields/ignore protections, never restore the example skill.
+ * - Fresh (missing, empty, or only Git metadata + placeholders): write the complete starter layout.
+ * - Existing agent (has `fastagent.config.ts`, `SYSTEM.md`, standalone `AGENTS.md`, `.mcp.json`, `skills/`, or
+ *   `src/tools/`): preserve author files and fill only missing setup/compatible manifest fields/ignore protections.
  * - Conflicting/ambiguous host directory: fail before the first write.
  */
 export async function scaffoldAgent(dir: string): Promise<ScaffoldResult> {
@@ -483,16 +503,8 @@ export async function scaffoldAgent(dir: string): Promise<ScaffoldResult> {
   let dependenciesChanged = false;
 
   if (isFresh) {
-    const skill = (name: string): PlannedWrite => ({
-      rel: join("skills", "writing-great-skills", name),
-      content: baseTemplate(`skills/writing-great-skills/${name}`),
-      mode: "create",
-    });
     writes.push(
       { rel: "SYSTEM.md", content: baseTemplate("SYSTEM.md"), mode: "create" },
-      skill("SKILL.md"),
-      skill("GLOSSARY.md"),
-      skill("LICENSE"),
       { rel: AGENT_CONFIG_FILE, content: baseTemplate(AGENT_CONFIG_FILE), mode: "create" },
       { rel: ".gitignore", content: baseTemplate("gitignore"), mode: "create" },
       { rel: join(SECRETS_DIRNAME, ".gitignore"), content: baseTemplate("secrets.gitignore"), mode: "create" },
@@ -501,7 +513,7 @@ export async function scaffoldAgent(dir: string): Promise<ScaffoldResult> {
     );
     dependenciesChanged = true;
   } else {
-    if (!(await hasAgentAssets(dir))) {
+    if (!(await hasAgentAssets(dir, occupants))) {
       throw new Error(
         `"${shown}" is not empty (it holds ${occupants.join(", ")}) — to initialize an agent inside an existing ` +
           `project, run \`${CHILD_HINT}\``,
@@ -509,8 +521,13 @@ export async function scaffoldAgent(dir: string): Promise<ScaffoldResult> {
     }
     await assertCompatibleDist(dir, shown);
 
+    const existingAgentsMd = await lstatOrMissing(join(dir, "AGENTS.md"));
+    const hasAgentsMd =
+      existingAgentsMd !== undefined && (existingAgentsMd.isFile() || existingAgentsMd.isSymbolicLink());
+    if (hasAgentsMd) preserved.push("AGENTS.md");
+
     const optionalCreates: Array<{ rel: string; content: string }> = [
-      { rel: "SYSTEM.md", content: baseTemplate("SYSTEM.md") },
+      ...(hasAgentsMd ? [] : [{ rel: "SYSTEM.md", content: baseTemplate("SYSTEM.md") }]),
       { rel: AGENT_CONFIG_FILE, content: baseTemplate(AGENT_CONFIG_FILE) },
       { rel: join(SECRETS_DIRNAME, ".env.example"), content: baseTemplate("env.example") },
     ];

@@ -1,21 +1,17 @@
-// fastagent.config.ts — the agent's settings, the same wherever it runs. Its prompt
-// lives in SYSTEM.md and AGENTS.md, its capabilities in skills/, .mcp.json, and src/tools/ — never here. Its name and
-// description are package.json's.
+// fastagent.config.ts — optional code configuration for this agent.
+// Prompts live in SYSTEM.md or AGENTS.md, skills in skills/<name>/SKILL.md, MCP servers in .mcp.json,
+// and TypeScript tools in src/tools/*.ts. Package metadata (name, description) comes from package.json.
 //
-// Model precedence: `--model` flag > FASTAGENT_MODEL env > `model` here. No model is preset: `fastagent dev` shows the
-// model catalog (models you already have credentials for come first; picking one that needs auth logs you in inline)
-// and runs with your choice; set it below to keep it. `fastagent models` lists every "provider/modelId". A
-// self-hosted model (vLLM, Ollama, …) or your own gateway is a provider in code: `providers: [...]`, built with
-// pi-ai's `createProvider`.
-//
-// Every key is optional; the commented lines carry an example. `satisfies` is what makes your editor complete these
-// keys and turns a typo into an error you see while writing. The import is TYPE-only: nothing is loaded at runtime,
-// so the agent opens before `npm install` has run.
+// Model precedence: --model flag > FASTAGENT_MODEL env > `model` below.
+// The type-only import keeps this file loadable by `fastagent info` and `fastagent deploy check`
+// even before `npm install` has run.
 import type { AgentConfig } from "@fastagent-sh/fastagent";
 
 export default {
   // model: "openai/gpt-5.5",
-  // thinkingLevel: "high", // reasoning effort (off|minimal|low|medium|high|xhigh|max)
+  // thinkingLevel: "high", // off | minimal | low | medium | high | xhigh | max
+  // harness: "pi-durable", // "pi-durable" (default) | "dsh" (@fastagent-sh/harness-dsh)
+  // sandbox: "workspace", // OS sandbox on sandbox-capable harnesses: "workspace" | "read-only" | "off"
   // codingTools: false, // disable built-in read/write/edit/bash, or pick a subset like ["read"]
-  // starters: ["What can you do?"], // example first messages a client may offer
+  // starters: ["What can you do?"], // starter prompts surfaced via AgentInfo
 } satisfies AgentConfig;

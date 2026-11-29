@@ -146,7 +146,7 @@ export default defineAgent({
 
 模型提供商凭证按以下优先级解析：
 
-1. **实例持久化凭证** —— 通过远程 `fastagent login --url` / `--remote` 或 `/v1/auth/*` 保存在 `<root>/.state/credentials.sqlite` 或 PostgreSQL 中。
+1. **实例持久化凭证** —— 通过远程 `fastagent login --url` / `--remote` 或 `/v1/auth/*` 保存在 `<root>/.state/credentials.sqlite` 或 PostgreSQL 中（配置不少于 16 个字符的 `FASTAGENT_CREDENTIALS_KEY` 可启用 `AES-256-GCM` 静态加密存储）。
 2. **项目认证文件** —— `.secrets/auth.json`（由本地 `fastagent login` 写入）。
 3. **提供商环境变量** —— 来自环境或 `.secrets/.env`（`--env-file`）的 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`AWS_BEARER_TOKEN_BEDROCK` 等。
 4. **全局认证文件** —— `~/.fastagent/.secrets/auth.json`（由 `fastagent login -g` 或在 Agent 目录外执行 `fastagent login` 写入）。

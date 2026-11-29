@@ -142,10 +142,11 @@ function waitForChange(
 }
 
 export function createAuthManager(options: {
-  models: ModelEnvironment;
+  models?: ModelEnvironment;
   durableStore: DurableCredentialStore;
   providers?: readonly Provider[];
   environment?: Readonly<Record<string, string>>;
+  verifyWith?: string;
   activeFlowTtlMs?: number;
   work?: WorkTracker;
 }): AuthManager {
@@ -154,6 +155,7 @@ export function createAuthManager(options: {
     durableStore,
     providers = [],
     environment,
+    verifyWith,
     activeFlowTtlMs = ACTIVE_FLOW_TTL_MS,
     work = createWorkTracker(),
   } = options;
@@ -233,12 +235,18 @@ export function createAuthManager(options: {
     async providers(): Promise<AuthProviderStatus[]> {
       prune();
       const all = loginProviders(providers);
+      if (models === undefined) {
+        throw agentError("internal", "auth provider status requires a model environment");
+      }
       const list = await Promise.all(
         all.map(async (provider): Promise<AuthProviderStatus> => {
           const methods: AuthMethod[] = [];
           if (interactiveAuth(provider, "oauth")?.login) methods.push("oauth");
           if (interactiveAuth(provider, "api_key")?.login) methods.push("api_key");
-          const [status, durable] = await Promise.all([models.authStatus(provider.id), durableStore.read(provider.id)]);
+          const [status, durable] = await Promise.all([
+            models.authStatus(provider.id),
+            durableStore.read(provider.id).catch(() => undefined),
+          ]);
           return {
             provider: provider.id,
             name: provider.name,
@@ -354,6 +362,7 @@ export function createAuthManager(options: {
         {
           providers,
           ...(environment === undefined ? {} : { environment }),
+          ...(verifyWith === undefined ? {} : { verifyWith }),
         },
       ).then(
         (result) => {

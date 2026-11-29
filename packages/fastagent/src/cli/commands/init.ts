@@ -1,12 +1,12 @@
 /** `fastagent init [dir]`: create or initialize an agent directory and safely resume dependency installation. */
 import { spawn } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { writeFileAtomic } from "../../atomic-write.ts";
 import { INSTANCES_DIRNAME, displayPath, exists } from "../../paths.ts";
 import { detectRuntime, isBunRuntime, readPackageJson, resolveFromProject } from "../../runtime.ts";
-import { assertSafeWriteTarget, initRepository, scaffoldAgent } from "../../scaffold/init.ts";
+import { assertCompatibleDepSpec, assertSafeWriteTarget, initRepository, scaffoldAgent } from "../../scaffold/init.ts";
 import { expectedManifestDeps } from "../../scaffold/templates.ts";
 import { fastagentBuild } from "../../version.ts";
 import { failStartup } from "../fail.ts";
@@ -18,16 +18,6 @@ export interface InitOptions {
 
 const PENDING_MARKER = join(INSTANCES_DIRNAME, "install-pending");
 
-interface NpmLsEntry {
-  name?: string;
-  version?: string;
-  path?: string;
-  missing?: boolean;
-  invalid?: string;
-  peerMissing?: boolean;
-  dependencies?: Record<string, NpmLsEntry>;
-}
-
 function retryCommand(dirArg: string): string {
   return dirArg === "." ? "fastagent init" : `fastagent init ${dirArg}`;
 }
@@ -37,7 +27,7 @@ export async function runInit(dirArg = ".", opts: InitOptions = { install: true 
   const result = await scaffoldAgent(dir).catch(failStartup);
   const build = await fastagentBuild();
   const deps = expectedManifestDeps(build);
-  const requiredPackages = [...Object.keys(deps.dependencies), ...Object.keys(deps.devDependencies)];
+  const requiredSpecs: Record<string, string> = { ...deps.dependencies, ...deps.devDependencies };
   const pendingPath = join(dir, PENDING_MARKER);
   const hadPending = await exists(pendingPath);
 
@@ -50,7 +40,7 @@ export async function runInit(dirArg = ".", opts: InitOptions = { install: true 
   let installState: "installed" | "skipped" | "satisfied" = "skipped";
   if (opts.install) {
     const needInstall =
-      hadPending || result.dependenciesChanged || !(await areDependenciesInstalled(dir, requiredPackages, pm));
+      hadPending || result.dependenciesChanged || !(await areDependenciesInstalled(dir, requiredSpecs, pm));
     if (needInstall) {
       await assertSafeWriteTarget(dir, PENDING_MARKER, hadPending ? "update" : "create").catch(failStartup);
       writeFileAtomic(pendingPath, "pending\n");
@@ -109,99 +99,62 @@ function reportTrackedSecrets(trackedSecrets: readonly string[]): void {
   );
 }
 
-function findTargetChain(
-  node: NpmLsEntry,
-  targetRealPath: string,
-  targetName: string | undefined,
-): NpmLsEntry[] | undefined {
-  if (typeof node.path === "string") {
+function findEnclosingWorkspaceRoot(targetRealPath: string): string | undefined {
+  let current = dirname(targetRealPath);
+  for (;;) {
     try {
-      if (realpathSync(node.path) === targetRealPath) return [node];
+      const parsed = JSON.parse(readFileSync(join(current, "package.json"), "utf8")) as { workspaces?: unknown };
+      if (parsed.workspaces !== undefined) return current;
     } catch {
-      // Ignore vanished/unreadable paths in npm ls output.
+      // Keep walking upward until filesystem root.
     }
+    const parent = dirname(current);
+    if (parent === current) return undefined;
+    current = parent;
   }
-  for (const child of Object.values(node.dependencies ?? {})) {
-    if (typeof child !== "object" || child === null) continue;
-    const found = findTargetChain(child, targetRealPath, targetName);
-    if (found !== undefined) return [node, ...found];
-  }
-  if (node.path === undefined && targetName !== undefined && node.name === targetName) return [node];
-  return undefined;
 }
 
-/** Check whether every required package is installed and valid for the target package (standalone or workspace). */
+/** Check whether every required package is installed, version-compatible, and workspace-linked without spawning `npm ls`. */
 async function areDependenciesInstalled(
   dir: string,
-  requiredPackages: readonly string[],
+  requiredSpecs: Readonly<Record<string, string>>,
   pm: "npm" | "bun",
 ): Promise<boolean> {
-  if (pm === "bun") {
-    return requiredPackages.every((pkgName) => resolveFromProject(dir, `${pkgName}/package.json`) !== undefined);
-  }
   let targetName: string | undefined;
   let targetRealPath: string;
   try {
     const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8")) as { name?: unknown };
-    if (typeof pkg.name === "string") targetName = pkg.name;
+    if (typeof pkg.name === "string" && pkg.name.trim() !== "") targetName = pkg.name;
     targetRealPath = realpathSync(dir);
   } catch {
     return false;
   }
 
-  const output = await npmLsJson(dir);
-  if (output === undefined) return false;
-  let tree: NpmLsEntry;
-  try {
-    tree = JSON.parse(output) as NpmLsEntry;
-  } catch {
-    return false;
-  }
-  const chain = findTargetChain(tree, targetRealPath, targetName);
-  if (chain === undefined || chain.length === 0) return false;
-
-  const target = chain[chain.length - 1] as NpmLsEntry;
-  for (const pkgName of requiredPackages) {
-    const direct = target.dependencies?.[pkgName];
-    if (direct !== undefined) {
-      if (direct.missing === true || direct.invalid !== undefined || direct.peerMissing === true) return false;
-      if (typeof direct.version !== "string") return false;
-      continue;
+  for (const [pkgName, required] of Object.entries(requiredSpecs)) {
+    const manifestPath = resolveFromProject(dir, `${pkgName}/package.json`);
+    if (manifestPath === undefined) return false;
+    try {
+      const installed = JSON.parse(readFileSync(manifestPath, "utf8")) as { version?: unknown };
+      if (typeof installed.version !== "string") return false;
+      assertCompatibleDepSpec(pkgName, `^${installed.version}`, required);
+    } catch {
+      return false;
     }
-    // Allow packages hoisted to a workspace ancestor.
-    let satisfiedByAncestor = false;
-    for (let i = chain.length - 2; i >= 0; i--) {
-      const ancestorEntry = chain[i]?.dependencies?.[pkgName];
-      if (ancestorEntry === undefined) continue;
-      if (
-        ancestorEntry.missing === true ||
-        ancestorEntry.invalid !== undefined ||
-        ancestorEntry.peerMissing === true ||
-        typeof ancestorEntry.version !== "string"
-      ) {
+  }
+
+  if (pm === "npm" && targetName !== undefined) {
+    const workspaceRoot = findEnclosingWorkspaceRoot(targetRealPath);
+    if (workspaceRoot !== undefined) {
+      try {
+        const linked = realpathSync(join(workspaceRoot, "node_modules", targetName));
+        if (linked !== targetRealPath) return false;
+      } catch {
         return false;
       }
-      satisfiedByAncestor = true;
-      break;
     }
-    if (!satisfiedByAncestor) return false;
   }
-  return true;
-}
 
-function npmLsJson(cwd: string): Promise<string | undefined> {
-  return new Promise((resolveOut) => {
-    const child = spawn("npm", ["ls", "--depth=0", "--include=dev", "--long", "--json"], {
-      cwd,
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-    let stdout = "";
-    child.stdout?.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString("utf8");
-    });
-    child.on("close", () => resolveOut(stdout.trim() === "" ? undefined : stdout));
-    child.on("error", () => resolveOut(undefined));
-  });
+  return true;
 }
 
 /** Run `npm install` or `bun install` in `cwd`, keeping progress output on stderr so stdout stays clean. */

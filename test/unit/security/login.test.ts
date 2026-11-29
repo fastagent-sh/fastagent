@@ -17,7 +17,7 @@ import { createServer } from "node:net";
 import { connectAgent } from "@fastagent-sh/client";
 import { connectAuth } from "@fastagent-sh/client/auth";
 import { createWorkTracker } from "../../../packages/fastagent/src/busy.ts";
-import { listenLocalRedirect } from "../../../packages/fastagent/src/cli/remote-login.ts";
+import { listenLocalRedirect } from "../../../packages/fastagent/src/cli/login-ui.ts";
 import { modelEnvironment } from "../../../packages/fastagent/src/harnesses/models/environment.ts";
 import { createAuthManager } from "../../../packages/fastagent/src/harnesses/models/remote-auth.ts";
 import { overlayCredentialStore } from "../../../packages/fastagent/src/harnesses/models/credentials.ts";
@@ -676,6 +676,91 @@ export default { model: "remote-keyed/m1", providers: [provider] };
       await pgStore.close();
       await pgDb.close();
       await pg.close();
+    }
+  });
+
+  it("encrypts durable credentials at rest with AES-256-GCM (FASTAGENT_CREDENTIALS_KEY) and fails closed on key mismatch or cross-provider AAD swap", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "fa-enc-creds-"));
+    const dbPath = join(dir, "credentials.sqlite");
+    const masterKey = "super-secret-master-key-0123456789";
+
+    expect(() => sqliteDurableCredentialStore(dbPath, { encryptionKey: "too-short" })).toThrow(
+      /FASTAGENT_CREDENTIALS_KEY must be at least 16 characters/,
+    );
+
+    const writer = sqliteDurableCredentialStore(dbPath, { encryptionKey: masterKey });
+    try {
+      await writer.modify("openai-codex", async () => ({
+        type: "oauth",
+        access: "plaintext-access-never-on-disk",
+        refresh: "plaintext-refresh-never-on-disk",
+        expires: Date.now() + 3_600_000,
+      }));
+    } finally {
+      await writer.close();
+    }
+
+    // Raw SQLite row holds only enc:v1:... ciphertext, never plaintext tokens.
+    const { DatabaseSync } = await import("node:sqlite");
+    const rawDb = new DatabaseSync(dbPath);
+    let cipherRow = "";
+    try {
+      const row = rawDb
+        .prepare("SELECT value_json FROM fastagent_credentials WHERE key = ?")
+        .get("cred:openai-codex") as { value_json: string };
+      cipherRow = row.value_json;
+      expect(cipherRow.startsWith("enc:v1:")).toBe(true);
+      expect(cipherRow).not.toContain("plaintext-access-never-on-disk");
+      expect(cipherRow).not.toContain("plaintext-refresh-never-on-disk");
+
+      // Copy ciphertext from cred:openai-codex onto cred:anthropic to attempt a cross-provider AAD swap attack.
+      rawDb
+        .prepare("INSERT INTO fastagent_credentials (key, value_json, updated_at) VALUES (?, ?, ?)")
+        .run("cred:anthropic", cipherRow, Date.now());
+    } finally {
+      rawDb.close();
+    }
+
+    // Correct key decrypts cred:openai-codex cleanly, while swapped AAD on cred:anthropic fails closed!
+    const goodReader = sqliteDurableCredentialStore(dbPath, { encryptionKey: masterKey });
+    try {
+      expect(await goodReader.read("openai-codex")).toMatchObject({
+        type: "oauth",
+        access: "plaintext-access-never-on-disk",
+        refresh: "plaintext-refresh-never-on-disk",
+      });
+      await expect(goodReader.read("anthropic")).rejects.toThrow(
+        /cannot decrypt stored credential for "anthropic": check FASTAGENT_CREDENTIALS_KEY/,
+      );
+    } finally {
+      await goodReader.close();
+    }
+
+    // Missing key fails closed naming FASTAGENT_CREDENTIALS_KEY, and surfaces cleanly in ModelEnvironment.authStatus.
+    const missingKeyReader = sqliteDurableCredentialStore(dbPath);
+    try {
+      await expect(missingKeyReader.read("openai-codex")).rejects.toThrow(
+        /stored credential for "openai-codex" is encrypted: set FASTAGENT_CREDENTIALS_KEY/,
+      );
+      const env = await modelEnvironment(undefined, { authPath: null }, [], {
+        credentialStore: () => missingKeyReader,
+      });
+      const status = await env.authStatus("openai-codex");
+      expect(status.error).toMatch(/set FASTAGENT_CREDENTIALS_KEY/);
+    } finally {
+      await missingKeyReader.close();
+    }
+
+    // Wrong key fails closed naming FASTAGENT_CREDENTIALS_KEY.
+    const wrongKeyReader = sqliteDurableCredentialStore(dbPath, {
+      encryptionKey: "different-master-key-9876543210",
+    });
+    try {
+      await expect(wrongKeyReader.read("openai-codex")).rejects.toThrow(
+        /cannot decrypt stored credential for "openai-codex": check FASTAGENT_CREDENTIALS_KEY/,
+      );
+    } finally {
+      await wrongKeyReader.close();
     }
   });
 

@@ -30,7 +30,7 @@ fastagent init                   # initialize or resume in the current directory
 fastagent init agents/support    # add an agent in a child directory of an existing app
 ```
 
-For a fresh directory, `init` creates a git repository with a starter prompt (`SYSTEM.md`), an example skill (`skills/writing-great-skills/`), configuration (`fastagent.config.ts`), `package.json`, and `.gitignore` (keeping `.secrets/` and `.fastagent/` out of version control). For an existing agent directory, it preserves your files, adds missing setup, and verifies dependencies—run `fastagent info --json` to confirm your skills are detected.
+For a fresh directory, `init` creates a git repository with a starter prompt (`SYSTEM.md`), configuration (`fastagent.config.ts`), `package.json`, and `.gitignore` (keeping `.secrets/` and `.fastagent/` out of version control). For an existing agent directory (`AGENTS.md`, `SYSTEM.md`, `.mcp.json`, `skills/`, or `src/tools/`), it preserves your files, adds missing setup, and verifies dependencies—run `fastagent info --json` to confirm your skills and tools are detected.
 
 ## 2. Send your first message
 

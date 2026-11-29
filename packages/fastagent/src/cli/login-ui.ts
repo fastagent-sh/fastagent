@@ -1,9 +1,12 @@
 /**
- * Terminal interaction and menu selection for `fastagent login` / `logout` / first-run sign-in.
- * Keeps CLI flag wording (`--method`) and `@clack/prompts` out of `harnesses/models/login.ts`.
+ * Shared terminal interaction, menu selection, loopback OAuth redirect capture, and `AuthApi` interactive driver
+ * for both local and remote `fastagent login` / `logout` / first-run sign-in.
  */
+import { createServer } from "node:http";
 import { autocomplete, isCancel, log as clackLog, password, select, text as clackText } from "@clack/prompts";
-import type { AuthEvent, AuthInteraction, AuthPrompt, CredentialStore, Provider } from "@earendil-works/pi-ai";
+import type { CredentialStore, Provider } from "@earendil-works/pi-ai";
+import { AgentError, type AuthApi, type AuthFlowState } from "@fastagent-sh/client/agent-api";
+import { fastagentCredentialStore } from "../harnesses/models/credentials.ts";
 import {
   LoginRefused,
   SignInCancelled,
@@ -11,9 +14,9 @@ import {
   type SignInOption,
   type SignInResult,
   loginOptionsOver,
-  loginOver,
   loginStatusText,
 } from "../harnesses/models/login.ts";
+import { createAuthManager } from "../harnesses/models/remote-auth.ts";
 import { openExternalUrl } from "../open-url.ts";
 import { failStartup, failUsage } from "./fail.ts";
 
@@ -80,18 +83,18 @@ export function terminalLoginIO(): LoginIO {
   };
 }
 
-export function presentAuthUrl(io: LoginIO, url: string, instructions?: string): void {
+function presentAuthUrl(io: LoginIO, url: string, instructions?: string): void {
   io.note(`Open this URL to authorize:\n  ${url}`);
   if (instructions) io.note(instructions);
   io.openUrl(url);
 }
 
-export function presentDeviceCode(io: LoginIO, verificationUri: string, userCode: string): void {
+function presentDeviceCode(io: LoginIO, verificationUri: string, userCode: string): void {
   io.note(`Go to ${verificationUri} and enter the code:  ${userCode}`);
   io.openUrl(verificationUri, userCode);
 }
 
-export function promptAuthInput(
+function promptAuthInput(
   io: LoginIO,
   prompt: {
     readonly type: "text" | "secret" | "manual_code" | "select";
@@ -117,21 +120,169 @@ export function promptAuthInput(
   });
 }
 
-/** {@link LoginIO} as pi-ai's `AuthInteraction`: what {@link loginOver} drives for the terminal. */
-function terminalInteraction(io: LoginIO, signal: AbortSignal | undefined): AuthInteraction {
-  return {
-    ...(signal ? { signal } : {}),
-    prompt: async (p: AuthPrompt): Promise<string> => {
-      const v = await promptAuthInput(io, p, p.signal);
-      if (v === undefined) throw new SignInCancelled("cancelled");
-      return v;
-    },
-    notify: (e: AuthEvent): void => {
-      if (e.type === "auth_url") presentAuthUrl(io, e.url, e.instructions);
-      else if (e.type === "device_code") presentDeviceCode(io, e.verificationUri, e.userCode);
-      else io.note(e.message);
-    },
+/**
+ * Best-effort local loopback callback listener when an OAuth URL uses `redirect_uri=http://localhost:<port>/...`.
+ * If the port is free, captures the browser redirect on the operator's machine and resolves with the full redirect URL;
+ * if the port is unavailable or the signal aborts, settles to `undefined` so the manual prompt continues seamlessly.
+ */
+export function listenLocalRedirect(authUrl: string, signal: AbortSignal): Promise<string | undefined> {
+  let redirect: URL;
+  let expectedState: string | null = null;
+  try {
+    const parsedAuth = new URL(authUrl);
+    expectedState = parsedAuth.searchParams.get("state");
+    const raw = parsedAuth.searchParams.get("redirect_uri");
+    if (!raw) return Promise.resolve(undefined);
+    redirect = new URL(raw);
+  } catch {
+    return Promise.resolve(undefined);
+  }
+  if (redirect.protocol !== "http:" || (redirect.hostname !== "localhost" && redirect.hostname !== "127.0.0.1")) {
+    return Promise.resolve(undefined);
+  }
+  const port = Number(redirect.port);
+  if (!Number.isInteger(port) || port <= 0) return Promise.resolve(undefined);
+
+  return new Promise<string | undefined>((resolve) => {
+    let settled = false;
+    const finish = (value: string | undefined) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener("abort", onAbort);
+      server.close();
+      resolve(value);
+    };
+    const onAbort = () => finish(undefined);
+    const server = createServer((req, res) => {
+      if (req.method !== "GET") {
+        res.writeHead(405).end("Method not allowed");
+        return;
+      }
+      const reqUrl = new URL(req.url ?? "/", `http://${redirect.host}`);
+      if (reqUrl.pathname !== redirect.pathname) {
+        res.writeHead(404).end("Not found");
+        return;
+      }
+      if (expectedState !== null && reqUrl.searchParams.get("state") !== expectedState) {
+        res.writeHead(400).end("Invalid OAuth state");
+        return;
+      }
+      res
+        .writeHead(200, { "content-type": "text/html; charset=utf-8" })
+        .end("<html><body><h2>Signed in.</h2><p>You can close this tab and return to your terminal.</p></body></html>");
+      finish(reqUrl.toString());
+    });
+    server.on("error", () => finish(undefined));
+    signal.addEventListener("abort", onAbort, { once: true });
+    server.listen(port, "127.0.0.1");
+  });
+}
+
+const unwrapAuthError = (error: unknown): Error =>
+  error instanceof AgentError
+    ? new Error(`${error.code}: ${error.message}`)
+    : error instanceof Error
+      ? error
+      : new Error(String(error));
+
+/**
+ * Single interactive `AuthApi` driver shared by local `fastagent login` (in-process `createAuthManager`) and
+ * remote `fastagent login --url/--remote` (`connectAuth`).
+ */
+export async function driveAuthLoginFlow(
+  auth: AuthApi,
+  choice: { readonly provider: string; readonly name: string; readonly method: SignInMethod },
+  io: LoginIO,
+  signal?: AbortSignal,
+): Promise<SignInResult> {
+  if (signal?.aborted) throw new SignInCancelled("cancelled");
+  let flow: AuthFlowState;
+  try {
+    flow = await auth.startLogin({ provider: choice.provider, method: choice.method }, ...(signal ? [{ signal }] : []));
+  } catch (error) {
+    if (signal?.aborted) throw new SignInCancelled("cancelled");
+    throw unwrapAuthError(error);
+  }
+
+  let seenMessages = 0;
+  let shownAuthUrl: string | undefined;
+  let shownDeviceCode: string | undefined;
+
+  const announce = (state: AuthFlowState) => {
+    for (let i = seenMessages; i < state.messages.length; i += 1) {
+      io.note(state.messages[i] as string);
+    }
+    seenMessages = state.messages.length;
+    if (state.authUrl !== undefined && state.authUrl.url !== shownAuthUrl) {
+      shownAuthUrl = state.authUrl.url;
+      presentAuthUrl(io, state.authUrl.url, state.authUrl.instructions);
+    }
+    if (state.deviceCode !== undefined && state.deviceCode.userCode !== shownDeviceCode) {
+      shownDeviceCode = state.deviceCode.userCode;
+      presentDeviceCode(io, state.deviceCode.verificationUri, state.deviceCode.userCode);
+    }
   };
+
+  try {
+    for (;;) {
+      announce(flow);
+      if (flow.status === "completed") {
+        return {
+          provider: choice.provider,
+          method: choice.method,
+          verified: flow.verified ?? "n/a",
+        };
+      }
+      if (flow.status === "canceled") {
+        throw new SignInCancelled("cancelled");
+      }
+      if (flow.status === "failed") {
+        throw new Error(flow.error ?? `login to ${choice.name} failed`);
+      }
+
+      if (flow.status === "awaiting_input" && flow.prompt !== undefined) {
+        const activePrompt = flow.prompt;
+        let answer: string | undefined;
+        if (activePrompt.type === "manual_code" && flow.authUrl !== undefined) {
+          const raceAbort = new AbortController();
+          const promptSignal = signal ? AbortSignal.any([signal, raceAbort.signal]) : raceAbort.signal;
+          const callbackPromise = listenLocalRedirect(flow.authUrl.url, raceAbort.signal);
+          const promptPromise = promptAuthInput(io, activePrompt, promptSignal);
+          void promptPromise.catch(() => undefined);
+          try {
+            const winner = await Promise.race([
+              callbackPromise.then((value) =>
+                value === undefined ? new Promise<never>(() => {}) : { kind: "cb" as const, value },
+              ),
+              promptPromise.then((value) => ({ kind: "prompt" as const, value })),
+            ]);
+            answer = winner.value;
+          } finally {
+            raceAbort.abort();
+          }
+        } else {
+          answer = await promptAuthInput(io, activePrompt, signal);
+        }
+        if (answer === undefined) {
+          await auth.cancelLogin(flow.flowId).catch(() => undefined);
+          throw new SignInCancelled("cancelled");
+        }
+        flow = await auth.submitInput(
+          flow.flowId,
+          { promptId: activePrompt.id, value: answer },
+          ...(signal ? [{ signal }] : []),
+        );
+      } else {
+        flow = await auth.getLogin(flow.flowId, { wait: 30, ...(signal ? { signal } : {}) });
+      }
+    }
+  } catch (error) {
+    await auth.cancelLogin(flow.flowId).catch(() => undefined);
+    if (error instanceof SignInCancelled || signal?.aborted) {
+      throw new SignInCancelled("cancelled");
+    }
+    throw unwrapAuthError(error);
+  }
 }
 
 /**
@@ -218,8 +369,8 @@ export async function logoutFlow(
 }
 
 /**
- * `fastagent login` in a terminal: ask only what was not given, as pi's `/login` asks it (how to sign in, then the
- * provider; a provider named by its id or its name, then how, when it offers both), then {@link loginOver}.
+ * `fastagent login` in a terminal: ask only what was not given, then drive the local `AuthManager` through
+ * {@link driveAuthLoginFlow} (the exact same flow loop used by `--remote` / `--url`).
  */
 export async function loginFlow(
   io: LoginIO,
@@ -229,12 +380,7 @@ export async function loginFlow(
     method?: SignInMethod;
     providers?: readonly Provider[];
     signal?: AbortSignal;
-    /**
-     * Where the menus read what authenticates each provider now: the credentials the agent reads (its file over the
-     * global one), which can hold more than the file a sign-in writes. Default that file.
-     */
     statusFrom?: CredentialStore;
-    /** Model spec to verify an entered key against. */
     verifyWith?: string;
   },
 ): Promise<SignInResult> {
@@ -243,18 +389,16 @@ export async function loginFlow(
   if (choice.external) {
     throw new LoginRefused(`${choice.name} is configured outside fastagent: set its key in the environment`, []);
   }
-  return loginOver(
-    {
-      provider: choice.provider,
-      method: choice.method,
-      authPath: options.authPath,
-      interaction: terminalInteraction(io, options.signal),
-    },
-    {
-      ...(options.providers ? { providers: options.providers } : {}),
-      ...(options.verifyWith ? { verifyWith: options.verifyWith } : {}),
-    },
-  );
+  const auth = createAuthManager({
+    durableStore: fastagentCredentialStore(options.authPath),
+    ...(options.providers ? { providers: options.providers } : {}),
+    ...(options.verifyWith ? { verifyWith: options.verifyWith } : {}),
+  });
+  try {
+    return await driveAuthLoginFlow(auth, choice, io, options.signal);
+  } finally {
+    auth.close();
+  }
 }
 
 /**

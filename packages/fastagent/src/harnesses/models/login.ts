@@ -15,11 +15,7 @@ import {
   type Models,
   type Provider,
 } from "@earendil-works/pi-ai";
-import { randomUUID } from "node:crypto";
-import { mkdir, readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { writeFileAtomic } from "../../atomic-write.ts";
-import { fastagentCredentialStore } from "./credentials.ts";
+import { type DurableCredentialStore, fastagentCredentialStore } from "./credentials.ts";
 import { UNNAMED_AUTH_SOURCE, interactiveAuth, loginProviders, modelsOver, probeApiKey } from "./models.ts";
 
 export type SignInMethod = Credential["type"];
@@ -219,19 +215,21 @@ export async function loginOver(request: LoginRequest, internals: LoginInternals
   // Only a key needs the registry: it is checked with one request before it is kept.
   const models: Models | undefined =
     method === "api_key" ? modelsOver(trial, providers, environment ?? definedValues(readProcessEnv())) : undefined;
-  const store = "store" in request ? request.store : fastagentCredentialStore(request.authPath);
+  const store: CredentialStore | DurableCredentialStore =
+    "store" in request ? request.store : fastagentCredentialStore(request.authPath);
   await store.modify(provider.id, async () => undefined);
   const signal = interaction.signal ?? new AbortController().signal;
   const notify = (event: AuthEvent) => interaction.notify(event);
   let getDeviceId = request.getDeviceId;
   if (method === "oauth" && !getDeviceId) {
-    if ("store" in request) {
-      if (request.resolveDeviceId !== undefined) {
-        const deviceId = await request.resolveDeviceId();
-        getDeviceId = () => deviceId;
-      }
-    } else {
-      const deviceId = await deviceIdBeside(request.authPath);
+    const resolveDevice =
+      "store" in request && request.resolveDeviceId !== undefined
+        ? request.resolveDeviceId
+        : "getOrCreateDeviceId" in store && typeof store.getOrCreateDeviceId === "function"
+          ? () => (store as DurableCredentialStore).getOrCreateDeviceId()
+          : undefined;
+    if (resolveDevice !== undefined) {
+      const deviceId = await resolveDevice();
       getDeviceId = () => deviceId;
     }
   }
@@ -253,37 +251,6 @@ export async function loginOver(request: LoginRequest, internals: LoginInternals
     await store.modify(provider.id, async () => credential);
     return { provider: provider.id, method, verified };
   }
-}
-
-/**
- * The installation's identity, kept beside the credentials file it signs in to: created once, then read. Settled before
- * the flow runs, so a sign-in never completes with an identity that was not kept.
- */
-async function deviceIdBeside(authPath: string): Promise<string> {
-  const path = join(dirname(authPath), "device.json");
-  try {
-    return await readOrCreateDeviceId(path);
-  } catch (error) {
-    throw new Error(`could not persist login device ID in ${path}: ${(error as Error).message}`, { cause: error });
-  }
-}
-
-async function readOrCreateDeviceId(path: string): Promise<string> {
-  let text: string | undefined;
-  try {
-    text = await readFile(path, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-  }
-  if (text !== undefined) {
-    const stored = (JSON.parse(text) as { deviceId?: unknown }).deviceId;
-    if (typeof stored !== "string" || stored === "") throw new Error("it holds no deviceId");
-    return stored;
-  }
-  const deviceId = randomUUID();
-  await mkdir(dirname(path), { recursive: true });
-  writeFileAtomic(path, `${JSON.stringify({ deviceId })}\n`);
-  return deviceId;
 }
 
 async function runFlow(

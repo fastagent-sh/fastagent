@@ -94,6 +94,7 @@ export function decodeRuntimeCliEnv(env?: Readonly<Record<string, string | undef
 
 const ApiKeyConfig = Config.option(Config.Redacted("FASTAGENT_API_KEY"));
 const DatabaseUrlConfig = Config.option(Config.Redacted("FASTAGENT_DATABASE_URL"));
+const CredentialsKeyConfig = Config.option(Config.Redacted("FASTAGENT_CREDENTIALS_KEY"));
 
 /** Decode `FASTAGENT_API_KEY` as `Redacted<string>` in isolation from non-secret config. */
 export function readApiKeyEnv(
@@ -109,6 +110,14 @@ export function readDatabaseUrlEnv(
 ): Redacted.Redacted<string> | undefined {
   const raw = env === undefined ? process.env.FASTAGENT_DATABASE_URL : env.FASTAGENT_DATABASE_URL;
   return Option.getOrUndefined(decodeRecordConfig(DatabaseUrlConfig, { FASTAGENT_DATABASE_URL: raw }));
+}
+
+/** Decode `FASTAGENT_CREDENTIALS_KEY` as `Redacted<string>` for at-rest durable credential encryption. */
+export function readCredentialsKeyEnv(
+  env?: Readonly<Record<string, string | undefined>>,
+): Redacted.Redacted<string> | undefined {
+  const raw = env === undefined ? process.env.FASTAGENT_CREDENTIALS_KEY : env.FASTAGENT_CREDENTIALS_KEY;
+  return Option.getOrUndefined(decodeRecordConfig(CredentialsKeyConfig, { FASTAGENT_CREDENTIALS_KEY: raw }));
 }
 
 /** Write parsed `.env` entries into `process.env` only when unset, unwrapping `Redacted` at the OS boundary. */

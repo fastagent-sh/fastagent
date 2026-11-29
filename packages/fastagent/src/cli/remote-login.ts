@@ -1,13 +1,11 @@
 /**
  * Remote `fastagent login` / `logout` / `login --check` over a deployed instance's Auth HTTP API (`--url` or `--remote`).
- * Reuses `cli/login-ui.ts` for provider/method selection, prompt presentation, and logout flow.
+ * Reuses `cli/login-ui.ts` for provider/method selection, interactive `AuthApi` driving, and logout flow.
  */
-import { createServer } from "node:http";
 import {
   type Agent,
   AgentError,
   type AuthApi,
-  type AuthFlowState,
   type AuthMethod,
   type AuthProviderStatus,
 } from "@fastagent-sh/client/agent-api";
@@ -18,13 +16,11 @@ import type { InstanceFlags } from "./instance.ts";
 import {
   type LoginIO,
   chooseLogin,
+  driveAuthLoginFlow,
   isInteractive,
   logoutFlow,
   methodWord,
-  presentAuthUrl,
-  presentDeviceCode,
   printReport,
-  promptAuthInput,
   reportNeedChoice,
   terminalLoginIO,
 } from "./login-ui.ts";
@@ -46,64 +42,6 @@ export async function resolveRemoteAuthTarget(
     failUsage("-g/--global is for this machine's auth file and cannot be combined with --url or --remote");
   }
   return remoteTarget;
-}
-
-/**
- * Best-effort local loopback callback listener when a remote OAuth URL uses `redirect_uri=http://localhost:<port>/...`.
- * If the port is free, captures the browser redirect on the operator's machine and resolves with the full redirect URL;
- * if the port is unavailable or the signal aborts, settles to `undefined` so the manual prompt continues seamlessly.
- */
-export function listenLocalRedirect(authUrl: string, signal: AbortSignal): Promise<string | undefined> {
-  let redirect: URL;
-  let expectedState: string | null = null;
-  try {
-    const parsedAuth = new URL(authUrl);
-    expectedState = parsedAuth.searchParams.get("state");
-    const raw = parsedAuth.searchParams.get("redirect_uri");
-    if (!raw) return Promise.resolve(undefined);
-    redirect = new URL(raw);
-  } catch {
-    return Promise.resolve(undefined);
-  }
-  if (redirect.protocol !== "http:" || (redirect.hostname !== "localhost" && redirect.hostname !== "127.0.0.1")) {
-    return Promise.resolve(undefined);
-  }
-  const port = Number(redirect.port);
-  if (!Number.isInteger(port) || port <= 0) return Promise.resolve(undefined);
-
-  return new Promise<string | undefined>((resolve) => {
-    let settled = false;
-    const finish = (value: string | undefined) => {
-      if (settled) return;
-      settled = true;
-      signal.removeEventListener("abort", onAbort);
-      server.close();
-      resolve(value);
-    };
-    const onAbort = () => finish(undefined);
-    const server = createServer((req, res) => {
-      if (req.method !== "GET") {
-        res.writeHead(405).end("Method not allowed");
-        return;
-      }
-      const reqUrl = new URL(req.url ?? "/", `http://${redirect.host}`);
-      if (reqUrl.pathname !== redirect.pathname) {
-        res.writeHead(404).end("Not found");
-        return;
-      }
-      if (expectedState !== null && reqUrl.searchParams.get("state") !== expectedState) {
-        res.writeHead(400).end("Invalid OAuth state");
-        return;
-      }
-      res
-        .writeHead(200, { "content-type": "text/html; charset=utf-8" })
-        .end("<html><body><h2>Signed in.</h2><p>You can close this tab and return to your terminal.</p></body></html>");
-      finish(reqUrl.toString());
-    });
-    server.on("error", () => finish(undefined));
-    signal.addEventListener("abort", onAbort, { once: true });
-    server.listen(port, "127.0.0.1");
-  });
 }
 
 function remoteSignInOptions(providers: readonly AuthProviderStatus[]): SignInOption[] {
@@ -196,96 +134,19 @@ export async function runRemoteLogin(
   }
 
   const timeout = opts.timeoutSeconds === undefined ? undefined : AbortSignal.timeout(opts.timeoutSeconds * 1000);
-  let flow: AuthFlowState;
   try {
-    flow = await auth.startLogin(
-      { provider: choice.provider, method: choice.method },
-      ...(timeout ? [{ signal: timeout }] : []),
+    await driveAuthLoginFlow(auth, choice, io, timeout);
+    console.error(
+      choice.method === "oauth"
+        ? `[fastagent] logged in to ${choice.name} on ${label} (stored in instance storage)`
+        : `[fastagent] saved the API key for ${choice.name} on ${label} (stored in instance storage)`,
     );
   } catch (error) {
     if (timeout?.aborted) failStartup(new Error(`login timed out after ${opts.timeoutSeconds}s (--timeout)`));
-    failStartup(refusal(error));
-  }
-
-  let seenMessages = 0;
-  let shownAuthUrl: string | undefined;
-  let shownDeviceCode: string | undefined;
-
-  const announce = (state: AuthFlowState) => {
-    for (let i = seenMessages; i < state.messages.length; i += 1) {
-      io.note(state.messages[i] as string);
+    if (error instanceof SignInCancelled) {
+      console.error("[fastagent] login cancelled");
+      process.exit(1);
     }
-    seenMessages = state.messages.length;
-    if (state.authUrl !== undefined && state.authUrl.url !== shownAuthUrl) {
-      shownAuthUrl = state.authUrl.url;
-      presentAuthUrl(io, state.authUrl.url, state.authUrl.instructions);
-    }
-    if (state.deviceCode !== undefined && state.deviceCode.userCode !== shownDeviceCode) {
-      shownDeviceCode = state.deviceCode.userCode;
-      presentDeviceCode(io, state.deviceCode.verificationUri, state.deviceCode.userCode);
-    }
-  };
-
-  try {
-    for (;;) {
-      announce(flow);
-      if (flow.status === "completed") {
-        console.error(
-          choice.method === "oauth"
-            ? `[fastagent] logged in to ${choice.name} on ${label} (stored in instance storage)`
-            : `[fastagent] saved the API key for ${choice.name} on ${label} (stored in instance storage)`,
-        );
-        return;
-      }
-      if (flow.status === "canceled") {
-        console.error("[fastagent] login cancelled");
-        process.exit(1);
-      }
-      if (flow.status === "failed") {
-        failStartup(new Error(flow.error ?? `login to ${choice.name} failed`));
-      }
-
-      if (flow.status === "awaiting_input" && flow.prompt !== undefined) {
-        const activePrompt = flow.prompt;
-        let answer: string | undefined;
-        if (activePrompt.type === "manual_code" && flow.authUrl !== undefined) {
-          const raceAbort = new AbortController();
-          const promptSignal = timeout ? AbortSignal.any([timeout, raceAbort.signal]) : raceAbort.signal;
-          const callbackPromise = listenLocalRedirect(flow.authUrl.url, raceAbort.signal);
-          const promptPromise = promptAuthInput(io, activePrompt, promptSignal);
-          // Suppress expected abort rejection if the local callback wins the race.
-          void promptPromise.catch(() => undefined);
-          try {
-            const winner = await Promise.race([
-              callbackPromise.then((value) =>
-                value === undefined ? new Promise<never>(() => {}) : { kind: "cb" as const, value },
-              ),
-              promptPromise.then((value) => ({ kind: "prompt" as const, value })),
-            ]);
-            answer = winner.value;
-          } finally {
-            raceAbort.abort();
-          }
-        } else {
-          answer = await promptAuthInput(io, activePrompt, timeout);
-        }
-        if (answer === undefined) {
-          await auth.cancelLogin(flow.flowId).catch(() => undefined);
-          console.error("[fastagent] login cancelled");
-          process.exit(1);
-        }
-        flow = await auth.submitInput(
-          flow.flowId,
-          { promptId: activePrompt.id, value: answer },
-          ...(timeout ? [{ signal: timeout }] : []),
-        );
-      } else {
-        flow = await auth.getLogin(flow.flowId, { wait: 30, ...(timeout ? { signal: timeout } : {}) });
-      }
-    }
-  } catch (error) {
-    await auth.cancelLogin(flow.flowId).catch(() => undefined);
-    if (timeout?.aborted) failStartup(new Error(`login timed out after ${opts.timeoutSeconds}s (--timeout)`));
     failStartup(refusal(error));
   }
 }
