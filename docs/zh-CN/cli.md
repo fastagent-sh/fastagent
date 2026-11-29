@@ -29,6 +29,8 @@ fastagent <command> --help     # 由源码生成的权威参数与示例
 | 命令 | 说明 |
 | --- | --- |
 | `invoke [message]` | 发送单条消息（位置参数、`-` 或管道 `stdin`），将回复流式输出到 `stdout` 后退出（`--session`、`--conversation`、`--url`、`--remote`、`--json`） |
+| `session list\|export` | 列出本地或远程（`--url` / `--remote`）会话，或将完整会话轨迹与用量脱敏导出为无凭证 `SessionSnapshot` JSON 文件（`-o <file>`、`--json`） |
+| `compare [message]` | 在隔离临时工作区中并发运行 2 个及以上 `-t, --target <[harness:]provider/modelId>` 组合对比单条指令或 `--suite <file.jsonl>` 用例集（`--save-snapshots`、`--json`） |
 | `login [provider]` | 在本地、全局（`-g`）或远程部署（`--url` / `--remote`）登录模型提供商；搭配 `--check` 检查就绪状态（`ready`、`not_ready`、`invalid`） |
 | `logout [provider]` | 移除本地、全局（`-g`）或远程部署（`--url` / `--remote`）中存储的提供商凭证 |
 | `remote list\|add\|remove\|default` | 管理 `~/.config/fastagent/remotes.json` 中的远程端点（见[远程实例与客户端](remotes.md)） |

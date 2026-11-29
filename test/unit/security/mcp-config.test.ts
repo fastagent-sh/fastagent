@@ -110,7 +110,7 @@ describe("the servers of the project, from .mcp.json / mcp.json and fastagent.co
     [IdentChars, SecretValue],
     ([serverChars, rawLiteral]) => {
       const serverName = `h-${serverChars.join("")}`;
-      const literal = rawLiteral.replace(/\$\{/g, "x").replace(/[\r\n\0]/g, "x") || "lit";
+      const literal = rawLiteral.replace(/\$[{(]/g, "x").replace(/[\r\n\0]/g, "x") || "lit";
       const declared = declareMcp(
         { [serverName]: { type: "http", url: "https://mcp.example.com/v1", headers: { "x-api-key": literal } } },
         "/tmp/agent",

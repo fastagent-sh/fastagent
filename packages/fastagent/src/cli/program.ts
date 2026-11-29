@@ -358,7 +358,122 @@ const remote: CommandSpec = {
   ],
 };
 
-const specs: readonly CommandSpec[] = [init, login, logout, dev, invoke, info, models, build, start, deploy, remote];
+const session: CommandSpec = {
+  name: "session",
+  summary: "list sessions or export a sanitized session snapshot",
+  subcommands: [
+    {
+      name: "list",
+      summary: "list sessions on a local instance or remote deployment",
+      flags: [
+        { flags: "--limit <n>", description: "maximum sessions to return (1-100)" },
+        JSON_FLAG,
+        ...HARNESS_FLAGS,
+        ...URL_FLAGS,
+        ...INSTANCE_FLAGS,
+        ENV_FILE_FLAG,
+      ],
+      examples: [
+        { cmd: "fastagent session list" },
+        { cmd: "fastagent session list --remote prod --json", note: "from a deployment" },
+      ],
+      run: async (_args, f) =>
+        (await import("./commands/session.ts")).runSessionList(".", {
+          json: f.json === true,
+          ...(typeof f.limit === "string" ? { limit: f.limit } : {}),
+          ...harnessOptions(f),
+          ...urlOptions(f),
+          instance: instanceFlags(f),
+        }),
+    },
+    {
+      name: "export",
+      summary: "export a credential-free session snapshot (entries + usage) as JSON",
+      args: [{ name: "<sessionId>", description: "the session id to export" }],
+      flags: [
+        { flags: "-o, --output <file>", description: "write snapshot JSON to <file> instead of stdout" },
+        ...HARNESS_FLAGS,
+        ...URL_FLAGS,
+        ...INSTANCE_FLAGS,
+        ENV_FILE_FLAG,
+      ],
+      examples: [
+        { cmd: "fastagent session export <sessionId> -o snapshot.json" },
+        { cmd: "fastagent session export <sessionId> --remote prod -o prod-bug.json", note: "from a deployment" },
+      ],
+      run: async (args, f) =>
+        (await import("./commands/session.ts")).runSessionExport(args[0] as string | undefined, ".", {
+          ...(typeof f.output === "string" ? { output: f.output } : {}),
+          ...harnessOptions(f),
+          ...urlOptions(f),
+          instance: instanceFlags(f),
+        }),
+    },
+  ],
+};
+
+const compare: CommandSpec = {
+  name: "compare",
+  summary: "benchmark 2+ (harness x model) targets against a prompt or JSONL task suite",
+  description:
+    "Run one prompt or a JSONL task suite concurrently across 2+ isolated (harness x model) targets over in-memory " +
+    "storage and print deterministic status, wall time, step/tool counts, token usage, and USD cost.",
+  args: [{ name: "[message]", description: "prompt message (omit with --suite, or pass '-' to read from stdin)" }],
+  flags: [
+    {
+      flags: "-t, --target <spec>",
+      description: "target spec: [harness:]provider/modelId (pass at least two)",
+      repeatable: true,
+    },
+    { flags: "--suite <file>", description: "JSONL task suite ({id?, prompt} per line)" },
+    { flags: "--concurrency <n>", description: "max concurrent runs (default: 4)" },
+    { flags: "--timeout <seconds>", description: "per-run wait ceiling in seconds (default: 300)" },
+    {
+      flags: "--sandbox <mode>",
+      description: "OS sandbox mode on sandbox-capable harnesses: workspace, read-only, or off",
+    },
+    { flags: "--save-snapshots <dir>", description: "write sanitized SessionSnapshot JSON files into <dir>" },
+    JSON_FLAG,
+    ENV_FILE_FLAG,
+  ],
+  examples: [
+    {
+      cmd: 'fastagent compare -t pi-durable:openai/gpt-5.5 -t dsh:deepseek/deepseek-v4-pro "triage this alert"',
+      note: "compare harnesses & models",
+    },
+    {
+      cmd: "fastagent compare --suite evals.jsonl -t openai/gpt-5.5 -t anthropic/claude-sonnet-4-6 --json",
+      note: "JSONL suite",
+    },
+  ],
+  run: async (args, f) =>
+    (await import("./commands/compare.ts")).runCompare(args[0] as string | undefined, ".", {
+      ...(Array.isArray(f.target) ? { targets: f.target as string[] } : {}),
+      ...(typeof f.suite === "string" ? { suite: f.suite } : {}),
+      ...(typeof f.concurrency === "string" ? { concurrency: f.concurrency } : {}),
+      ...(typeof f.timeout === "string" ? { timeout: f.timeout } : {}),
+      ...(typeof f.sandbox === "string" ? { sandbox: f.sandbox } : {}),
+      ...(typeof f.saveSnapshots === "string" ? { saveSnapshots: f.saveSnapshots } : {}),
+      json: f.json === true,
+      instance: instanceFlags(f),
+    }),
+};
+
+const specs: readonly CommandSpec[] = [
+  init,
+  login,
+  logout,
+  dev,
+  invoke,
+  session,
+  compare,
+  info,
+  models,
+  build,
+  start,
+  deploy,
+  remote,
+];
 
 /** The production program assembly (specs + the top-level examples/docs). */
 export function buildCliProgram(overrides: ProgramOptions = {}) {

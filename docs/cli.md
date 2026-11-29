@@ -29,6 +29,8 @@ fastagent <command> --help     # authoritative flags and examples generated from
 | Command | What it does |
 | --- | --- |
 | `invoke [message]` | Send one message (positional, `-`, or piped `stdin`), stream the answer to `stdout`, and exit (`--session`, `--conversation`, `--url`, `--remote`, `--json`) |
+| `session list\|export` | List sessions or export a credential-free `SessionSnapshot` JSON fixture locally or from `--url` / `--remote` (`-o <file>`, `--json`) |
+| `compare [message]` | Run one prompt or `--suite <file.jsonl>` concurrently across 2+ `-t, --target <[harness:]provider/modelId>` specs in isolated ephemeral workspaces (`--save-snapshots`, `--json`) |
 | `login [provider]` | Sign in to a model provider locally, globally (`-g`), or on a remote deployment (`--url` / `--remote`). With `--check`, report readiness (`ready`, `not_ready`, `invalid`) |
 | `logout [provider]` | Remove a stored provider credential locally, globally (`-g`), or on a remote deployment (`--url` / `--remote`) |
 | `remote list\|add\|remove\|default` | Manage saved remote endpoints in `~/.config/fastagent/remotes.json` ([Remotes & clients](remotes.md)) |
