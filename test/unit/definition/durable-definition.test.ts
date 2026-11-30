@@ -5,7 +5,7 @@
 import { readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { modelsOver } from "../../../packages/fastagent/src/harnesses/models/models.ts";
 import {
@@ -355,6 +355,11 @@ export default defineTool({
           expect.stringMatching(/^skills\/bad-yaml\/SKILL\.md: /),
         ]),
       );
+
+      // Relative directory paths normalize cleanly in both inspectSkills and skillWarnings.
+      const relDir = relative(process.cwd(), dir) || ".";
+      expect(inspectSkills(relDir).skills.map((s) => s.name)).toEqual(["valid-full"]);
+      expect(skillWarnings(relDir)).toEqual(warnings);
     });
 
     it("codingTools subsets tailor installed tools and prompt guidance for read-only and no-bash agents", async () => {

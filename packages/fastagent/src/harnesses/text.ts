@@ -5,7 +5,7 @@
  * `SKILL.md` when a task matches, and `/skill:<name>` loads it into the message.
  */
 import { existsSync, lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import type { SendRequest } from "@fastagent-sh/client/agent-api";
 import { parse as parseYaml } from "yaml";
@@ -110,7 +110,8 @@ function parseSkillMetadata(
  * Returns valid skills and deterministic diagnostic issues without mutating module state.
  */
 export function inspectSkills(dir: string): SkillInspection {
-  const rawRoot = join(dir, "skills");
+  const rootDir = resolve(dir);
+  const rawRoot = join(rootDir, "skills");
   try {
     lstatSync(rawRoot);
   } catch (error) {
@@ -119,7 +120,7 @@ export function inspectSkills(dir: string): SkillInspection {
   }
   let confinedRoot: string;
   try {
-    confinedRoot = resolveConfinedPath(dir, "skills");
+    confinedRoot = resolveConfinedPath(rootDir, "skills");
   } catch (error) {
     return { skills: [], issues: [`${rawRoot}: ${error instanceof Error ? error.message : String(error)}`] };
   }
@@ -242,8 +243,8 @@ export function inspectSkills(dir: string): SkillInspection {
 
 /** Format skill validation issues relative to `dir` for `info`, `build`, and `deploy check` diagnostics. */
 export function skillWarnings(dir: string): string[] {
+  const prefix = `${resolve(dir)}${sep}`;
   return inspectSkills(dir).issues.map((issue) => {
-    const prefix = `${dir}${sep}`;
     return issue.startsWith(prefix) ? issue.slice(prefix.length) : issue;
   });
 }
