@@ -1,6 +1,6 @@
 {
   "name": "@fastagent-sh/client-agentcore",
-  "version": "0.38.0",
+  "version": "0.39.0",
   "description": "Zero-Node-dependency FastAgent Agent API client for Amazon Bedrock AgentCore (connectAgentCore & connectAgentCoreAuth).",
   "keywords": [
     "agent",
@@ -53,6 +53,6 @@
   },
   "dependencies": {
     "@aws-sdk/client-bedrock-agentcore": "^3.1175.0",
-    "@fastagent-sh/client": "0.38.0"
+    "@fastagent-sh/client": "0.39.0"
   }
 }
