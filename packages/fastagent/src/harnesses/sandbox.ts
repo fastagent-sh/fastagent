@@ -111,10 +111,6 @@ export function canonicalizePath(target: string): string {
   }
 }
 
-function safeRealpath(target: string): string {
-  return canonicalizePath(target);
-}
-
 function isInsideRoot(root: string, candidate: string): boolean {
   const rel = relative(root, candidate);
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
@@ -131,7 +127,7 @@ export function resolveConfinedPath(workdir: string, targetPath: string): string
   if (!targetPath || typeof targetPath !== "string" || targetPath.includes("\0")) {
     throw new SandboxError("invalid", "Path must be a non-empty string without NUL bytes");
   }
-  const canonicalRoot = safeRealpath(workdir);
+  const canonicalRoot = canonicalizePath(workdir);
   const candidate = isAbsolute(targetPath) ? resolve(targetPath) : resolve(canonicalRoot, targetPath);
 
   const resolveExisting = (entryPath: string): string | undefined => {

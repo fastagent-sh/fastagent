@@ -28,13 +28,12 @@ define scope → init → prompt, skill, tool → typecheck & unit test → live
 
 让 Agent 自主决定工具调用步骤；仅当产品明确要求固定顺序编排时，才把刚性多步流水线放在宿主应用中。
 
-**选择正确的隔离姿态：** 在默认的 `pi-durable` Harness 上，内置编码工具（`read`、`write`、`edit`、`bash`）以当前操作系统进程权限运行——提示词或强类型工具本身不是安全沙箱。需要强隔离时，可在 `fastagent.config.ts` 中设置 `codingTools: false`（或 `["read"]`）、使用 `harness: "dsh"` 启用内核级 OS 沙箱（`workspace` 或 `read-only`），或将 Agent 隔离在独立容器中。
+**选择正确的隔离姿态：** 默认（`sandbox: "off"`）面向容器与 MicroVM 部署，以容器本身作为隔离边界。需要宿主机内限制（本地开发或只读分析）时，可在 `pi-durable` 或 `dsh` 任意 Harness 上设置 `sandbox: "workspace"` 或 `"read-only"`（macOS 使用 `sandbox-exec`，Linux 使用 `bwrap`）；多租户嵌入式后端可关闭内置编码工具（`codingTools: false`）或接入远端 `sandboxProvider`。
 
 ## 2. 创建或初始化 Agent 项目
 
 ```bash
-npm install -g @fastagent-sh/fastagent
-fastagent init my-agent          # 创建全新 Agent 目录
+npm create fastagent@latest my-agent   # 或：npm i -g @fastagent-sh/fastagent && fastagent init my-agent
 cd my-agent
 ```
 

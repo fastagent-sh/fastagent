@@ -17,8 +17,10 @@ import {
   type SessionTarget,
   errorSummary,
   extractToolResultData,
+  jsonErrorResponse,
   linkAbortSignal,
   parseDataUrlImage,
+  parseJsonObjectBody,
   pendingInterruptSummary,
   randomId,
   resolveAndStreamAgent,
@@ -439,24 +441,20 @@ export async function* toUIMessageStream(
 /**
  * Create a Web `Response` streaming Vercel AI SDK `UIMessageStream` v1 SSE frames (`x-vercel-ai-ui-message-stream: v1`).
  */
-export function createUIMessageStreamResponse(
+function buildUIMessageStreamResponse(
   events: AsyncIterable<MessageStreamEvent>,
-  options: UIMessageStreamResponseOptions = {},
+  options: UIMessageStreamResponseOptions,
+  linked: { readonly controller: AbortController; readonly cleanup: () => void },
 ): Response {
-  const { controller, cleanup } = linkAbortSignal(options.signal);
-
   async function* serialize(): AsyncIterable<string> {
-    try {
-      for await (const part of toUIMessageStream(events, options)) {
-        yield JSON.stringify(part);
-      }
-    } finally {
-      cleanup();
+    for await (const part of toUIMessageStream(events, options)) {
+      yield JSON.stringify(part);
     }
   }
 
   const stream = sseReadableStream(serialize(), {
-    abortController: controller,
+    abortController: linked.controller,
+    onClose: linked.cleanup,
     doneMarker: "[DONE]",
     formatError: (error) =>
       JSON.stringify({
@@ -472,6 +470,13 @@ export function createUIMessageStreamResponse(
       ...(options.headers ?? {}),
     }),
   });
+}
+
+export function createUIMessageStreamResponse(
+  events: AsyncIterable<MessageStreamEvent>,
+  options: UIMessageStreamResponseOptions = {},
+): Response {
+  return buildUIMessageStreamResponse(events, options, linkAbortSignal(options.signal));
 }
 
 function extractUserContentFromUIMessages(
@@ -524,25 +529,9 @@ export function uiMessageStreamHandler(
   options: UIMessageStreamHandlerOptions = {},
 ): (req: Request) => Promise<Response> {
   return async (req: Request): Promise<Response> => {
-    if (req.method !== "POST") {
-      return Response.json(
-        { error: { code: "invalid_request", message: "Method not allowed; use POST" } },
-        { status: 405 },
-      );
-    }
-    let body: UIMessageRequestBody;
-    try {
-      const parsed = await req.json();
-      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-        return Response.json(
-          { error: { code: "invalid_request", message: "Request body must be a JSON object" } },
-          { status: 400 },
-        );
-      }
-      body = parsed as UIMessageRequestBody;
-    } catch {
-      return Response.json({ error: { code: "invalid_request", message: "Invalid JSON body" } }, { status: 400 });
-    }
+    const parsed = await parseJsonObjectBody(req);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.value as UIMessageRequestBody;
 
     try {
       const resolvedTarget = (await options.resolveTarget?.(req, body)) ?? {
@@ -554,16 +543,12 @@ export function uiMessageStreamHandler(
             : {}),
       };
 
-      const { controller } = linkAbortSignal(req.signal);
-
       if (body.interruptResolution !== undefined) {
         const resSessionId = body.interruptResolution.sessionId ?? resolvedTarget.sessionId;
         if (!resSessionId) {
-          return Response.json(
-            { error: { code: "invalid_request", message: "interruptResolution requires sessionId" } },
-            { status: 400 },
-          );
+          return jsonErrorResponse(400, "invalid_request", "interruptResolution requires sessionId");
         }
+        const linked = linkAbortSignal(req.signal);
         const events = resolveAndStreamAgent(
           agent,
           resSessionId,
@@ -576,26 +561,27 @@ export function uiMessageStreamHandler(
                 : { idempotencyKey: body.interruptResolution.idempotencyKey }),
             },
           ],
-          controller.signal,
+          linked.controller.signal,
         );
-        return createUIMessageStreamResponse(events, {
-          ...options,
-          signal: controller.signal,
-          headers: {
-            "x-fastagent-session-id": resSessionId,
-            ...(options.headers ?? {}),
+        return buildUIMessageStreamResponse(
+          events,
+          {
+            ...options,
+            headers: {
+              "x-fastagent-session-id": resSessionId,
+              ...(options.headers ?? {}),
+            },
           },
-        });
+          linked,
+        );
       }
 
       const content = extractUserContentFromUIMessages(body.messages);
       if (content === undefined) {
-        return Response.json(
-          { error: { code: "invalid_request", message: "messages must contain a non-empty user message" } },
-          { status: 400 },
-        );
+        return jsonErrorResponse(400, "invalid_request", "messages must contain a non-empty user message");
       }
 
+      const linked = linkAbortSignal(req.signal);
       const events = streamIntoAgent(
         agent,
         {
@@ -607,20 +593,23 @@ export function uiMessageStreamHandler(
           ...(body.idempotencyKey === undefined ? {} : { idempotencyKey: body.idempotencyKey }),
           ...(body.whenBusy === undefined ? {} : { whenBusy: body.whenBusy }),
         },
-        controller.signal,
+        linked.controller.signal,
       );
 
-      return createUIMessageStreamResponse(events, {
-        ...options,
-        signal: controller.signal,
-        headers: {
-          ...(resolvedTarget.sessionId === undefined ? {} : { "x-fastagent-session-id": resolvedTarget.sessionId }),
-          ...(options.headers ?? {}),
+      return buildUIMessageStreamResponse(
+        events,
+        {
+          ...options,
+          headers: {
+            ...(resolvedTarget.sessionId === undefined ? {} : { "x-fastagent-session-id": resolvedTarget.sessionId }),
+            ...(options.headers ?? {}),
+          },
         },
-      });
+        linked,
+      );
     } catch (error) {
       const summary = errorSummary(error);
-      return Response.json({ error: { code: summary.code, message: summary.message } }, { status: summary.status });
+      return jsonErrorResponse(summary.status, summary.code, summary.message);
     }
   };
 }

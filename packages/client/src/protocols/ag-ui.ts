@@ -5,6 +5,7 @@
  */
 import {
   type InterruptResolution,
+  type Json,
   type Message,
   type MessageStreamEvent,
   type PendingInterrupt,
@@ -17,8 +18,10 @@ import {
   type SessionTarget,
   errorSummary,
   extractToolResultData,
+  jsonErrorResponse,
   linkAbortSignal,
   parseDataUrlImage,
+  parseJsonObjectBody,
   randomId,
   resolveAndStreamAgent,
   sseHeaders,
@@ -495,22 +498,22 @@ export async function* toAgUiEvents(
 /**
  * Create a Web `Response` streaming AG-UI 1.0 SSE frames.
  */
-export function createAgUiResponse(events: AsyncIterable<MessageStreamEvent>, options: AgUiResponseOptions): Response {
-  const { controller, cleanup } = linkAbortSignal(options.signal);
+function buildAgUiResponse(
+  events: AsyncIterable<MessageStreamEvent>,
+  options: AgUiResponseOptions,
+  linked: { readonly controller: AbortController; readonly cleanup: () => void },
+): Response {
   const now = options.now ?? (() => Date.now());
 
   async function* serialize(): AsyncIterable<string> {
-    try {
-      for await (const ev of toAgUiEvents(events, options)) {
-        yield JSON.stringify(ev);
-      }
-    } finally {
-      cleanup();
+    for await (const ev of toAgUiEvents(events, options)) {
+      yield JSON.stringify(ev);
     }
   }
 
   const stream = sseReadableStream(serialize(), {
-    abortController: controller,
+    abortController: linked.controller,
+    onClose: linked.cleanup,
     formatError: (error) => {
       const summary = errorSummary(error);
       return JSON.stringify({
@@ -526,6 +529,10 @@ export function createAgUiResponse(events: AsyncIterable<MessageStreamEvent>, op
     status: 200,
     headers: sseHeaders(options.headers),
   });
+}
+
+export function createAgUiResponse(events: AsyncIterable<MessageStreamEvent>, options: AgUiResponseOptions): Response {
+  return buildAgUiResponse(events, options, linkAbortSignal(options.signal));
 }
 
 function extractUserContentFromAgUi(messages: AgUiRunInput["messages"]): SendRequest["content"] | undefined {
@@ -584,9 +591,9 @@ function toInterruptResolution(entry: AgUiResumeEntry): InterruptResolution {
       };
     }
     if (obj.action === "submit" && typeof obj.input === "object" && obj.input !== null && !Array.isArray(obj.input)) {
-      return { action: "submit", input: obj.input as Record<string, never> };
+      return { action: "submit", input: obj.input as Record<string, Json> };
     }
-    return { action: "submit", input: obj as Record<string, never> };
+    return { action: "submit", input: obj as Record<string, Json> };
   }
   return { action: "approve" };
 }
@@ -600,38 +607,19 @@ export function agUiHandler(
   options: AgUiHandlerOptions = {},
 ): (req: Request) => Promise<Response> {
   return async (req: Request): Promise<Response> => {
-    if (req.method !== "POST") {
-      return Response.json(
-        { error: { code: "invalid_request", message: "Method not allowed; use POST" } },
-        { status: 405 },
-      );
+    const parsed = await parseJsonObjectBody(req);
+    if (!parsed.ok) return parsed.response;
+    const raw = parsed.value as Partial<AgUiRunInput>;
+    if (typeof raw.threadId !== "string" || raw.threadId.trim() === "") {
+      return jsonErrorResponse(400, "invalid_request", "threadId is required");
     }
-    let input: AgUiRunInput;
-    try {
-      const parsed = await req.json();
-      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-        return Response.json(
-          { error: { code: "invalid_request", message: "Request body must be a JSON object" } },
-          { status: 400 },
-        );
-      }
-      const raw = parsed as Partial<AgUiRunInput>;
-      if (typeof raw.threadId !== "string" || raw.threadId.trim() === "") {
-        return Response.json({ error: { code: "invalid_request", message: "threadId is required" } }, { status: 400 });
-      }
-      if (typeof raw.runId !== "string" || raw.runId.trim() === "") {
-        return Response.json({ error: { code: "invalid_request", message: "runId is required" } }, { status: 400 });
-      }
-      if (!Array.isArray(raw.messages)) {
-        return Response.json(
-          { error: { code: "invalid_request", message: "messages must be an array" } },
-          { status: 400 },
-        );
-      }
-      input = raw as AgUiRunInput;
-    } catch {
-      return Response.json({ error: { code: "invalid_request", message: "Invalid JSON body" } }, { status: 400 });
+    if (typeof raw.runId !== "string" || raw.runId.trim() === "") {
+      return jsonErrorResponse(400, "invalid_request", "runId is required");
     }
+    if (!Array.isArray(raw.messages)) {
+      return jsonErrorResponse(400, "invalid_request", "messages must be an array");
+    }
+    const input = raw as AgUiRunInput;
 
     try {
       const forwardedSessionId =
@@ -642,24 +630,26 @@ export function agUiHandler(
         ...(forwardedSessionId === undefined ? {} : { sessionId: forwardedSessionId }),
         conversation: input.threadId,
       };
-      const { controller } = linkAbortSignal(req.signal);
+      const baseResponseOpts = {
+        threadId: input.threadId,
+        runId: input.runId,
+        ...(options.includeReasoning === undefined ? {} : { includeReasoning: options.includeReasoning }),
+        ...(options.now === undefined ? {} : { now: options.now }),
+        ...(options.onMessage === undefined ? {} : { onMessage: options.onMessage }),
+      };
 
       if (Array.isArray(input.resume) && input.resume.length > 0) {
         const resumeSessionId =
           resolvedTarget.sessionId ??
           (typeof input.resume[0]?.metadata?.sessionId === "string" ? input.resume[0].metadata.sessionId : undefined);
         if (!resumeSessionId) {
-          return Response.json(
-            {
-              error: {
-                code: "invalid_request",
-                message:
-                  "resume requires sessionId (via forwardedProps.sessionId, resume[].metadata.sessionId, or resolveTarget)",
-              },
-            },
-            { status: 400 },
+          return jsonErrorResponse(
+            400,
+            "invalid_request",
+            "resume requires sessionId (via forwardedProps.sessionId, resume[].metadata.sessionId, or resolveTarget)",
           );
         }
+        const linked = linkAbortSignal(req.signal);
         const events = resolveAndStreamAgent(
           agent,
           resumeSessionId,
@@ -667,30 +657,27 @@ export function agUiHandler(
             interruptId: entry.interruptId,
             resolution: toInterruptResolution(entry),
           })),
-          controller.signal,
+          linked.controller.signal,
         );
-        return createAgUiResponse(events, {
-          threadId: input.threadId,
-          runId: input.runId,
-          ...(options.includeReasoning === undefined ? {} : { includeReasoning: options.includeReasoning }),
-          ...(options.now === undefined ? {} : { now: options.now }),
-          ...(options.onMessage === undefined ? {} : { onMessage: options.onMessage }),
-          signal: controller.signal,
-          headers: {
-            "x-fastagent-session-id": resumeSessionId,
-            ...(options.headers ?? {}),
+        return buildAgUiResponse(
+          events,
+          {
+            ...baseResponseOpts,
+            headers: {
+              "x-fastagent-session-id": resumeSessionId,
+              ...(options.headers ?? {}),
+            },
           },
-        });
+          linked,
+        );
       }
 
       const content = extractUserContentFromAgUi(input.messages);
       if (content === undefined) {
-        return Response.json(
-          { error: { code: "invalid_request", message: "messages must contain a non-empty user message" } },
-          { status: 400 },
-        );
+        return jsonErrorResponse(400, "invalid_request", "messages must contain a non-empty user message");
       }
 
+      const linked = linkAbortSignal(req.signal);
       const events = streamIntoAgent(
         agent,
         {
@@ -701,24 +688,23 @@ export function agUiHandler(
           content,
           idempotencyKey: input.runId,
         },
-        controller.signal,
+        linked.controller.signal,
       );
 
-      return createAgUiResponse(events, {
-        threadId: input.threadId,
-        runId: input.runId,
-        ...(options.includeReasoning === undefined ? {} : { includeReasoning: options.includeReasoning }),
-        ...(options.now === undefined ? {} : { now: options.now }),
-        ...(options.onMessage === undefined ? {} : { onMessage: options.onMessage }),
-        signal: controller.signal,
-        headers: {
-          ...(resolvedTarget.sessionId === undefined ? {} : { "x-fastagent-session-id": resolvedTarget.sessionId }),
-          ...(options.headers ?? {}),
+      return buildAgUiResponse(
+        events,
+        {
+          ...baseResponseOpts,
+          headers: {
+            ...(resolvedTarget.sessionId === undefined ? {} : { "x-fastagent-session-id": resolvedTarget.sessionId }),
+            ...(options.headers ?? {}),
+          },
         },
-      });
+        linked,
+      );
     } catch (error) {
       const summary = errorSummary(error);
-      return Response.json({ error: { code: summary.code, message: summary.message } }, { status: summary.status });
+      return jsonErrorResponse(summary.status, summary.code, summary.message);
     }
   };
 }

@@ -64,8 +64,8 @@ Source files follow open standards (`AGENTS.md`, `Agent Skills`, `MCP`, and Stan
 | Product scenario | Recommended topology | Why it fits |
 | --- | --- | --- |
 | **B2B SaaS sidebar copilot** (no user `bash`) | Embedded `openAgent()` + shared `openPostgresDatabase()` (`codingTools: false`) | Reuses your auth and Postgres pool with batched lease heartbeats and cooperative idle handoff across replicas |
-| **Per-user cloud workspace** (users run `bash` / code) | Ephemeral sandboxed containers (`--harness dsh`) + shared PostgreSQL (`FASTAGENT_DATABASE_URL`) | Kernel-sandboxed per-user isolation with durable session state and single-writer fencing in shared PostgreSQL |
-| **Low-frequency background agents** (PR review, AI SRE, daily brief) | Fly.io / Railway sleep-when-idle container + `POST /v1/invoke` + optional `dsh` sandbox | Sleeps to zero between webhooks/crons, deduplicates retries, and confines shell access |
+| **Per-user cloud workspace** (users run `bash` / code) | Ephemeral sandboxed containers (`--sandbox workspace` or custom `SandboxProvider`) + shared PostgreSQL (`FASTAGENT_DATABASE_URL`) | Confined per-user execution across either harness (`pi-durable` or `dsh`) with durable session state and single-writer fencing in shared PostgreSQL |
+| **Low-frequency background agents** (PR review, AI SRE, daily brief) | Fly.io / Railway sleep-when-idle container + `POST /v1/invoke` + optional OS sandbox (`--sandbox read-only`) | Sleeps to zero between webhooks/crons, deduplicates retries, and confines shell access |
 | **Org-wide multi-team agent platform** | Teams publish versioned npm packages (`fastagent build`); platform hosts them in one Node app | Shared runtime via `peerDependencies`, unified auth/tracing, and standard SemVer rollbacks |
 
 ## What FastAgent intentionally leaves to you

@@ -449,6 +449,33 @@ export default defineAgent({
       }
     },
   );
+
+  it("refuses exec() on a closed local sandbox session with SandboxError('aborted')", async () => {
+    const root = mkdtempSync(join(tmpdir(), "fa-sbx-closed-"));
+    tempDirs.push(root);
+    const provider = createLocalSandboxProvider({
+      spawnCommand: async () => ({
+        exitCode: 0,
+        signal: null,
+        stdout: "",
+        stderr: "",
+        timedOut: false,
+        aborted: false,
+      }),
+    });
+    const session = await provider.open({
+      instanceName: "closed-test",
+      workdir: root,
+      mode: "off",
+      requiresShell: true,
+    });
+    await session.close();
+    await expect(session.exec({ command: "echo hi" })).rejects.toMatchObject({
+      name: "SandboxError",
+      code: "aborted",
+      message: "Sandbox session is closed",
+    });
+  });
 });
 
 // Conformance across both server harnesses over remote SandboxProvider test doubles.

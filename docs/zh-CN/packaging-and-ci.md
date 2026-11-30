@@ -166,7 +166,7 @@ it("无需启动 Harness 即可校验参数并读取 sessionIdOf", async () => {
 
 ### 用 Promptfoo 对提示词与技能做回归评估
 
-通过 `fastagent invoke --no-input` 接入真实模型评估（如果 Agent 启用了本地 Shell/文件工具，可追加 `--harness dsh --sandbox read-only`）：
+通过 `fastagent invoke --no-input` 接入真实模型评估（如果 Agent 启用了本地 Shell/文件工具，可追加 `--sandbox read-only`）：
 
 ```yaml
 # promptfooconfig.yaml

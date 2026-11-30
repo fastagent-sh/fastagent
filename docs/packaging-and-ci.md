@@ -164,7 +164,7 @@ it("validates arguments and reads sessionIdOf without booting a harness", async 
 
 ### Regression-eval prompts & skills with Promptfoo
 
-Run real-model behavioral checks through `fastagent invoke --no-input` (passing `--harness dsh --sandbox read-only` if your agent uses shell/file tools):
+Run real-model behavioral checks through `fastagent invoke --no-input` (passing `--sandbox read-only` if your agent uses shell/file tools):
 
 ```yaml
 # promptfooconfig.yaml

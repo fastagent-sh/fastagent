@@ -281,17 +281,17 @@ function surface(
       return withSignal(req, protocols.a2aCard);
     }
     if (api !== undefined) {
-      if (protocols.uiStream !== undefined && path === "/v1/ui-stream") {
+      const protocolHandler =
+        path === "/v1/ui-stream"
+          ? protocols.uiStream
+          : path === "/v1/ag-ui"
+            ? protocols.agUi
+            : path === "/v1/a2a"
+              ? protocols.a2aRpc
+              : undefined;
+      if (protocolHandler !== undefined) {
         if (!bearerAuthorized(req, keys)) return Promise.resolve(unauthorizedProtocolResponse());
-        return withSignal(req, protocols.uiStream);
-      }
-      if (protocols.agUi !== undefined && path === "/v1/ag-ui") {
-        if (!bearerAuthorized(req, keys)) return Promise.resolve(unauthorizedProtocolResponse());
-        return withSignal(req, protocols.agUi);
-      }
-      if (protocols.a2aRpc !== undefined && path === "/v1/a2a") {
-        if (!bearerAuthorized(req, keys)) return Promise.resolve(unauthorizedProtocolResponse());
-        return withSignal(req, protocols.a2aRpc);
+        return withSignal(req, protocolHandler);
       }
       if (isApiPath(path)) return api.fetch(req);
     }

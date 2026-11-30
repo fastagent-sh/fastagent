@@ -665,6 +665,9 @@ export function createLocalSandboxProvider(options: LocalSandboxProviderOptions 
         },
 
         async exec(request: SandboxExecRequest): Promise<SandboxExecResult> {
+          if (closed) {
+            throw new SandboxError("aborted", "Sandbox session is closed");
+          }
           ensureNotAborted(request.signal);
           const rawCwd = request.cwd === undefined ? ctx.workdir : resolveForRead(request.cwd);
           let cwdExists = false;
@@ -700,8 +703,20 @@ export function createLocalSandboxProvider(options: LocalSandboxProviderOptions 
                 { cause: error },
               );
             }
+            if (closed) {
+              throw new SandboxError("aborted", "Sandbox session is closed");
+            }
             if (ctx.mode === "workspace" && runner.kind !== "bwrap" && privateTmpDir === undefined) {
-              privateTmpDir = await mkdtemp(join(tmpdir(), "fa-sbx-tmp-"));
+              const createdTmpDir = await mkdtemp(join(tmpdir(), "fa-sbx-tmp-"));
+              if (closed) {
+                await rm(createdTmpDir, { recursive: true, force: true }).catch(() => undefined);
+                throw new SandboxError("aborted", "Sandbox session is closed");
+              }
+              if (privateTmpDir !== undefined) {
+                await rm(createdTmpDir, { recursive: true, force: true }).catch(() => undefined);
+              } else {
+                privateTmpDir = createdTmpDir;
+              }
             }
           }
 
