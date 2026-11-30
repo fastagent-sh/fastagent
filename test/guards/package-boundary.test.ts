@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
  * only by name when declared in its own `package.json`, and never leaks cloud-vendor or harness SDKs into core.
  */
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const PACKAGES = ["client", "client-agentcore", "fastagent", "agentcore", "harness-dsh"] as const;
+const PACKAGES = ["client", "client-agentcore", "fastagent", "create-fastagent", "agentcore", "harness-dsh"] as const;
 const srcOf = (name: string) => resolve(repo, "packages", name, "src");
 const manifestOf = (name: string) =>
   JSON.parse(readFileSync(resolve(repo, "packages", name, "package.json"), "utf8")) as {
@@ -300,6 +300,12 @@ describe("public entries", () => {
     }
     const internalEntry = readFileSync(resolve(srcOf("fastagent"), "internal.ts"), "utf8");
     expect(internalEntry).toMatch(/\bdefineDefinition\b/);
+  });
+
+  it("./internal (imported by every built agent) never reaches the CLI or commander", () => {
+    const entry = resolve(srcOf("fastagent"), "internal.ts");
+    expect([...staticPackageGraph(entry)].filter((spec) => packageOf(spec) === "commander")).toEqual([]);
+    expect(readFileSync(entry, "utf8")).not.toMatch(/\.\/cli\//);
   });
 
   it("client, client-agentcore, and fastagent re-export the exact same Agent API type set", () => {

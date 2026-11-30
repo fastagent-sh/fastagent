@@ -2,15 +2,15 @@
   <a href="https://github.com/fastagent-sh/fastagent"><img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/hero.png" alt="FastAgent — 面向生产级 AI Agent 的 TypeScript 运行时。" width="860"></a>
 </p>
 
-<h3 align="center">面向生产级 AI Agent 的 TypeScript 运行时。</h3>
+<h3 align="center">几分钟内，把文件夹里的 AI Agent 交付到生产环境。</h3>
 
 <p align="center">
   <a href="./README.md">English</a> · <strong>简体中文</strong>
 </p>
 
 <p align="center">
-  用 <strong>Markdown（<code>SYSTEM.md</code>、<code>skills/</code>）、强类型 TypeScript 工具与 MCP</strong> 编写 Agent，专为工程师与 Coding Agent 共同维护而设计。<br>
-  打包为 <strong>npm 制品</strong>，直接 <strong>嵌入</strong> Next.js、Hono、Express 或 Fastify，使用 Docker <strong>自托管</strong>，或 <strong>部署</strong> 到 Fly.io、Railway 与 AWS。
+  在 <strong>Node &amp; Postgres</strong> 内嵌或 <strong>任意云端按需休眠容器</strong> 中获得崩溃可恢复会话、断点续传流与隔离沙箱。<br>
+  基于开放标准（<code>AGENTS.md</code>、<code>SKILL.md</code>、<code>.mcp.json</code>、TypeScript 工具）编写——前端与微服务只需安装 <strong><code>@fastagent-sh/client</code></strong> 即可接入。
 </p>
 
 <p align="center">
@@ -53,20 +53,20 @@
 
 ## 5 分钟快速上手
 
-环境要求：服务端与 CLI 需要 **Node ≥ 22.22**（推荐 Node 24/26 LTS）或 **Bun ≥ 1.4.4**；客户端 SDK（`@fastagent-sh/client`）支持 Node 22+、现代浏览器、边缘运行时与 Bun。
+环境要求：服务端与 CLI 需要 **Node ≥ 22.22**（推荐 Node 24/26 LTS）或 **Bun ≥ 1.4.4**。在浏览器、React 应用、Edge Worker 或业务微服务中调用已部署的 Agent，**只需安装 `npm i @fastagent-sh/client`**（零 Node.js 依赖，调用方无需安装 `@fastagent-sh/fastagent`）。
 
 ```bash
-npm i -g @fastagent-sh/fastagent
-fastagent init my-agent && cd my-agent
-fastagent dev                 # 本地服务，支持热重载与 SQLite 持久化
-fastagent invoke "hello"      # 通过 Agent API 发送消息
+npm create fastagent@latest my-agent   # 或：pnpm create fastagent / bun create fastagent
+cd my-agent
+npm run dev                            # 本地服务，支持热重载与 SQLite 持久化
+npx @fastagent-sh/fastagent invoke "hello"
 ```
 
 **正在使用 Coding Agent？** 把下面这句粘贴给 Claude Code、Codex、Cursor 或 Pi：
 
 > Read https://raw.githubusercontent.com/fastagent-sh/fastagent/main/docs/ai-start.md and build an agent in this project.
 
-> **提示：** 不想全局安装？使用 `npx @fastagent-sh/fastagent <command>`（切勿使用 `npx fastagent`，那是另一个无关包）。完整步骤见[快速上手](./docs/zh-CN/quickstart.md)。
+> **提示：** 习惯全局命令？安装 `npm i -g @fastagent-sh/fastagent` 后可直接运行 `fastagent dev`、`fastagent invoke` 与 `fastagent build`（切勿运行 `npx fastagent`，那是另一个无关包）。完整步骤见[快速上手](./docs/zh-CN/quickstart.md)。
 
 ## 用 Markdown 与 TypeScript 编写一次
 
@@ -118,11 +118,11 @@ npm publish ./dist --access restricted
 
 跨应用升级或回滚一个 Agent，就是一次标准的 SemVer 版本变更（`npm i @acme/saas-copilot@1.4.2`）；平台团队也可以在同一个 Node.js 宿主里集中安装并托管多个业务团队发布的 npm Agent 包，统一鉴权、可观测与版本治理。详见[打包、分发与 CI/CD](./docs/zh-CN/packaging-and-ci.md)。
 
-## 嵌入应用、自托管或通过 HTTP 调用
+## 两条清晰的生产落地路径
 
-同一份编译产物无需修改代码即可运行在任何形态下。
+同一份 Agent 目录或编译后的 npm 制品无需修改代码即可运行在任何形态下。
 
-### 嵌入你的 Node.js 应用（Next.js、Hono、Express、Fastify）
+### 路径 1：嵌入现有 Node/Bun 与 Postgres 后端（`openAgent`）
 
 保留原有用户认证、租户规则与 PostgreSQL 连接池：
 
@@ -146,40 +146,40 @@ for await (const event of agent.messages.stream({ sessionId: session.id, content
 }
 ```
 
-### 使用 Docker 自托管或部署到云平台
+### 路径 2：部署按需休眠容器与沙箱（`POST /v1/invoke`）
 
 ```bash
 # 支持目标：docker | compose | fly | railway
 fastagent deploy init fly
 fastagent deploy check
 
-# 可选：内核级 OS 沙箱（sandbox-exec / bwrap / Landlock）
-fastagent dev --harness dsh --sandbox read-only
+# 可选：本地 OS 沙箱（sandbox-exec / bwrap / Landlock），双 Harness 通用
+fastagent dev --sandbox read-only
 ```
 
-### 从 Webhook、定时任务、CI 或边缘函数调用
+### 仅客户端集成（React `useChat`、AG-UI、A2A、Edge Workers、Webhook）
 
-`@fastagent-sh/client` 零 Node.js 依赖，只要有 `fetch` 即可运行：
+远端调用方**只需安装 `npm i @fastagent-sh/client`**（零 Node.js 依赖，只要有 `fetch` 即可运行）：
 
 ```ts
 import { connectAgent } from "@fastagent-sh/client";
+import { uiMessageStreamHandler } from "@fastagent-sh/client/ui-stream";
 
 const agent = connectAgent("https://agent.example.com", {
   apiKey: process.env.AGENT_API_KEY!,
 });
 
-// 唤醒休眠容器（最长等待 600s）、对重试去重，并在会话繁忙时实时 steer 纠偏
+// 1. 单次按需唤醒调用（唤醒休眠容器、对重试去重，并在会话繁忙时实时 steer 纠偏）
 const reply = await agent.invoke(
-  {
-    conversation: "incident:inc-415",
-    idempotencyKey: webhookEventId,
-    whenBusy: "steer",
-    content: alertSummary,
-  },
+  { conversation: "incident:inc-415", idempotencyKey: webhookEventId, whenBusy: "steer", content: alertSummary },
   { wait: 300 },
 );
-console.log(reply.status, reply.answer?.text);
+
+// 2. 或在任意 Next.js / Edge 路由一行接入 @ai-sdk/react useChat()（同样提供 /ag-ui 与 /a2a）
+export const POST = uiMessageStreamHandler(agent);
 ```
+
+> **开放标准边界：** 编写层（`AGENTS.md`、`SKILL.md`、`.mcp.json`）与协议/沙箱接口（`A2A 1.0`、`OpenSandbox`）遵循 AAIF 开放标准；TypeScript 工具参数遵循 Standard JSON Schema v1；`fastagent build` 产出标准 Node.js SemVer ESM 包（`dist/`）。
 
 ## 成本与规模扩展
 
@@ -247,9 +247,10 @@ Callers (CLI · openAgent · @fastagent-sh/client · Webhooks / Edge / UI Client
 
 | npm 包 | 职责 | 运行时要求 |
 | --- | --- | --- |
-| [`@fastagent-sh/fastagent`](https://www.npmjs.com/package/@fastagent-sh/fastagent) | 云运行时、`openAgent`、`defineTool`、`openPostgresDatabase`、`HarnessProvider` SDK、HTTP 服务、CLI | Node ≥ 22.22（推荐 24/26 LTS）或 Bun ≥ 1.4.4 |
-| [`@fastagent-sh/client`](./packages/client/README.md) | 零 Node 依赖的 HTTP Agent API（`connectAgent`）与远程认证（`./auth`）客户端 | Node 22+、浏览器、Edge、Bun（ES2024） |
-| [`@fastagent-sh/harness-dsh`](./packages/harness-dsh/README.md) | 可选的 DeepSeek Harness（`@deepseek-ai/dsh`）服务端适配器，提供内核级 OS 沙箱（实验性） | Node ≥ 22.22（推荐 24/26 LTS）或 Bun ≥ 1.4.4 |
+| [`create-fastagent`](./packages/create-fastagent/README.md) | 单命令项目初始化脚手架（`npm create fastagent@latest`） | Node ≥ 22.22 或 Bun ≥ 1.4.4 |
+| [`@fastagent-sh/fastagent`](https://www.npmjs.com/package/@fastagent-sh/fastagent) | 云运行时、`openAgent`、`defineTool`、`openPostgresDatabase`、`HarnessProvider` 与 `SandboxProvider` SDK、HTTP 服务、CLI | Node ≥ 22.22（推荐 24/26 LTS）或 Bun ≥ 1.4.4 |
+| [`@fastagent-sh/client`](./packages/client/README.md) | 零 Node 依赖的 Agent API 客户端（`connectAgent`、`./auth`）与无状态协议投影（`./ui-stream`、`./ag-ui`、`./a2a`） | Node 22+、浏览器、Edge、Bun（ES2024） |
+| [`@fastagent-sh/harness-dsh`](./packages/harness-dsh/README.md) | 可选的 DeepSeek Harness（`@deepseek-ai/dsh`）服务端适配器，复用统一 `SandboxProvider` 契约（实验性） | Node ≥ 22.22（推荐 24/26 LTS）或 Bun ≥ 1.4.4 |
 | [`@fastagent-sh/agentcore`](./packages/agentcore/README.md) | Amazon Bedrock AgentCore MicroVM 服务端运行时适配器（`serveAgentCore`、`agentCoreHandler`），对接标准 PostgreSQL | Node ≥ 22.22（推荐 24/26 LTS）或 Bun ≥ 1.4.4 |
 | [`@fastagent-sh/client-agentcore`](./packages/client-agentcore/README.md) | 零 Node 依赖的 Amazon Bedrock AgentCore SigV4 客户端（`connectAgentCore`、`./auth`） | Node 22+、浏览器、Edge、Bun（ES2024） |
 

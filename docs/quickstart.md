@@ -10,25 +10,23 @@ In five minutes you will create an agent, add a typed TypeScript tool, run it lo
 
 **Prerequisite:** Node ≥ 22.22 (Node 24/26 LTS recommended) or Bun ≥ 1.4.4.
 
-```bash
-npm i -g @fastagent-sh/fastagent
-```
-
-> Inside an agent directory, the global `fastagent` binary automatically runs that agent's installed version. Prefer not to install globally? Use `npx @fastagent-sh/fastagent <command>` (never `npx fastagent`, which is an unrelated package) or the project's `npm run dev` / `build` / `start` scripts.
+> **Calling a remote agent only?** Browser apps, React frontends (`useChat`, `AG-UI`), Edge Workers, and backend callers need **only `npm i @fastagent-sh/client`** (zero Node.js dependencies; never install `@fastagent-sh/fastagent` on callers).
 
 ## 1. Create or initialize your agent
 
 ```bash
-fastagent init my-agent          # new agent directory
+npm create fastagent@latest my-agent   # or: pnpm create fastagent / bun create fastagent
 cd my-agent
 ```
 
-Already have `SYSTEM.md` or `skills/` in the current directory, or adding an agent inside an existing application?
+Already have `AGENTS.md`, `SYSTEM.md`, `skills/`, or `.mcp.json` in the current directory, or adding an agent inside an existing application?
 
 ```bash
-fastagent init                   # initialize or resume in the current directory (preserves existing files)
-fastagent init agents/support    # add an agent in a child directory of an existing app
+npm create fastagent@latest                  # initialize or resume in the current directory (preserves existing files)
+npm create fastagent@latest agents/support   # add an agent in a child directory of an existing app
 ```
+
+> Prefer a global CLI? Install `npm i -g @fastagent-sh/fastagent` (which automatically delegates to each project's local version), or run `npx @fastagent-sh/fastagent <command>` (never `npx fastagent`, which is an unrelated package) or the project's `npm run dev` / `build` / `start` scripts.
 
 For a fresh directory, `init` creates a git repository with a starter prompt (`SYSTEM.md`), configuration (`fastagent.config.ts`), `package.json`, and `.gitignore` (keeping `.secrets/` and `.fastagent/` out of version control). For an existing agent directory (`AGENTS.md`, `SYSTEM.md`, `.mcp.json`, `skills/`, or `src/tools/`), it preserves your files, adds missing setup, and verifies dependencies—run `fastagent info --json` to confirm your skills and tools are detected.
 

@@ -54,6 +54,11 @@
       "types": "./dist/internal.d.ts",
       "default": "./dist/internal.js"
     },
+    "./run-cli": {
+      "@fastagent-sh/source": "./src/run-cli.ts",
+      "types": "./dist/run-cli.d.ts",
+      "default": "./dist/run-cli.js"
+    },
     "./package.json": "./package.json"
   },
   "bin": {

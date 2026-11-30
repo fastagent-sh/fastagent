@@ -1,0 +1,56 @@
+{
+  "name": "create-fastagent",
+  "version": "0.38.0",
+  "description": "Scaffold a production-ready FastAgent project (npm create fastagent@latest).",
+  "keywords": [
+    "fastagent",
+    "create-fastagent",
+    "ai-agent",
+    "typescript",
+    "agents.md",
+    "agent-skills",
+    "mcp"
+  ],
+  "license": "MIT",
+  "author": "the fastagent authors (https://github.com/fastagent-sh/fastagent)",
+  "homepage": "https://github.com/fastagent-sh/fastagent#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fastagent-sh/fastagent.git"
+  },
+  "bugs": {
+    "url": "https://github.com/fastagent-sh/fastagent/issues"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.22.0",
+    "bun": ">=1.4.4"
+  },
+  "bin": {
+    "create-fastagent": "./dist/cli.js"
+  },
+  "exports": {
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
+  },
+  "scripts": {
+    "prebuild": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "tsc -p tsconfig.build.json",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@fastagent-sh/fastagent": "0.38.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.4.1",
+    "typescript": "^7.0.2"
+  }
+}

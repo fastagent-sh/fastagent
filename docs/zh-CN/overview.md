@@ -6,7 +6,7 @@ status: current
 
 # 产品概览
 
-**面向生产级 AI Agent 的 TypeScript 运行时。**
+**几分钟内，把文件夹里的 AI Agent 交付到生产环境。**
 
 FastAgent 是面向嵌入式、后台运行和自托管 AI Agent 的开源 TypeScript & Node.js 运行时。使用 Markdown（`SYSTEM.md`、`AGENTS.md`、`skills/`）、强类型 TypeScript 工具（`defineTool`）与 MCP 服务器编写 Agent——天然适配工程师与 Coding Agent 共同维护。通过 `fastagent build` 编译为版本化 npm 制品后，即可直接嵌入 Next.js、Hono、Express 或 Fastify（保留原有鉴权与数据库）、使用 Docker 自托管，或部署到 Fly.io、Railway 与任意云平台，全部统一在同一个 Agent API 之下。
 
@@ -14,8 +14,8 @@ FastAgent 是面向嵌入式、后台运行和自托管 AI Agent 的开源 TypeS
 
 1. **直接嵌入现有应用，无需重写技术栈。** 通过 `openAgent()` 将 Agent 直接放入 Next.js、Hono、Express 或 Fastify，或将其标准 Fetch Handler 挂载到现有路由旁。应用完整保留自己的用户认证、租户模型与 PostgreSQL 数据库，无需单独维护一套 Python 服务。
 2. **扛住崩溃、断连与重试的后台运行能力。** 已接收的消息在返回确认前即持久化到 SQLite 或 PostgreSQL，并具备单写者安全隔离。发布部署或进程重启后长任务自动恢复，SSE 流可从最后一条持久化记录（`after`）断点续传，重试的 Webhook 绝不重复执行（`Idempotency-Key`），空闲容器可自动休眠并按需唤醒（`POST /v1/invoke`）。
-3. **超越提示词护栏的真实生产安全。** 密钥紧邻使用代码声明（`needs()`），部署前由 `fastagent deploy check` 拦截镜像泄漏，且绝不透传到子 Shell 环境。可按需启用纯工具模式（`codingTools: false`）、内核级 OS 沙箱（`--harness dsh`）或容器隔离，并通过 OpenTelemetry 导出不含提示词和回复正文的链路追踪。
-4. **从本地笔记本迁移到任意基础设施，调用代码零修改。** 因为所有调用方——CLI、进程内嵌入 `openAgent()` 与零 Node 依赖 HTTP 客户端 `@fastagent-sh/client`——都面向同一份 [Agent API](agent-api.md)，你可以随时从本地 SQLite 迁往 Docker、Fly.io、Railway 或共享 PostgreSQL，或切换模型与 Harness（`pi-durable` ↔ `dsh`），业务代码一行不用改。
+3. **超越提示词护栏的真实生产安全。** 密钥紧邻使用代码声明（`needs()`），支持运行中热轮换（`agent.updateSecrets()`），部署前由 `fastagent deploy check` 拦截镜像泄漏，且绝不透传到子 Shell 环境。可按需启用纯工具模式（`codingTools: false`）、本地 OS 沙箱（`--sandbox workspace|read-only`）、可插拔云端沙箱（`SandboxProvider`）或容器隔离，并通过 OpenTelemetry 导出不含提示词和回复正文的链路追踪。
+4. **从本地笔记本迁移到任意基础设施，调用代码零修改。** 远端调用方**只需安装 `@fastagent-sh/client`**（零 Node.js 依赖），通过 [Agent API](agent-api.md) 或其无状态协议投影（`@fastagent-sh/client/ui-stream`、`/ag-ui`、`/a2a`）接入。你可以随时从本地 SQLite 迁往 Docker、Fly.io、Railway 或共享 PostgreSQL，或切换模型、沙箱与 Harness（`pi-durable` ↔ `dsh`），业务代码一行不用改。
 
 ## Agent 项目目录结构
 
