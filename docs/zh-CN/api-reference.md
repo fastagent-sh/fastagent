@@ -22,6 +22,9 @@ FastAgent 发布 5 个版本号同步锁定、依赖树彼此独立的 npm 包�
 | --- | --- | --- |
 | **`@fastagent-sh/client`** | 从 Node、Bun、Deno、浏览器或边缘函数调用任意 HTTP FastAgent（零 Node 依赖） | `connectAgent`、`ConnectOptions`、`AgentError`、`LIMITS`、`hasEnded` 及全部核心 Agent API 类型 |
 | **`@fastagent-sh/client/auth`** | 通过 HTTP 驱动远端 OAuth / API Key 登录（零 Node 依赖） | `connectAuth`、`ConnectOptions`、`AuthApi`、`AuthFlowState`、`AuthProviderStatus`、`StartAuthLoginRequest`、`AuthLoginInput` |
+| **`@fastagent-sh/client/ui-stream`** | 无状态 Vercel AI SDK `UIMessageStream` v1 投影，直连 `useChat()`（零 Node/React 依赖） | `uiMessageStreamHandler`、`createUIMessageStreamResponse`、`toUIMessageStream`、`UI_MESSAGE_STREAM_HEADER` |
+| **`@fastagent-sh/client/ag-ui`** | 无状态 AG-UI 1.0 SSE 投影，对接 CopilotKit / AG-UI 客户端（零 Node 依赖） | `agUiHandler`、`createAgUiResponse`、`toAgUiEvents`、`AG_UI_PROTOCOL_VERSION` |
+| **`@fastagent-sh/client/a2a`** | 无状态 AAIF A2A 1.0 Agent Card 与 JSON-RPC 2.0 投影（零 Node 依赖） | `a2aHandler`、`agentCardFromInfo`、`messageToA2aTask`、`A2A_PROTOCOL_VERSION` |
 | **`@fastagent-sh/client-agentcore`** | 通过 AWS IAM SigV4 调用 AgentCore 实例（零 Node/服务端依赖） | `connectAgentCore`、`AgentCoreConnection`，并重新导出 `connectAgent`、`AgentError` 及核心 Agent API 类型 |
 | **`@fastagent-sh/client-agentcore/auth`** | 通过 AWS AgentCore 驱动远端 OAuth / API Key 登录 | `connectAgentCoreAuth`、`AgentCoreConnection`，并重新导出 `connectAuth` 及 Auth API 类型 |
 

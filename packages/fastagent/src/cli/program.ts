@@ -34,6 +34,10 @@ const BIND: FlagSpec = {
   flags: "--bind <addr>",
   description: "bind address (dev: 127.0.0.1; start: 0.0.0.0)",
 };
+const PROTOCOLS: FlagSpec = {
+  flags: "--protocols <list>",
+  description: "stateless protocol projections to mount: ui-stream, ag-ui, a2a, or all",
+};
 /** A served instance's Agent API, in place of the local one. */
 const URL_FLAGS: FlagSpec[] = [
   { flags: "--url <base>", description: "a served instance's Agent API base URL" },
@@ -77,6 +81,7 @@ const dev: CommandSpec = {
     BIND,
     MODEL,
     ...HARNESS_FLAGS,
+    PROTOCOLS,
     { flags: "--no-watch", description: "serve once, no file-watching" },
     NO_INPUT,
     ...INSTANCE_FLAGS,
@@ -89,6 +94,7 @@ const dev: CommandSpec = {
       ...(typeof f.bind === "string" ? { bind: f.bind } : {}),
       ...(typeof f.model === "string" ? { model: f.model } : {}),
       ...harnessOptions(f),
+      ...(typeof f.protocols === "string" ? { protocols: f.protocols } : {}),
       watch: f.watch !== false,
       input: f.input !== false,
       instance: instanceFlags(f),
@@ -184,7 +190,7 @@ const start: CommandSpec = {
   name: "start",
   summary: "serve the built dist/ in production posture (no watching)",
   description: "Serve the compiled dist/ build; refuses a missing or stale build (`fastagent build`).",
-  flags: [PORT, BIND, MODEL, ...HARNESS_FLAGS, NO_INPUT, ...INSTANCE_FLAGS, ENV_FILE_FLAG],
+  flags: [PORT, BIND, MODEL, ...HARNESS_FLAGS, PROTOCOLS, NO_INPUT, ...INSTANCE_FLAGS, ENV_FILE_FLAG],
   examples: [{ cmd: "fastagent start", note: "after fastagent build" }],
   run: async (_args, f) =>
     (await import("./commands/start.ts")).runStart(".", {
@@ -192,6 +198,7 @@ const start: CommandSpec = {
       ...(typeof f.bind === "string" ? { bind: f.bind } : {}),
       ...(typeof f.model === "string" ? { model: f.model } : {}),
       ...harnessOptions(f),
+      ...(typeof f.protocols === "string" ? { protocols: f.protocols } : {}),
       input: f.input !== false,
       instance: instanceFlags(f),
     }),

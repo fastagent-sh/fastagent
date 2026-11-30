@@ -117,6 +117,21 @@ for await (const event of agent.messages.stream({ sessionId: session.id, content
 }
 ```
 
+### 无状态协议投影（`UIMessageStream` v1、`AG-UI` 1.0、`A2A` 1.0）
+
+无需引入第二套会话存储，直接通过 `@fastagent-sh/client` 子入口将 `openAgent()`（嵌入式进程内）或 `connectAgent()`（仅装 `@fastagent-sh/client` 的远端 Edge BFF）对接到主流前端与 Agent 协议：
+
+```ts
+import { uiMessageStreamHandler } from "@fastagent-sh/client/ui-stream";
+import { agUiHandler } from "@fastagent-sh/client/ag-ui";
+import { a2aHandler } from "@fastagent-sh/client/a2a";
+
+// Next.js / Hono / Edge 路由处理器，直连 @ai-sdk/react 的 useChat()：
+export const POST = uiMessageStreamHandler(agent);
+```
+
+独立部署容器无需前置 BFF 时，可直接在 `agent.serve({ apiKeys, protocols: { uiStream: true, agUi: true, a2a: true } })`（或 `fastagent start --protocols all` / `FASTAGENT_PROTOCOLS=all`）挂载同一套处理器：`POST /v1/ui-stream`、`POST /v1/ag-ui`、`POST /v1/a2a`（均受同一 Bearer API Key 保护）及公开的 `GET /.well-known/agent-card.json`。
+
 `LocalAgent` 上的生命周期辅助方法：
 - **`agent.ready()` / `service.ready()`：** 运行时可接收工作时返回 `true`，关闭一旦开始（在异步清理完成前）即同步切换为 `false`；`GET /health` 会同步返回 `503`，但嵌入式模式绝不退出宿主进程。
 - **`agent.busy()`：** 当有任意消息轮次或远程认证流程活跃时返回 `true`（适合优雅下线或空闲休眠探活）。

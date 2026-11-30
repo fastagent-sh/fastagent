@@ -22,6 +22,9 @@ FastAgent publishes five version-locked npm packages with independent dependency
 | --- | --- | --- |
 | **`@fastagent-sh/client`** | Calling any HTTP FastAgent from Node, Bun, Deno, browsers, or edge workers (zero Node deps) | `connectAgent`, `ConnectOptions`, `AgentError`, `LIMITS`, `hasEnded`, and all core Agent API types |
 | **`@fastagent-sh/client/auth`** | Remote OAuth / API-key provider login over HTTP (zero Node deps) | `connectAuth`, `ConnectOptions`, `AuthApi`, `AuthFlowState`, `AuthProviderStatus`, `StartAuthLoginRequest`, `AuthLoginInput` |
+| **`@fastagent-sh/client/ui-stream`** | Stateless Vercel AI SDK `UIMessageStream` v1 projection for `useChat()` (zero Node/React deps) | `uiMessageStreamHandler`, `createUIMessageStreamResponse`, `toUIMessageStream`, `UI_MESSAGE_STREAM_HEADER` |
+| **`@fastagent-sh/client/ag-ui`** | Stateless AG-UI 1.0 SSE projection for CopilotKit / AG-UI clients (zero Node deps) | `agUiHandler`, `createAgUiResponse`, `toAgUiEvents`, `AG_UI_PROTOCOL_VERSION` |
+| **`@fastagent-sh/client/a2a`** | Stateless AAIF A2A 1.0 Agent Card & JSON-RPC 2.0 projection (zero Node deps) | `a2aHandler`, `agentCardFromInfo`, `messageToA2aTask`, `A2A_PROTOCOL_VERSION` |
 | **`@fastagent-sh/client-agentcore`** | Calling an AWS AgentCore-deployed FastAgent over IAM SigV4 (zero Node/server deps) | `connectAgentCore`, `AgentCoreConnection`, plus re-exported `connectAgent`, `AgentError`, and Agent API types |
 | **`@fastagent-sh/client-agentcore/auth`** | Remote OAuth / API-key provider login over AWS AgentCore | `connectAgentCoreAuth`, `AgentCoreConnection`, plus re-exported `connectAuth` and Auth API types |
 

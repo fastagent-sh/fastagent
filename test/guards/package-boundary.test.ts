@@ -155,8 +155,8 @@ describe("package lines", () => {
     }
   });
 
-  it("@fastagent-sh/client root and ./auth entries reach no Node API and no package but effect, and keep AuthApi off root", () => {
-    for (const file of ["index.ts", "auth.ts"] as const) {
+  it("@fastagent-sh/client root, ./auth, and protocol projection entries reach no Node API and no package but effect, and keep AuthApi off root", () => {
+    for (const file of ["index.ts", "auth.ts", "ui-stream.ts", "ag-ui.ts", "a2a.ts"] as const) {
       const entry = resolve(srcOf("client"), file);
       const reached = [...staticPackageGraph(entry), ...staticPackageGraph(entry, true)];
       expect(

@@ -56,7 +56,7 @@ export {
   type WorkspaceContext,
   type WorkspaceHooks,
 } from "./harnesses/local-agent.ts";
-export type { Service } from "./service.ts";
+export type { ServeProtocolsOptions, Service } from "./service.ts";
 export {
   openPostgresDatabase,
   type PostgresDatabase,

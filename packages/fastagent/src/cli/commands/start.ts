@@ -12,7 +12,7 @@ import { type InstanceFlags, instanceInputs } from "../instance.ts";
 import { DEFAULT_HTTP_PORT, serveAgent, type ServedAgent } from "../../service.ts";
 import { failStartup, failUsage } from "../fail.ts";
 import { unmarkDevServe } from "../../serving-command.ts";
-import { cliMountOptions, parseBind, parsePort, serveService } from "../serve.ts";
+import { cliMountOptions, parseBind, parsePort, parseProtocols, serveService } from "../serve.ts";
 import { enterAgentCommand, reportAssembly } from "../shared.ts";
 
 export interface StartOptions {
@@ -21,6 +21,7 @@ export interface StartOptions {
   model?: string;
   harness?: string;
   sandbox?: string;
+  protocols?: string;
   input?: boolean;
   instance?: InstanceFlags;
 }
@@ -28,6 +29,7 @@ export interface StartOptions {
 export async function runStart(dirArg: string, opts: StartOptions): Promise<void> {
   const portFlag = parsePort(opts.port, "--port", "flag");
   const bindFlag = parseBind(opts.bind);
+  parseProtocols(opts.protocols, "--protocols", "flag");
   setLogLevel("info");
   unmarkDevServe();
   // Deployed storage refusals (no mount, a held lease, a missing `flock`, another agent's storage) are the operator's only
@@ -95,5 +97,5 @@ async function openStartService(dirArg: string, opts: StartOptions): Promise<Ser
       "[fastagent] note: state lives under the definition; use FASTAGENT_ROOT on persistent storage for deployment.",
     );
   }
-  return serveAgent(opened, cliMountOptions());
+  return serveAgent(opened, cliMountOptions(opts.protocols));
 }

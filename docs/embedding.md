@@ -117,6 +117,21 @@ for await (const event of agent.messages.stream({ sessionId: session.id, content
 }
 ```
 
+### Stateless protocol projections (`UIMessageStream` v1, `AG-UI` 1.0, `A2A` 1.0)
+
+Connect any `openAgent()` (in-process) or `connectAgent()` (remote Edge BFF, installing only `@fastagent-sh/client`) to standard frontend and agent-mesh protocols without a second session store:
+
+```ts
+import { uiMessageStreamHandler } from "@fastagent-sh/client/ui-stream";
+import { agUiHandler } from "@fastagent-sh/client/ag-ui";
+import { a2aHandler } from "@fastagent-sh/client/a2a";
+
+// Next.js / Hono / Edge route handler for @ai-sdk/react useChat():
+export const POST = uiMessageStreamHandler(agent);
+```
+
+For standalone servers without a separate BFF proxy, mount the same handlers directly on `agent.serve({ apiKeys, protocols: { uiStream: true, agUi: true, a2a: true } })` (or pass `--protocols all` / `FASTAGENT_PROTOCOLS=all` to `fastagent start`): `POST /v1/ui-stream`, `POST /v1/ag-ui`, `POST /v1/a2a` (all behind the same Bearer API key), and public `GET /.well-known/agent-card.json`.
+
 Lifecycle helpers on `LocalAgent`:
 - **`agent.ready()` / `service.ready()`:** Returns `true` while the runtime can accept work, and flips to `false` synchronously as soon as shutdown starts (before async cleanup finishes). `GET /health` reflects this state (`200` / `503`) without exiting the host process.
 - **`agent.busy()`:** Returns `true` while any message turn or remote auth flow is active (useful for graceful drain or scale-to-zero probes).

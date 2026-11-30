@@ -53,6 +53,7 @@ fastagent <command> --help     # 由源码生成的权威参数与示例
 | `--harness <pi-durable\|dsh>` | `dev`、`start`、`invoke`、`session`、`info` | 覆盖运行时 Harness（`--harness` > `FASTAGENT_HARNESS` > 配置 > `pi-durable`） |
 | `--sandbox <workspace\|read-only\|off>` | `dev`、`start`、`invoke`、`session`、`compare`、`info` | `pi-durable` 与 `dsh` 通用的沙箱模式（默认 `off`） |
 | `--port <n>` | `dev`、`start` | HTTP 端口（`dev` 默认 `8787`；`start`：`--port` > `PORT` > `8787`） |
+| `--protocols <list>` | `dev`、`start` | 直接挂载无状态协议投影：`ui-stream`、`ag-ui`、`a2a` 或 `all`（亦可通过 `FASTAGENT_PROTOCOLS` 设置） |
 | `--bind <addr>` | `dev`、`start` | 绑定 IP 或 `localhost`（`dev`：`127.0.0.1`；`start`：`0.0.0.0`） |
 | `--root <dir>` | `dev`、`start`、`invoke`、`session`、`info` | 覆盖实例根目录（`--root` > `FASTAGENT_ROOT` > `.fastagent/<mode>`） |
 | `--name <name>` | `dev`、`start`、`invoke`、`session`、`info` | 覆盖实例名称（`--name` > `FASTAGENT_NAME`） |

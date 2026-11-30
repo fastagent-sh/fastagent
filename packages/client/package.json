@@ -51,6 +51,21 @@
       "types": "./dist/stream.d.ts",
       "default": "./dist/stream.js"
     },
+    "./ui-stream": {
+      "@fastagent-sh/source": "./src/ui-stream.ts",
+      "types": "./dist/ui-stream.d.ts",
+      "default": "./dist/ui-stream.js"
+    },
+    "./ag-ui": {
+      "@fastagent-sh/source": "./src/ag-ui.ts",
+      "types": "./dist/ag-ui.d.ts",
+      "default": "./dist/ag-ui.js"
+    },
+    "./a2a": {
+      "@fastagent-sh/source": "./src/a2a.ts",
+      "types": "./dist/a2a.d.ts",
+      "default": "./dist/a2a.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
