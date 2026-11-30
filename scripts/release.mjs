@@ -11,9 +11,9 @@ const WORKSPACES = [
 	"packages/client",
 	"packages/client-agentcore",
 	"packages/fastagent",
-	"packages/create-fastagent",
 	"packages/agentcore",
 	"packages/harness-dsh",
+	"packages/create-fastagent",
 ];
 const BUMP_TYPES = new Set(["major", "minor", "patch"]);
 const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;

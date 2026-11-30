@@ -1,3 +1,2 @@
-/** Internal entry imported by `fastagent build`-generated `dist/index.js` artifacts and `create-fastagent`. Never written by hand. */
-export { runCli } from "./cli/program.ts";
+/** Internal entry imported by `fastagent build`-generated `dist/index.js` artifacts. Never written by hand. */
 export { defineDefinition } from "./definition/definition.ts";

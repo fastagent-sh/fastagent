@@ -302,6 +302,12 @@ describe("public entries", () => {
     expect(internalEntry).toMatch(/\bdefineDefinition\b/);
   });
 
+  it("./internal (imported by every built agent) never reaches the CLI or commander", () => {
+    const entry = resolve(srcOf("fastagent"), "internal.ts");
+    expect([...staticPackageGraph(entry)].filter((spec) => packageOf(spec) === "commander")).toEqual([]);
+    expect(readFileSync(entry, "utf8")).not.toMatch(/\.\/cli\//);
+  });
+
   it("client, client-agentcore, and fastagent re-export the exact same Agent API type set", () => {
     const extractAgentApiTypes = (pkg: "client" | "client-agentcore" | "fastagent"): string[] => {
       const text = readFileSync(resolve(srcOf(pkg), "index.ts"), "utf8");

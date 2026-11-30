@@ -6,9 +6,9 @@
     "packages/client",
     "packages/client-agentcore",
     "packages/fastagent",
-    "packages/create-fastagent",
     "packages/agentcore",
-    "packages/harness-dsh"
+    "packages/harness-dsh",
+    "packages/create-fastagent"
   ],
   "engines": {
     "node": ">=22.22.0",
