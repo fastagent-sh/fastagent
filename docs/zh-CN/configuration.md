@@ -113,7 +113,7 @@ export default defineAgent({
 --sandbox > FASTAGENT_SANDBOX > fastagent.config.ts 中的 sandbox > "off"（传入 sandboxProvider 时为 "workspace"）
 ```
 
-沙箱与 Harness 完全正交：`pi-durable` 与 `dsh` 通过同一份 `SandboxProvider` 契约执行完全一致的隔离（默认使用本地 OS 沙箱，也可通过 `openAgent({ sandboxProvider })` 接入 `@fastagent-sh/sandbox-opensandbox` 远端沙箱）。
+沙箱与 Harness 完全正交：`pi-durable` 与 `dsh` 通过同一份 `SandboxProvider` 契约执行完全一致的隔离（默认使用本地 OS 沙箱，也可通过 `openAgent({ sandboxProvider })` 接入 `@fastagent-sh/opensandbox` 远端沙箱）。
 
 | 选项 | 适用场景 |
 | --- | --- |

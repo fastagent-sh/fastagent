@@ -118,7 +118,7 @@ fastagent login openai-codex --remote prod
 
 ## 容器细节与文件归属
 
-生成的 `Dockerfile` 会安装依赖、执行 `fastagent build`、暴露 `8787` 端口、设置 `FASTAGENT_DEPLOYED=1`、`FASTAGENT_NAME=<agent>` 与 `FASTAGENT_ROOT=/data`，并以 `fastagent start` 启动。默认姿态（`sandbox: "off"`）下，容器与 MicroVM 部署直接以容器自身作为隔离边界，零额外依赖开箱即运行。若你显式配置了 `sandbox: "workspace"` 或 `"read-only"` 且启用了 `bash`，FastAgent 会在启动阶段异步探测本地 OS 沙箱（Linux 需具备 user namespaces 的 `bwrap` 或 `landlock-run`）并在不可用时快速失败；在无特权受限容器中，推荐通过 `@fastagent-sh/sandbox-opensandbox` 卸载至远端沙箱、从 `codingTools` 移除 `"bash"`，或依托容器隔离保持 `sandbox: "off"`。
+生成的 `Dockerfile` 会安装依赖、执行 `fastagent build`、暴露 `8787` 端口、设置 `FASTAGENT_DEPLOYED=1`、`FASTAGENT_NAME=<agent>` 与 `FASTAGENT_ROOT=/data`，并以 `fastagent start` 启动。默认姿态（`sandbox: "off"`）下，容器与 MicroVM 部署直接以容器自身作为隔离边界，零额外依赖开箱即运行。若你显式配置了 `sandbox: "workspace"` 或 `"read-only"` 且启用了 `bash`，FastAgent 会在启动阶段异步探测本地 OS 沙箱（Linux 需具备 user namespaces 的 `bwrap` 或 `landlock-run`）并在不可用时快速失败；在无特权受限容器中，推荐通过 `@fastagent-sh/opensandbox` 卸载至远端沙箱、从 `codingTools` 移除 `"bash"`，或依托容器隔离保持 `sandbox: "off"`。
 
 生成的 `.dockerignore` 默认排除 `.secrets/`、`.env`、`*.env`、`.state/`、`.fastagent/` 与 `node_modules`。
 

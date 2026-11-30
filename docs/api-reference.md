@@ -14,7 +14,7 @@ FastAgent publishes six version-locked npm packages with independent dependency 
 | --- | --- | --- |
 | **`@fastagent-sh/fastagent`** | Writing an agent, packaging it, running the CLI, or embedding in Node/Bun | `defineAgent`, `defineTool`, `needs`, `sessionIdOf`, `openAgent`, `openPostgresDatabase`, `baseEnv`, `AgentError`, `LIMITS`, `hasEnded`, `McpError`, `SecretInput`, `SecretValuesInput`, `SandboxProvider`, plus all core Agent API types (`Agent`, `LocalAgent`, `RemoteAgent`, `Session`, `Message`, `Entry`, `InvokeRequest`, …) |
 | **`@fastagent-sh/harness-dsh`** | Running on the alternative DeepSeek Harness (`--harness dsh`, experimental; loaded lazily by `@fastagent-sh/fastagent`) | `openDshAgent`, `MemoryDshEventStore`, `openSqliteDshStore` |
-| **`@fastagent-sh/sandbox-opensandbox`** | Offloading `read`/`write`/`edit`/`bash` to remote AAIF OpenSandbox containers or warm pools (zero vendor SDK deps) | `createOpenSandboxProvider`, `OpenSandboxProviderOptions`, `OpenSandboxCreateSpec`, `OpenSandboxNetworkPolicy` |
+| **`@fastagent-sh/opensandbox`** | Offloading `read`/`write`/`edit`/`bash` to remote AAIF OpenSandbox containers or warm pools (zero vendor SDK deps) | `createOpenSandboxProvider`, `OpenSandboxProviderOptions`, `OpenSandboxCreateSpec`, `OpenSandboxNetworkPolicy` |
 | **`@fastagent-sh/agentcore`** | Serving a compiled agent inside Amazon Bedrock AgentCore MicroVMs backed by PostgreSQL (zero AWS SDK/CDK deps) | `serveAgentCore`, `agentCoreHandler`, `SESSION_HEADER`, `AgentCoreOptions`, `AgentCoreHandler` |
 
 ## Calling or operating a deployed agent

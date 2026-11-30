@@ -8,7 +8,7 @@
     "packages/fastagent",
     "packages/agentcore",
     "packages/harness-dsh",
-    "packages/sandbox-opensandbox"
+    "packages/opensandbox"
   ],
   "engines": {
     "node": ">=22.22.0",

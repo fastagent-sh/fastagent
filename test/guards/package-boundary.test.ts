@@ -8,14 +8,7 @@ import { fileURLToPath } from "node:url";
  * only by name when declared in its own `package.json`, and never leaks cloud-vendor or harness SDKs into core.
  */
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const PACKAGES = [
-  "client",
-  "client-agentcore",
-  "fastagent",
-  "agentcore",
-  "harness-dsh",
-  "sandbox-opensandbox",
-] as const;
+const PACKAGES = ["client", "client-agentcore", "fastagent", "agentcore", "harness-dsh", "opensandbox"] as const;
 const srcOf = (name: string) => resolve(repo, "packages", name, "src");
 const manifestOf = (name: string) =>
   JSON.parse(readFileSync(resolve(repo, "packages", name, "package.json"), "utf8")) as {
@@ -155,7 +148,7 @@ describe("package lines", () => {
               spec.startsWith("@aws-sdk/") ||
               spec.startsWith("@fastagent-sh/agentcore") ||
               spec.startsWith("@fastagent-sh/client-agentcore") ||
-              spec.startsWith("@fastagent-sh/sandbox-opensandbox"),
+              spec.startsWith("@fastagent-sh/opensandbox"),
           )
           .map((spec) => `${relative(repo, file)} → ${spec}`),
       );
@@ -163,8 +156,8 @@ describe("package lines", () => {
     }
   });
 
-  it("@fastagent-sh/sandbox-opensandbox carries zero cloud-vendor SDK deps and declares @fastagent-sh/fastagent as a required peerDependency", () => {
-    const manifest = JSON.parse(readFileSync(resolve(repo, "packages/sandbox-opensandbox/package.json"), "utf8")) as {
+  it("@fastagent-sh/opensandbox carries zero cloud-vendor SDK deps and declares @fastagent-sh/fastagent as a required peerDependency", () => {
+    const manifest = JSON.parse(readFileSync(resolve(repo, "packages/opensandbox/package.json"), "utf8")) as {
       dependencies?: Record<string, string>;
       peerDependencies?: Record<string, string>;
       peerDependenciesMeta?: Record<string, { optional?: boolean }>;

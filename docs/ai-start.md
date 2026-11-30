@@ -28,7 +28,7 @@ Confirm the agent's goal, allowed actions, external contacts, and approval rules
 
 Let the agent decide its own steps; keep rigid multi-step pipelines in your app only when the product requires fixed orchestration.
 
-**Choose the right isolation posture:** by default (`sandbox: "off"`), container and MicroVM deployments rely on the container itself as the isolation boundary. When you need in-host confinement (local dev or read-only analysis), set `sandbox: "workspace"` or `"read-only"` on either `pi-durable` or `dsh` (`sandbox-exec` on macOS, `bwrap` on Linux); for multi-tenant embedded backends, either disable coding tools (`codingTools: false`) or offload them via `@fastagent-sh/sandbox-opensandbox`.
+**Choose the right isolation posture:** by default (`sandbox: "off"`), container and MicroVM deployments rely on the container itself as the isolation boundary. When you need in-host confinement (local dev or read-only analysis), set `sandbox: "workspace"` or `"read-only"` on either `pi-durable` or `dsh` (`sandbox-exec` on macOS, `bwrap` on Linux); for multi-tenant embedded backends, either disable coding tools (`codingTools: false`) or offload them via `@fastagent-sh/opensandbox`.
 
 ## 2. Create or initialize the agent
 

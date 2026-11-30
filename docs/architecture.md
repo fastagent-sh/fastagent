@@ -83,7 +83,7 @@ FastAgent isolates untrusted inputs, secrets, and runtime state at four distinct
 3. **Orthogonal tool & sandbox isolation (`Harness × Sandbox × Cloud`):**
    - **Container-native default (`sandbox: "off"`):** Standard deployments on Docker, Fly.io, Railway, AWS Bedrock AgentCore MicroVMs, or Kubernetes `agent-sandbox` run smoothly with zero nested-sandbox friction while still sanitizing child `process.env` and protecting `.state` / `.fastagent`.
    - **Opt-in local OS sandbox across `pi-durable` and `dsh`:** Set `sandbox: "workspace"` or `"read-only"` on either harness to enforce canonical `realpath` confinement, read-only `skills/` roots, and kernel-enforced `bash` isolation (`sandbox-exec` on macOS, `bwrap` or optional `landlock-run` on Linux via a cached non-blocking async probe), failing closed if unavailable.
-   - **Remote AAIF OpenSandbox:** Pass `sandboxProvider: createOpenSandboxProvider(...)` from `@fastagent-sh/sandbox-opensandbox` to `openAgent()` (auto-defaulting to `sandbox: "workspace"`) to offload `read`/`write`/`edit`/`bash` to remote containers or warm microVM pools over the OpenSandbox Lifecycle + Execd APIs with zero host secret leakage.
+   - **Remote AAIF OpenSandbox:** Pass `sandboxProvider: createOpenSandboxProvider(...)` from `@fastagent-sh/opensandbox` to `openAgent()` (auto-defaulting to `sandbox: "workspace"`) to offload `read`/`write`/`edit`/`bash` to remote containers or warm microVM pools over the OpenSandbox Lifecycle + Execd APIs with zero host secret leakage.
    - **Tool-only multi-tenant embedding:** For shared-process SaaS copilots, set `codingTools: false`, author custom tools that cannot access shared files or storage, and enforce per-user session ownership in your backend routes.
 4. **Accurate scale-to-zero liveness (`agent.busy()`):** Each instance tracks its own unsettled message turns and active remote auth flows so hosting platforms keep active instances alive and safely suspend idle ones.
 
@@ -104,7 +104,7 @@ FastAgent ships as six version-locked npm packages with isolated dependency tree
 | [`@fastagent-sh/fastagent`](api-reference.md) | Write, run (`dev`/`start`/`invoke`), package (`build`), or embed an agent in Node/Bun | Cloud runtime, `HarnessProvider` & `SandboxProvider` SDKs, local OS sandbox, CLI, HTTP server; zero `@deepseek-ai/*` or cloud SDKs |
 | [`@fastagent-sh/client`](api-reference.md) | Call any HTTP FastAgent instance from Node, Bun, Deno, browsers, or edge workers | Depends only on `effect`; zero Node APIs, zero runtime or cloud deps |
 | [`@fastagent-sh/harness-dsh`](api-reference.md) | Run an agent on the alternative DeepSeek Harness loop (`--harness dsh`) | `@deepseek-ai/dsh` server adapter; lazily loaded by `@fastagent-sh/fastagent` |
-| [`@fastagent-sh/sandbox-opensandbox`](api-reference.md) | Offload coding tools to remote AAIF OpenSandbox clusters or warm microVM pools | `@fastagent-sh/client` + `effect`; zero vendor cloud SDKs |
+| [`@fastagent-sh/opensandbox`](api-reference.md) | Offload coding tools to remote AAIF OpenSandbox clusters or warm microVM pools | `@fastagent-sh/client` + `effect`; zero vendor cloud SDKs |
 | [`@fastagent-sh/agentcore`](api-reference.md) | Serve a compiled agent inside AWS Bedrock AgentCore MicroVMs over PostgreSQL | `@fastagent-sh/client` + `effect`; zero AWS SDK or CDK deps |
 | [`@fastagent-sh/client-agentcore`](api-reference.md) | Call an AgentCore-deployed FastAgent over AWS IAM SigV4 | `@fastagent-sh/client` + `@aws-sdk/client-bedrock-agentcore`; zero Node/server deps |
 
@@ -113,4 +113,4 @@ FastAgent ships as six version-locked npm packages with isolated dependency tree
 | Package tier | Packages | Build target | Runtime baseline | Notes |
 | --- | --- | --- | --- | --- |
 | **Client SDKs** | `@fastagent-sh/client`, `@fastagent-sh/client-agentcore` | ES2024 ESM | Node 22+, Web Baseline browsers, Cloudflare Workers, Vercel Edge, Bun | No `engines` lock, zero Node APIs; public entrypoints return standard `Promise` / `AsyncIterable`. |
-| **Server runtime, CLI & adapters** | `@fastagent-sh/fastagent`, `@fastagent-sh/harness-dsh`, `@fastagent-sh/sandbox-opensandbox`, `@fastagent-sh/agentcore` | ES2024 ESM | Node ≥ 22.22.0 (Node 24/26 LTS recommended) or Bun ≥ 1.4.4 | `node:sqlite` is loaded lazily only when SQLite storage is opened; PostgreSQL deployments run without loading `node:sqlite`. |
+| **Server runtime, CLI & adapters** | `@fastagent-sh/fastagent`, `@fastagent-sh/harness-dsh`, `@fastagent-sh/opensandbox`, `@fastagent-sh/agentcore` | ES2024 ESM | Node ≥ 22.22.0 (Node 24/26 LTS recommended) or Bun ≥ 1.4.4 | `node:sqlite` is loaded lazily only when SQLite storage is opened; PostgreSQL deployments run without loading `node:sqlite`. |

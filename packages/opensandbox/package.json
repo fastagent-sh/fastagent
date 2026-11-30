@@ -1,5 +1,5 @@
 {
-  "name": "@fastagent-sh/sandbox-opensandbox",
+  "name": "@fastagent-sh/opensandbox",
   "version": "0.38.0",
   "description": "AAIF OpenSandbox remote SandboxProvider adapter for FastAgent over the standard Lifecycle and Execd HTTP/SSE APIs.",
   "keywords": [

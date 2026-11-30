@@ -14,7 +14,7 @@ FastAgent 发布 6 个版本号同步锁定、依赖树彼此独立的 npm 包�
 | --- | --- | --- |
 | **`@fastagent-sh/fastagent`** | 编写 Agent、打包制品、运行 CLI 或在 Node/Bun 后端中嵌入 | `defineAgent`、`defineTool`、`needs`、`sessionIdOf`、`openAgent`、`openPostgresDatabase`、`baseEnv`、`AgentError`、`LIMITS`、`hasEnded`、`McpError`、`SecretInput`、`SecretValuesInput`、`SandboxProvider`，以及全部核心 Agent API 类型（`Agent`、`LocalAgent`、`RemoteAgent`、`Session`、`Message`、`Entry`、`InvokeRequest` 等） |
 | **`@fastagent-sh/harness-dsh`** | 选用实验性 DeepSeek Harness（`--harness dsh`；由 `@fastagent-sh/fastagent` 懒加载） | `openDshAgent`、`MemoryDshEventStore`、`openSqliteDshStore` |
-| **`@fastagent-sh/sandbox-opensandbox`** | 将 `read`/`write`/`edit`/`bash` 卸载至远端 AAIF OpenSandbox 容器或热池（零厂商 SDK 依赖） | `createOpenSandboxProvider`、`OpenSandboxProviderOptions`、`OpenSandboxCreateSpec`、`OpenSandboxNetworkPolicy` |
+| **`@fastagent-sh/opensandbox`** | 将 `read`/`write`/`edit`/`bash` 卸载至远端 AAIF OpenSandbox 容器或热池（零厂商 SDK 依赖） | `createOpenSandboxProvider`、`OpenSandboxProviderOptions`、`OpenSandboxCreateSpec`、`OpenSandboxNetworkPolicy` |
 | **`@fastagent-sh/agentcore`** | 在 Amazon Bedrock AgentCore MicroVM 中运行编译后的 Agent 并对接 PostgreSQL（零 AWS SDK/CDK 依赖） | `serveAgentCore`、`agentCoreHandler`、`SESSION_HEADER`、`AgentCoreOptions`、`AgentCoreHandler` |
 
 ## 调用或运维已部署的 Agent

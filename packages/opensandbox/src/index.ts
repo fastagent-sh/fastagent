@@ -1,5 +1,5 @@
 /**
- * `@fastagent-sh/sandbox-opensandbox`: AAIF OpenSandbox remote `SandboxProvider` adapter for FastAgent.
+ * `@fastagent-sh/opensandbox`: AAIF OpenSandbox remote `SandboxProvider` adapter for FastAgent.
  */
 /** @public */
 export { createOpenSandboxProvider } from "./provider.ts";

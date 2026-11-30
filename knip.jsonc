@@ -33,7 +33,7 @@
       "includeEntryExports": true,
       "ignoreDependencies": ["@fastagent-sh/fastagent"]
     },
-    "packages/sandbox-opensandbox": {
+    "packages/opensandbox": {
       "project": ["src/**/*.ts"],
       "includeEntryExports": true
     }
