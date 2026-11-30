@@ -2,6 +2,7 @@
  * `pi-durable` agent assembler: takes an already-built definition (`harnesses/assembly.ts`) and opens a
  * `DurableAgent` over `pi-durable` with its coding tools, authored tools, MCP tools, and execution env.
  */
+import { resolve } from "node:path";
 import type { AgentInfo, ModelRef } from "@fastagent-sh/client/agent-api";
 import type { Models } from "@earendil-works/pi-ai";
 import {
@@ -24,6 +25,7 @@ import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { WorkTracker } from "../../busy.ts";
 import type { AgentDefinition } from "../../definition/definition.ts";
 import { instanceName } from "../../instance-name.ts";
+import { log } from "../../log.ts";
 import type { RunsAs } from "../../serving-command.ts";
 import {
   type BuiltDefinition,
@@ -37,10 +39,11 @@ const DEFINITION_EXTENSION = "fastagent.definition";
 import { agentPresentation, resolveCodingTools } from "../config.ts";
 import { CODING_TOOL_NAMES, type CodingToolName } from "../define.ts";
 import type { SandboxSession } from "../../harness.ts";
+import { defaultSandboxProvider } from "../sandbox-local.ts";
 import { definitionSections, readCommands, skillToolsFor } from "../text.ts";
 import type { PortableTool } from "../tool.ts";
 import { type DurableAgent, openDurableAgent } from "./agent.ts";
-import { InstanceExecutionEnv, type ProcessEnvSource, SandboxedExecutionEnv } from "./execution-env.ts";
+import { type ProcessEnvSource, SandboxedExecutionEnv } from "./execution-env.ts";
 
 export interface AssembleAgentOptions {
   storage: Storage;
@@ -109,29 +112,66 @@ export async function assembleAgent(definition: AgentDefinition, options: Assemb
       tools: [...resolvedSkillTools, ...code.tools, ...(options.mcpTools ?? [])] as ToolRegistration[],
     }),
   );
+  const effectiveName = options.name ?? instanceName(definition.name);
+  const ownedSandboxSession =
+    options.sandboxSession === undefined
+      ? await defaultSandboxProvider().open({
+          instanceName: effectiveName,
+          workdir: resolve(options.workdir ?? dir),
+          mode: "off",
+          requiresShell: selectedCodingTools.includes("bash"),
+        })
+      : undefined;
+  const activeSandbox = options.sandboxSession ?? ownedSandboxSession;
+  if (activeSandbox === undefined) {
+    throw new Error("assembleAgent requires a SandboxSession");
+  }
   const { thinkingLevel, maxSteps } = config;
-  return openDurableAgent({
-    storage: options.storage,
-    models,
-    registry,
-    name: options.name ?? instanceName(definition.name),
-    ...agentPresentation(definition),
-    ...(model === undefined ? {} : { model }),
-    ...(unusableDefault === undefined ? {} : { unusableDefault }),
-    ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
-    ...(maxSteps === undefined ? {} : { maxSteps }),
-    ...(options.settings === undefined ? {} : { settings: options.settings }),
-    ...(options.unfinished === undefined ? {} : { unfinished: options.unfinished }),
-    ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
-    ...(options.work === undefined ? {} : { work: options.work }),
-    env: ({ cwd }) =>
-      options.sandboxSession !== undefined
-        ? new SandboxedExecutionEnv({
-            session: options.sandboxSession,
-            cwd: cwd ?? options.workdir ?? options.sandboxSession.workdir,
-            processEnv: options.processEnv,
-          })
-        : new InstanceExecutionEnv({ cwd: cwd ?? options.workdir ?? dir, processEnv: options.processEnv }),
-    commands: () => readCommands(dir, { codingTools: selectedCodingTools }),
-  });
+  let agent: DurableAgent;
+  try {
+    agent = await openDurableAgent({
+      storage: options.storage,
+      models,
+      registry,
+      name: effectiveName,
+      ...agentPresentation(definition),
+      ...(model === undefined ? {} : { model }),
+      ...(unusableDefault === undefined ? {} : { unusableDefault }),
+      ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
+      ...(maxSteps === undefined ? {} : { maxSteps }),
+      ...(options.settings === undefined ? {} : { settings: options.settings }),
+      ...(options.unfinished === undefined ? {} : { unfinished: options.unfinished }),
+      ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
+      ...(options.work === undefined ? {} : { work: options.work }),
+      env: ({ cwd }) =>
+        new SandboxedExecutionEnv({
+          session: activeSandbox,
+          cwd: cwd ?? options.workdir ?? activeSandbox.workdir,
+          processEnv: options.processEnv,
+        }),
+      commands: () => readCommands(dir, { codingTools: selectedCodingTools }),
+    });
+  } catch (error) {
+    try {
+      await ownedSandboxSession?.close();
+    } catch (closeError) {
+      log.warn(`[fastagent] closing fallback sandbox after assembleAgent failure failed: ${String(closeError)}`);
+    }
+    throw error;
+  }
+  if (ownedSandboxSession === undefined) return agent;
+  return {
+    ...agent,
+    async close() {
+      try {
+        await agent.close();
+      } finally {
+        try {
+          await ownedSandboxSession.close();
+        } catch (closeError) {
+          log.warn(`[fastagent] closing fallback sandbox failed: ${String(closeError)}`);
+        }
+      }
+    },
+  };
 }

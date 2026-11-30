@@ -18,14 +18,12 @@ import {
   fauxToolCall,
 } from "@earendil-works/pi-ai";
 import { defineTool } from "@fastagent-sh/fastagent";
+import type { PortableTool, SandboxMode, SandboxProvider } from "@fastagent-sh/fastagent/harness";
 import {
   type InterruptStore,
-  type PortableTool,
-  type SandboxMode,
-  type SandboxProvider,
   createInterruptCoordinator,
   sqliteInterruptStore,
-} from "@fastagent-sh/fastagent/harness";
+} from "../../packages/fastagent/src/interrupts/index.ts";
 import { openDshAgent, openSqliteDshStore } from "@fastagent-sh/harness-dsh";
 import type { DshAgent, DshEventStoreBackend, FastAgentToolApi } from "../../packages/harness-dsh/src/types.ts";
 import type { AgentApiSubject } from "./agent-api-conformance.ts";

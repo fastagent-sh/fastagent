@@ -308,6 +308,25 @@ describe("public entries", () => {
     expect(readFileSync(entry, "utf8")).not.toMatch(/\.\/cli\//);
   });
 
+  it("no public package entry exports *ForTest hooks or internal interrupt/sandbox arg builders", () => {
+    for (const entry of PACKAGES.flatMap(entriesOf)) {
+      const content = readFileSync(resolve(repo, entry), "utf8");
+      expect(content, entry).not.toMatch(/\b\w+ForTest\b/);
+    }
+    const harnessText = readFileSync(resolve(srcOf("fastagent"), "harness.ts"), "utf8");
+    for (const internalSym of [
+      "buildSeatbeltArgs",
+      "buildBwrapArgs",
+      "buildLandlockArgs",
+      "createInterruptCoordinator",
+      "memoryInterruptStore",
+      "sqliteInterruptStore",
+      "postgresInterruptStore",
+    ]) {
+      expect(harnessText).not.toMatch(new RegExp(`\\b${internalSym}\\b`));
+    }
+  });
+
   it("client, client-agentcore, and fastagent re-export the exact same Agent API type set", () => {
     const extractAgentApiTypes = (pkg: "client" | "client-agentcore" | "fastagent"): string[] => {
       const text = readFileSync(resolve(srcOf(pkg), "index.ts"), "utf8");

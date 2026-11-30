@@ -68,10 +68,6 @@ type SelectedRunner =
   | { readonly kind: "bwrap"; readonly executable: string }
   | { readonly kind: "landlock-bin"; readonly executable: string };
 
-function safeRealpath(target: string): string {
-  return canonicalizePath(target);
-}
-
 function sbplQuote(path: string): string {
   return `"${path.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 }
@@ -89,10 +85,10 @@ export function buildSeatbeltArgs(options: {
     `(allow file-write* (literal ${sbplQuote("/dev/null")}))`,
   ];
   if (options.mode === "workspace") {
-    const writable = [safeRealpath(options.workdir)];
-    if (options.privateTmpDir !== undefined) writable.push(safeRealpath(options.privateTmpDir));
+    const writable = [canonicalizePath(options.workdir)];
+    if (options.privateTmpDir !== undefined) writable.push(canonicalizePath(options.privateTmpDir));
     forms.push(`(allow file-write* ${writable.map((root) => `(subpath ${sbplQuote(root)})`).join(" ")})`);
-    const protectedCanonical = (options.protectedPaths ?? []).map((p) => safeRealpath(p));
+    const protectedCanonical = (options.protectedPaths ?? []).map((p) => canonicalizePath(p));
     if (protectedCanonical.length > 0) {
       forms.push(`(deny file-write* ${protectedCanonical.map((p) => `(subpath ${sbplQuote(p)})`).join(" ")})`);
     }
@@ -107,10 +103,10 @@ export function buildBwrapArgs(options: {
 }): string[] {
   const args = ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-pid", "--die-with-parent"];
   if (options.mode === "workspace") {
-    const canonicalWorkdir = safeRealpath(options.workdir);
+    const canonicalWorkdir = canonicalizePath(options.workdir);
     args.push("--tmpfs", "/tmp", "--bind", canonicalWorkdir, canonicalWorkdir);
     for (const rawProtected of options.protectedPaths ?? []) {
-      const canonical = safeRealpath(rawProtected);
+      const canonical = canonicalizePath(rawProtected);
       if (existsSync(canonical)) {
         args.push("--ro-bind", canonical, canonical);
       }
@@ -127,9 +123,9 @@ export function buildLandlockArgs(options: {
   const args = ["--ro", "/", "--rw", "/dev/null"];
   if (options.mode === "workspace") {
     if (options.privateTmpDir !== undefined && existsSync(options.privateTmpDir)) {
-      args.push("--rw", safeRealpath(options.privateTmpDir));
+      args.push("--rw", canonicalizePath(options.privateTmpDir));
     }
-    args.push("--rw", safeRealpath(options.workdir));
+    args.push("--rw", canonicalizePath(options.workdir));
   }
   return args;
 }
