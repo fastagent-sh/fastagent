@@ -1,9 +1,7 @@
 /**
- * `pi-durable` `ExecutionEnv` implementations:
- * - `SandboxedExecutionEnv`: bridges FastAgent's `SandboxSession` (local OS sandbox, L1 test double, or remote
- *   AAIF OpenSandbox) onto `pi-durable`'s `FileSystem` + `Shell` contract with zero host-env leakage.
- * - `InstanceExecutionEnv`: direct `NodeExecutionEnv` fallback for low-level `assembleAgent` callers when `sandbox: "off"`
- *   and no `SandboxSession` is supplied.
+ * `pi-durable` `ExecutionEnv` implementation bridging FastAgent's `SandboxSession` (local OS sandbox,
+ * L1 test double, or remote `SandboxProvider`) onto `pi-durable`'s `FileSystem` + `Shell` contract
+ * with zero host-env leakage.
  */
 import { randomUUID } from "node:crypto";
 import { rm, writeFile } from "node:fs/promises";
@@ -32,10 +30,8 @@ import {
   ok,
   toError,
 } from "@earendil-works/pi-durable/env";
-import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { SandboxError, type SandboxFileInfo, type SandboxSession } from "../../harness.ts";
-
-type Exec = NodeExecutionEnv["exec"];
+import { log } from "../../log.ts";
 
 export type ProcessEnvSource = Readonly<Record<string, string>> | (() => Readonly<Record<string, string>>);
 
@@ -43,20 +39,6 @@ const MAX_TIMEOUT_MS = 2_147_483_647;
 const MAX_TIMEOUT_SECONDS = MAX_TIMEOUT_MS / 1000;
 const SCAN_CHUNK_BYTES = 64 * 1024;
 const MAX_SPILL_BYTES = 4 * 1024 * 1024;
-
-export class InstanceExecutionEnv extends NodeExecutionEnv {
-  readonly #processEnv: ProcessEnvSource;
-
-  constructor(options: { cwd: string; processEnv: ProcessEnvSource }) {
-    super({ cwd: options.cwd });
-    this.#processEnv = options.processEnv;
-  }
-
-  override exec(command: Parameters<Exec>[0], options: Parameters<Exec>[1], context: Context): ReturnType<Exec> {
-    const resolvedEnv = typeof this.#processEnv === "function" ? this.#processEnv() : this.#processEnv;
-    return super.exec(command, { ...options, inheritEnv: false, env: { ...resolvedEnv, ...options?.env } }, context);
-  }
-}
 
 function toFileError(error: unknown, path?: string): FileError {
   if (error instanceof FileError) return error;
@@ -544,7 +526,8 @@ export class SandboxedExecutionEnv implements ExecutionEnv {
           await writeFile(hostTarget, body, "utf8");
           this.#hostTempPaths.add(hostTarget);
           return hostTarget;
-        } catch {
+        } catch (error) {
+          log.warn(`[fastagent] failed writing bash spill file ${hostTarget}: ${String(error)}`);
           return undefined;
         }
       }
@@ -553,7 +536,8 @@ export class SandboxedExecutionEnv implements ExecutionEnv {
         await this.#session.writeBytes(target, body);
         this.#tempPaths.add(target);
         return target;
-      } catch {
+      } catch (error) {
+        log.warn(`[fastagent] failed writing sandbox bash spill file ${target}: ${String(error)}`);
         return undefined;
       }
     };

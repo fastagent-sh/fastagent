@@ -3,17 +3,14 @@
  * harness-neutral conversation & credential stores, MCP clients, remote auth manager, and single-writer
  * close-to-reopen serialization across all harnesses (`pi-durable` and `dsh`).
  */
-import { realpathSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
-import * as Semaphore from "effect/Semaphore";
-import { AgentError, type Agent, type InvokeApi, agentError } from "@fastagent-sh/client/agent-api";
+import type { Agent, InvokeApi } from "@fastagent-sh/client/agent-api";
 import { createWorkTracker } from "../busy.ts";
-import { processEnvironment } from "../child-env.ts";
 import { createCloseSignal } from "../close-signal.ts";
 import {
   createInvoker,
@@ -27,15 +24,8 @@ import {
   postgresInterruptStore,
   sqliteInterruptStore,
 } from "../interrupts/index.ts";
-import {
-  type RedactedSecrets,
-  type SecretValuesInput,
-  describeSecrets,
-  missingSecrets,
-  redactValues,
-  revealValues,
-} from "../declared-secrets.ts";
-import { type AgentDefinition, codeSecrets, definitionSecrets } from "../definition/definition.ts";
+import type { RedactedSecrets, SecretValuesInput } from "../declared-secrets.ts";
+import type { AgentDefinition } from "../definition/definition.ts";
 import type {
   HarnessProvider,
   HarnessRuntimeAgent,
@@ -48,14 +38,12 @@ import { defaultSandboxProvider } from "./sandbox-local.ts";
 import { INSTANCE_NAME_ENV, instanceName } from "../instance-name.ts";
 import { log } from "../log.ts";
 import { openMcpClients } from "../mcp/client.ts";
-import { McpError } from "../mcp-api.ts";
 import { declareMcp, resolveMcpServers } from "../mcp/config.ts";
-import { DATABASE_URL_ENV, resolveStateRoot } from "../paths.ts";
+import { resolveStateRoot } from "../paths.ts";
 import { readCredentialsKeyEnv } from "../process-env.ts";
 import {
   type PostgresDatabase,
   type SharedPostgresDatabase,
-  describeDatabase,
   isSharedPostgresDatabase,
   openPostgresDatabase,
 } from "../postgres.ts";
@@ -67,10 +55,18 @@ import {
   type Unfinished,
   assertNoMcpToolConflicts,
   assertNoSkillToolConflicts,
-  buildDefinition,
-  buildDefinitionShape,
   resolveDefaultModel,
 } from "./assembly.ts";
+import { createLiveSecretsController } from "./live-secrets.ts";
+import {
+  type InstancePlace,
+  type ServingStorage,
+  awaitInFlightCloses,
+  databaseOf,
+  describeInstanceStorage,
+  storageKeyOf,
+  trackInFlightClose,
+} from "./storage-lock-queue.ts";
 import { agentPresentation, resolveCodingTools, resolveHarnessSelection } from "./config.ts";
 import type { AgentConfig, HarnessName, SandboxMode } from "./define.ts";
 import { resolveHarnessProvider } from "./harness-loader.ts";
@@ -85,7 +81,6 @@ import { type ModelEnvironment, modelEnvironment } from "./models/environment.ts
 import { type AuthManager, createAuthManager } from "./models/remote-auth.ts";
 import { otlpTraces } from "./telemetry/otlp.ts";
 import { readCommands, renderDefinitionPrompt, skillToolsFor } from "./text.ts";
-import type { PortableTool } from "./tool.ts";
 
 export interface WorkspaceContext {
   readonly name: string;
@@ -172,7 +167,7 @@ export interface OpenServingOptions {
   workspace?: WorkspaceHooks;
 }
 
-type ServingStorage = "instance" | { file: string; holders?: string } | "memory";
+export { describeInstanceStorage, trackInFlightClose };
 
 /** An opened agent from any harness: the Agent API plus runtime lifecycle signals. */
 export interface ServingAgent extends Agent {
@@ -198,7 +193,7 @@ export interface OpenedServing {
   updateSecrets(secrets: SecretValuesInput): Promise<void>;
   /** The active runtime harness (`"pi-durable"` or `"dsh"`). */
   harness: HarnessName;
-  /** The active OS sandbox mode when `harness === "dsh"`. */
+  /** The active sandbox mode (`"off"`, `"workspace"`, or `"read-only"`). */
   sandbox?: SandboxMode;
   /** The instance's remote authentication manager, backed by durable storage. */
   auth?: AuthManager;
@@ -222,99 +217,6 @@ export interface OpenedServing {
 }
 
 /** What decides where an instance's storage is: its state root, or a database several instances share. */
-export interface InstancePlace {
-  stateRoot: string;
-  env: Readonly<Record<string, string | undefined>>;
-  /** The name it was given, which opens it in a database: never a default there. */
-  name?: string;
-  /** The agent it runs (its package's name), which an instance in a database belongs to. */
-  agent?: string;
-  /** Its database, given: over the one `FASTAGENT_DATABASE_URL` names. */
-  database?: PostgresDatabase;
-}
-
-/** The database the instance's storage is in: the one given, or the one `FASTAGENT_DATABASE_URL` names, or none. */
-function databaseOf(place: InstancePlace): PostgresDatabase | undefined {
-  if (place.database !== undefined) return place.database;
-  const url = place.env[DATABASE_URL_ENV];
-  return url ? { url } : undefined;
-}
-
-/**
- * In-process tracker of active `close()` / rollback teardowns keyed by canonical storage target.
- * Lets a same-process `openAgent()` wait for a just-evicted or handing-off handle to finish releasing its SQLite
- * lock or PostgreSQL lease instead of racing against itself.
- */
-const inFlightCloses = new Map<string, Set<Promise<void>>>();
-
-function canonicalPath(target: string): string {
-  let current = resolve(target);
-  const missing: string[] = [];
-  for (;;) {
-    try {
-      const real = realpathSync(current);
-      return missing.length === 0 ? real : join(real, ...missing.reverse());
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (code !== "ENOENT" && code !== "ENOTDIR") return resolve(target);
-      const parent = dirname(current);
-      if (parent === current) return resolve(target);
-      missing.push(basename(current));
-      current = parent;
-    }
-  }
-}
-
-function storageKeyOf(
-  chosen: ServingStorage,
-  place: InstancePlace,
-  rawDatabase: PostgresDatabase | undefined,
-): string | undefined {
-  if (chosen === "memory") return undefined;
-  if (chosen !== "instance") return `sqlite:${canonicalPath(chosen.file)}`;
-  if (rawDatabase !== undefined) {
-    if (place.name === undefined) return undefined;
-    return `pg:${describeDatabase(rawDatabase.url)}:${place.name}`;
-  }
-  return `sqlite:${canonicalPath(join(place.stateRoot, "agent.sqlite"))}`;
-}
-
-export function trackInFlightClose(key: string | undefined, closing: Promise<void>): void {
-  if (key === undefined) return;
-  let active = inFlightCloses.get(key);
-  if (active === undefined) {
-    active = new Set();
-    inFlightCloses.set(key, active);
-  }
-  const settled = closing.then(
-    () => undefined,
-    () => undefined,
-  );
-  active.add(settled);
-  void settled.finally(() => {
-    active.delete(settled);
-    if (active.size === 0 && inFlightCloses.get(key) === active) {
-      inFlightCloses.delete(key);
-    }
-  });
-}
-
-async function awaitInFlightCloses(key: string | undefined): Promise<void> {
-  if (key === undefined) return;
-  for (;;) {
-    const active = inFlightCloses.get(key);
-    if (active === undefined || active.size === 0) return;
-    await Promise.all([...active]);
-  }
-}
-
-/** Where the instance's storage is, as a person reads it: the database (without credentials), or the file. */
-export function describeInstanceStorage(place: InstancePlace): string {
-  const url = databaseOf(place)?.url;
-  if (!url) return join(place.stateRoot, "agent.sqlite");
-  const instance = place.name === undefined ? `no instance: set ${INSTANCE_NAME_ENV}` : `instance "${place.name}"`;
-  return `PostgreSQL ${describeDatabase(url)}, ${instance}`;
-}
 
 export async function runServingPromise<A>(effect: Effect.Effect<A, PromiseFailure>): Promise<A> {
   const exit = await Effect.runPromiseExit(effect);
@@ -395,32 +297,20 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
     try: () => declareMcp(config.mcpServers, dir),
     catch: (cause) => new PromiseFailure(cause),
   });
-  const declaredCodeSecrets = codeSecrets(definition).map(({ name: secretName }) => secretName);
-  const allDeclaredSecrets = definitionSecrets(definition);
-  let currentRedactedSecrets = redactValues(options.secrets);
-  let currentRevealedSecrets = revealValues(currentRedactedSecrets);
   const effectiveUnfinished: Unfinished | undefined = options.inspectOnly ? "hold" : options.unfinished;
-  let currentCode = yield* Effect.try({
+  const liveSecrets = yield* Effect.try({
     try: () =>
-      options.inspectOnly
-        ? buildDefinitionShape(definition, currentRevealedSecrets)
-        : buildDefinition(definition, currentRevealedSecrets),
+      createLiveSecretsController({
+        definition,
+        mcpServers,
+        initialSecrets: options.secrets,
+        baseEnv: options.env,
+        workdir,
+        inspectOnly: options.inspectOnly === true,
+      }),
     catch: (cause) => new PromiseFailure(cause),
   });
-  const env = { ...options.ownEnv, ...currentRevealedSecrets };
-  const workspaceParent = dirname(workdir);
-  const mcpBaseEnv = processEnvironment({ base: options.env, secrets: {}, declared: [], workdir }, workspaceParent);
-  const buildBashEnv = (secrets: RedactedSecrets): Record<string, string> =>
-    processEnvironment(
-      {
-        base: options.env,
-        secrets,
-        declared: declaredCodeSecrets,
-        workdir,
-      },
-      workspaceParent,
-    );
-  let currentProcessEnv = buildBashEnv(currentRedactedSecrets);
+  const env = { ...options.ownEnv, ...liveSecrets.initialRevealedSecrets };
   const stateRoot = options.stateRoot ?? resolveStateRoot(projectDir, env);
   const authPath: string | null | undefined =
     options.auth === undefined || options.auth === "secrets"
@@ -540,8 +430,8 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
           )
         : undefined;
     const models = yield* fromPromise(() =>
-      modelEnvironment(projectDir, authPath === undefined ? {} : { authPath }, currentCode.providers, {
-        environment: () => currentRevealedSecrets,
+      modelEnvironment(projectDir, authPath === undefined ? {} : { authPath }, liveSecrets.getCode().providers, {
+        environment: () => liveSecrets.getRevealedSecrets(),
         ...(durableCreds !== undefined
           ? { credentialStore: (fallback) => overlayCredentialStore(() => durableCreds, fallback) }
           : {}),
@@ -679,7 +569,15 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
         }
       : yield* Effect.acquireRelease(
           fromPromise(() =>
-            openMcpClients(resolveMcpServers(mcpServers, currentRevealedSecrets, undefined, workdir, mcpBaseEnv)),
+            openMcpClients(
+              resolveMcpServers(
+                mcpServers,
+                liveSecrets.initialRevealedSecrets,
+                undefined,
+                workdir,
+                liveSecrets.mcpBaseEnv,
+              ),
+            ),
           ),
           (clients) => release(() => clients.close()),
         );
@@ -690,33 +588,12 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
     const bridgedMcpTools = yield* Effect.try({
       try: () => {
         const built = mcpTools(mcp.tools);
-        assertNoMcpToolConflicts(currentCode, built);
-        assertNoSkillToolConflicts(skillTools, currentCode.tools, built);
+        assertNoMcpToolConflicts(liveSecrets.getCode(), built);
+        assertNoSkillToolConflicts(skillTools, liveSecrets.getCode().tools, built);
         return built;
       },
       catch: (cause) => new PromiseFailure(cause),
     });
-
-    const liveToolsByName = new Map<string, PortableTool>(currentCode.tools.map((tool) => [tool.name, tool]));
-    const expectedToolNames = currentCode.tools.map((tool) => tool.name);
-    const expectedProviderIds = currentCode.providers.map((p) => p.id);
-    const proxiedAuthoredTools = currentCode.tools.map(
-      (initialTool): PortableTool => ({
-        ...initialTool,
-        validateArguments: async (rawArgs) => {
-          const active = liveToolsByName.get(initialTool.name) ?? initialTool;
-          return active.validateArguments !== undefined
-            ? active.validateArguments(rawArgs)
-            : { ok: true as const, value: rawArgs };
-        },
-        requiresApproval: (args) => {
-          const policy = (liveToolsByName.get(initialTool.name) ?? initialTool).requiresApproval;
-          return typeof policy === "function" ? policy(args) : (policy ?? false);
-        },
-        execute: (args, api, context) =>
-          (liveToolsByName.get(initialTool.name) ?? initialTool).execute(args, api, context),
-      }),
-    );
 
     const interruptCoordinator = yield* fromPromise(() =>
       createInterruptCoordinator({
@@ -732,8 +609,8 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
           storage,
           definition,
           code: {
-            ...currentCode,
-            tools: interruptCoordinator.wrapTools(proxiedAuthoredTools),
+            ...liveSecrets.getCode(),
+            tools: interruptCoordinator.wrapTools(liveSecrets.proxiedAuthoredTools),
           },
           skillTools,
           mcpTools: interruptCoordinator.wrapTools(bridgedMcpTools),
@@ -744,7 +621,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
           stateRoot,
           selection,
           ...(sandboxSession === undefined ? {} : { sandboxSession }),
-          processEnv: () => currentProcessEnv,
+          processEnv: () => liveSecrets.getProcessEnv(),
           models: models.models,
           ...(modelRef === undefined ? {} : { model: modelRef }),
           ...(unusableDefault === undefined ? {} : { unusableDefault }),
@@ -774,8 +651,8 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
                 createAuthManager({
                   models,
                   durableStore: durableCreds,
-                  providers: () => currentCode.providers,
-                  environment: () => currentRevealedSecrets,
+                  providers: () => liveSecrets.getCode().providers,
+                  environment: () => liveSecrets.getRevealedSecrets(),
                   work,
                 }),
               catch: (cause) => new PromiseFailure(cause),
@@ -858,131 +735,6 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
           log.warn(`[fastagent] closing after runtime shutdown failed: ${String(error)}`);
         }),
     );
-    const secretUpdateGate = Semaphore.makeUnsafe(1);
-    const updateSecretsEffect = Effect.fn("serving.updateSecrets")((nextInput: SecretValuesInput) =>
-      Semaphore.withPermits(
-        secretUpdateGate,
-        1,
-      )(
-        Effect.gen(function* () {
-          if (closeSignal.isClosing()) {
-            return yield* Effect.fail(new PromiseFailure(agentError("unavailable", "The agent is closed")));
-          }
-          if (typeof nextInput !== "object" || nextInput === null || Array.isArray(nextInput)) {
-            return yield* Effect.fail(
-              new PromiseFailure(
-                agentError("invalid_request", "secrets must be an object mapping variable names to values"),
-              ),
-            );
-          }
-          const nextRedacted = redactValues(nextInput);
-          const missing = missingSecrets(allDeclaredSecrets, nextRedacted);
-          if (missing.length > 0) {
-            return yield* Effect.fail(
-              new PromiseFailure(
-                agentError("invalid_request", `missing required secrets: ${describeSecrets(missing)}`, {
-                  missing: missing.map((s) => s.name),
-                }),
-              ),
-            );
-          }
-          const nextRevealed = revealValues(nextRedacted);
-          const nextCode = yield* Effect.try({
-            try: () =>
-              options.inspectOnly
-                ? buildDefinitionShape(definition, nextRevealed)
-                : buildDefinition(definition, nextRevealed),
-            catch: (cause) =>
-              new PromiseFailure(
-                cause instanceof AgentError
-                  ? cause
-                  : agentError("invalid_request", cause instanceof Error ? cause.message : String(cause)),
-              ),
-          });
-          const nextToolNames = nextCode.tools.map((tool) => tool.name);
-          if (
-            nextToolNames.length !== expectedToolNames.length ||
-            !nextToolNames.every((toolName, index) => toolName === expectedToolNames[index])
-          ) {
-            return yield* Effect.fail(
-              new PromiseFailure(
-                agentError(
-                  "conflict",
-                  `needs() tool names cannot change during secret rotation (expected [${expectedToolNames.join(", ")}], got [${nextToolNames.join(", ")}])`,
-                ),
-              ),
-            );
-          }
-          const nextProviderIds = nextCode.providers.map((p) => p.id);
-          if (
-            nextProviderIds.length !== expectedProviderIds.length ||
-            !nextProviderIds.every((id, index) => id === expectedProviderIds[index])
-          ) {
-            return yield* Effect.fail(
-              new PromiseFailure(
-                agentError(
-                  "conflict",
-                  `needs() provider ids cannot change during secret rotation (expected [${expectedProviderIds.join(", ")}], got [${nextProviderIds.join(", ")}])`,
-                ),
-              ),
-            );
-          }
-          const nextMcpServers = yield* Effect.try({
-            try: () => resolveMcpServers(mcpServers, nextRevealed, undefined, workdir, mcpBaseEnv),
-            catch: (cause) =>
-              new PromiseFailure(
-                cause instanceof AgentError
-                  ? cause
-                  : agentError("invalid_request", cause instanceof Error ? cause.message : String(cause)),
-              ),
-          });
-          if (closeSignal.isClosing()) {
-            return yield* Effect.fail(new PromiseFailure(agentError("unavailable", "The agent is closed")));
-          }
-          yield* fromPromise(() =>
-            mcp.updateServers(nextMcpServers, {
-              onCommit: () => {
-                if (closeSignal.isClosing()) {
-                  throw agentError("unavailable", "The agent is closed");
-                }
-                currentRedactedSecrets = nextRedacted;
-                currentRevealedSecrets = nextRevealed;
-                currentProcessEnv = buildBashEnv(nextRedacted);
-                currentCode = nextCode;
-                for (const tool of nextCode.tools) {
-                  liveToolsByName.set(tool.name, tool);
-                }
-                models.updateProviders(nextCode.providers);
-              },
-            }),
-          ).pipe(
-            Effect.mapError((failure) => {
-              const cause = failure.cause;
-              if (cause instanceof AgentError) return failure;
-              if (cause instanceof McpError) {
-                const code = cause.code === "configuration" ? "invalid_request" : "unavailable";
-                const retryable = cause.code === "connection";
-                return new PromiseFailure(
-                  new AgentError({
-                    code,
-                    message: cause.message,
-                    retryable,
-                    details: {
-                      mcp: {
-                        code: cause.code,
-                        ...(cause.server === undefined ? {} : { server: cause.server }),
-                      },
-                    },
-                  }),
-                );
-              }
-              return failure;
-            }),
-          );
-        }),
-      ),
-    );
-
     const invoker = createInvoker(wrappedAgent, conversations, { keyPrefix: `${selection.harness}:` });
     openedReady = true;
 
@@ -991,18 +743,25 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
       invoker,
       busy: isRuntimeBusy,
       waitForIdle: waitUntilRuntimeIdle,
-      updateSecrets: (nextInput) => runServingPromise(updateSecretsEffect(nextInput)),
+      updateSecrets: (nextInput) =>
+        runServingPromise(
+          liveSecrets.updateSecretsEffect(nextInput, {
+            isClosing: () => closeSignal.isClosing(),
+            mcp,
+            models,
+          }),
+        ),
       harness: selection.harness,
       ...(selection.sandbox === undefined ? {} : { sandbox: selection.sandbox }),
       ...(auth === undefined ? {} : { auth }),
       definition,
       name,
       get code() {
-        return currentCode;
+        return liveSecrets.getCode();
       },
       config,
       get secrets() {
-        return currentRedactedSecrets;
+        return liveSecrets.getRedactedSecrets();
       },
       models,
       agentDir: projectDir,
