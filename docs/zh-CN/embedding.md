@@ -121,6 +121,7 @@ for await (const event of agent.messages.stream({ sessionId: session.id, content
 `LocalAgent` 上的生命周期辅助方法：
 - **`agent.ready()` / `service.ready()`：** 运行时可接收工作时返回 `true`，关闭一旦开始（在异步清理完成前）即同步切换为 `false`；`GET /health` 会同步返回 `503`，但嵌入式模式绝不退出宿主进程。
 - **`agent.busy()`：** 当有任意消息轮次或远程认证流程活跃时返回 `true`（适合优雅下线或空闲休眠探活）。
+- **`agent.updateSecrets(secrets)`：** 原位原子替换实例运行时密钥（`needs()` 工具与 Provider、模型提供商环境变量密钥、HTTP MCP 请求头、stdio MCP 子进程环境以及清洗后的子进程环境），全程不断开活跃 SSE 流、不释放 SQLite/PostgreSQL 单写者租约。仅按需重启声明环境变量发生变化的 stdio MCP 子进程；若缺少必填密钥则抛出 `AgentError` 并保持原有运行状态不变。
 - **`agent.closed`：** 可选 Promise，在 `close()` 或 PostgreSQL 单写者租约丢失后的清理完成后 resolve。
 - **`agent.close()`：** 关闭已启动的 HTTP 服务并释放存储。运行中的轮次会被安全中断并在下次打开时自动恢复（若需永久终止，请先调用 `agent.sessions.cancel(sessionId)`）。
 

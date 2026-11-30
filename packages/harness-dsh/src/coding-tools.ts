@@ -54,7 +54,7 @@ export interface CodingToolsContext {
   /** Additional read-only roots allowed for `read` (such as `definition.dir/skills`). */
   readonly extraReadablePaths?: readonly string[];
   /** Sanitized environment variables for `bash` child processes. */
-  readonly env?: Readonly<Record<string, string>>;
+  readonly env?: Readonly<Record<string, string>> | (() => Readonly<Record<string, string>>);
 }
 
 function isProtectedPath(resolvedPath: string, protectedPaths: readonly string[] | undefined): boolean {
@@ -274,9 +274,10 @@ function makeBashTool(ctx: CodingToolsContext): PortableTool {
       }
       return new Promise((resolvePromise) => {
         const detached = process.platform !== "win32";
+        const resolvedEnv = typeof ctx.env === "function" ? ctx.env() : ctx.env;
         const child = spawn(bin, binArgs, {
           cwd: ctx.workdir,
-          ...(ctx.env === undefined ? {} : { env: ctx.env }),
+          ...(resolvedEnv === undefined ? {} : { env: resolvedEnv }),
           stdio: ["ignore", "pipe", "pipe"],
           detached,
         });

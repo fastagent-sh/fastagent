@@ -46,14 +46,20 @@ function authContextIn(
   };
 }
 
+export type EnvironmentSource = Readonly<Record<string, string>> | (() => Readonly<Record<string, string>>);
+
+export function readEnvironmentSource(source: EnvironmentSource): Readonly<Record<string, string>> {
+  return typeof source === "function" ? source() : source;
+}
+
 /**
  * `provider` with `environment` given to each request, as its auth reads it: pi resolves a provider's key from the
  * auth context, but a request reads its region, endpoint or ambient key (Bedrock, Azure, Vertex) from the request's
  * own `env`, which it otherwise takes from this process.
  */
-function inEnvironment(provider: Provider, environment: Readonly<Record<string, string>>): Provider {
+function inEnvironment(provider: Provider, environment: EnvironmentSource): Provider {
   const withEnv = <Options extends { env?: Record<string, string> }>(options: Options | undefined) =>
-    ({ ...options, env: { ...environment, ...options?.env } }) as Options;
+    ({ ...options, env: { ...readEnvironmentSource(environment), ...options?.env } }) as Options;
   const { fetchDeferred, cancelDeferred, generateImages, classify } = provider;
   return {
     ...provider,
@@ -78,19 +84,31 @@ function inEnvironment(provider: Provider, environment: Readonly<Record<string, 
  * The built-ins plus `providers` (a same id replaces a built-in), over any credential store, in `environment`: the
  * values a provider's auth reads its keys from, and each request is given.
  */
-export function modelsOver(
-  credentials: CredentialStore,
-  providers: readonly Provider[] = [],
-  environment: Readonly<Record<string, string>> = {},
-): Models {
-  const models = createModels({
-    credentials,
-    authContext: authContextIn((name) => environment[name]),
-  });
+export type MutableModels = ReturnType<typeof createModels>;
+
+export function setModelProviders(
+  models: MutableModels,
+  providers: readonly Provider[],
+  environment: EnvironmentSource,
+): void {
   for (const builtIn of builtinProviders()) {
     models.setProvider(inEnvironment(builtIn, environment));
   }
-  for (const provider of providers) models.setProvider(inEnvironment(provider, environment));
+  for (const provider of providers) {
+    models.setProvider(inEnvironment(provider, environment));
+  }
+}
+
+export function modelsOver(
+  credentials: CredentialStore,
+  providers: readonly Provider[] = [],
+  environment: EnvironmentSource = {},
+): MutableModels {
+  const models = createModels({
+    credentials,
+    authContext: authContextIn((name) => readEnvironmentSource(environment)[name]),
+  });
+  setModelProviders(models, providers, environment);
   return models;
 }
 

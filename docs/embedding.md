@@ -121,6 +121,7 @@ for await (const event of agent.messages.stream({ sessionId: session.id, content
 Lifecycle helpers on `LocalAgent`:
 - **`agent.ready()` / `service.ready()`:** Returns `true` while the runtime can accept work, and flips to `false` synchronously as soon as shutdown starts (before async cleanup finishes). `GET /health` reflects this state (`200` / `503`) without exiting the host process.
 - **`agent.busy()`:** Returns `true` while any message turn or remote auth flow is active (useful for graceful drain or scale-to-zero probes).
+- **`agent.updateSecrets(secrets)`:** Atomically replaces runtime secrets (`needs()` tools and providers, model provider env keys, HTTP MCP headers, stdio MCP child envs, and sanitized subprocess envs) in place without releasing the SQLite/PostgreSQL single-writer lease or disconnecting active SSE streams. Restarts only stdio MCP child processes whose declared env values changed, and rejects with `AgentError` without mutating live state if required secrets are missing.
 - **`agent.closed`:** Optional promise that resolves once cleanup completes after `close()` or a PostgreSQL single-writer lease loss.
 - **`agent.close()`:** Closes any served HTTP endpoints and releases storage. Running turns are interrupted cleanly and resume on next open (call `agent.sessions.cancel(sessionId)` first to stop work permanently).
 

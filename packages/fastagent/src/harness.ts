@@ -172,7 +172,7 @@ export interface HarnessAgentOpenContext<S extends HarnessStorageHandle = Harnes
   readonly workdir: string;
   readonly stateRoot: string;
   readonly selection: HarnessSelection;
-  readonly processEnv: Readonly<Record<string, string>>;
+  readonly processEnv: Readonly<Record<string, string>> | (() => Readonly<Record<string, string>>);
   readonly models: Models;
   readonly model?: ModelRef;
   readonly unusableDefault?: NonNullable<AgentInfo["unusableDefault"]>;

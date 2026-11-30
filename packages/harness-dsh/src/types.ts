@@ -188,7 +188,7 @@ export interface DshHarnessOptions {
   /** Additional read-only absolute directories (such as a built definition's `skills/` directory). */
   readonly extraReadablePaths?: readonly string[];
   /** Sanitized environment variables passed to sandboxed shell commands. Defaults to process.env when omitted. */
-  readonly env?: Readonly<Record<string, string>>;
+  readonly env?: Readonly<Record<string, string>> | (() => Readonly<Record<string, string>>);
   /** Slash commands offered by `info().commands`. */
   readonly commands?: () => readonly AgentCommand[];
   /** Retry policy for transient model failures. */

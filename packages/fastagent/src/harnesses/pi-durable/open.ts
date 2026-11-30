@@ -39,7 +39,7 @@ import { CODING_TOOL_NAMES, type CodingToolName } from "../define.ts";
 import { definitionSections, readCommands, skillToolsFor } from "../text.ts";
 import type { PortableTool } from "../tool.ts";
 import { type DurableAgent, openDurableAgent } from "./agent.ts";
-import { InstanceExecutionEnv } from "./execution-env.ts";
+import { InstanceExecutionEnv, type ProcessEnvSource } from "./execution-env.ts";
 
 export interface AssembleAgentOptions {
   storage: Storage;
@@ -57,7 +57,7 @@ export interface AssembleAgentOptions {
   };
   settings?: HarnessSettings;
   unfinished?: Unfinished;
-  processEnv: Readonly<Record<string, string>>;
+  processEnv: ProcessEnvSource;
   telemetry?: TelemetryContext;
   work?: WorkTracker;
 }

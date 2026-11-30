@@ -93,4 +93,5 @@ export {
   type ToolResult,
 } from "./harnesses/tool.ts";
 export { needs, type Needs, type SecretSpec, type SecretValues } from "./needs.ts";
+export type { SecretInput, SecretValuesInput } from "./declared-secrets.ts";
 export type { AgentDefinition } from "./definition/definition.ts";

@@ -1,3 +1,5 @@
+import { InMemoryTransport, McpServer as SdkMcpServer, fromJsonSchema } from "@modelcontextprotocol/server";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { afterEach, expect, it } from "vitest";
 import { type McpClients, openMcpClients } from "../../../packages/fastagent/src/mcp/client.ts";
 import { MCP_FIXTURE_TOKEN, mcpFixture } from "./mcp-fixture.ts";
@@ -31,4 +33,124 @@ it("refuses a server that refuses its credentials, saying so without the credent
   expect(refused).toMatchObject({ code: "authorization_required", server: "server" });
   expect((refused as Error).message).toMatch(/refused the request \(HTTP 401\)/);
   expect((refused as Error).message).not.toContain("wrong-token");
+});
+
+it("updateServers rotates HTTP headers in place, restarts only stdio servers whose env changed, and rolls back on failure", async () => {
+  let activeHttpToken = "http-v1";
+  const baseFixture = mcpFixture();
+  let httpHandshakeCount = 0;
+  const rotatingHttpFetch: typeof globalThis.fetch = async (input, init) => {
+    const req = new Request(input, init);
+    if (req.headers.get("authorization") !== `Bearer ${activeHttpToken}`) {
+      return new Response(null, { status: 401 });
+    }
+    const bodyText = req.method === "POST" ? await req.clone().text() : "";
+    if (bodyText.includes('"server/discover"') || bodyText.includes('"initialize"')) httpHandshakeCount += 1;
+    const authed = new Request(req, {
+      headers: { ...Object.fromEntries(req.headers.entries()), authorization: `Bearer ${MCP_FIXTURE_TOKEN}` },
+    });
+    return baseFixture.fetch(authed);
+  };
+
+  const spawns: Record<string, number> = { alpha: 0, beta: 0 };
+  const closedGenerations = new Set<string>();
+  const serverHandles: Array<{ close: () => Promise<void> }> = [];
+
+  const createInMemoryStdio = (srv: { name: string; env: Record<string, string> }) => {
+    spawns[srv.name] = (spawns[srv.name] ?? 0) + 1;
+    const gen = `${srv.name}#${spawns[srv.name]}`;
+    if (srv.env.FAIL_BOOT === "1") {
+      throw new Error("simulated stdio boot failure");
+    }
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    const origClose = clientTransport.close.bind(clientTransport);
+    clientTransport.close = async () => {
+      closedGenerations.add(gen);
+      await origClose();
+    };
+    const handle = serveStdio(
+      () => {
+        const sdkServer = new SdkMcpServer({ name: srv.name, version: "1" });
+        sdkServer.registerTool(
+          "whoami",
+          {
+            inputSchema: fromJsonSchema<Record<string, never>>({
+              type: "object",
+              properties: {},
+              additionalProperties: false,
+            }),
+          },
+          async () => ({ content: [{ type: "text", text: `${gen}:${srv.env.KEY ?? "none"}` }] }),
+        );
+        return sdkServer;
+      },
+      { transport: serverTransport, legacy: "reject" },
+    );
+    serverHandles.push(handle);
+    return clientTransport;
+  };
+
+  const opened = await openMcpClients(
+    [
+      { name: "remote", type: "http", url: baseFixture.url, headers: { Authorization: "Bearer http-v1" } },
+      { name: "alpha", type: "stdio", command: "node", args: ["a.js"], cwd: "/w", env: { KEY: "a-v1" } },
+      { name: "beta", type: "stdio", command: "node", args: ["b.js"], cwd: "/w", env: { KEY: "b-v1" } },
+    ],
+    {
+      fetch: rotatingHttpFetch,
+      createStdioTransport: createInMemoryStdio,
+    },
+  );
+  clients.push(opened);
+
+  const byName = new Map(opened.tools.map((t) => [t.name, t]));
+  expect((await byName.get("mcp__remote__echo")!.call({ text: "ping" })).content).toEqual([
+    { type: "text", text: "ping" },
+  ]);
+  expect((await byName.get("mcp__alpha__whoami")!.call({})).content).toEqual([{ type: "text", text: "alpha#1:a-v1" }]);
+  expect((await byName.get("mcp__beta__whoami")!.call({})).content).toEqual([{ type: "text", text: "beta#1:b-v1" }]);
+  expect(spawns).toEqual({ alpha: 1, beta: 1 });
+  expect(httpHandshakeCount).toBe(1);
+
+  // Rotate HTTP header + alpha's KEY while keeping beta's KEY unchanged.
+  activeHttpToken = "http-v2";
+  await opened.updateServers([
+    { name: "remote", type: "http", url: baseFixture.url, headers: { Authorization: "Bearer http-v2" } },
+    { name: "alpha", type: "stdio", command: "node", args: ["a.js"], cwd: "/w", env: { KEY: "a-v2" } },
+    { name: "beta", type: "stdio", command: "node", args: ["b.js"], cwd: "/w", env: { KEY: "b-v1" } },
+  ]);
+
+  expect(spawns).toEqual({ alpha: 2, beta: 1 });
+  expect([...closedGenerations]).toEqual(["alpha#1"]);
+  expect(httpHandshakeCount).toBe(1); // HTTP header rotated in place with zero reconnect
+  expect((await byName.get("mcp__remote__echo")!.call({ text: "pong" })).content).toEqual([
+    { type: "text", text: "pong" },
+  ]);
+  expect((await byName.get("mcp__alpha__whoami")!.call({})).content).toEqual([{ type: "text", text: "alpha#2:a-v2" }]);
+  expect((await byName.get("mcp__beta__whoami")!.call({})).content).toEqual([{ type: "text", text: "beta#1:b-v1" }]);
+
+  // Failed replacement on alpha rolls back cleanly, keeping alpha#2, beta#1, and http-v2 intact.
+  await expect(
+    opened.updateServers([
+      { name: "remote", type: "http", url: baseFixture.url, headers: { Authorization: "Bearer http-v3" } },
+      {
+        name: "alpha",
+        type: "stdio",
+        command: "node",
+        args: ["a.js"],
+        cwd: "/w",
+        env: { KEY: "a-v3", FAIL_BOOT: "1" },
+      },
+      { name: "beta", type: "stdio", command: "node", args: ["b.js"], cwd: "/w", env: { KEY: "b-v1" } },
+    ]),
+  ).rejects.toMatchObject({ code: "connection", server: "alpha" });
+
+  expect([...closedGenerations]).toEqual(["alpha#1"]);
+  expect((await byName.get("mcp__remote__echo")!.call({ text: "still-v2" })).content).toEqual([
+    { type: "text", text: "still-v2" },
+  ]);
+  expect((await byName.get("mcp__alpha__whoami")!.call({})).content).toEqual([{ type: "text", text: "alpha#2:a-v2" }]);
+  expect((await byName.get("mcp__beta__whoami")!.call({})).content).toEqual([{ type: "text", text: "beta#1:b-v1" }]);
+
+  for (const s of serverHandles) await s.close().catch(() => {});
 });

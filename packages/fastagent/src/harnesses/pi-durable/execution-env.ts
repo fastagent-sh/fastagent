@@ -8,19 +8,18 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 
 type Exec = NodeExecutionEnv["exec"];
 
-export class InstanceExecutionEnv extends NodeExecutionEnv {
-  readonly #processEnv: Readonly<Record<string, string>>;
+export type ProcessEnvSource = Readonly<Record<string, string>> | (() => Readonly<Record<string, string>>);
 
-  constructor(options: { cwd: string; processEnv: Readonly<Record<string, string>> }) {
+export class InstanceExecutionEnv extends NodeExecutionEnv {
+  readonly #processEnv: ProcessEnvSource;
+
+  constructor(options: { cwd: string; processEnv: ProcessEnvSource }) {
     super({ cwd: options.cwd });
     this.#processEnv = options.processEnv;
   }
 
   override exec(command: Parameters<Exec>[0], options: Parameters<Exec>[1], context: Context): ReturnType<Exec> {
-    return super.exec(
-      command,
-      { ...options, inheritEnv: false, env: { ...this.#processEnv, ...options?.env } },
-      context,
-    );
+    const resolvedEnv = typeof this.#processEnv === "function" ? this.#processEnv() : this.#processEnv;
+    return super.exec(command, { ...options, inheritEnv: false, env: { ...resolvedEnv, ...options?.env } }, context);
   }
 }
