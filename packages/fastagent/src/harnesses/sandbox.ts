@@ -3,7 +3,8 @@
  * and canonical workspace path confinement (`resolveConfinedPath`, `resolveReadablePath`, `isProtectedPath`).
  */
 import { lstatSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, posix, relative, resolve } from "node:path";
+import { lstat, readdir, readFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import type { SandboxMode } from "./define.ts";
 
 export type SandboxFileKind = "file" | "directory" | "symlink";
@@ -246,7 +247,7 @@ function isInsidePosixRoot(root: string, candidate: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !posix.isAbsolute(rel));
 }
 
-/** Pure POSIX path confinement for remote sandboxes (`OpenSandbox`, isolated containers). */
+/** Pure POSIX path confinement for remote sandboxes (E2B, Vercel Sandbox, isolated containers). */
 export function resolvePosixConfinedPath(workdir: string, targetPath: string): string {
   if (!posix.isAbsolute(workdir)) {
     throw new SandboxError("invalid", `Remote sandbox workdir must be an absolute POSIX path: ${workdir}`);
@@ -301,3 +302,213 @@ export function isPosixProtectedPath(resolvedPath: string, protectedPaths: reado
   }
   return false;
 }
+
+/** Quote one argument safely for POSIX `/bin/sh -c` execution. */
+export function shellQuotePosix(arg: string): string {
+  if (arg === "") return "''";
+  if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(arg)) return arg;
+  return `'${arg.replaceAll("'", "'\\''")}'`;
+}
+
+/** Convert a shell command string or literal argv tuple into a POSIX shell command string. */
+export function formatPosixCommand(command: string | readonly string[]): string {
+  if (typeof command === "string") return command;
+  if (command.length === 0) {
+    throw new SandboxError("invalid", "Command argv must not be empty");
+  }
+  return command.map(shellQuotePosix).join(" ");
+}
+
+/**
+ * Project host `protectedPaths` inside `hostWorkdir` onto `remoteWorkdir`, always protecting
+ * `.state` and `.fastagent` inside the remote workspace.
+ */
+export function resolveRemoteProtectedPaths(
+  hostWorkdir: string,
+  remoteWorkdir: string,
+  hostProtectedPaths?: readonly string[],
+): readonly string[] {
+  if (!posix.isAbsolute(remoteWorkdir)) {
+    throw new SandboxError("invalid", `Remote sandbox workdir must be an absolute POSIX path: ${remoteWorkdir}`);
+  }
+  const normalizedRemote = posix.resolve(remoteWorkdir);
+  const canonicalHostRoot = isAbsolute(hostWorkdir) ? canonicalizePath(hostWorkdir) : hostWorkdir;
+  const projected = new Set<string>([
+    posix.join(normalizedRemote, ".state"),
+    posix.join(normalizedRemote, ".fastagent"),
+  ]);
+  for (const rawProtected of hostProtectedPaths ?? []) {
+    if (!isAbsolute(rawProtected) || !isAbsolute(canonicalHostRoot)) continue;
+    const rel = relative(canonicalHostRoot, canonicalizePath(rawProtected));
+    if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) continue;
+    const posixRel = rel.split(sep).join("/");
+    projected.add(posix.resolve(normalizedRemote, posixRel));
+  }
+  return [...projected].toSorted();
+}
+
+export interface RemoteExtraRootMapping {
+  /** Normalized host-side root path passed in `SandboxOpenContext.extraReadableRoots`. */
+  readonly hostRoot: string;
+  /** Remote POSIX directory where `hostRoot` files were staged read-only. */
+  readonly remoteRoot: string;
+}
+
+export interface ResolvedRemotePath {
+  /** Logical POSIX path reported back to the harness (matches workspace or host extra root). */
+  readonly virtualPath: string;
+  /** Concrete POSIX path inside the remote sandbox container/VM. */
+  readonly remotePath: string;
+}
+
+export interface RemotePathRouter {
+  readonly workdir: string;
+  readonly protectedPaths: readonly string[];
+  resolveRead(inputPath: string): ResolvedRemotePath;
+  resolveWrite(inputPath: string, verb?: string): ResolvedRemotePath;
+  resolveCwd(cwd?: string): string;
+}
+
+function normalizeHostKey(hostPath: string): string {
+  return posix.resolve(hostPath.split(sep).join("/"));
+}
+
+/**
+ * Shared path-confinement and read-only staging router for remote POSIX `SandboxProvider` adapters.
+ * Guarantees identical workspace confinement, `.state`/`.fastagent` protection, `read-only` refusal,
+ * and `extraReadableRoots` translation across all commercial and custom remote sandboxes.
+ */
+export function createRemotePathRouter(options: {
+  readonly hostWorkdir: string;
+  readonly remoteWorkdir: string;
+  readonly mode: SandboxMode;
+  readonly hostProtectedPaths?: readonly string[];
+  readonly extraRootMappings?: readonly RemoteExtraRootMapping[];
+}): RemotePathRouter {
+  if (!posix.isAbsolute(options.remoteWorkdir)) {
+    throw new SandboxError(
+      "invalid",
+      `Remote sandbox workdir must be an absolute POSIX path: ${options.remoteWorkdir}`,
+    );
+  }
+  const workdir = posix.resolve(options.remoteWorkdir);
+  const protectedPaths = resolveRemoteProtectedPaths(options.hostWorkdir, workdir, options.hostProtectedPaths);
+  const mappings = (options.extraRootMappings ?? []).map((entry) => ({
+    hostRoot: normalizeHostKey(entry.hostRoot),
+    remoteRoot: posix.resolve(entry.remoteRoot),
+  }));
+  const allowedHostRoots = mappings.map((entry) => entry.hostRoot);
+
+  const mapIfExtra = (virtualPath: string): ResolvedRemotePath | undefined => {
+    for (const mapping of mappings) {
+      const rel = posix.relative(mapping.hostRoot, virtualPath);
+      if (rel === "" || (!rel.startsWith("..") && !posix.isAbsolute(rel))) {
+        return {
+          virtualPath,
+          remotePath: rel === "" ? mapping.remoteRoot : posix.resolve(mapping.remoteRoot, rel),
+        };
+      }
+    }
+    return undefined;
+  };
+
+  const resolveUnconfined = (inputPath: string): string => {
+    if (!inputPath || typeof inputPath !== "string" || inputPath.includes("\0")) {
+      throw new SandboxError("invalid", "Path must be a non-empty string without NUL bytes");
+    }
+    return posix.isAbsolute(inputPath) ? posix.resolve(inputPath) : posix.resolve(workdir, inputPath);
+  };
+
+  return {
+    workdir,
+    protectedPaths,
+
+    resolveRead(inputPath: string): ResolvedRemotePath {
+      const virtualPath =
+        options.mode === "off"
+          ? resolveUnconfined(inputPath)
+          : resolvePosixReadablePath(workdir, inputPath, allowedHostRoots);
+      return mapIfExtra(virtualPath) ?? { virtualPath, remotePath: virtualPath };
+    },
+
+    resolveWrite(inputPath: string, verb = "Write"): ResolvedRemotePath {
+      if (options.mode === "read-only") {
+        throw new SandboxError("permission_denied", `${verb} denied: sandbox is in read-only mode`, {
+          path: inputPath,
+        });
+      }
+      const resolved =
+        options.mode === "off" ? resolveUnconfined(inputPath) : resolvePosixConfinedPath(workdir, inputPath);
+      if (isPosixProtectedPath(resolved, protectedPaths)) {
+        throw new SandboxError("permission_denied", `${verb} denied: path is protected (${inputPath})`, {
+          path: inputPath,
+        });
+      }
+      return { virtualPath: resolved, remotePath: resolved };
+    },
+
+    resolveCwd(cwd?: string): string {
+      if (cwd === undefined) return workdir;
+      const resolved = options.mode === "off" ? resolveUnconfined(cwd) : resolvePosixConfinedPath(workdir, cwd);
+      return resolved;
+    },
+  };
+}
+
+export interface StagedFile {
+  readonly remotePath: string;
+  readonly bytes: Uint8Array;
+}
+
+/**
+ * Recursively collect regular files from a host directory for staging into a remote sandbox.
+ * Skips symlinks and excluded directory/file names so host symlinks or local state cannot leak.
+ */
+export async function collectStageableFiles(
+  hostRoot: string,
+  remoteRoot: string,
+  options?: { readonly excludeNames?: ReadonlySet<string> },
+): Promise<readonly StagedFile[]> {
+  if (!posix.isAbsolute(remoteRoot)) {
+    throw new SandboxError("invalid", `Remote staging root must be an absolute POSIX path: ${remoteRoot}`);
+  }
+  const normalizedRemote = posix.resolve(remoteRoot);
+  const excludes = options?.excludeNames;
+  let rootStat: Awaited<ReturnType<typeof lstat>>;
+  try {
+    rootStat = await lstat(hostRoot);
+  } catch {
+    return [];
+  }
+  if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) return [];
+
+  const collected: StagedFile[] = [];
+  const walk = async (currentHost: string, currentRemote: string): Promise<void> => {
+    const entries = await readdir(currentHost, { withFileTypes: true });
+    const sorted = entries.toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const entry of sorted) {
+      if (excludes?.has(entry.name)) continue;
+      const nextHost = join(currentHost, entry.name);
+      const nextRemote = posix.join(currentRemote, entry.name);
+      const st = await lstat(nextHost);
+      if (st.isSymbolicLink()) continue;
+      if (st.isDirectory()) {
+        await walk(nextHost, nextRemote);
+      } else if (st.isFile()) {
+        const bytes = new Uint8Array(await readFile(nextHost));
+        collected.push({ remotePath: nextRemote, bytes });
+      }
+    }
+  };
+
+  await walk(hostRoot, normalizedRemote);
+  return collected;
+}
+
+/** Default top-level host directory names skipped when seeding a remote sandbox workspace. */
+export const DEFAULT_WORKSPACE_STAGE_EXCLUDES: ReadonlySet<string> = new Set([
+  ".state",
+  ".fastagent",
+  ".secrets",
+  "node_modules",
+]);

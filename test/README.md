@@ -27,6 +27,7 @@ Use these shared seams instead of writing per-file mocks:
 | `doubles/codex-model.ts` | Model providers | pi-ai's `fauxProvider` |
 | `doubles/scripted-agent.ts` | In-memory scripted `Agent` double | Conforms to `packages/client/src/agent-api.ts` |
 | `harnesses/agent-api-conformance.ts`, `durable-subject.ts`, `http-subject.ts` | `Agent` API contract over `pi-durable`, `dsh`, and HTTP | `unit/agent-api/{durable-agent,http-api}.test.ts`, `unit/harness-dsh/dsh-conformance.test.ts` |
+| `harnesses/sandbox-provider-conformance.ts` | `SandboxProvider` security & lifecycle contract across local, remote, and commercial cloud adapters | `unit/security/cloud-sandbox-adapters.test.ts` |
 
 ## Quick Commands
 

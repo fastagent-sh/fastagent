@@ -1,0 +1,696 @@
+/**
+ * L1 contract and conformance tests for official commercial cloud `SandboxProvider` adapters
+ * (`@fastagent-sh/e2b` and `@fastagent-sh/vercel-sandbox`), plus shared conformance across local and remote doubles.
+ * Uses deterministic in-memory SDK mocks (zero network, zero child processes) matching `e2b@2.x` and `@vercel/sandbox@5.x`.
+ */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, posix } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { openAgent } from "@fastagent-sh/fastagent";
+import { createE2bSandboxProvider, type E2bSandboxLike, type E2bSandboxProviderOptions } from "@fastagent-sh/e2b";
+import {
+  createVercelSandboxProvider,
+  type VercelSandboxLike,
+  type VercelSandboxProviderOptions,
+} from "@fastagent-sh/vercel-sandbox";
+import { SandboxError } from "@fastagent-sh/fastagent/harness";
+import { loadSourceDefinition } from "../../../packages/fastagent/src/harnesses/assembly.ts";
+import { createRemoteSandboxDouble, createSandboxDouble } from "../../doubles/sandbox-double.ts";
+import { sandboxProviderConformance } from "../../harnesses/sandbox-provider-conformance.ts";
+
+interface MemNode {
+  kind: "file" | "directory";
+  bytes?: Uint8Array;
+  mtimeMs: number;
+}
+
+class InMemoryPosixFs {
+  readonly #nodes = new Map<string, MemNode>();
+
+  constructor(initialDirs: readonly string[]) {
+    this.#nodes.set("/", { kind: "directory", mtimeMs: Date.now() });
+    for (const dir of initialDirs) this.mkdir(dir, true);
+  }
+
+  private norm(path: string): string {
+    return posix.resolve(path);
+  }
+
+  get(path: string): MemNode | undefined {
+    return this.#nodes.get(this.norm(path));
+  }
+
+  mkdir(path: string, recursive: boolean): void {
+    const target = this.norm(path);
+    const existing = this.#nodes.get(target);
+    if (existing !== undefined) {
+      if (existing.kind !== "directory") {
+        const err = new Error(`Not a directory: ${target}`) as NodeJS.ErrnoException;
+        err.code = "ENOTDIR";
+        throw err;
+      }
+      return;
+    }
+    const parent = posix.dirname(target);
+    if (parent !== target && !this.#nodes.has(parent)) {
+      if (!recursive) {
+        const err = new Error(`ENOENT: no such file or directory: ${parent}`) as NodeJS.ErrnoException;
+        err.code = "ENOENT";
+        throw err;
+      }
+      this.mkdir(parent, true);
+    }
+    this.#nodes.set(target, { kind: "directory", mtimeMs: Date.now() });
+  }
+
+  write(path: string, data: string | Uint8Array): void {
+    const target = this.norm(path);
+    const existing = this.#nodes.get(target);
+    if (existing?.kind === "directory") {
+      const err = new Error(`EISDIR: illegal operation on a directory: ${target}`) as NodeJS.ErrnoException;
+      err.code = "EISDIR";
+      throw err;
+    }
+    this.mkdir(posix.dirname(target), true);
+    const bytes = typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data);
+    this.#nodes.set(target, { kind: "file", bytes, mtimeMs: Date.now() });
+  }
+
+  read(path: string): Uint8Array {
+    const target = this.norm(path);
+    const node = this.#nodes.get(target);
+    if (node === undefined) {
+      const err = new Error(`ENOENT: no such file or directory: ${target}`) as NodeJS.ErrnoException;
+      err.code = "ENOENT";
+      throw err;
+    }
+    if (node.kind === "directory") {
+      const err = new Error(`EISDIR: illegal operation on a directory: ${target}`) as NodeJS.ErrnoException;
+      err.code = "EISDIR";
+      throw err;
+    }
+    return new Uint8Array(node.bytes ?? new Uint8Array(0));
+  }
+
+  list(path: string): Array<{ name: string; path: string; node: MemNode }> {
+    const target = this.norm(path);
+    const dir = this.#nodes.get(target);
+    if (dir === undefined) {
+      const err = new Error(`ENOENT: no such file or directory: ${target}`) as NodeJS.ErrnoException;
+      err.code = "ENOENT";
+      throw err;
+    }
+    if (dir.kind !== "directory") {
+      const err = new Error(`ENOTDIR: not a directory: ${target}`) as NodeJS.ErrnoException;
+      err.code = "ENOTDIR";
+      throw err;
+    }
+    const out: Array<{ name: string; path: string; node: MemNode }> = [];
+    for (const [key, node] of this.#nodes) {
+      if (key === target) continue;
+      if (posix.dirname(key) === target) {
+        out.push({ name: posix.basename(key), path: key, node });
+      }
+    }
+    return out.toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  }
+
+  remove(path: string, recursive: boolean, force: boolean): void {
+    const target = this.norm(path);
+    const node = this.#nodes.get(target);
+    if (node === undefined) {
+      if (force) return;
+      const err = new Error(`ENOENT: no such file or directory: ${target}`) as NodeJS.ErrnoException;
+      err.code = "ENOENT";
+      throw err;
+    }
+    if (node.kind === "directory" && !recursive) {
+      const err = new Error(`EISDIR: cannot remove directory without recursive: ${target}`) as NodeJS.ErrnoException;
+      err.code = "EISDIR";
+      throw err;
+    }
+    const prefix = target === "/" ? "/" : `${target}/`;
+    for (const key of [...this.#nodes.keys()]) {
+      if (key === target || key.startsWith(prefix)) this.#nodes.delete(key);
+    }
+  }
+
+  rename(src: string, dest: string): void {
+    const from = this.norm(src);
+    const to = this.norm(dest);
+    const node = this.#nodes.get(from);
+    if (node === undefined) {
+      const err = new Error(`ENOENT: no such file or directory: ${from}`) as NodeJS.ErrnoException;
+      err.code = "ENOENT";
+      throw err;
+    }
+    this.mkdir(posix.dirname(to), true);
+    const prefix = `${from}/`;
+    const moves: Array<[string, MemNode]> = [];
+    for (const [key, val] of this.#nodes) {
+      if (key === from) moves.push([to, val]);
+      else if (key.startsWith(prefix)) moves.push([posix.join(to, key.slice(prefix.length)), val]);
+    }
+    for (const [key] of [...this.#nodes]) {
+      if (key === from || key.startsWith(prefix)) this.#nodes.delete(key);
+    }
+    for (const [newKey, val] of moves) this.#nodes.set(newKey, val);
+  }
+}
+
+function splitShellArgs(input: string): string[] {
+  const args: string[] = [];
+  let current = "";
+  let quote: "'" | '"' | undefined;
+  let active = false;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]!;
+    if (quote === "'") {
+      if (ch === "'") quote = undefined;
+      else current += ch;
+      active = true;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '"') quote = undefined;
+      else if (ch === "\\" && i + 1 < input.length) current += input[++i]!;
+      else current += ch;
+      active = true;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (active) {
+        args.push(current);
+        current = "";
+        active = false;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      active = true;
+      continue;
+    }
+    if (ch === "\\" && i + 1 < input.length) {
+      current += input[++i]!;
+      active = true;
+      continue;
+    }
+    current += ch;
+    active = true;
+  }
+  if (active) args.push(current);
+  return args;
+}
+
+function waitAbortable(ms: number, signal?: AbortSignal): Promise<"done" | "aborted"> {
+  if (signal?.aborted) return Promise.resolve("aborted");
+  return new Promise((resolvePromise) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolvePromise("aborted");
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolvePromise("done");
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+async function runMockShell(params: {
+  readonly fs: InMemoryPosixFs;
+  readonly command: string | readonly string[];
+  readonly cwd: string;
+  readonly env: Readonly<Record<string, string>>;
+  readonly signal?: AbortSignal;
+  readonly emit: (stream: "stdout" | "stderr", text: string) => void;
+}): Promise<number> {
+  if (params.signal?.aborted) {
+    const abortErr = new Error("Command aborted");
+    abortErr.name = "AbortError";
+    throw abortErr;
+  }
+
+  const runTokens = async (tokens: readonly string[]): Promise<number> => {
+    if (tokens.length === 0) return 0;
+    const [cmd, ...rest] = tokens;
+    switch (cmd) {
+      case "echo":
+        params.emit("stdout", `${rest.join(" ")}\n`);
+        return 0;
+      case "printf": {
+        const fmt = rest[0] ?? "";
+        const val = rest[1] ?? "";
+        const rendered = fmt.replace("%s", val).replaceAll("\\n", "\n");
+        params.emit("stdout", rendered);
+        return 0;
+      }
+      case "pwd":
+        params.emit("stdout", `${params.cwd}\n`);
+        return 0;
+      case "env": {
+        const lines = Object.entries(params.env)
+          .map(([k, v]) => `${k}=${v}`)
+          .join("\n");
+        if (lines.length > 0) params.emit("stdout", `${lines}\n`);
+        return 0;
+      }
+      case "cat": {
+        for (const target of rest) {
+          const resolved = posix.isAbsolute(target) ? target : posix.resolve(params.cwd, target);
+          try {
+            params.emit("stdout", new TextDecoder().decode(params.fs.read(resolved)));
+          } catch (err) {
+            params.emit("stderr", `cat: ${target}: ${(err as Error).message}\n`);
+            return 1;
+          }
+        }
+        return 0;
+      }
+      case "exit":
+        return Number.parseInt(rest[0] ?? "0", 10) || 0;
+      case "sleep": {
+        const secs = Number(rest[0] ?? "0");
+        const state = await waitAbortable(Math.max(0, secs * 1000), params.signal);
+        if (state === "aborted") {
+          const abortErr = new Error("Command aborted");
+          abortErr.name = "AbortError";
+          throw abortErr;
+        }
+        return 0;
+      }
+      default:
+        params.emit("stderr", `${cmd}: command not found\n`);
+        return 127;
+    }
+  };
+
+  if (typeof params.command !== "string") {
+    return runTokens(params.command);
+  }
+  const segments = params.command
+    .split("&&")
+    .map((segment) => segment.trim())
+    .filter(Boolean);
+  let lastCode = 0;
+  for (const segment of segments) {
+    lastCode = await runTokens(splitShellArgs(segment));
+    if (lastCode !== 0) return lastCode;
+  }
+  return lastCode;
+}
+
+function createFakeE2bSandbox(opts?: { readonly failOnWrite?: boolean }): {
+  readonly sandbox: E2bSandboxLike;
+  readonly getKillCount: () => number;
+  readonly getObservedEnvs: () => readonly Readonly<Record<string, string>>[];
+} {
+  const fs = new InMemoryPosixFs(["/home/user"]);
+  let killCount = 0;
+  const observedEnvs: Array<Readonly<Record<string, string>>> = [];
+
+  const notFound = (path: string): Error => {
+    const err = new Error(`Not found: ${path}`);
+    err.name = "NotFoundError";
+    return err;
+  };
+
+  const sandbox: E2bSandboxLike = {
+    sandboxId: "sbx_e2b_mock_1",
+    files: {
+      async getInfo(path) {
+        const node = fs.get(path);
+        if (node === undefined) throw notFound(path);
+        return {
+          name: posix.basename(path),
+          path: posix.resolve(path),
+          type: node.kind === "directory" ? "dir" : "file",
+          size: node.bytes?.byteLength ?? 0,
+          modifiedTime: new Date(node.mtimeMs),
+        };
+      },
+      async read(path): Promise<Uint8Array> {
+        return fs.read(path);
+      },
+      async write(path, data): Promise<void> {
+        if (opts?.failOnWrite) throw new Error("Simulated E2B staging upload error");
+        fs.write(path, data);
+      },
+      async list(path) {
+        return fs.list(path).map(({ name, path: p, node }) => ({
+          name,
+          path: p,
+          type: node.kind === "directory" ? "dir" : "file",
+          size: node.bytes?.byteLength ?? 0,
+          modifiedTime: new Date(node.mtimeMs),
+        }));
+      },
+      async makeDir(path): Promise<boolean> {
+        const existed = fs.get(path) !== undefined;
+        fs.mkdir(path, true);
+        return !existed;
+      },
+      async rename(oldPath, newPath): Promise<void> {
+        fs.rename(oldPath, newPath);
+      },
+      async remove(path): Promise<void> {
+        fs.remove(path, true, false);
+      },
+    },
+    commands: {
+      async run(cmd, runOpts) {
+        const env = runOpts?.envs ?? {};
+        observedEnvs.push({ ...env });
+        const exitCode = await runMockShell({
+          fs,
+          command: cmd,
+          cwd: runOpts?.cwd ?? "/home/user/workspace",
+          env,
+          ...(runOpts?.signal === undefined ? {} : { signal: runOpts.signal }),
+          emit: (stream, text) => {
+            if (stream === "stdout") void runOpts?.onStdout?.(text);
+            else void runOpts?.onStderr?.(text);
+          },
+        });
+        // Real E2B SDK throws CommandExitError when exitCode !== 0.
+        if (exitCode !== 0) {
+          const exitError = Object.assign(new Error(`command exited with status ${exitCode}`), {
+            name: "CommandExitError",
+            exitCode,
+          });
+          throw exitError;
+        }
+        return { exitCode };
+      },
+    },
+    async kill(): Promise<boolean> {
+      killCount += 1;
+      return true;
+    },
+  };
+
+  return {
+    sandbox,
+    getKillCount: () => killCount,
+    getObservedEnvs: () => observedEnvs,
+  };
+}
+
+function createFakeVercelSandbox(opts?: { readonly failOnWrite?: boolean }): {
+  readonly sandbox: VercelSandboxLike;
+  readonly getStopCount: () => number;
+  readonly getObservedEnvs: () => readonly Readonly<Record<string, string>>[];
+} {
+  const fs = new InMemoryPosixFs(["/vercel/sandbox"]);
+  let stopCount = 0;
+  const observedEnvs: Array<Readonly<Record<string, string>>> = [];
+
+  const toStats = (node: MemNode) => ({
+    isFile: () => node.kind === "file",
+    isDirectory: () => node.kind === "directory",
+    isSymbolicLink: () => false,
+    size: node.bytes?.byteLength ?? 0,
+    mtimeMs: node.mtimeMs,
+  });
+
+  const sandbox: VercelSandboxLike = {
+    name: "sbx_vercel_mock_1",
+    cwd: "/vercel/sandbox",
+    fs: {
+      async lstat(path) {
+        const node = fs.get(path);
+        if (node === undefined) {
+          const err = new Error(`ENOENT: no such file or directory: ${path}`) as NodeJS.ErrnoException;
+          err.code = "ENOENT";
+          throw err;
+        }
+        return toStats(node);
+      },
+      async readFile(path): Promise<Uint8Array> {
+        return fs.read(path);
+      },
+      async writeFile(path, data): Promise<void> {
+        if (opts?.failOnWrite) throw new Error("Simulated Vercel write error");
+        fs.write(path, data);
+      },
+      async mkdir(path, mkdirOpts): Promise<void> {
+        fs.mkdir(path, mkdirOpts?.recursive ?? false);
+      },
+      async readdir(path) {
+        return fs.list(path).map(({ name, node }) => ({
+          name,
+          isFile: () => node.kind === "file",
+          isDirectory: () => node.kind === "directory",
+          isSymbolicLink: () => false,
+        }));
+      },
+      async rm(path, rmOpts): Promise<void> {
+        fs.remove(path, rmOpts?.recursive ?? false, rmOpts?.force ?? false);
+      },
+      async rename(oldPath, newPath): Promise<void> {
+        fs.rename(oldPath, newPath);
+      },
+    },
+    async writeFiles(files): Promise<void> {
+      if (opts?.failOnWrite) throw new Error("Simulated Vercel batch write error");
+      for (const file of files) fs.write(file.path, file.content);
+    },
+    async runCommand(params) {
+      const env = params.env ?? {};
+      observedEnvs.push({ ...env });
+      const command =
+        params.cmd === "/bin/sh" && params.args?.[0] === "-c" && params.args[1] !== undefined
+          ? params.args[1]
+          : [params.cmd, ...(params.args ?? [])];
+      const exitCode = await runMockShell({
+        fs,
+        command,
+        cwd: params.cwd ?? "/vercel/sandbox",
+        env,
+        ...(params.signal === undefined ? {} : { signal: params.signal }),
+        emit: (stream, text) => {
+          if (stream === "stdout") params.stdout?.write(text);
+          else params.stderr?.write(text);
+        },
+      });
+      return { exitCode };
+    },
+    async stop(): Promise<void> {
+      stopCount += 1;
+    },
+  };
+
+  return {
+    sandbox,
+    getStopCount: () => stopCount,
+    getObservedEnvs: () => observedEnvs,
+  };
+}
+
+// 1. Run shared SandboxProvider conformance suite across doubles and both P0 commercial cloud adapters.
+sandboxProviderConformance("local sandbox double", () => ({
+  createProvider: () => createSandboxDouble(),
+  remote: false,
+  readOnlyRefusesExec: false,
+}));
+
+sandboxProviderConformance("remote sandbox double", () => ({
+  createProvider: () => createRemoteSandboxDouble(),
+  remote: true,
+  readOnlyRefusesExec: false,
+}));
+
+sandboxProviderConformance("@fastagent-sh/e2b", () => {
+  let latestKillCount = () => 0;
+  return {
+    createProvider: () => {
+      const opts: E2bSandboxProviderOptions = {
+        createSandbox: async () => {
+          const fake = createFakeE2bSandbox();
+          latestKillCount = fake.getKillCount;
+          return fake.sandbox;
+        },
+      };
+      return createE2bSandboxProvider(opts);
+    },
+    remote: true,
+    readOnlyRefusesExec: true,
+    assertCleanedUp: () => {
+      expect(latestKillCount()).toBe(1);
+    },
+  };
+});
+
+sandboxProviderConformance("@fastagent-sh/vercel-sandbox", () => {
+  let latestStopCount = () => 0;
+  return {
+    createProvider: () => {
+      const opts: VercelSandboxProviderOptions = {
+        createSandbox: async () => {
+          const fake = createFakeVercelSandbox();
+          latestStopCount = fake.getStopCount;
+          return fake.sandbox;
+        },
+      };
+      return createVercelSandboxProvider(opts);
+    },
+    remote: true,
+    readOnlyRefusesExec: true,
+    assertCleanedUp: () => {
+      expect(latestStopCount()).toBe(1);
+    },
+  };
+});
+
+// 2. Adapter-specific lifecycle, rollback, missing peerDependency, and cross-harness integration tests.
+describe("commercial cloud sandbox adapters: rollback, peerDependency errors, and cross-harness openAgent()", () => {
+  const tempDirs: string[] = [];
+  afterAll(() => {
+    for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+  });
+
+  const freshDir = (prefix: string): string => {
+    const dir = mkdtempSync(join(tmpdir(), prefix));
+    tempDirs.push(dir);
+    return dir;
+  };
+
+  it("rolls back (kill/stop) created cloud microVM if staging fails during open()", async () => {
+    const workdir = freshDir("fa-cloud-rollback-");
+    writeFileSync(join(workdir, "seed.txt"), "trigger-upload");
+
+    const fakeE2b = createFakeE2bSandbox({ failOnWrite: true });
+    const e2bProvider = createE2bSandboxProvider({ createSandbox: async () => fakeE2b.sandbox });
+    await expect(
+      e2bProvider.open({ instanceName: "rb-e2b", workdir, mode: "workspace", requiresShell: true }),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof SandboxError && err.message.includes("Simulated E2B staging upload error"),
+    );
+    expect(fakeE2b.getKillCount()).toBe(1);
+
+    const fakeVercel = createFakeVercelSandbox({ failOnWrite: true });
+    const vercelProvider = createVercelSandboxProvider({ createSandbox: async () => fakeVercel.sandbox });
+    await expect(
+      vercelProvider.open({ instanceName: "rb-vercel", workdir, mode: "workspace", requiresShell: true }),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof SandboxError && err.message.includes("Simulated Vercel batch write error"),
+    );
+    expect(fakeVercel.getStopCount()).toBe(1);
+  });
+
+  it("fails visibly with install instructions when optional peerDependencies are missing", async () => {
+    const workdir = freshDir("fa-cloud-missing-peer-");
+
+    await expect(
+      createE2bSandboxProvider().open({ instanceName: "no-e2b", workdir, mode: "workspace", requiresShell: true }),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof SandboxError && err.code === "unavailable" && err.message.includes("npm install e2b"),
+    );
+
+    await expect(
+      createVercelSandboxProvider().open({
+        instanceName: "no-vercel",
+        workdir,
+        mode: "workspace",
+        requiresShell: true,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof SandboxError &&
+        err.code === "unavailable" &&
+        err.message.includes("npm install @vercel/sandbox"),
+    );
+  });
+
+  it.each([
+    { adapter: "e2b", harness: "pi-durable" as const },
+    { adapter: "e2b", harness: "dsh" as const },
+    { adapter: "vercel-sandbox", harness: "pi-durable" as const },
+    { adapter: "vercel-sandbox", harness: "dsh" as const },
+  ])(
+    "runs $adapter end-to-end inside openAgent() on harness=$harness (read, write, bash, skills, protected paths)",
+    async ({ adapter, harness }) => {
+      const agentDir = freshDir(`fa-cloud-agent-${adapter}-${harness}-`);
+      mkdirSync(join(agentDir, "skills", "triage"), { recursive: true });
+      writeFileSync(
+        join(agentDir, "skills", "triage", "SKILL.md"),
+        "---\nname: triage\ndescription: Triage alerts.\n---\nCloud skill instructions.\n",
+      );
+      writeFileSync(join(agentDir, "AGENTS.md"), "Cloud sandbox test agent.\n");
+      writeFileSync(join(agentDir, "package.json"), JSON.stringify({ name: "cloud-test-agent", type: "module" }));
+      writeFileSync(
+        join(agentDir, "fastagent.config.ts"),
+        `import { createFauxCore, createProvider, fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import { defineAgent } from "@fastagent-sh/fastagent";
+const core = createFauxCore({ provider: "cloud", api: "cloud" });
+const stream = (...args) => {
+  const last = args[1].messages.at(-1);
+  if (last?.role === "toolResult") {
+    const text = Array.isArray(last.content) ? (last.content[0]?.text ?? "") : String(last.content);
+    core.appendResponses([fauxAssistantMessage((last.isError ? "ERR:" : "OK:") + text)]);
+  } else {
+    const raw = typeof last?.content === "string"
+      ? last.content
+      : Array.isArray(last?.content)
+        ? last.content.map((p) => (p && typeof p === "object" && "text" in p ? p.text : "")).join("")
+        : "";
+    const parsed = JSON.parse(raw);
+    core.appendResponses([fauxAssistantMessage([fauxToolCall(parsed.tool, parsed.args)], { stopReason: "toolUse" })]);
+  }
+  return core.streamSimple(...args);
+};
+export default defineAgent({
+  model: "cloud/" + core.getModel().id,
+  codingTools: ["read", "write", "edit", "bash"],
+  providers: [
+    createProvider({
+      id: "cloud",
+      auth: { apiKey: { name: "CLOUD", resolve: async () => ({ auth: {} }) } },
+      models: core.models,
+      api: { stream, streamSimple: stream },
+    }),
+  ],
+});
+`,
+      );
+
+      const definition = await loadSourceDefinition(agentDir);
+      const root = freshDir(`fa-cloud-root-${adapter}-${harness}-`);
+      writeFileSync(join(root, "seeded.txt"), "from-host-workspace\n");
+
+      const sandboxProvider =
+        adapter === "e2b"
+          ? createE2bSandboxProvider({ createSandbox: async () => createFakeE2bSandbox().sandbox })
+          : createVercelSandboxProvider({ createSandbox: async () => createFakeVercelSandbox().sandbox });
+
+      const agent = await openAgent(definition, {
+        root,
+        harness,
+        sandboxProvider,
+        env: { SAFE_ENV: "cloud-ok" },
+      });
+
+      try {
+        const session = await agent.sessions.create();
+        const sendTool = async (tool: string, args: Record<string, unknown>) =>
+          (await agent.messages.send({ sessionId: session.id, content: JSON.stringify({ tool, args }) }, { wait: 15 }))
+            .answer?.text ?? "";
+
+        expect(await sendTool("read", { path: "seeded.txt" })).toContain("from-host-workspace");
+        expect(await sendTool("read", { path: join(agentDir, "skills", "triage", "SKILL.md") })).toContain(
+          "Cloud skill instructions.",
+        );
+        expect(await sendTool("write", { path: "remote-only.txt", content: "written-in-vm" })).toMatch(/^OK:/);
+        expect(await sendTool("read", { path: "remote-only.txt" })).toContain("written-in-vm");
+        expect(await sendTool("bash", { command: "env" })).toContain("SAFE_ENV=cloud-ok");
+        expect(await sendTool("write", { path: ".state/tamper.txt", content: "no" })).toMatch(/^ERR:[\s\S]*protected/);
+        expect(await sendTool("read", { path: "../escape.txt" })).toMatch(/^ERR:[\s\S]*Path escapes workspace/);
+      } finally {
+        await agent.close();
+      }
+    },
+  );
+});

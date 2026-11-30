@@ -23,12 +23,16 @@ const expectEqual = (what: string, actual: unknown, expected: unknown) => {
   }
 };
 
+const isOptionalSandboxAdapter = (t: string): boolean =>
+  t.includes("fastagent-sh-e2b-") || t.includes("fastagent-sh-vercel-sandbox-");
+const coreTarballs = tarballs.filter((t) => !isOptionalSandboxAdapter(t));
+
 const tools = join(work, "tools");
 sh("mkdir", ["-p", tools], work);
 sh("npm", ["init", "-y"], tools);
-sh("npm", ["install", "--no-audit", "--no-fund", ...tarballs], tools);
+sh("npm", ["install", "--no-audit", "--no-fund", ...coreTarballs], tools);
 
-const serverTarballs = tarballs.filter(
+const serverTarballs = coreTarballs.filter(
   (t) => !t.includes("fastagent-sh-client-agentcore-") && !t.includes("create-fastagent-"),
 );
 const agent = join(work, "agent");
@@ -81,5 +85,36 @@ expectEqual("the build, opened by an app on both harnesses", JSON.parse(sh(proce
   pi: { status: "completed", text: "pong" },
   dsh: { status: "completed", text: "pong" },
 });
+
+const adapterTarballs = tarballs.filter(isOptionalSandboxAdapter);
+if (adapterTarballs.length > 0) {
+  const adaptersDir = join(work, "adapters");
+  sh("mkdir", ["-p", adaptersDir], work);
+  sh("npm", ["init", "-y"], adaptersDir);
+  const fastagentTarball = coreTarballs.filter(
+    (t) =>
+      (t.includes("fastagent-sh-client-") && !t.includes("client-agentcore-")) || t.includes("fastagent-sh-fastagent-"),
+  );
+  sh(
+    "npm",
+    ["install", "--no-audit", "--no-fund", "--legacy-peer-deps", ...fastagentTarball, ...adapterTarballs],
+    adaptersDir,
+  );
+  const checkAdapters = join(adaptersDir, "check.mjs");
+  writeFileSync(
+    checkAdapters,
+    `import { createE2bSandboxProvider } from "@fastagent-sh/e2b";
+import { createVercelSandboxProvider } from "@fastagent-sh/vercel-sandbox";
+const e2b = createE2bSandboxProvider();
+const vercel = createVercelSandboxProvider();
+console.log(JSON.stringify({ e2b: e2b.name, vercel: vercel.name }));
+`,
+  );
+  expectEqual(
+    "packed cloud sandbox adapters load cleanly",
+    JSON.parse(sh(process.execPath, [checkAdapters], adaptersDir)),
+    { e2b: "e2b", vercel: "vercel-sandbox" },
+  );
+}
 
 console.error("end to end: the packed package installs, answers, builds, and its build answers in an app");

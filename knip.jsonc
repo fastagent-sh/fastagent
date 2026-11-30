@@ -36,6 +36,14 @@
       "project": ["src/**/*.ts"],
       "includeEntryExports": true,
       "ignoreDependencies": ["@fastagent-sh/fastagent"]
+    },
+    "packages/e2b": {
+      "project": ["src/**/*.ts"],
+      "includeEntryExports": true
+    },
+    "packages/vercel-sandbox": {
+      "project": ["src/**/*.ts"],
+      "includeEntryExports": true
     }
   },
   "ignoreBinaries": ["create-fastagent", "fastagent", "flock", "tsc"]
