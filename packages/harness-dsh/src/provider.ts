@@ -101,7 +101,7 @@ export const harnessProvider: HarnessProvider<DshStorageHandle> = {
       ...(ctx.sandboxSession === undefined ? {} : { sandboxSession: ctx.sandboxSession }),
       env: ctx.processEnv,
       commands: ctx.commands,
-      sandbox: ctx.selection.sandbox ?? "workspace",
+      sandbox: ctx.selection.sandbox ?? "off",
       ...(ctx.unfinished === undefined ? {} : { unfinished: ctx.unfinished }),
       ...(ctx.telemetry === undefined ? {} : { telemetry: ctx.telemetry }),
       storage: ctx.storage.store,

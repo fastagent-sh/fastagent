@@ -335,6 +335,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
     directProvider !== undefined
       ? yield* fromPromise(() => resolveHarnessProvider(directProvider, projectDir))
       : undefined;
+  const defaultSandbox: SandboxMode = options.sandboxProvider !== undefined ? "workspace" : "off";
   const rawSelection = yield* Effect.try({
     try: () =>
       resolveHarnessSelection(
@@ -346,6 +347,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
               ? { harness: options.harness }
               : {}),
           ...(options.sandbox === undefined ? {} : { sandbox: options.sandbox }),
+          defaultSandbox,
         },
         options.ownEnv,
         validatedDirectProvider === undefined
@@ -379,7 +381,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
         );
       }
       if (rawSelection.sandbox === undefined && provider.supportsSandbox === true) {
-        return { harness: provider.name, sandbox: "workspace" as const };
+        return { harness: provider.name, sandbox: defaultSandbox };
       }
       return rawSelection;
     },
@@ -654,7 +656,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
               (options.sandboxProvider ?? defaultSandboxProvider()).open({
                 instanceName: name,
                 workdir,
-                mode: selection.sandbox ?? "workspace",
+                mode: selection.sandbox ?? defaultSandbox,
                 protectedPaths: [stateRoot, join(workdir, ".fastagent")],
                 ...(resolve(workdir) !== resolve(dir) ? { extraReadableRoots: [join(dir, "skills")] } : {}),
                 requiresShell: codingTools.includes("bash"),

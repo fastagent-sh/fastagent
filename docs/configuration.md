@@ -40,8 +40,8 @@ All fields are optional; unknown keys fail startup immediately.
 | `model` | none | Default `provider/modelId` ([Model selection](#model-selection)) |
 | `thinkingLevel` | harness default | Reasoning effort: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
 | `harness` | `"pi-durable"` | Runtime harness: `"pi-durable"` or `"dsh"` (experimental; requires `@fastagent-sh/harness-dsh`) |
-| `sandbox` | `"workspace"` | Sandbox mode across `pi-durable` and `dsh`: `"workspace"`, `"read-only"`, or `"off"` |
-| `codingTools` | `true` (or `["read"]` for bare directories without `fastagent.config.ts`) | Built-in `read`, `write`, `edit`, `bash`: `true`, `false`, or an explicit subset such as `["read"]` |
+| `sandbox` | `"off"` (or `"workspace"` when `sandboxProvider` is passed) | Sandbox mode across `pi-durable` and `dsh`: `"off"`, `"workspace"`, or `"read-only"` |
+| `codingTools` | `true` | Built-in `read`, `write`, `edit`, `bash`: `true`, `false`, or an explicit subset such as `["read"]` |
 | `maxSteps` | unlimited | Maximum model steps (tool rounds) per message turn before stopping `incomplete` (positive integer; overridable per session) |
 | `starters` | none | Up to 6 example first messages exposed in `info().starters` |
 | `providers` | `[]` | Custom model providers or gateways (`createProvider`, optionally wrapped in `needs()`) |
@@ -110,16 +110,16 @@ Precedence (highest first):
 
 ```text
 --harness > FASTAGENT_HARNESS > harness in fastagent.config.ts > "pi-durable"
---sandbox > FASTAGENT_SANDBOX > sandbox in fastagent.config.ts > "workspace"
+--sandbox > FASTAGENT_SANDBOX > sandbox in fastagent.config.ts > "off" ("workspace" when sandboxProvider is passed)
 ```
 
 Sandboxing is orthogonal to the harness: both `pi-durable` and `dsh` enforce `sandbox` identically through the shared `SandboxProvider` contract (local OS sandbox by default, or a remote provider such as `@fastagent-sh/sandbox-opensandbox` via `openAgent({ sandboxProvider })`).
 
 | Choice | When to pick it |
 | --- | --- |
-| **`sandbox: "workspace"` (default)** | Confines file tools to `workdir` (protecting `.state` and `.fastagent`) and runs `bash` inside a kernel sandbox (`sandbox-exec` on macOS, `bwrap` / `Landlock` on Linux) or remote OpenSandbox. Fails closed if `bash` is enabled and no sandbox is usable. |
+| **`sandbox: "off"` (default)** | Standard local dev and container/MicroVM deployments (Docker, Fly.io, Railway, AWS AgentCore, Kubernetes `agent-sandbox`) where the container itself is the isolation boundary. Still strips host `process.env` and protects `.state` / `.fastagent`. |
+| **`sandbox: "workspace"`** | Confines file tools to `workdir` (protecting `.state` and `.fastagent`) and runs `bash` inside a local OS sandbox (`sandbox-exec` on macOS, `bwrap` on Linux) or remote OpenSandbox. Fails closed if `bash` is enabled and no sandbox is usable. |
 | **`sandbox: "read-only"`** | Allows inspecting workspace files and running read-only commands while refusing all writes (`write`, `edit`, and `bash` mutations). |
-| **`sandbox: "off"`** | Running inside an already-isolated container without nested kernel sandboxing. |
 | **`harness: "pi-durable"` (default) vs `"dsh"`** | Both share identical Agent API, tools, skills, and sandboxing; choose `pi-durable` for built-in zero-extra-dep production durability or `dsh` to evaluate the DeepSeek Harness loop. |
 
 Both harnesses share the same SQLite file or PostgreSQL database in disjoint table namespaces (`durable_*` vs `dsh_*`), while sharing durable credentials and conversation mappings. Every agent asset—`AGENTS.md`, `SYSTEM.md`, `skills/`, `prompts/`, `.mcp.json`, `src/tools/`, and `mcpServers`—runs identically on both harnesses.

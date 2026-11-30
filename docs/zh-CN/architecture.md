@@ -81,9 +81,10 @@ FastAgent 在四个独立边界隔离不可信输入、密钥与运行时状态�
 1. **制品与运行环境分离：** 编译产物（`dist/`）与容器镜像只包含 Agent 定义，绝不包含 `~/.pi/agent`、`.secrets/`、`.env*` 或 `.state/`。`needs()` 声明的必填密钥在打开时校验；`fastagent deploy check` 会自动拦截任何本地密钥或状态泄漏。
 2. **受控的子进程环境：** `bash` 命令、技能脚本与 stdio MCP 服务器绝不继承宿主机的原始 `process.env`，仅接收显式的基础环境（`baseEnv(process.env)` 或 `openAgent({ env })`）、Agent 自身的 `node_modules/.bin` 路径以及声明的密钥。
 3. **正交工具与沙箱隔离（`Harness × Sandbox × Cloud`）：**
-   - **跨 `pi-durable` 与 `dsh` 共享的 `SandboxProvider`：** 两种内置服务端 Harness 均默认开启 `sandbox: "workspace"`（支持 `"read-only"` 与 `"off"`），统一强制规范化 `realpath` 路径限制、保护 `.state` / `.fastagent`、只读 `skills/` 目录及内核级 `bash` 隔离（macOS `sandbox-exec`、Linux `bwrap` / `Landlock`，通过进程级缓存的异步非阻塞探测校验），不可用时默认 fail closed。
-   - **远端 AAIF OpenSandbox：** 向 `openAgent()` 传入 `@fastagent-sh/sandbox-opensandbox` 的 `createOpenSandboxProvider(...)`，通过标准 OpenSandbox Lifecycle + Execd API 将 `read`/`write`/`edit`/`bash` 卸载至远端容器或 MicroVM 热池，且不泄漏宿主机密钥。
-   - **安全的裸目录与纯工具默认姿态：** 无 `fastagent.config.ts` 的裸 AAIF 目录（`AGENTS.md` + `skills/`）默认 `codingTools: ["read"]`，绝不意外暴露宿主 `bash`。多租户嵌入式 SaaS 助手可设置 `codingTools: false`，配合自定义工具与后端路由会话鉴权。
+   - **容器优先默认姿态（`sandbox: "off"`）：** 在 Docker、Fly.io、Railway、AWS AgentCore MicroVM 或 Kubernetes `agent-sandbox` 中开箱即丝滑运行，不强加嵌套沙箱；同时依然默认清洗子进程 `process.env` 并保护 `.state` / `.fastagent`。
+   - **跨 `pi-durable` 与 `dsh` 显式开启本地 OS 沙箱：** 在任一 Harness 上设置 `sandbox: "workspace"` 或 `"read-only"`，统一强制规范化 `realpath` 路径限制、只读 `skills/` 目录及内核级 `bash` 隔离（macOS `sandbox-exec`、Linux `bwrap` 或可选 `landlock-run`，通过进程级缓存的异步非阻塞探测校验），不可用时 fail closed。
+   - **远端 AAIF OpenSandbox：** 向 `openAgent()` 传入 `@fastagent-sh/sandbox-opensandbox` 的 `createOpenSandboxProvider(...)`（未传 `sandbox` 时自动默认 `"workspace"`），通过标准 OpenSandbox Lifecycle + Execd API 将 `read`/`write`/`edit`/`bash` 卸载至远端容器或 MicroVM 热池，且不泄漏宿主机密钥。
+   - **纯工具多租户嵌入：** 共享进程的 SaaS 助手可设置 `codingTools: false`，配合自定义工具与后端路由会话鉴权。
 4. **精确的空闲休眠探活（`agent.busy()`）：** 每个实例实时追踪自身未结束的消息轮次与活跃远程认证流程，使托管平台在活跃时保持存活、在空闲时安全休眠。
 
 ## 5. 零内容泄漏的可观测性

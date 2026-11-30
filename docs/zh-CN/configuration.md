@@ -40,8 +40,8 @@ export default defineAgent({
 | `model` | 无 | 默认 `provider/modelId`（见[模型选择](#模型选择)） |
 | `thinkingLevel` | Harness 默认 | 推理强度：`off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max` |
 | `harness` | `"pi-durable"` | 运行时 Harness：`"pi-durable"` 或 `"dsh"`（实验性；需安装 `@fastagent-sh/harness-dsh`） |
-| `sandbox` | `"workspace"` | `pi-durable` 与 `dsh` 通用的沙箱模式：`"workspace"`、`"read-only"` 或 `"off"` |
-| `codingTools` | `true`（无 `fastagent.config.ts` 的裸目录默认 `["read"]`） | 内置 `read`、`write`、`edit`、`bash`：`true`、`false` 或显式子集如 `["read"]` |
+| `sandbox` | `"off"`（传入 `sandboxProvider` 时默认 `"workspace"`） | `pi-durable` 与 `dsh` 通用的沙箱模式：`"off"`、`"workspace"` 或 `"read-only"` |
+| `codingTools` | `true` | 内置 `read`、`write`、`edit`、`bash`：`true`、`false` 或显式子集如 `["read"]` |
 | `maxSteps` | 无限制 | 单条消息允许的最大模型步数（工具轮次），超限后消息以 `incomplete` 结束（正整数；可按会话覆盖） |
 | `starters` | 无 | 最多 6 条示例开场白，通过 `info().starters` 暴露给客户端 |
 | `providers` | `[]` | 自定义模型提供商或网关（`createProvider`，可用 `needs()` 包裹密钥） |
@@ -110,16 +110,16 @@ export default defineAgent({
 
 ```text
 --harness > FASTAGENT_HARNESS > fastagent.config.ts 中的 harness > "pi-durable"
---sandbox > FASTAGENT_SANDBOX > fastagent.config.ts 中的 sandbox > "workspace"
+--sandbox > FASTAGENT_SANDBOX > fastagent.config.ts 中的 sandbox > "off"（传入 sandboxProvider 时为 "workspace"）
 ```
 
 沙箱与 Harness 完全正交：`pi-durable` 与 `dsh` 通过同一份 `SandboxProvider` 契约执行完全一致的隔离（默认使用本地 OS 沙箱，也可通过 `openAgent({ sandboxProvider })` 接入 `@fastagent-sh/sandbox-opensandbox` 远端沙箱）。
 
 | 选项 | 适用场景 |
 | --- | --- |
-| **`sandbox: "workspace"`（默认）** | 将文件工具限制在工作目录内（保护 `.state` 与 `.fastagent`），并通过内核沙箱（macOS `sandbox-exec`、Linux `bwrap` / `Landlock`）或远端 OpenSandbox 约束 `bash`。启用 `bash` 且无可用沙箱时拒绝启动。 |
+| **`sandbox: "off"`（默认）** | 本地日常开发及容器/MicroVM 部署（Docker、Fly.io、Railway、AWS AgentCore、Kubernetes `agent-sandbox`），由外层容器直接充当隔离边界；仍默认清洗宿主 `process.env` 并保护 `.state` / `.fastagent`。 |
+| **`sandbox: "workspace"`** | 将文件工具限制在工作目录内（保护 `.state` 与 `.fastagent`），并通过本地 OS 沙箱（macOS `sandbox-exec`、Linux `bwrap`）或远端 OpenSandbox 约束 `bash`。启用 `bash` 且无可用沙箱时拒绝启动。 |
 | **`sandbox: "read-only"`** | 允许检查工作区文件并运行只读命令，但严禁任何文件修改（拒绝 `write`、`edit` 及 `bash` 写入）。 |
-| **`sandbox: "off"`** | 在已经高度隔离的容器内运行，不需要嵌套内核沙箱。 |
 | **`harness: "pi-durable"`（默认）对比 `"dsh"`** | 两者拥有一致的 Agent API、工具、技能与沙箱行为；生产默认用内置零额外依赖的 `pi-durable`，需要评估 DeepSeek Harness 循环时选用 `dsh`。 |
 
 两种 Harness 共享同一个 SQLite 文件或 PostgreSQL 数据库，但各自使用互不冲突的表命名空间（`durable_*` 与 `dsh_*`），同时共享持久化凭证和命名对话映射。所有 Agent 资产——`AGENTS.md`、`SYSTEM.md`、`skills/`、`prompts/`、`.mcp.json`、`src/tools/` 与 `mcpServers`——在两种 Harness 上 100% 一致运行。

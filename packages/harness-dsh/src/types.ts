@@ -199,7 +199,7 @@ export interface DshHarnessOptions {
   readonly commands?: () => readonly AgentCommand[];
   /** Retry policy for transient model failures. */
   readonly retry?: DshRetryOptions;
-  /** Sandbox posture for shell/filesystem tools. Default: `"workspace"`. */
+  /** Sandbox posture for shell/filesystem tools. Default: `"off"` (or `"workspace"` when `sandboxProvider` is supplied). */
   readonly sandbox?: DshSandboxMode;
   /** Optional custom or remote `SandboxProvider` overriding the default local OS sandbox. */
   readonly sandboxProvider?: SandboxProvider;

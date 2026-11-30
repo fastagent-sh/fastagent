@@ -1,8 +1,8 @@
 /**
  * Native local OS `SandboxProvider` shared across all server harnesses (`pi-durable`, `dsh`, and custom plugins).
  * Uses a symmetric, per-process cached asynchronous `spawn` capability probe across macOS (`sandbox-exec` Seatbelt)
- * and Linux (`bwrap` mount/PID namespaces, `landlock-run`, or `python3` Landlock UAPI syscalls), failing closed
- * visibly without ever blocking the Node.js event loop via `spawnSync`.
+ * and Linux (`bwrap` mount/PID namespaces or optional `landlock-run`), failing closed visibly without ever blocking
+ * the Node.js event loop via `spawnSync`.
  */
 import { spawn } from "node:child_process";
 import { existsSync, realpathSync, statSync } from "node:fs";
@@ -31,70 +31,6 @@ const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
 const DEFAULT_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 const LANDLOCK_LAUNCHER_EXIT = 125;
 
-/**
- * Self-contained Linux Landlock UAPI launcher (`__NR_landlock_create_ruleset = 444`,
- * `__NR_landlock_add_rule = 445`, `__NR_landlock_restrict_self = 446`) invoked via `python3 -c`.
- * Uses explicit ctypes register widths (`c_long`, `c_void_p`, `c_size_t`, `c_uint32`, `c_int`) for
- * exact x86_64 and aarch64 ABI compatibility without native C++ addons.
- */
-const PYTHON_LANDLOCK_SCRIPT = [
-  "import ctypes, os, stat, struct, sys",
-  "EXIT_FAIL = 125",
-  "libc = ctypes.CDLL(None, use_errno=True)",
-  "syscall = libc.syscall",
-  "syscall.restype = ctypes.c_long",
-  "prctl = libc.prctl",
-  "prctl.restype = ctypes.c_int",
-  "ro, rw, cmd, probe = [], [], None, False",
-  "args = sys.argv[1:]",
-  "i = 0",
-  "while i < len(args):",
-  "  a = args[i]",
-  "  if a == '--probe': probe = True; i += 1",
-  "  elif a == '--ro': ro.append(args[i + 1]); i += 2",
-  "  elif a == '--rw': rw.append(args[i + 1]); i += 2",
-  "  elif a == '--': cmd = args[i + 1:]; break",
-  "  else: sys.stderr.write(f'landlock-run: unknown arg {a}\\n'); sys.exit(EXIT_FAIL)",
-  "abi = syscall(ctypes.c_long(444), ctypes.c_void_p(0), ctypes.c_size_t(0), ctypes.c_uint32(1))",
-  "if abi < 0:",
-  "  sys.stderr.write('landlock-run: landlock is not enforced by this kernel\\n')",
-  "  sys.exit(EXIT_FAIL)",
-  "handled = (1 << 13) - 1",
-  "if abi >= 2: handled |= (1 << 13)",
-  "if abi >= 3: handled |= (1 << 14)",
-  "if abi >= 5: handled |= (1 << 15)",
-  "if probe: ro = ['/']",
-  "attr = ctypes.create_string_buffer(struct.pack('<Q', handled), 8)",
-  "rfd = syscall(ctypes.c_long(444), ctypes.byref(attr), ctypes.c_size_t(8), ctypes.c_uint32(0))",
-  "if rfd < 0:",
-  "  sys.stderr.write(f'landlock-run: create_ruleset failed: {ctypes.get_errno()}\\n')",
-  "  sys.exit(EXIT_FAIL)",
-  "O_PATH = getattr(os, 'O_PATH', 0o10000000)",
-  "FILE_MASK = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 14) | (1 << 15)",
-  "READ_MASK = ((1 << 0) | (1 << 2) | (1 << 3)) & handled",
-  "def add_rule(p, access):",
-  "  try: pfd = os.open(p, O_PATH | os.O_CLOEXEC)",
-  "  except OSError as e: sys.stderr.write(f'landlock-run: cannot open {p}: {e}\\n'); sys.exit(EXIT_FAIL)",
-  "  try:",
-  "    st = os.fstat(pfd)",
-  "    eff = access if stat.S_ISDIR(st.st_mode) else (access & FILE_MASK)",
-  "    pattr = ctypes.create_string_buffer(struct.pack('<Qi', eff, pfd), 12)",
-  "    rc = syscall(ctypes.c_long(445), ctypes.c_int(rfd), ctypes.c_int(1), ctypes.byref(pattr), ctypes.c_uint32(0))",
-  "    if rc != 0: sys.stderr.write(f'landlock-run: add_rule {p} failed: {ctypes.get_errno()}\\n'); sys.exit(EXIT_FAIL)",
-  "  finally: os.close(pfd)",
-  "for p in ro: add_rule(p, READ_MASK)",
-  "for p in rw: add_rule(p, handled)",
-  "if prctl(ctypes.c_int(38), ctypes.c_ulong(1), ctypes.c_ulong(0), ctypes.c_ulong(0), ctypes.c_ulong(0)) != 0:",
-  "  sys.stderr.write('landlock-run: prctl NO_NEW_PRIVS failed\\n'); sys.exit(EXIT_FAIL)",
-  "if syscall(ctypes.c_long(446), ctypes.c_int(rfd), ctypes.c_uint32(0)) != 0:",
-  "  sys.stderr.write(f'landlock-run: restrict_self failed: {ctypes.get_errno()}\\n'); sys.exit(EXIT_FAIL)",
-  "os.close(rfd)",
-  "if probe: sys.stdout.write('landlock: enforced\\n'); sys.exit(0)",
-  "if not cmd: sys.stderr.write('landlock-run: missing command\\n'); sys.exit(EXIT_FAIL)",
-  "try: os.execvp(cmd[0], cmd)",
-  "except OSError as e: sys.stderr.write(f'landlock-run: exec failed: {e}\\n'); sys.exit(EXIT_FAIL)",
-].join("\n");
-
 export interface SpawnCommandRequest {
   readonly program: string;
   readonly args: readonly string[];
@@ -121,7 +57,6 @@ export interface LocalSandboxProviderOptions {
   readonly seatbeltExec?: string;
   readonly bwrapExec?: string;
   readonly landlockExec?: string;
-  readonly pythonExec?: string;
   readonly shellPath?: string;
   readonly probeTimeoutMs?: number;
   readonly spawnCommand?: SpawnCommandFn;
@@ -130,8 +65,7 @@ export interface LocalSandboxProviderOptions {
 type SelectedRunner =
   | { readonly kind: "seatbelt"; readonly executable: string }
   | { readonly kind: "bwrap"; readonly executable: string }
-  | { readonly kind: "landlock-bin"; readonly executable: string }
-  | { readonly kind: "landlock-python"; readonly executable: string };
+  | { readonly kind: "landlock-bin"; readonly executable: string };
 
 function safeRealpath(target: string): string {
   try {
@@ -370,21 +304,7 @@ async function selectLocalRunner(options: LocalSandboxProviderOptions): Promise<
       `landlock-run: ${llBinProbe.spawnError?.message ?? (llBinProbe.stderr.trim() || `exit ${String(llBinProbe.exitCode)}`)}`,
     );
 
-    const python = options.pythonExec ?? "python3";
-    const pyProbe = await spawnFn({
-      program: python,
-      args: ["-c", PYTHON_LANDLOCK_SCRIPT, "--probe"],
-      env: probeEnv,
-      timeoutMs,
-    });
-    if (pyProbe.spawnError === undefined && !pyProbe.timedOut && pyProbe.exitCode === 0) {
-      return { kind: "landlock-python", executable: python };
-    }
-    failures.push(
-      `landlock-python3: ${pyProbe.spawnError?.message ?? (pyProbe.stderr.trim() || `exit ${String(pyProbe.exitCode)}`)}`,
-    );
-
-    throw new Error(`neither bwrap nor Landlock is usable (${failures.join("; ")})`);
+    throw new Error(`neither bwrap nor landlock-run is usable (${failures.join("; ")})`);
   }
 
   throw new Error(`platform "${platform}" has no built-in local OS sandbox runner`);
@@ -398,7 +318,6 @@ function cachedProbeRunner(options: LocalSandboxProviderOptions): Promise<Select
         options.seatbeltExec ?? "",
         options.bwrapExec ?? "",
         options.landlockExec ?? "",
-        options.pythonExec ?? "",
       ])
     : undefined;
 
@@ -477,18 +396,13 @@ function wrapArgvWithRunner(
         program: runner.executable,
         args: [...buildLandlockArgs(policy), "--", ...argv],
       };
-    case "landlock-python":
-      return {
-        program: runner.executable,
-        args: ["-c", PYTHON_LANDLOCK_SCRIPT, ...buildLandlockArgs(policy), "--", ...argv],
-      };
   }
 }
 
 function isRunnerFailure(runner: SelectedRunner, outcome: SpawnCommandOutcome): boolean {
   if (outcome.spawnError !== undefined) return true;
   if (
-    (runner.kind === "landlock-bin" || runner.kind === "landlock-python") &&
+    runner.kind === "landlock-bin" &&
     outcome.exitCode === LANDLOCK_LAUNCHER_EXIT &&
     outcome.stderr.includes("landlock-run:")
   ) {
@@ -542,7 +456,7 @@ export function createLocalSandboxProvider(options: LocalSandboxProviderOptions 
           throw agentError(
             "unavailable",
             `OS sandbox (${ctx.mode}) is unavailable for bash tools on this host: ${detail}. ` +
-              `Enable a supported OS sandbox (bwrap or Landlock on Linux, sandbox-exec on macOS), ` +
+              `Install bubblewrap (bwrap) on Linux or run on macOS (sandbox-exec), ` +
               `pass a remote sandboxProvider (@fastagent-sh/sandbox-opensandbox), remove "bash" from codingTools, or set sandbox: "off".`,
           );
         }

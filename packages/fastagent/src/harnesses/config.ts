@@ -68,11 +68,11 @@ function validateHarnessIdentifier(raw: string, prefix = ""): void {
 /**
  * Resolve the effective harness and sandbox posture with precedence:
  * explicit override (CLI flag / openAgent option) > environment (`FASTAGENT_HARNESS` / `FASTAGENT_SANDBOX`) >
- * `fastagent.config.ts` > defaults (`"pi-durable"`, with `sandbox: "workspace"` on built-in server harnesses).
+ * `fastagent.config.ts` > defaults (`"pi-durable"`, `sandbox: "off"` unless `defaultSandbox` is specified).
  */
 export function resolveHarnessSelection(
   config: Pick<AgentConfig, "harness" | "sandbox">,
-  overrides: { readonly harness?: string; readonly sandbox?: string } = {},
+  overrides: { readonly harness?: string; readonly sandbox?: string; readonly defaultSandbox?: SandboxMode } = {},
   env?: Readonly<Record<string, string | undefined>>,
   providerCapabilities?: { readonly supportsSandbox: boolean },
 ): HarnessSelection {
@@ -86,6 +86,7 @@ export function resolveHarnessSelection(
     throw new Error(`unknown sandbox mode ${JSON.stringify(rawSandbox)} (allowed: ${SANDBOX_MODES.join(", ")})`);
   }
   const sandbox = rawSandbox as SandboxMode | undefined;
+  const fallbackSandbox: SandboxMode = overrides.defaultSandbox ?? "off";
   if (providerCapabilities !== undefined) {
     if (!providerCapabilities.supportsSandbox) {
       if (sandbox !== undefined) {
@@ -93,10 +94,10 @@ export function resolveHarnessSelection(
       }
       return { harness };
     }
-    return { harness, sandbox: sandbox ?? "workspace" };
+    return { harness, sandbox: sandbox ?? fallbackSandbox };
   }
   if (harness === "pi-durable" || harness === "dsh") {
-    return { harness, sandbox: sandbox ?? "workspace" };
+    return { harness, sandbox: sandbox ?? fallbackSandbox };
   }
   return sandbox === undefined ? { harness } : { harness, sandbox };
 }

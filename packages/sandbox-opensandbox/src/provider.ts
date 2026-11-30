@@ -72,12 +72,21 @@ function normalizeEndpointUrl(endpoint: string, referenceBaseUrl: string): strin
   return `${scheme}${trimmed}`;
 }
 
+function isLabelSeparator(ch: string): boolean {
+  return ch === "-" || ch === "_" || ch === ".";
+}
+
 function sanitizeLabelValue(value: string): string {
-  const cleaned = value
-    .replace(/[^A-Za-z0-9_.-]+/g, "-")
-    .replace(/^[-_.]+|[-_.]+$/g, "")
-    .slice(0, 63);
-  return cleaned || "fastagent";
+  const replaced = value.replace(/[^A-Za-z0-9_.-]+/g, "-");
+  let start = 0;
+  let end = replaced.length;
+  while (start < end && isLabelSeparator(replaced[start] as string)) start++;
+  while (end > start && isLabelSeparator(replaced[end - 1] as string)) end--;
+  let sliced = replaced.slice(start, Math.min(end, start + 63));
+  while (sliced.length > 0 && isLabelSeparator(sliced[sliced.length - 1] as string)) {
+    sliced = sliced.slice(0, -1);
+  }
+  return sliced || "fastagent";
 }
 
 function buildCreatePayload(spec: OpenSandboxCreateSpec | undefined, instanceName: string): Record<string, unknown> {

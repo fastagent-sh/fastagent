@@ -95,7 +95,7 @@ describe("local OS SandboxProvider: symmetric async probing and argv confinement
     });
   });
 
-  it("falls back cleanly across Linux bwrap -> landlock-run -> python3 Landlock and classifies runner failures", async () => {
+  it("falls back cleanly across Linux bwrap -> landlock-run and classifies runner failures", async () => {
     const workdir = freshDir("fa-sbx-linux-");
     const probed: string[] = [];
     const fallbackSpawn: SpawnCommandFn = async (req) => {
@@ -103,17 +103,7 @@ describe("local OS SandboxProvider: symmetric async probing and argv confinement
       if (req.program === "bwrap") {
         return { exitCode: 1, signal: null, timedOut: false, aborted: false, stderr: "bwrap: Operation not permitted" };
       }
-      if (req.program === "landlock-run") {
-        return {
-          exitCode: null,
-          signal: null,
-          timedOut: false,
-          aborted: false,
-          stderr: "",
-          spawnError: new Error("spawn landlock-run ENOENT"),
-        };
-      }
-      if (req.program === "python3" && req.args.includes("--probe")) {
+      if (req.program === "landlock-run" && req.args.includes("--probe")) {
         return { exitCode: 0, signal: null, timedOut: false, aborted: false, stderr: "" };
       }
       return {
@@ -133,7 +123,7 @@ describe("local OS SandboxProvider: symmetric async probing and argv confinement
       requiresShell: true,
     });
     try {
-      expect(probed).toEqual(["bwrap", "landlock-run", "python3"]);
+      expect(probed).toEqual(["bwrap", "landlock-run"]);
       await expect(session.exec({ command: "echo hi" })).rejects.toSatisfy(
         (err: unknown) =>
           err instanceof SandboxError && err.code === "unavailable" && err.message.includes("SANDBOX_UNAVAILABLE"),
@@ -141,6 +131,24 @@ describe("local OS SandboxProvider: symmetric async probing and argv confinement
     } finally {
       await session.close();
     }
+
+    const bothMissing = createLocalSandboxProvider({
+      platform: "linux",
+      spawnCommand: async (req) => ({
+        exitCode: null,
+        signal: null,
+        timedOut: false,
+        aborted: false,
+        stderr: "",
+        spawnError: new Error(`spawn ${req.program} ENOENT`),
+      }),
+    });
+    await expect(
+      bothMissing.open({ instanceName: "linux-none", workdir, mode: "workspace", requiresShell: true }),
+    ).rejects.toMatchObject({
+      code: "unavailable",
+      message: expect.stringMatching(/neither bwrap nor landlock-run is usable/),
+    });
 
     // Verify pure profile builders include workspace / read-only / protected paths as expected.
     expect(buildSeatbeltArgs({ mode: "read-only", workdir })[1]).not.toContain(workdir);
@@ -206,23 +214,40 @@ export default defineAgent({
     return dir;
   };
 
-  it('bare AAIF directories without fastagent.config.ts default codingTools to ["read"] (no unconfined bash)', async () => {
+  it('bare AAIF directories default to full codingTools and sandbox: "off" (auto-"workspace" when sandboxProvider is injected)', async () => {
     const bareDir = makeAgentDir({ bare: true });
     const definition = await loadSourceDefinition(bareDir);
-    expect(definition.config.codingTools).toEqual(["read"]);
+    expect(definition.config.codingTools).toBeUndefined();
 
-    // Opens cleanly even if shell sandbox is unavailable (e.g. unsupported platform) because bash is not enabled.
+    // Default openAgent() (no sandbox option, no sandboxProvider) runs with sandbox: "off" so containers and
+    // unsupported hosts start cleanly with all codingTools enabled.
     const root = freshDir("fa-bare-root-");
-    const agent = await openAgent(definition, {
+    const defaultAgent = await openAgent(definition, { root });
+    try {
+      const info = await defaultAgent.info();
+      expect(info.tools.map((t) => t.name)).toEqual(["read", "write", "edit", "bash"]);
+    } finally {
+      await defaultAgent.close();
+    }
+
+    // Passing a custom/remote sandboxProvider without an explicit sandbox defaults to "workspace" (enforcing confinement).
+    let observedMode: string | undefined;
+    const baseDouble = createSandboxDouble();
+    const spyingProvider = {
+      name: "spy-provider",
+      open: async (ctx: Parameters<typeof baseDouble.open>[0]) => {
+        observedMode = ctx.mode;
+        return baseDouble.open(ctx);
+      },
+    };
+    const remoteDefaultAgent = await openAgent(definition, {
       root,
-      sandbox: "read-only",
-      sandboxProvider: createSandboxDouble({ platform: "freebsd" }),
+      sandboxProvider: spyingProvider,
     });
     try {
-      const info = await agent.info();
-      expect(info.tools.map((t) => t.name)).toEqual(["read"]);
+      expect(observedMode).toBe("workspace");
     } finally {
-      await agent.close();
+      await remoteDefaultAgent.close();
     }
   });
 

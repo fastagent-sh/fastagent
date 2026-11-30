@@ -31,7 +31,7 @@ describe("cli: info", () => {
       agent: { name: expect.any(String), description: null },
     });
     expect(info.harness).toBe("pi-durable");
-    expect(info.sandbox).toBe("workspace");
+    expect(info.sandbox).toBe("off");
     expect(info.codingTools).toEqual(["read", "write", "edit", "bash"]);
     expect(info.tools).toEqual(["lookup"]);
     expect(info.skills).toEqual([

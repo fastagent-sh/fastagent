@@ -189,9 +189,9 @@ async function gatherFacts(
     resolveCodingTools(config.codingTools).includes("bash")
   ) {
     report.note(
-      `harness "${harnessSelection.harness}" (${harnessSelection.sandbox} sandbox): the generated Linux image runs ` +
-        `shell commands through Landlock or bubblewrap (verified at startup; requires Linux kernel Landlock or bwrap, ` +
-        `or offload via @fastagent-sh/sandbox-opensandbox / sandbox: "off").`,
+      `harness "${harnessSelection.harness}" (${harnessSelection.sandbox} sandbox): local OS sandboxing for bash ` +
+        `requires bubblewrap (bwrap) with user namespaces or landlock-run inside the container; install bubblewrap in ` +
+        `a custom Dockerfile, offload via @fastagent-sh/sandbox-opensandbox, or rely on container isolation with sandbox: "off".`,
     );
   }
   const paths = await buildContextPaths(agentDir, resolveAuthPath(agentDir));

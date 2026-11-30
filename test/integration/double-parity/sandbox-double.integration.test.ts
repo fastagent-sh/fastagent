@@ -1,7 +1,8 @@
 /**
  * Parity integration test holding `test/doubles/sandbox-double.ts` (`createSandboxDouble()`)
- * against the real `localSandboxProvider` (`sandbox-exec` on macOS, `bwrap` / `Landlock` on Linux).
- * Runs the identical `SandboxProvider` contract and kernel-confinement suite against both implementations.
+ * against the real `localSandboxProvider` (`sandbox-exec` on macOS, `bwrap` / `landlock-run` on Linux).
+ * Always verifies identical filesystem confinement on every host, and verifies kernel shell confinement
+ * on hosts with a supported OS sandbox (or fail-closed `unavailable` refusal on restricted Linux hosts).
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,12 +23,36 @@ function freshDir(prefix: string): string {
   return dir;
 }
 
-const SUBJECTS: ReadonlyArray<{ readonly label: string; readonly provider: SandboxProvider }> = [
-  { label: "sandbox-double", provider: createSandboxDouble() },
-  { label: "real localSandboxProvider", provider: localSandboxProvider },
+let cachedShellSupport: Promise<boolean> | undefined;
+function hostSupportsLocalOsShellSandbox(): Promise<boolean> {
+  cachedShellSupport ??= (async () => {
+    const dir = freshDir("fa-sbx-probe-");
+    try {
+      const s = await localSandboxProvider.open({
+        instanceName: "probe",
+        workdir: dir,
+        mode: "read-only",
+        requiresShell: true,
+      });
+      await s.close();
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+  return cachedShellSupport;
+}
+
+const SUBJECTS: ReadonlyArray<{
+  readonly label: string;
+  readonly provider: SandboxProvider;
+  readonly isReal: boolean;
+}> = [
+  { label: "sandbox-double", provider: createSandboxDouble(), isReal: false },
+  { label: "real localSandboxProvider", provider: localSandboxProvider, isReal: true },
 ];
 
-describe.each(SUBJECTS)("SandboxProvider double parity: $label", ({ provider }) => {
+describe.each(SUBJECTS)("SandboxProvider double parity: $label", ({ provider, isReal }) => {
   it("enforces workspace confinement, extraReadableRoots, protectedPaths, and shell confinement identically", async () => {
     const workdir = freshDir("fa-sbx-parity-ws-");
     const stateDir = join(workdir, ".state");
@@ -44,6 +69,18 @@ describe.each(SUBJECTS)("SandboxProvider double parity: $label", ({ provider }) 
     symlinkSync(outsideSecret, join(workdir, "escape-link.txt"));
 
     const outsideWriteTarget = besideAgent(workdir, "escaped-write.txt");
+    const canRunShellSandbox = !isReal || (await hostSupportsLocalOsShellSandbox());
+
+    if (isReal && !canRunShellSandbox) {
+      await expect(
+        provider.open({
+          instanceName: "parity-ws-fail-closed",
+          workdir,
+          mode: "workspace",
+          requiresShell: true,
+        }),
+      ).rejects.toMatchObject({ code: "unavailable" });
+    }
 
     const session = await provider.open({
       instanceName: "parity-ws",
@@ -51,7 +88,7 @@ describe.each(SUBJECTS)("SandboxProvider double parity: $label", ({ provider }) 
       mode: "workspace",
       protectedPaths: [stateDir, join(workdir, ".fastagent")],
       extraReadableRoots: [externalSkills],
-      requiresShell: true,
+      requiresShell: canRunShellSandbox,
     });
 
     try {
@@ -87,24 +124,26 @@ describe.each(SUBJECTS)("SandboxProvider double parity: $label", ({ provider }) 
       await session.remove("notes/renamed.txt");
       expect(await session.stat("notes/renamed.txt")).toBeUndefined();
 
-      let shellOut = "";
-      const okExec = await session.exec({
-        command: `printf "%s" "$DECLARED_TOKEN" > "${join(workdir, "from-bash.txt")}" && cat "${join(workdir, "from-bash.txt")}"`,
-        env: { PATH: "/usr/local/bin:/usr/bin:/bin", DECLARED_TOKEN: "tok-42" },
-        onOutput: ({ stream, text }) => {
-          if (stream === "stdout") shellOut += text;
-        },
-      });
-      expect(okExec.exitCode).toBe(0);
-      expect(shellOut).toBe("tok-42");
-      expect(readFileSync(join(workdir, "from-bash.txt"), "utf8")).toBe("tok-42");
+      if (canRunShellSandbox) {
+        let shellOut = "";
+        const okExec = await session.exec({
+          command: `printf "%s" "$DECLARED_TOKEN" > "${join(workdir, "from-bash.txt")}" && cat "${join(workdir, "from-bash.txt")}"`,
+          env: { PATH: "/usr/local/bin:/usr/bin:/bin", DECLARED_TOKEN: "tok-42" },
+          onOutput: ({ stream, text }) => {
+            if (stream === "stdout") shellOut += text;
+          },
+        });
+        expect(okExec.exitCode).toBe(0);
+        expect(shellOut).toBe("tok-42");
+        expect(readFileSync(join(workdir, "from-bash.txt"), "utf8")).toBe("tok-42");
 
-      const deniedExec = await session.exec({
-        command: `printf "bad" > "${outsideWriteTarget}"`,
-        env: { PATH: "/usr/local/bin:/usr/bin:/bin" },
-      });
-      expect(deniedExec.exitCode).not.toBe(0);
-      expect(existsSync(outsideWriteTarget)).toBe(false);
+        const deniedExec = await session.exec({
+          command: `printf "bad" > "${outsideWriteTarget}"`,
+          env: { PATH: "/usr/local/bin:/usr/bin:/bin" },
+        });
+        expect(deniedExec.exitCode).not.toBe(0);
+        expect(existsSync(outsideWriteTarget)).toBe(false);
+      }
     } finally {
       await session.close();
     }
@@ -113,12 +152,13 @@ describe.each(SUBJECTS)("SandboxProvider double parity: $label", ({ provider }) 
   it("enforces read-only mode, command timeouts, and AbortSignal cancellation identically", async () => {
     const workdir = freshDir("fa-sbx-parity-ro-");
     writeFileSync(join(workdir, "existing.txt"), "immutable");
+    const canRunShellSandbox = !isReal || (await hostSupportsLocalOsShellSandbox());
 
     const session = await provider.open({
       instanceName: "parity-ro",
       workdir,
       mode: "read-only",
-      requiresShell: true,
+      requiresShell: canRunShellSandbox,
     });
 
     try {
@@ -129,39 +169,41 @@ describe.each(SUBJECTS)("SandboxProvider double parity: $label", ({ provider }) 
         message: expect.stringContaining("read-only"),
       });
 
-      const roReadExec = await session.exec({
-        command: `cat "${join(workdir, "existing.txt")}"`,
-        env: { PATH: "/usr/local/bin:/usr/bin:/bin" },
-      });
-      expect(roReadExec.exitCode).toBe(0);
-
-      const roWriteExec = await session.exec({
-        command: `printf "mutated" > "${join(workdir, "blocked.txt")}"`,
-        env: { PATH: "/usr/local/bin:/usr/bin:/bin" },
-      });
-      expect(roWriteExec.exitCode).not.toBe(0);
-      expect(existsSync(join(workdir, "blocked.txt"))).toBe(false);
-
-      await expect(
-        session.exec({
-          command: "sleep 5",
+      if (canRunShellSandbox) {
+        const roReadExec = await session.exec({
+          command: `cat "${join(workdir, "existing.txt")}"`,
           env: { PATH: "/usr/local/bin:/usr/bin:/bin" },
-          timeoutMs: 120,
-        }),
-      ).rejects.toSatisfy((err: unknown) => err instanceof SandboxError && err.code === "timeout");
+        });
+        expect(roReadExec.exitCode).toBe(0);
 
-      const controller = new AbortController();
-      const abortTimer = setTimeout(() => controller.abort(), 80);
-      try {
+        const roWriteExec = await session.exec({
+          command: `printf "mutated" > "${join(workdir, "blocked.txt")}"`,
+          env: { PATH: "/usr/local/bin:/usr/bin:/bin" },
+        });
+        expect(roWriteExec.exitCode).not.toBe(0);
+        expect(existsSync(join(workdir, "blocked.txt"))).toBe(false);
+
         await expect(
           session.exec({
             command: "sleep 5",
             env: { PATH: "/usr/local/bin:/usr/bin:/bin" },
-            signal: controller.signal,
+            timeoutMs: 120,
           }),
-        ).rejects.toSatisfy((err: unknown) => err instanceof SandboxError && err.code === "aborted");
-      } finally {
-        clearTimeout(abortTimer);
+        ).rejects.toSatisfy((err: unknown) => err instanceof SandboxError && err.code === "timeout");
+
+        const controller = new AbortController();
+        const abortTimer = setTimeout(() => controller.abort(), 80);
+        try {
+          await expect(
+            session.exec({
+              command: "sleep 5",
+              env: { PATH: "/usr/local/bin:/usr/bin:/bin" },
+              signal: controller.signal,
+            }),
+          ).rejects.toSatisfy((err: unknown) => err instanceof SandboxError && err.code === "aborted");
+        } finally {
+          clearTimeout(abortTimer);
+        }
       }
     } finally {
       await session.close();

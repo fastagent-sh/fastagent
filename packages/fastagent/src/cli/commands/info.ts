@@ -66,7 +66,7 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
       return opts.sandbox !== undefined ? failUsage(message) : failStartup(new Error(message));
     }
     if (rawSelection.sandbox === undefined && resolvedProvider.supportsSandbox === true) {
-      return { harness: resolvedProvider.name, sandbox: "workspace" as const };
+      return { harness: resolvedProvider.name, sandbox: "off" as const };
     }
     return rawSelection;
   })();

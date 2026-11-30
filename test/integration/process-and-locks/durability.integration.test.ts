@@ -385,7 +385,35 @@ describe("@fastagent-sh/harness-dsh OS sandbox enforcement (LocalSandboxProvider
       return { models, model: { provider: "sb", modelId: core.getModel().id } };
     };
 
+    const { localSandboxProvider } = await import("@fastagent-sh/fastagent/harness");
+    let hostHasLocalSandbox = true;
+    try {
+      const probe = await localSandboxProvider.open({
+        instanceName: "dsh-probe",
+        workdir: workspace,
+        mode: "read-only",
+        requiresShell: true,
+      });
+      await probe.close();
+    } catch {
+      hostHasLocalSandbox = false;
+    }
+
     const { models, model } = makeModels();
+    if (!hostHasLocalSandbox) {
+      await expect(
+        openDshAgent({
+          name: "sb-ws",
+          workdir: workspace,
+          models,
+          model,
+          codingTools: ["bash"],
+          sandbox: "workspace",
+        }),
+      ).rejects.toMatchObject({ code: "unavailable" });
+      return;
+    }
+
     const wsAgent = await openDshAgent({
       name: "sb-ws",
       workdir: workspace,
@@ -488,7 +516,34 @@ export default defineAgent({
 `,
     );
 
+    const { localSandboxProvider } = await import("@fastagent-sh/fastagent/harness");
+    let hostHasLocalSandbox = true;
+    try {
+      const probe = await localSandboxProvider.open({
+        instanceName: "pi-probe",
+        workdir: workspace,
+        mode: "read-only",
+        requiresShell: true,
+      });
+      await probe.close();
+    } catch {
+      hostHasLocalSandbox = false;
+    }
+
     const definition = await loadSourceDefinition(agentDir);
+    if (!hostHasLocalSandbox) {
+      await expect(
+        openAgent(definition, {
+          root: workspace,
+          sandbox: "workspace",
+          env: baseEnv(process.env),
+        }),
+      ).rejects.toMatchObject({ code: "unavailable" });
+      const defaultAgent = await openAgent(definition, { root: workspace, env: baseEnv(process.env) });
+      await defaultAgent.close();
+      return;
+    }
+
     const wsAgent = await openAgent(definition, {
       root: workspace,
       sandbox: "workspace",

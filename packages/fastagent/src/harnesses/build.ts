@@ -160,7 +160,7 @@ export default defineDefinition({
   name: ${JSON.stringify(definition.name)},
   version: ${JSON.stringify(definition.version)},
 ${definition.description === undefined ? "" : `  description: ${JSON.stringify(definition.description)},\n`}  dir: dirname(fileURLToPath(import.meta.url)),
-  config: ${hasConfig ? "config ?? {}" : '{ codingTools: ["read"] }'},
+  config: ${hasConfig ? "config ?? {}" : "{}"},
   registry: {
 ${kinds.map((kind) => `  ${kind}`).join("\n")}
   },

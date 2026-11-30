@@ -51,7 +51,7 @@ Global options (`-C <dir>`, `-v`/`--version`) come before the command name; comm
 | `-C <dir>` | before any command | Run as if started in `<dir>` (including project CLI version forwarding) |
 | `--model <provider/modelId>` | `dev`, `start`, `invoke`, `info` | Model override (`--model` > `FASTAGENT_MODEL` > config) |
 | `--harness <pi-durable\|dsh>` | `dev`, `start`, `invoke`, `session`, `info` | Runtime harness override (`--harness` > `FASTAGENT_HARNESS` > config > `pi-durable`) |
-| `--sandbox <workspace\|read-only\|off>` | `dev`, `start`, `invoke`, `session`, `compare`, `info` | Sandbox mode across `pi-durable` and `dsh` (default: `workspace`) |
+| `--sandbox <workspace\|read-only\|off>` | `dev`, `start`, `invoke`, `session`, `compare`, `info` | Sandbox mode across `pi-durable` and `dsh` (default: `off`) |
 | `--port <n>` | `dev`, `start` | HTTP port (`dev`: default `8787`; `start`: `--port` > `PORT` > `8787`) |
 | `--bind <addr>` | `dev`, `start` | Bind IP or `localhost` (`dev`: `127.0.0.1`; `start`: `0.0.0.0`) |
 | `--root <dir>` | `dev`, `start`, `invoke`, `session`, `info` | Instance root override (`--root` > `FASTAGENT_ROOT` > `.fastagent/<mode>`) |

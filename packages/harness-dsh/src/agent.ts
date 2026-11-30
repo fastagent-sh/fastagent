@@ -111,7 +111,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
   if (options.maxSteps !== undefined && (!Number.isInteger(options.maxSteps) || options.maxSteps < 1)) {
     throw agentError("invalid_request", `DSH maxSteps must be a positive integer, got ${String(options.maxSteps)}`);
   }
-  const sandboxMode = options.sandbox ?? "workspace";
+  const sandboxMode = options.sandbox ?? (options.sandboxProvider !== undefined ? "workspace" : "off");
   if (sandboxMode !== "off" && sandboxMode !== "workspace" && sandboxMode !== "read-only") {
     throw agentError("invalid_request", `invalid sandbox mode: ${String(sandboxMode)}`);
   }

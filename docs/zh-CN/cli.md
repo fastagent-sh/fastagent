@@ -51,7 +51,7 @@ fastagent <command> --help     # 由源码生成的权威参数与示例
 | `-C <dir>` | 任意命令之前 | 切换到 `<dir>` 运行（包含项目本地 CLI 版本委托） |
 | `--model <provider/modelId>` | `dev`、`start`、`invoke`、`info` | 覆盖模型（`--model` > `FASTAGENT_MODEL` > 配置文件） |
 | `--harness <pi-durable\|dsh>` | `dev`、`start`、`invoke`、`session`、`info` | 覆盖运行时 Harness（`--harness` > `FASTAGENT_HARNESS` > 配置 > `pi-durable`） |
-| `--sandbox <workspace\|read-only\|off>` | `dev`、`start`、`invoke`、`session`、`compare`、`info` | `pi-durable` 与 `dsh` 通用的沙箱模式（默认 `workspace`） |
+| `--sandbox <workspace\|read-only\|off>` | `dev`、`start`、`invoke`、`session`、`compare`、`info` | `pi-durable` 与 `dsh` 通用的沙箱模式（默认 `off`） |
 | `--port <n>` | `dev`、`start` | HTTP 端口（`dev` 默认 `8787`；`start`：`--port` > `PORT` > `8787`） |
 | `--bind <addr>` | `dev`、`start` | 绑定 IP 或 `localhost`（`dev`：`127.0.0.1`；`start`：`0.0.0.0`） |
 | `--root <dir>` | `dev`、`start`、`invoke`、`session`、`info` | 覆盖实例根目录（`--root` > `FASTAGENT_ROOT` > `.fastagent/<mode>`） |

@@ -405,6 +405,7 @@ describe("@fastagent-sh/harness-dsh skeleton contracts", () => {
         systemPrompt: "You are a sandboxed engineer.\nAlways follow workspace rules.\ndeploy",
         models,
         model,
+        sandbox: "workspace",
         codingTools: ["read", "write", "edit"],
         protectedPaths: [join(agentDir, ".fastagent")],
         commands: () => [
@@ -1380,7 +1381,7 @@ export default defineTool({
       ).rejects.toMatchObject({
         code: "unavailable",
         message: expect.stringMatching(
-          /OS sandbox \(read-only\) is unavailable for bash tools.*neither bwrap nor Landlock/,
+          /OS sandbox \(read-only\) is unavailable for bash tools.*neither bwrap nor landlock-run/,
         ),
       });
 
