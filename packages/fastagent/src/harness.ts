@@ -12,6 +12,7 @@ import type { BuiltDefinition, Unfinished } from "./harnesses/assembly.ts";
 import type { HarnessSelection } from "./harnesses/config.ts";
 import type { CodingToolName } from "./harnesses/define.ts";
 import type { AgentCommand } from "./harnesses/text.ts";
+import type { SandboxSession } from "./harnesses/sandbox.ts";
 import type { PortableTool } from "./harnesses/tool.ts";
 import type { PostgresDatabase, SharedPostgresDatabase } from "./postgres.ts";
 import type { PgLeaseHandoff } from "./storage/postgres-kit.ts";
@@ -20,7 +21,37 @@ import type { RunsAs } from "./serving-command.ts";
 export { INSTANCE_NAME_ENV } from "./instance-name.ts";
 export { type Handler, serveHandler } from "./http/serve.ts";
 export { Unavailable } from "./unavailable.ts";
-export { resolveConfinedPath, resolveReadablePath } from "./harnesses/sandbox.ts";
+export {
+  SandboxError,
+  isPosixProtectedPath,
+  isProtectedPath,
+  resolveConfinedPath,
+  resolvePosixConfinedPath,
+  resolvePosixReadablePath,
+  resolveReadablePath,
+  type SandboxErrorCode,
+  type SandboxExecRequest,
+  type SandboxExecResult,
+  type SandboxFileInfo,
+  type SandboxFileKind,
+  type SandboxOpenContext,
+  type SandboxProvider,
+  type SandboxSession,
+} from "./harnesses/sandbox.ts";
+export {
+  buildBwrapArgs,
+  buildLandlockArgs,
+  buildSeatbeltArgs,
+  clearLocalSandboxProbeCacheForTest,
+  createLocalSandboxProvider,
+  defaultSandboxProvider,
+  localSandboxProvider,
+  setDefaultSandboxProviderForTest,
+  type LocalSandboxProviderOptions,
+  type SpawnCommandFn,
+  type SpawnCommandOutcome,
+  type SpawnCommandRequest,
+} from "./harnesses/sandbox-local.ts";
 export {
   DEFAULT_LEASE_MS,
   DEFAULT_LEASE_WAIT_MS,
@@ -172,6 +203,7 @@ export interface HarnessAgentOpenContext<S extends HarnessStorageHandle = Harnes
   readonly workdir: string;
   readonly stateRoot: string;
   readonly selection: HarnessSelection;
+  readonly sandboxSession?: SandboxSession;
   readonly processEnv: Readonly<Record<string, string>> | (() => Readonly<Record<string, string>>);
   readonly models: Models;
   readonly model?: ModelRef;

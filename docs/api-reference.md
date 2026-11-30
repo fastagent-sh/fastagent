@@ -12,8 +12,8 @@ FastAgent publishes five version-locked npm packages with independent dependency
 
 | Package | When to install | Key exports |
 | --- | --- | --- |
-| **`@fastagent-sh/fastagent`** | Writing an agent, packaging it, running the CLI, or embedding in Node/Bun | `defineAgent`, `defineTool`, `needs`, `sessionIdOf`, `openAgent`, `openPostgresDatabase`, `baseEnv`, `AgentError`, `LIMITS`, `hasEnded`, `McpError`, `SecretInput`, `SecretValuesInput`, plus all core Agent API types (`Agent`, `LocalAgent`, `RemoteAgent`, `Session`, `Message`, `Entry`, `InvokeRequest`, …) |
-| **`@fastagent-sh/harness-dsh`** | Opting into kernel-enforced OS sandboxing (`--harness dsh`, experimental; loaded lazily by `@fastagent-sh/fastagent`) | `openDshAgent`, `MemoryDshEventStore`, `openSqliteDshStore` |
+| **`@fastagent-sh/fastagent`** | Writing an agent, packaging it, running the CLI, or embedding in Node/Bun | `defineAgent`, `defineTool`, `needs`, `sessionIdOf`, `openAgent`, `openPostgresDatabase`, `baseEnv`, `AgentError`, `LIMITS`, `hasEnded`, `McpError`, `SecretInput`, `SecretValuesInput`, `SandboxProvider`, plus all core Agent API types (`Agent`, `LocalAgent`, `RemoteAgent`, `Session`, `Message`, `Entry`, `InvokeRequest`, …) |
+| **`@fastagent-sh/harness-dsh`** | Running on the alternative DeepSeek Harness (`--harness dsh`, experimental; loaded lazily by `@fastagent-sh/fastagent`) | `openDshAgent`, `MemoryDshEventStore`, `openSqliteDshStore` |
 | **`@fastagent-sh/agentcore`** | Serving a compiled agent inside Amazon Bedrock AgentCore MicroVMs backed by PostgreSQL (zero AWS SDK/CDK deps) | `serveAgentCore`, `agentCoreHandler`, `SESSION_HEADER`, `AgentCoreOptions`, `AgentCoreHandler` |
 
 ## Calling or operating a deployed agent
@@ -29,7 +29,7 @@ FastAgent publishes five version-locked npm packages with independent dependency
 
 | Entry point | Purpose | Key exports |
 | --- | --- | --- |
-| **`@fastagent-sh/fastagent/harness`** | Building pluggable server-grade runtime harness & cloud adapters (`@fastagent-sh/harness-<name>/provider`) | `HarnessProvider`, `HarnessStorageOpenContext`, `HarnessAgentOpenContext`, `serveHandler`, `Handler`, `Unavailable`, `PortableTool`, `retainToolOutput`, `resolveConfinedPath`, `resolveReadablePath`, `createEventChannel`, `classifyPiAiError`, `toPiThinkingLevel`, `openExclusiveSqliteDatabase`, `openSharedPgHarnessStorage`, `createFencedPgWriter`, `migratePgSchema`, `acquirePgInstanceLease`, `InstanceHeld`, `isPgConflict` |
+| **`@fastagent-sh/fastagent/harness`** | Building pluggable server-grade runtime harness, sandbox & cloud adapters (`@fastagent-sh/harness-<name>/provider`) | `HarnessProvider`, `HarnessStorageOpenContext`, `HarnessAgentOpenContext`, `SandboxProvider`, `SandboxSession`, `SandboxOpenContext`, `SandboxError`, `createLocalSandboxProvider`, `localSandboxProvider`, `serveHandler`, `Handler`, `Unavailable`, `PortableTool`, `retainToolOutput`, `resolveConfinedPath`, `resolveReadablePath`, `createEventChannel`, `classifyPiAiError`, `toPiThinkingLevel`, `openExclusiveSqliteDatabase`, `openSharedPgHarnessStorage`, `createFencedPgWriter`, `migratePgSchema`, `acquirePgInstanceLease`, `InstanceHeld`, `isPgConflict` |
 | **`@fastagent-sh/client/agent-api`** | Validating or composing Agent API Effect Schemas directly | Effect Schemas for every Agent API type, event, auth flow, `AgentError`, `LIMITS`, `hasEnded`, `decodeRequest` |
 | **`@fastagent-sh/client/http/contract`** | Integrating directly with the HTTP contract & OpenAPI schema | `AgentHttpApi`, `API_PREFIX`, `statusOf`, `Refusal`, `Authorization`, `Malformed`, `SessionEventFrame`, `MessageStreamEventFrame` |
 | **`@fastagent-sh/client/stream`** | Composing `messages.stream` over an `Agent` implementation | `messageStream`, `StreamSource`, `leavableIterator` |

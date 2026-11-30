@@ -3,7 +3,7 @@
  * harness-neutral conversation & credential stores, MCP clients, remote auth manager, and single-writer
  * close-to-reopen serialization across all harnesses (`pi-durable` and `dsh`).
  */
-import { realpathSync, statSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -41,7 +41,10 @@ import type {
   HarnessRuntimeAgent,
   HarnessStorageHandle,
   HarnessTelemetryContext,
+  SandboxProvider,
+  SandboxSession,
 } from "../harness.ts";
+import { defaultSandboxProvider } from "./sandbox-local.ts";
 import { INSTANCE_NAME_ENV, instanceName } from "../instance-name.ts";
 import { log } from "../log.ts";
 import { openMcpClients } from "../mcp/client.ts";
@@ -136,8 +139,10 @@ export interface OpenServingOptions {
   model?: string;
   /** Runtime harness override (`--harness` / `FASTAGENT_HARNESS` / `fastagent.config.ts` / custom `HarnessProvider`). */
   harness?: HarnessName | HarnessProvider;
-  /** OS sandbox mode override for `harness: "dsh"` (`--sandbox` / `FASTAGENT_SANDBOX` / `fastagent.config.ts`). */
+  /** Sandbox mode override (`--sandbox` / `FASTAGENT_SANDBOX` / `fastagent.config.ts`). */
   sandbox?: SandboxMode;
+  /** Optional custom or remote `SandboxProvider` overriding the local OS sandbox. */
+  sandboxProvider?: SandboxProvider;
   /**
    * Where the Agent keeps its sessions. Default `"instance"`: the instance's `agent.sqlite`, or the PostgreSQL database
    * `FASTAGENT_DATABASE_URL` names, which one process holds at a time. `{ file }` opens a caller-owned SQLite file;
@@ -330,6 +335,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
     directProvider !== undefined
       ? yield* fromPromise(() => resolveHarnessProvider(directProvider, projectDir))
       : undefined;
+  const defaultSandbox: SandboxMode = options.sandboxProvider !== undefined ? "workspace" : "off";
   const rawSelection = yield* Effect.try({
     try: () =>
       resolveHarnessSelection(
@@ -341,6 +347,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
               ? { harness: options.harness }
               : {}),
           ...(options.sandbox === undefined ? {} : { sandbox: options.sandbox }),
+          defaultSandbox,
         },
         options.ownEnv,
         validatedDirectProvider === undefined
@@ -353,13 +360,28 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
     validatedDirectProvider ?? (yield* fromPromise(() => resolveHarnessProvider(rawSelection.harness, projectDir)));
   const selection = yield* Effect.try({
     try: () => {
+      if (options.sandboxProvider !== undefined) {
+        const candidate = options.sandboxProvider as Partial<SandboxProvider> | null;
+        if (
+          typeof candidate !== "object" ||
+          candidate === null ||
+          typeof candidate.name !== "string" ||
+          candidate.name.trim() === "" ||
+          typeof candidate.open !== "function"
+        ) {
+          throw new Error("sandboxProvider option must be a valid SandboxProvider");
+        }
+        if (provider.supportsSandbox !== true) {
+          throw new Error(`sandboxProvider is not supported by harness "${provider.name}"`);
+        }
+      }
       if (rawSelection.sandbox !== undefined && provider.supportsSandbox !== true) {
         throw new Error(
           `sandbox (${JSON.stringify(rawSelection.sandbox)}) is not supported by harness "${provider.name}"`,
         );
       }
       if (rawSelection.sandbox === undefined && provider.supportsSandbox === true) {
-        return { harness: provider.name, sandbox: "workspace" as const };
+        return { harness: provider.name, sandbox: defaultSandbox };
       }
       return rawSelection;
     },
@@ -527,24 +549,6 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
     );
     const work = createWorkTracker();
     const codingTools = resolveCodingTools(config.codingTools);
-    if (codingTools.length > 0 && (selection.sandbox === "workspace" || selection.sandbox === "read-only")) {
-      yield* Effect.try({
-        try: () => {
-          let isDir = false;
-          try {
-            isDir = statSync(workdir).isDirectory();
-          } catch {
-            isDir = false;
-          }
-          if (!isDir) {
-            throw new Error(
-              `sandbox (${JSON.stringify(selection.sandbox)}) requires an existing directory workdir: ${workdir}`,
-            );
-          }
-        },
-        catch: (cause) => new PromiseFailure(cause),
-      });
-    }
     const presentation = agentPresentation(definition);
     const modelSpec = options.model ?? config.model;
     const { model: modelRef, unusableDefault } = yield* Effect.try({
@@ -644,6 +648,27 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
         }),
     );
 
+    const sandboxSession: SandboxSession | undefined =
+      options.inspectOnly || codingTools.length === 0 || provider.supportsSandbox !== true
+        ? undefined
+        : yield* Effect.acquireRelease(
+            fromPromise(() =>
+              (options.sandboxProvider ?? defaultSandboxProvider()).open({
+                instanceName: name,
+                workdir,
+                mode: selection.sandbox ?? defaultSandbox,
+                protectedPaths: [stateRoot, join(workdir, ".fastagent")],
+                ...(options.sandboxProvider !== undefined || resolve(workdir) !== resolve(dir)
+                  ? { extraReadableRoots: [join(dir, "skills")] }
+                  : {}),
+                requiresShell: codingTools.includes("bash"),
+              }),
+            ),
+            (session) => release(() => session.close()),
+          );
+
+    const effectiveWorkdir = sandboxSession?.workdir ?? workdir;
+
     const mcp = options.inspectOnly
       ? {
           tools: [],
@@ -715,9 +740,10 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
           codingTools,
           presentation,
           name,
-          workdir,
+          workdir: effectiveWorkdir,
           stateRoot,
           selection,
+          ...(sandboxSession === undefined ? {} : { sandboxSession }),
           processEnv: () => currentProcessEnv,
           models: models.models,
           ...(modelRef === undefined ? {} : { model: modelRef }),
@@ -729,7 +755,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
           commands: () => readCommands(dir, { codingTools }),
           renderSystemPrompt: () =>
             renderDefinitionPrompt(dir, {
-              workdir,
+              workdir: effectiveWorkdir,
               source: definition.source === true,
               runsAs: options.runsAs,
               codingTools,

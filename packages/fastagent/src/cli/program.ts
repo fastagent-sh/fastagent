@@ -414,15 +414,15 @@ const session: CommandSpec = {
 
 const compare: CommandSpec = {
   name: "compare",
-  summary: "benchmark 2+ (harness x model) targets against a prompt or JSONL task suite",
+  summary: "benchmark 2+ (harness x sandbox x model) targets against a prompt or JSONL task suite",
   description:
-    "Run one prompt or a JSONL task suite concurrently across 2+ isolated (harness x model) targets over in-memory " +
-    "storage and print deterministic status, wall time, step/tool counts, token usage, and USD cost.",
+    "Run one prompt or a JSONL task suite concurrently across 2+ isolated (harness x sandbox x model) targets over " +
+    "in-memory storage and print deterministic status, wall time, step/tool counts, token usage, and USD cost.",
   args: [{ name: "[message]", description: "prompt message (omit with --suite, or pass '-' to read from stdin)" }],
   flags: [
     {
       flags: "-t, --target <spec>",
-      description: "target spec: [harness:]provider/modelId (pass at least two)",
+      description: "target spec: [[harness][@sandbox]:]provider/modelId (pass at least two)",
       repeatable: true,
     },
     { flags: "--suite <file>", description: "JSONL task suite ({id?, prompt} per line)" },
@@ -430,7 +430,7 @@ const compare: CommandSpec = {
     { flags: "--timeout <seconds>", description: "per-run wait ceiling in seconds (default: 300)" },
     {
       flags: "--sandbox <mode>",
-      description: "OS sandbox mode on sandbox-capable harnesses: workspace, read-only, or off",
+      description: "default sandbox mode when omitted in --target: workspace, read-only, or off",
     },
     { flags: "--save-snapshots <dir>", description: "write sanitized SessionSnapshot JSON files into <dir>" },
     JSON_FLAG,

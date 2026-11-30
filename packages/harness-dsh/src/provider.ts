@@ -94,13 +94,14 @@ export const harnessProvider: HarnessProvider<DshStorageHandle> = {
       ...(config.maxSteps === undefined ? {} : { maxSteps: config.maxSteps }),
       tools: [...(ctx.skillTools ?? []), ...ctx.code.tools, ...ctx.mcpTools],
       codingTools: ctx.codingTools,
-      protectedPaths: [ctx.stateRoot],
+      protectedPaths: [ctx.stateRoot, join(ctx.workdir, ".fastagent")],
       ...(resolve(ctx.workdir) !== resolve(ctx.definition.dir)
         ? { extraReadablePaths: [join(ctx.definition.dir, "skills")] }
         : {}),
+      ...(ctx.sandboxSession === undefined ? {} : { sandboxSession: ctx.sandboxSession }),
       env: ctx.processEnv,
       commands: ctx.commands,
-      sandbox: ctx.selection.sandbox ?? "workspace",
+      sandbox: ctx.selection.sandbox ?? "off",
       ...(ctx.unfinished === undefined ? {} : { unfinished: ctx.unfinished }),
       ...(ctx.telemetry === undefined ? {} : { telemetry: ctx.telemetry }),
       storage: ctx.storage.store,

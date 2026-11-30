@@ -50,17 +50,17 @@ FastAgent 围绕这五项要求划分为清晰的分层架构：
 
 ## 2. 统一服务层与服务端多 Harness
 
-FastAgent 将全部平台能力集中在统一服务层，仅把 Agent 执行循环、事件日志存储与可选 OS 沙箱委托给所选 `HarnessProvider`：
+FastAgent 将全部平台能力（含正交的 `SandboxProvider` 层）集中在统一服务层，仅把 Agent 执行循环与会话事件日志存储委托给所选 `HarnessProvider`：
 
 | 能力 | 统一服务层 | Harness 专属 |
 | --- | --- | --- |
 | 提示词（`AGENTS.md`、`SYSTEM.md`）、技能、模板、`fastagent.config.ts`、`fastagent build` | ✓ | — |
 | 可移植工具（`defineTool` / Standard JSON Schema v1）、`needs()` 密钥、`.mcp.json` 与 MCP 服务器 | ✓ | — |
 | `pi-ai` 模型提供商与分层/持久化凭证（`/v1/auth/*`） | ✓ | — |
+| 正交 `SandboxProvider`（`workspace`、`read-only`、`off`；本地 OS 沙箱或可插拔远端沙箱） | ✓ | — |
 | 调用方命名对话映射（`POST /v1/invoke`） | ✓ | — |
 | HTTP 服务器（`/health`、`/v1/*`）与 OpenTelemetry OTLP 追踪 | ✓ | — |
 | Agent 执行循环与会话/消息事件日志 | — | `pi-durable` 或 `dsh` |
-| 内核级 OS 沙箱（`workspace`、`read-only`、`off`） | — | `@fastagent-sh/harness-dsh` |
 
 由于 `pi-durable` 与 `dsh` 使用各自独立的表命名空间保存会话事件日志，同时共享持久化凭证和命名对话映射，你可以在同一份存储上测试或切换 Harness 而不会破坏已有会话。
 
@@ -80,10 +80,11 @@ FastAgent 在四个独立边界隔离不可信输入、密钥与运行时状态�
 
 1. **制品与运行环境分离：** 编译产物（`dist/`）与容器镜像只包含 Agent 定义，绝不包含 `~/.pi/agent`、`.secrets/`、`.env*` 或 `.state/`。`needs()` 声明的必填密钥在打开时校验；`fastagent deploy check` 会自动拦截任何本地密钥或状态泄漏。
 2. **受控的子进程环境：** `bash` 命令、技能脚本与 stdio MCP 服务器绝不继承宿主机的原始 `process.env`，仅接收显式的基础环境（`baseEnv(process.env)` 或 `openAgent({ env })`）、Agent 自身的 `node_modules/.bin` 路径以及声明的密钥。
-3. **可配置的工具与 OS 隔离：**
-   - **实例级信任域：** 一个 `FASTAGENT_API_KEY` 控制整个实例。在 `pi-durable` 上启用编码工具（`read`、`write`、`edit`、`bash`）时，请将互不可见的用户隔离到独立容器实例。
-   - **内核级 OS 沙箱（`harness: "dsh"`）：** 文件系统工具基于规范化 `realpath` 限制在实例工作目录内（或只读），`bash` 运行在内核沙箱内（macOS `sandbox-exec`、Linux `bwrap`/`Landlock`、Windows 受限令牌），若系统无法提供沙箱则直接拒绝启动（fail closed）。
-   - **纯工具多租户嵌入：** 在 `fastagent.config.ts` 中设置 `codingTools: false`，编写不访问共享文件/存储的自定义工具，并在业务后端路由中校验每个用户的会话归属权。
+3. **正交工具与沙箱隔离（`Harness × Sandbox × Cloud`）：**
+   - **容器优先默认姿态（`sandbox: "off"`）：** 在 Docker、Fly.io、Railway、AWS AgentCore MicroVM 或 Kubernetes `agent-sandbox` 中开箱即丝滑运行，不强加嵌套沙箱；同时依然默认清洗子进程 `process.env` 并保护 `.state` / `.fastagent`。
+   - **跨 `pi-durable` 与 `dsh` 显式开启本地 OS 沙箱：** 在任一 Harness 上设置 `sandbox: "workspace"` 或 `"read-only"`，统一强制规范化 `realpath` 路径限制、只读 `skills/` 目录及内核级 `bash` 隔离（macOS `sandbox-exec`、Linux `bwrap` 或可选 `landlock-run`，通过进程级缓存的异步非阻塞探测校验），不可用时 fail closed。
+   - **可插拔远端 `SandboxProvider`：** 向 `openAgent()` 传入自定义或云端 `sandboxProvider`（未传 `sandbox` 时自动默认 `"workspace"`），即可将 `read`/`write`/`edit`/`bash` 卸载至远端容器或 MicroVM 池且不泄漏宿主机密钥。
+   - **纯工具多租户嵌入：** 共享进程的 SaaS 助手可设置 `codingTools: false`，配合自定义工具与后端路由会话鉴权。
 4. **精确的空闲休眠探活（`agent.busy()`）：** 每个实例实时追踪自身未结束的消息轮次与活跃远程认证流程，使托管平台在活跃时保持存活、在空闲时安全休眠。
 
 ## 5. 零内容泄漏的可观测性
@@ -100,9 +101,9 @@ FastAgent 以 5 个版本号锁定、依赖树彼此独立的 npm 包发布，�
 
 | 包 | 何时安装 | 依赖体量 |
 | --- | --- | --- |
-| [`@fastagent-sh/fastagent`](api-reference.md) | 编写、运行（`dev`/`start`/`invoke`）、打包（`build`）或在 Node/Bun 中嵌入 Agent | 云运行时、`HarnessProvider` SDK、CLI、HTTP 服务；零 `@deepseek-ai/*` 或云 SDK |
+| [`@fastagent-sh/fastagent`](api-reference.md) | 编写、运行（`dev`/`start`/`invoke`）、打包（`build`）或在 Node/Bun 中嵌入 Agent | 云运行时、`HarnessProvider` 与 `SandboxProvider` SDK、本地 OS 沙箱、CLI、HTTP 服务；零 `@deepseek-ai/*` 或云 SDK |
 | [`@fastagent-sh/client`](api-reference.md) | 从 Node、Bun、Deno、浏览器或边缘函数调用 HTTP FastAgent 服务 | 仅依赖 `effect`；零 Node API、零运行时或云依赖 |
-| [`@fastagent-sh/harness-dsh`](api-reference.md) | 启用内核级 OS 沙箱（`--harness dsh`） | `@deepseek-ai/dsh` 服务端适配器；由 `@fastagent-sh/fastagent` 懒加载 |
+| [`@fastagent-sh/harness-dsh`](api-reference.md) | 选用实验性 DeepSeek Harness 执行循环（`--harness dsh`） | `@deepseek-ai/dsh` 服务端适配器；由 `@fastagent-sh/fastagent` 懒加载 |
 | [`@fastagent-sh/agentcore`](api-reference.md) | 在 AWS Bedrock AgentCore MicroVM 中运行编译制品并对接 PostgreSQL | `@fastagent-sh/client` + `effect`；零 AWS SDK 或 CDK 依赖 |
 | [`@fastagent-sh/client-agentcore`](api-reference.md) | 通过 AWS IAM SigV4 调用 AgentCore 部署实例 | `@fastagent-sh/client` + `@aws-sdk/client-bedrock-agentcore`；零 Node/服务端依赖 |
 

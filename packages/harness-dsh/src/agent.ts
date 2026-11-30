@@ -9,7 +9,7 @@ import { Context } from "@deepseek-ai/cordis";
 import { type Agent as DshLoopAgent, AgentRegistry } from "@deepseek-ai/dsh-agent";
 import { AgentLoop } from "@deepseek-ai/dsh-agent-loop";
 import { LlmRuntime, createUserMessage } from "@deepseek-ai/dsh-llm";
-import { LocalSandboxProvider } from "@deepseek-ai/dsh-sandbox-local";
+
 import {
   type SessionEvent as DshSessionEventRecord,
   SessionId,
@@ -48,7 +48,12 @@ import {
   decodeRequest,
   hasEnded,
 } from "@fastagent-sh/client/agent-api";
-import { type PortableTool, createEventChannel } from "@fastagent-sh/fastagent/harness";
+import {
+  type PortableTool,
+  type SandboxSession,
+  createEventChannel,
+  defaultSandboxProvider,
+} from "@fastagent-sh/fastagent/harness";
 import { buildCodingTools, resolveEnabledCodingTools } from "./coding-tools.ts";
 import { applyScopedSettings, bindDshAgentEvents, ensureDshAgent } from "./event-bridge.ts";
 import { PiAiModelsAdapter } from "./llm-pi-ai.ts";
@@ -64,7 +69,7 @@ import {
   toPublicMessage,
 } from "./projection.ts";
 import { restoreAndRecoverSessions } from "./recovery.ts";
-import { buildDshSandboxPolicy, verifyBashSandbox } from "./sandbox.ts";
+import { buildDshSandboxPolicy } from "./sandbox.ts";
 import {
   type DshRuntimeState,
   type LiveSession,
@@ -106,7 +111,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
   if (options.maxSteps !== undefined && (!Number.isInteger(options.maxSteps) || options.maxSteps < 1)) {
     throw agentError("invalid_request", `DSH maxSteps must be a positive integer, got ${String(options.maxSteps)}`);
   }
-  const sandboxMode = options.sandbox ?? "workspace";
+  const sandboxMode = options.sandbox ?? (options.sandboxProvider !== undefined ? "workspace" : "off");
   if (sandboxMode !== "off" && sandboxMode !== "workspace" && sandboxMode !== "read-only") {
     throw agentError("invalid_request", `invalid sandbox mode: ${String(sandboxMode)}`);
   }
@@ -148,112 +153,118 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     closing: false,
   };
 
-  ctx.plugin(SessionStore);
-  ctx.plugin(SessionProjectionRegistry);
-  ctx.plugin(
-    createDshPersistencePlugin(store, (sessionId, error) =>
-      failSessionWatchersAndWaiters(state.liveSessions, sessionId, error),
-    ),
-  );
-  ctx.plugin(LlmRuntime);
-  ctx.plugin(ToolsService);
-  ctx.plugin(SystemPrompt);
-  ctx.plugin(AgentRegistry);
-  ctx.plugin(AgentLoop);
-  if (sandboxMode !== "off") {
-    ctx.plugin(LocalSandboxProvider);
-  }
-
-  const requiredServices = [
-    "sessions",
-    "sessionPersistence",
-    "llm",
-    "tools",
-    "systemPrompt",
-    "agents",
-    "agentLoop",
-    ...(sandboxMode !== "off" ? (["sandbox"] as const) : []),
-  ] as const;
-
-  const ready = new Promise<void>((resolve) => {
-    ctx.inject([...requiredServices], () => {
-      ctx.tools.setExecutor(new NativeToolExecutor(ctx));
-      resolve();
+  let ownedSandboxSession: SandboxSession | undefined;
+  let activeSandboxSession: SandboxSession | undefined = options.sandboxSession;
+  if (activeSandboxSession === undefined && enabledCodingTools.length > 0) {
+    ownedSandboxSession = await (options.sandboxProvider ?? defaultSandboxProvider()).open({
+      instanceName: options.name,
+      workdir: options.workdir,
+      mode: sandboxMode,
+      ...(options.protectedPaths === undefined ? {} : { protectedPaths: options.protectedPaths }),
+      ...(options.extraReadablePaths === undefined ? {} : { extraReadableRoots: options.extraReadablePaths }),
+      requiresShell: codingToolNames.has("bash"),
     });
-  });
-  await ready;
-
-  if (sandboxMode !== "off" && codingToolNames.has("bash")) {
-    try {
-      await verifyBashSandbox(ctx.get("sandbox"), { workdir: options.workdir, mode: sandboxMode });
-    } catch (error) {
-      await ctx.fiber.dispose().catch(() => {});
-      throw error;
-    }
+    activeSandboxSession = ownedSandboxSession;
   }
 
-  const builtInCodingTools = buildCodingTools(enabledCodingTools, {
-    workdir: options.workdir,
-    sandbox: sandboxMode,
-    getSandboxProvider: () => ctx.get("sandbox"),
-    ...(options.protectedPaths !== undefined ? { protectedPaths: options.protectedPaths } : {}),
-    ...(options.extraReadablePaths !== undefined ? { extraReadablePaths: options.extraReadablePaths } : {}),
-    ...(options.env !== undefined ? { env: options.env } : {}),
-  });
+  const builtInCodingTools =
+    activeSandboxSession === undefined
+      ? []
+      : buildCodingTools(enabledCodingTools, {
+          session: activeSandboxSession,
+          ...(options.env !== undefined ? { env: options.env } : {}),
+        });
   const toolsList: PortableTool[] = [...builtInCodingTools, ...userTools];
   for (const tool of toolsList) state.toolsByName.set(tool.name, tool);
 
-  if (options.systemPrompt !== undefined) {
-    const prompt = options.systemPrompt;
-    if (typeof prompt === "function" || prompt.length > 0) {
-      ctx.systemPrompt.section({
-        name: "fastagent-system",
-        order: 10,
-        text: typeof prompt === "function" ? () => prompt() ?? "" : prompt,
-        interpolate: false,
+  try {
+    ctx.plugin(SessionStore);
+    ctx.plugin(SessionProjectionRegistry);
+    ctx.plugin(
+      createDshPersistencePlugin(store, (sessionId, error) =>
+        failSessionWatchersAndWaiters(state.liveSessions, sessionId, error),
+      ),
+    );
+    ctx.plugin(LlmRuntime);
+    ctx.plugin(ToolsService);
+    ctx.plugin(SystemPrompt);
+    ctx.plugin(AgentRegistry);
+    ctx.plugin(AgentLoop);
+
+    const requiredServices = [
+      "sessions",
+      "sessionPersistence",
+      "llm",
+      "tools",
+      "systemPrompt",
+      "agents",
+      "agentLoop",
+    ] as const;
+
+    const ready = new Promise<void>((resolve) => {
+      ctx.inject([...requiredServices], () => {
+        ctx.tools.setExecutor(new NativeToolExecutor(ctx));
+        resolve();
       });
+    });
+    await ready;
+
+    if (options.systemPrompt !== undefined) {
+      const prompt = options.systemPrompt;
+      if (typeof prompt === "function" || prompt.length > 0) {
+        ctx.systemPrompt.section({
+          name: "fastagent-system",
+          order: 10,
+          text: typeof prompt === "function" ? () => prompt() ?? "" : prompt,
+          interpolate: false,
+        });
+      }
     }
-  }
 
-  if (options.models !== undefined) {
-    const providerIds = options.models.getProviders().map((provider) => provider.id);
-    if (providerIds.length > 0) {
-      const adapter = new PiAiModelsAdapter(options.models, {
-        resolveAttachment: async (sessionId, ref) => store.getAttachment?.(sessionId, ref),
-        onCallCost: (sessionId, record) => {
-          if (sessionId === undefined) return;
-          const live = state.liveSessions.get(sessionId);
-          if (live !== undefined) live.pendingCosts.push(record.cost);
-        },
-        ...(options.telemetry !== undefined ? { telemetry: options.telemetry } : {}),
-      });
-      ctx.llm.registerAdapter(providerIds, adapter);
+    if (options.models !== undefined) {
+      const providerIds = options.models.getProviders().map((provider) => provider.id);
+      if (providerIds.length > 0) {
+        const adapter = new PiAiModelsAdapter(options.models, {
+          resolveAttachment: async (sessionId, ref) => store.getAttachment?.(sessionId, ref),
+          onCallCost: (sessionId, record) => {
+            if (sessionId === undefined) return;
+            const live = state.liveSessions.get(sessionId);
+            if (live !== undefined) live.pendingCosts.push(record.cost);
+          },
+          ...(options.telemetry !== undefined ? { telemetry: options.telemetry } : {}),
+        });
+        ctx.llm.registerAdapter(providerIds, adapter);
+      }
     }
+
+    const toolRuntime = {
+      toolsByName: state.toolsByName,
+      ...(options.telemetry !== undefined ? { telemetry: options.telemetry } : {}),
+      onProgress: (progress: { sessionId: string; toolCallId: string; text: string; output?: string }) => {
+        const live = state.liveSessions.get(progress.sessionId);
+        if (live === undefined) return;
+        const active = live.activeTools.get(progress.toolCallId);
+        if (active === undefined) return;
+        live.activeTools.set(progress.toolCallId, { ...active, progress: progress.text });
+        broadcast(live, {
+          type: "tool_progress",
+          toolCallId: progress.toolCallId,
+          text: progress.text,
+          ...(progress.output !== undefined ? { output: progress.output } : {}),
+        });
+      },
+    };
+
+    for (const tool of toolsList) {
+      ctx.tools.register(bridgeDshRuntimeTool(tool, toolRuntime));
+    }
+
+    await restoreAndRecoverSessions(state);
+  } catch (error) {
+    await Promise.resolve(ownedSandboxSession?.close()).catch(() => undefined);
+    await ctx.fiber.dispose().catch(() => undefined);
+    throw error;
   }
-
-  const toolRuntime = {
-    toolsByName: state.toolsByName,
-    ...(options.telemetry !== undefined ? { telemetry: options.telemetry } : {}),
-    onProgress: (progress: { sessionId: string; toolCallId: string; text: string; output?: string }) => {
-      const live = state.liveSessions.get(progress.sessionId);
-      if (live === undefined) return;
-      const active = live.activeTools.get(progress.toolCallId);
-      if (active === undefined) return;
-      live.activeTools.set(progress.toolCallId, { ...active, progress: progress.text });
-      broadcast(live, {
-        type: "tool_progress",
-        toolCallId: progress.toolCallId,
-        text: progress.text,
-        ...(progress.output !== undefined ? { output: progress.output } : {}),
-      });
-    },
-  };
-
-  for (const tool of toolsList) {
-    ctx.tools.register(bridgeDshRuntimeTool(tool, toolRuntime));
-  }
-
-  await restoreAndRecoverSessions(state);
 
   const getSessionEntries = async (live: LiveSession): Promise<Entry[]> => {
     const rawEvents = await readSessionRawEvents(state, live);
@@ -754,7 +765,8 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
         live.toolsDisposer?.();
         await live.dshHandle?.dispose().catch(() => {});
       }
-      await store.flush().catch(() => {});
+      await store.flush().catch(() => undefined);
+      await Promise.resolve(ownedSandboxSession?.close()).catch(() => undefined);
       await ctx.fiber.dispose();
     },
   };

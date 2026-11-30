@@ -176,26 +176,23 @@ async function gatherFacts(
   }
   const harnessSelection = resolveHarnessSelection(config, {}, {});
   const requiredHarnessPkg = harnessPackage(harnessSelection.harness);
-  if (requiredHarnessPkg !== undefined) {
-    if (!listsPackage(pkg, requiredHarnessPkg)) {
-      report.warn(
-        `fastagent.config.ts sets harness: "${harnessSelection.harness}", but package.json does not list ${requiredHarnessPkg} — ` +
-          `the container fails at start. Run \`${addCmd} ${requiredHarnessPkg}\` and commit the lockfile.`,
-      );
-    }
-    if (
-      kept === undefined &&
-      harnessSelection.harness === "dsh" &&
-      harnessSelection.sandbox !== undefined &&
-      harnessSelection.sandbox !== "off" &&
-      resolveCodingTools(config.codingTools).includes("bash")
-    ) {
-      report.note(
-        `harness "${harnessSelection.harness}" (${harnessSelection.sandbox} sandbox): the generated Linux image runs ` +
-          `shell commands through built-in Landlock (verified at startup; requires Linux kernel Landlock support). ` +
-          `For bwrap mount/PID isolation, install bubblewrap in a custom Dockerfile with user-namespace support.`,
-      );
-    }
+  if (requiredHarnessPkg !== undefined && !listsPackage(pkg, requiredHarnessPkg)) {
+    report.warn(
+      `fastagent.config.ts sets harness: "${harnessSelection.harness}", but package.json does not list ${requiredHarnessPkg} — ` +
+        `the container fails at start. Run \`${addCmd} ${requiredHarnessPkg}\` and commit the lockfile.`,
+    );
+  }
+  if (
+    kept === undefined &&
+    harnessSelection.sandbox !== undefined &&
+    harnessSelection.sandbox !== "off" &&
+    resolveCodingTools(config.codingTools).includes("bash")
+  ) {
+    report.note(
+      `harness "${harnessSelection.harness}" (${harnessSelection.sandbox} sandbox): local OS sandboxing for bash ` +
+        `requires bubblewrap (bwrap) with user namespaces or landlock-run inside the container; install bubblewrap in ` +
+        `a custom Dockerfile, offload via a remote sandboxProvider, or rely on container isolation with sandbox: "off".`,
+    );
   }
   const paths = await buildContextPaths(agentDir, resolveAuthPath(agentDir));
   await checkKeptIgnoreFiles({ agentDir, force, paths }, report);

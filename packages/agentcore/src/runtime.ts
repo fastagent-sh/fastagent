@@ -29,7 +29,8 @@ export const SESSION_HEADER = "x-amzn-bedrock-agentcore-runtime-session-id";
 /** AgentCore's HTTP protocol port (`GET /ping` and `POST /invocations`). */
 const PORT = 8080;
 
-export interface AgentCoreOptions extends Pick<OpenAgentOptions, "secrets" | "env" | "model" | "harness" | "sandbox"> {
+export interface AgentCoreOptions
+  extends Pick<OpenAgentOptions, "secrets" | "env" | "model" | "harness" | "sandbox" | "sandboxProvider"> {
   /** PostgreSQL database descriptor (or lazy factory) storing session state across MicroVM recycles. */
   database: PostgresDatabase | (() => PostgresDatabase);
   /** Working directory on the MicroVM's ephemeral disk. Default `/tmp/fastagent`. */

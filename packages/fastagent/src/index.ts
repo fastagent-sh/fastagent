@@ -95,3 +95,4 @@ export {
 export { needs, type Needs, type SecretSpec, type SecretValues } from "./needs.ts";
 export type { SecretInput, SecretValuesInput } from "./declared-secrets.ts";
 export type { AgentDefinition } from "./definition/definition.ts";
+export type { SandboxProvider } from "./harnesses/sandbox.ts";

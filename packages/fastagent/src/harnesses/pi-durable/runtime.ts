@@ -57,7 +57,7 @@ function openInstanceStorage(
 
 export const piDurableProvider: HarnessProvider<PiDurableStorageHandle> = {
   name: "pi-durable",
-  supportsSandbox: false,
+  supportsSandbox: true,
 
   async openStorage(ctx: HarnessStorageOpenContext): Promise<PiDurableStorageHandle> {
     const raw: Storage =
@@ -81,6 +81,7 @@ export const piDurableProvider: HarnessProvider<PiDurableStorageHandle> = {
       storage: ctx.storage.raw,
       code: ctx.code,
       workdir: ctx.workdir,
+      ...(ctx.sandboxSession === undefined ? {} : { sandboxSession: ctx.sandboxSession }),
       processEnv: ctx.processEnv,
       models: ctx.models,
       resolvedModel: {

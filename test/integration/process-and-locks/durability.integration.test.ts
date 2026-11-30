@@ -385,7 +385,35 @@ describe("@fastagent-sh/harness-dsh OS sandbox enforcement (LocalSandboxProvider
       return { models, model: { provider: "sb", modelId: core.getModel().id } };
     };
 
+    const { localSandboxProvider } = await import("@fastagent-sh/fastagent/harness");
+    let hostHasLocalSandbox = true;
+    try {
+      const probe = await localSandboxProvider.open({
+        instanceName: "dsh-probe",
+        workdir: workspace,
+        mode: "read-only",
+        requiresShell: true,
+      });
+      await probe.close();
+    } catch {
+      hostHasLocalSandbox = false;
+    }
+
     const { models, model } = makeModels();
+    if (!hostHasLocalSandbox) {
+      await expect(
+        openDshAgent({
+          name: "sb-ws",
+          workdir: workspace,
+          models,
+          model,
+          codingTools: ["bash"],
+          sandbox: "workspace",
+        }),
+      ).rejects.toMatchObject({ code: "unavailable" });
+      return;
+    }
+
     const wsAgent = await openDshAgent({
       name: "sb-ws",
       workdir: workspace,
@@ -436,6 +464,130 @@ describe("@fastagent-sh/harness-dsh OS sandbox enforcement (LocalSandboxProvider
       );
       expect(blockedWrite.answer?.text).toMatch(/^DENIED:/);
       expect(existsSync(join(workspace, "blocked.txt"))).toBe(false);
+    } finally {
+      await roAgent.close();
+    }
+  });
+
+  it("pi-durable enforces real OS bash confinement in workspace and read-only modes via openAgent", async () => {
+    const { openAgent, baseEnv } = await import("../../../packages/fastagent/src/index.ts");
+    const { loadSourceDefinition } = await import("../../../packages/fastagent/src/harnesses/assembly.ts");
+
+    const agentDir = freshDir("fa-pi-os-sbx-agent-");
+    const workspace = freshDir("fa-pi-os-sbx-root-");
+    const outsideTarget = join(process.cwd(), `.pi-sandbox-escape-probe-${process.pid}.txt`);
+    rmSync(outsideTarget, { force: true });
+
+    writeFileSync(join(agentDir, "package.json"), JSON.stringify({ name: "pi-os-sbx", type: "module" }));
+    writeFileSync(join(agentDir, "SYSTEM.md"), "OS sandbox test.\n");
+    writeFileSync(
+      join(agentDir, "fastagent.config.ts"),
+      `import { createFauxCore, createProvider, fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import { defineAgent } from "@fastagent-sh/fastagent";
+const core = createFauxCore({ provider: "pisbx", api: "pisbx" });
+const stream = (...args) => {
+  const last = args[1].messages.at(-1);
+  if (last?.role === "toolResult") {
+    const text = Array.isArray(last.content) ? (last.content[0]?.text ?? "") : String(last.content);
+    core.appendResponses([fauxAssistantMessage((last.isError ? "DENIED:" : "OK:") + text)]);
+  } else {
+    const cmd = typeof last?.content === "string"
+      ? last.content
+      : Array.isArray(last?.content)
+        ? last.content.map((p) => (p && typeof p === "object" && "text" in p ? p.text : "")).join("")
+        : "";
+    core.appendResponses([fauxAssistantMessage([fauxToolCall("bash", { command: cmd })], { stopReason: "toolUse" })]);
+  }
+  return core.streamSimple(...args);
+};
+export default defineAgent({
+  model: "pisbx/" + core.getModel().id,
+  harness: "pi-durable",
+  codingTools: ["bash"],
+  providers: [
+    createProvider({
+      id: "pisbx",
+      auth: { apiKey: { name: "PISBX", resolve: async () => ({ auth: {} }) } },
+      models: core.models,
+      api: { stream, streamSimple: stream },
+    }),
+  ],
+});
+`,
+    );
+
+    const { localSandboxProvider } = await import("@fastagent-sh/fastagent/harness");
+    let hostHasLocalSandbox = true;
+    try {
+      const probe = await localSandboxProvider.open({
+        instanceName: "pi-probe",
+        workdir: workspace,
+        mode: "read-only",
+        requiresShell: true,
+      });
+      await probe.close();
+    } catch {
+      hostHasLocalSandbox = false;
+    }
+
+    const definition = await loadSourceDefinition(agentDir);
+    if (!hostHasLocalSandbox) {
+      await expect(
+        openAgent(definition, {
+          root: workspace,
+          sandbox: "workspace",
+          env: baseEnv(process.env),
+        }),
+      ).rejects.toMatchObject({ code: "unavailable" });
+      const defaultAgent = await openAgent(definition, { root: workspace, env: baseEnv(process.env) });
+      await defaultAgent.close();
+      return;
+    }
+
+    const wsAgent = await openAgent(definition, {
+      root: workspace,
+      sandbox: "workspace",
+      env: baseEnv(process.env),
+    });
+    try {
+      const session = await wsAgent.sessions.create();
+      const insideWrite = await wsAgent.messages.send(
+        { sessionId: session.id, content: `printf ok > "${join(workspace, "pi-inside.txt")}"` },
+        { wait: 15 },
+      );
+      expect(insideWrite.answer?.text).toMatch(/^OK:/);
+      expect(readFileSync(join(workspace, "pi-inside.txt"), "utf8")).toBe("ok");
+
+      const escapeAttempt = await wsAgent.messages.send(
+        { sessionId: session.id, content: `printf bad > "${outsideTarget}"` },
+        { wait: 15 },
+      );
+      expect(escapeAttempt.answer?.text).toMatch(/^DENIED:/);
+      expect(existsSync(outsideTarget)).toBe(false);
+    } finally {
+      rmSync(outsideTarget, { force: true });
+      await wsAgent.close();
+    }
+
+    const roAgent = await openAgent(definition, {
+      root: workspace,
+      sandbox: "read-only",
+      env: baseEnv(process.env),
+    });
+    try {
+      const session = await roAgent.sessions.create();
+      const readRes = await roAgent.messages.send(
+        { sessionId: session.id, content: `cat "${join(workspace, "pi-inside.txt")}"` },
+        { wait: 15 },
+      );
+      expect(readRes.answer?.text).toMatch(/^OK:ok/);
+
+      const blockedWrite = await roAgent.messages.send(
+        { sessionId: session.id, content: `printf blocked > "${join(workspace, "pi-blocked.txt")}"` },
+        { wait: 15 },
+      );
+      expect(blockedWrite.answer?.text).toMatch(/^DENIED:/);
+      expect(existsSync(join(workspace, "pi-blocked.txt"))).toBe(false);
     } finally {
       await roAgent.close();
     }

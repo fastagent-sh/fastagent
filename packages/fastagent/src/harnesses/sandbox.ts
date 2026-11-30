@@ -1,16 +1,118 @@
 /**
- * Cross-harness workspace path confinement and sandbox posture validation.
- * Prevents `..` traversal, symlink escapes, and dangling symlinks outside `workdir`.
+ * Harness-neutral `SandboxProvider` / `SandboxSession` contract, typed `SandboxError` taxonomy,
+ * and canonical workspace path confinement (`resolveConfinedPath`, `resolveReadablePath`, `isProtectedPath`).
  */
 import { lstatSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { dirname, isAbsolute, posix, relative, resolve } from "node:path";
+import type { SandboxMode } from "./define.ts";
+
+export type SandboxFileKind = "file" | "directory" | "symlink";
+
+export interface SandboxFileInfo {
+  readonly name: string;
+  readonly path: string;
+  readonly kind: SandboxFileKind;
+  readonly size: number;
+  readonly mtimeMs: number;
+}
+
+export interface SandboxExecRequest {
+  /** Shell command string (run via POSIX shell `-c`) or literal argv `[program, ...args]`. */
+  readonly command: string | readonly string[];
+  readonly cwd?: string;
+  readonly env?: Readonly<Record<string, string>>;
+  readonly timeoutMs?: number;
+  readonly signal?: AbortSignal;
+  readonly onOutput?: (chunk: { readonly stream: "stdout" | "stderr"; readonly text: string }) => void;
+}
+
+export interface SandboxExecResult {
+  readonly exitCode: number;
+}
+
+export interface SandboxOpenContext {
+  readonly instanceName: string;
+  readonly workdir: string;
+  readonly mode: SandboxMode;
+  /** Canonical paths inside `workdir` that mutating operations must never modify (e.g. `.fastagent`, `.state`). */
+  readonly protectedPaths?: readonly string[];
+  /** Additional read-only directory roots allowed for reads (such as `definition.dir/skills`). */
+  readonly extraReadableRoots?: readonly string[];
+  /** Whether `bash` is enabled in `codingTools`, requiring confined command execution to be usable. */
+  readonly requiresShell: boolean;
+}
+
+export interface SandboxSession {
+  readonly id: string;
+  readonly workdir: string;
+  readonly mode: SandboxMode;
+  resolvePath(path: string, access?: "read" | "write"): Promise<string> | string;
+  stat(path: string, signal?: AbortSignal): Promise<SandboxFileInfo | undefined>;
+  readBytes(
+    path: string,
+    options?: { readonly offset?: number; readonly length?: number; readonly signal?: AbortSignal },
+  ): Promise<Uint8Array>;
+  writeBytes(path: string, content: string | Uint8Array, signal?: AbortSignal): Promise<void>;
+  listDir(path: string, signal?: AbortSignal): Promise<readonly SandboxFileInfo[]>;
+  mkdir(path: string, options?: { readonly recursive?: boolean; readonly signal?: AbortSignal }): Promise<void>;
+  remove(
+    path: string,
+    options?: { readonly recursive?: boolean; readonly force?: boolean; readonly signal?: AbortSignal },
+  ): Promise<void>;
+  rename(sourcePath: string, destinationPath: string, signal?: AbortSignal): Promise<void>;
+  exec(request: SandboxExecRequest): Promise<SandboxExecResult>;
+  close(): Promise<void> | void;
+}
+
+export interface SandboxProvider {
+  readonly name: string;
+  open(ctx: SandboxOpenContext): Promise<SandboxSession>;
+}
+
+export type SandboxErrorCode =
+  | "aborted"
+  | "timeout"
+  | "permission_denied"
+  | "not_found"
+  | "not_directory"
+  | "is_directory"
+  | "invalid"
+  | "unavailable"
+  | "spawn_error"
+  | "unknown";
+
+export class SandboxError extends Error {
+  readonly code: SandboxErrorCode;
+  readonly path?: string;
+
+  constructor(code: SandboxErrorCode, message: string, options?: { readonly path?: string; readonly cause?: unknown }) {
+    super(message, options?.cause === undefined ? undefined : { cause: options.cause });
+    this.name = "SandboxError";
+    this.code = code;
+    if (options?.path !== undefined) this.path = options.path;
+  }
+}
+
+/** Canonicalize `target` by resolving the deepest existing ancestor via `realpathSync` and rejoining trailing segments. */
+export function canonicalizePath(target: string): string {
+  const abs = resolve(target);
+  const trailing: string[] = [];
+  let current = abs;
+  for (;;) {
+    try {
+      const real = realpathSync(current);
+      return trailing.length === 0 ? real : resolve(real, ...trailing);
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) return abs;
+      trailing.unshift(relative(parent, current));
+      current = parent;
+    }
+  }
+}
 
 function safeRealpath(target: string): string {
-  try {
-    return realpathSync(target);
-  } catch {
-    return resolve(target);
-  }
+  return canonicalizePath(target);
 }
 
 function isInsideRoot(root: string, candidate: string): boolean {
@@ -24,10 +126,10 @@ function isInsideRoot(root: string, candidate: string): boolean {
  */
 export function resolveConfinedPath(workdir: string, targetPath: string): string {
   if (!isAbsolute(workdir)) {
-    throw new Error(`Sandbox workdir must be an absolute path, got ${JSON.stringify(workdir)}`);
+    throw new SandboxError("invalid", `Sandbox workdir must be an absolute path, got ${JSON.stringify(workdir)}`);
   }
   if (!targetPath || typeof targetPath !== "string" || targetPath.includes("\0")) {
-    throw new Error("Path must be a non-empty string without NUL bytes");
+    throw new SandboxError("invalid", "Path must be a non-empty string without NUL bytes");
   }
   const canonicalRoot = safeRealpath(workdir);
   const candidate = isAbsolute(targetPath) ? resolve(targetPath) : resolve(canonicalRoot, targetPath);
@@ -44,16 +146,16 @@ export function resolveConfinedPath(workdir: string, targetPath: string): string
       try {
         resolvedLink = realpathSync(entryPath);
       } catch {
-        throw new Error(`Refusing dangling symlink: ${targetPath}`);
+        throw new SandboxError("permission_denied", `Refusing dangling symlink: ${targetPath}`, { path: targetPath });
       }
       if (!isInsideRoot(canonicalRoot, resolvedLink)) {
-        throw new Error(`Path escapes workspace: ${targetPath}`);
+        throw new SandboxError("permission_denied", `Path escapes workspace: ${targetPath}`, { path: targetPath });
       }
       return resolvedLink;
     }
     const resolved = realpathSync(entryPath);
     if (!isInsideRoot(canonicalRoot, resolved)) {
-      throw new Error(`Path escapes workspace: ${targetPath}`);
+      throw new SandboxError("permission_denied", `Path escapes workspace: ${targetPath}`, { path: targetPath });
     }
     return resolved;
   };
@@ -66,7 +168,7 @@ export function resolveConfinedPath(workdir: string, targetPath: string): string
   for (;;) {
     const parent = dirname(current);
     if (parent === current) {
-      throw new Error(`Path escapes workspace: ${targetPath}`);
+      throw new SandboxError("permission_denied", `Path escapes workspace: ${targetPath}`, { path: targetPath });
     }
     trailingSegments.unshift(relative(parent, current));
     current = parent;
@@ -74,7 +176,7 @@ export function resolveConfinedPath(workdir: string, targetPath: string): string
     if (resolvedAncestor !== undefined) {
       const finalPath = resolve(resolvedAncestor, ...trailingSegments);
       if (!isInsideRoot(canonicalRoot, finalPath)) {
-        throw new Error(`Path escapes workspace: ${targetPath}`);
+        throw new SandboxError("permission_denied", `Path escapes workspace: ${targetPath}`, { path: targetPath });
       }
       return finalPath;
     }
@@ -93,7 +195,10 @@ export function resolveReadablePath(
 ): string {
   for (const extraRoot of extraReadableRoots ?? []) {
     if (!isAbsolute(extraRoot)) {
-      throw new Error(`Extra readable root must be an absolute path, got ${JSON.stringify(extraRoot)}`);
+      throw new SandboxError(
+        "invalid",
+        `Extra readable root must be an absolute path, got ${JSON.stringify(extraRoot)}`,
+      );
     }
   }
   try {
@@ -126,4 +231,77 @@ export function resolveReadablePath(
     }
     throw workdirError;
   }
+}
+
+/** Whether `resolvedPath` lies at or inside any protected host path (both sides canonicalized via existing ancestors). */
+export function isProtectedPath(resolvedPath: string, protectedPaths: readonly string[] | undefined): boolean {
+  if (protectedPaths === undefined || protectedPaths.length === 0) return false;
+  const canonicalTarget = canonicalizePath(resolvedPath);
+  for (const rawProtected of protectedPaths) {
+    const canonicalProtected = canonicalizePath(rawProtected);
+    const rel = relative(canonicalProtected, canonicalTarget);
+    if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) return true;
+  }
+  return false;
+}
+
+function isInsidePosixRoot(root: string, candidate: string): boolean {
+  const rel = posix.relative(root, candidate);
+  return rel === "" || (!rel.startsWith("..") && !posix.isAbsolute(rel));
+}
+
+/** Pure POSIX path confinement for remote sandboxes (`OpenSandbox`, isolated containers). */
+export function resolvePosixConfinedPath(workdir: string, targetPath: string): string {
+  if (!posix.isAbsolute(workdir)) {
+    throw new SandboxError("invalid", `Remote sandbox workdir must be an absolute POSIX path: ${workdir}`);
+  }
+  if (!targetPath || typeof targetPath !== "string" || targetPath.includes("\0")) {
+    throw new SandboxError("invalid", "Path must be a non-empty string without NUL bytes");
+  }
+  const normalizedRoot = posix.resolve(workdir);
+  const candidate = posix.isAbsolute(targetPath)
+    ? posix.resolve(targetPath)
+    : posix.resolve(normalizedRoot, targetPath);
+  if (!isInsidePosixRoot(normalizedRoot, candidate)) {
+    throw new SandboxError("permission_denied", `Path escapes workspace: ${targetPath}`, { path: targetPath });
+  }
+  return candidate;
+}
+
+/** Pure POSIX readable-path resolution across `workdir` and mapped remote `extraReadableRoots`. */
+export function resolvePosixReadablePath(
+  workdir: string,
+  targetPath: string,
+  extraReadableRoots?: readonly string[],
+): string {
+  try {
+    return resolvePosixConfinedPath(workdir, targetPath);
+  } catch (workdirError) {
+    if (
+      !posix.isAbsolute(targetPath) ||
+      extraReadableRoots === undefined ||
+      extraReadableRoots.length === 0 ||
+      !(workdirError instanceof Error) ||
+      !workdirError.message.startsWith("Path escapes workspace:")
+    ) {
+      throw workdirError;
+    }
+    const candidate = posix.resolve(targetPath);
+    for (const rawExtra of extraReadableRoots) {
+      const extraRoot = posix.resolve(rawExtra);
+      if (isInsidePosixRoot(extraRoot, candidate)) return candidate;
+    }
+    throw workdirError;
+  }
+}
+
+/** Pure POSIX check whether `resolvedPath` is inside any protected remote path. */
+export function isPosixProtectedPath(resolvedPath: string, protectedPaths: readonly string[] | undefined): boolean {
+  if (protectedPaths === undefined || protectedPaths.length === 0) return false;
+  const target = posix.resolve(resolvedPath);
+  for (const rawProtected of protectedPaths) {
+    const root = posix.resolve(rawProtected);
+    if (isInsidePosixRoot(root, target)) return true;
+  }
+  return false;
 }

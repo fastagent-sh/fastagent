@@ -12,7 +12,13 @@ import type {
   ThinkingLevel,
   Usage,
 } from "@fastagent-sh/client/agent-api";
-import type { AgentCommand, HarnessTelemetryContext, PortableTool } from "@fastagent-sh/fastagent/harness";
+import type {
+  AgentCommand,
+  HarnessTelemetryContext,
+  PortableTool,
+  SandboxProvider,
+  SandboxSession,
+} from "@fastagent-sh/fastagent/harness";
 
 /** OS sandbox posture for DSH filesystem and shell tools. */
 export type DshSandboxMode = "off" | "workspace" | "read-only";
@@ -193,8 +199,12 @@ export interface DshHarnessOptions {
   readonly commands?: () => readonly AgentCommand[];
   /** Retry policy for transient model failures. */
   readonly retry?: DshRetryOptions;
-  /** OS sandbox posture for local shell/filesystem tools. Default: `"workspace"`. */
+  /** Sandbox posture for shell/filesystem tools. Default: `"off"` (or `"workspace"` when `sandboxProvider` is supplied). */
   readonly sandbox?: DshSandboxMode;
+  /** Optional custom or remote `SandboxProvider` overriding the default local OS sandbox. */
+  readonly sandboxProvider?: SandboxProvider;
+  /** Pre-opened `SandboxSession` owned by `openServing` / `openAgent`. */
+  readonly sandboxSession?: SandboxSession;
   /** Allow outbound network inside sandboxed shell commands. Default: `false`. */
   readonly sandboxNetwork?: boolean;
   /** What becomes of unsettled messages from an earlier process on startup. Default: `"resume"`. */

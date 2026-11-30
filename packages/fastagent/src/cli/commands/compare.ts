@@ -57,6 +57,7 @@ export interface CompareCellResult {
   readonly caseId: string;
   readonly target: string;
   readonly harness: string;
+  readonly sandbox: string | null;
   readonly model: string;
   readonly status: string;
   readonly durationMs: number;
@@ -75,6 +76,7 @@ export interface CompareCellResult {
 export interface CompareTargetSummary {
   readonly target: string;
   readonly harness: string;
+  readonly sandbox: string | null;
   readonly model: string;
   readonly completed: number;
   readonly total: number;
@@ -97,32 +99,49 @@ const SKIPPED_WORKSPACE_ENTRIES: ReadonlySet<string> = new Set([
 export function parseCompareTarget(raw: string, defaultHarness: HarnessName, sandboxOverride?: string): CompareTarget {
   const trimmed = raw.trim();
   if (trimmed === "") {
-    throw new Error("--target must be a non-empty [harness:]provider/modelId spec");
+    throw new Error("--target must be a non-empty [[harness][@sandbox]:]provider/modelId spec");
   }
   const colonIdx = trimmed.indexOf(":");
   const slashIdx = trimmed.indexOf("/");
   let harnessPart: string | undefined;
+  let targetSandboxPart: string | undefined;
   let modelSpec: string;
   if (colonIdx !== -1 && (slashIdx === -1 || colonIdx < slashIdx)) {
-    harnessPart = trimmed.slice(0, colonIdx).trim();
+    const prefix = trimmed.slice(0, colonIdx).trim();
     modelSpec = trimmed.slice(colonIdx + 1).trim();
-    if (harnessPart === "") {
-      throw new Error(`invalid --target "${raw}": harness before ':' must be non-empty`);
+    if (prefix === "") {
+      throw new Error(`invalid --target "${raw}": prefix before ':' must be non-empty`);
+    }
+    const atIdx = prefix.indexOf("@");
+    if (atIdx !== -1) {
+      const hRaw = prefix.slice(0, atIdx).trim();
+      const sRaw = prefix.slice(atIdx + 1).trim();
+      if (sRaw === "") {
+        throw new Error(`invalid --target "${raw}": sandbox after '@' must be non-empty`);
+      }
+      harnessPart = hRaw === "" ? undefined : hRaw;
+      targetSandboxPart = sRaw;
+    } else {
+      harnessPart = prefix;
     }
   } else {
     modelSpec = trimmed;
   }
   modelRefOf(modelSpec, `--target "${raw}"`);
   const effectiveHarness = harnessPart ?? defaultHarness;
+  const effectiveSandbox = targetSandboxPart ?? sandboxOverride;
   const selection = resolveHarnessSelection(
     {},
     {
       harness: effectiveHarness,
-      ...(sandboxOverride === undefined || effectiveHarness === "pi-durable" ? {} : { sandbox: sandboxOverride }),
+      ...(effectiveSandbox === undefined ? {} : { sandbox: effectiveSandbox }),
     },
     {},
   );
-  const label = `${selection.harness}:${modelSpec}`;
+  const label =
+    targetSandboxPart !== undefined && selection.sandbox !== undefined
+      ? `${selection.harness}@${selection.sandbox}:${modelSpec}`
+      : `${selection.harness}:${modelSpec}`;
   return {
     label,
     harness: selection.harness,
@@ -300,6 +319,7 @@ async function executeCell(params: {
         caseId: testCase.id,
         target: target.label,
         harness: target.harness,
+        sandbox: target.sandbox ?? null,
         model: target.modelSpec,
         status: settled.status,
         durationMs,
@@ -323,6 +343,7 @@ async function executeCell(params: {
       caseId: testCase.id,
       target: target.label,
       harness: target.harness,
+      sandbox: target.sandbox ?? null,
       model: target.modelSpec,
       status: "failed",
       durationMs,
@@ -351,6 +372,7 @@ function summarizeTargets(
     return {
       target: t.label,
       harness: t.harness,
+      sandbox: t.sandbox ?? null,
       model: t.modelSpec,
       completed,
       total: rows.length,
@@ -424,7 +446,7 @@ export async function runCompare(
     .filter(Boolean);
   if (rawTargets.length < 2) {
     failUsage(
-      "compare requires at least 2 --target <[harness:]provider/modelId> specs (e.g. --target pi-durable:openai/gpt-5.5 --target dsh:deepseek/deepseek-v4-pro)",
+      "compare requires at least 2 --target <[[harness][@sandbox]:]provider/modelId> specs (e.g. --target pi-durable@workspace:openai/gpt-5.5 --target dsh@read-only:deepseek/deepseek-v4-pro)",
     );
   }
   const concurrency = parsePositiveInt(opts.concurrency, "--concurrency", 4);
@@ -505,7 +527,12 @@ export async function runCompare(
       JSON.stringify({
         agent: definition.name,
         cases,
-        targets: targets.map((t) => ({ target: t.label, harness: t.harness, model: t.modelSpec })),
+        targets: targets.map((t) => ({
+          target: t.label,
+          harness: t.harness,
+          sandbox: t.sandbox ?? null,
+          model: t.modelSpec,
+        })),
         results,
         summary,
       }),

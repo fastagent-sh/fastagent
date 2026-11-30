@@ -18,8 +18,11 @@ import {
 } from "@earendil-works/pi-ai";
 import { type Storage, type ToolRegistration, createRegistry, defineExtension } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { createWorkTracker } from "../../packages/fastagent/src/busy.ts";
+import type { SandboxMode, SandboxProvider, SandboxSession } from "../../packages/fastagent/src/harness.ts";
 import { type DurableAgent, openDurableAgent } from "../../packages/fastagent/src/harnesses/pi-durable/agent.ts";
+import { SandboxedExecutionEnv } from "../../packages/fastagent/src/harnesses/pi-durable/execution-env.ts";
 import { type ToolResult, defineTool } from "../../packages/fastagent/src/harnesses/tool.ts";
 import {
   type InterruptStore,
@@ -166,10 +169,19 @@ export type SubjectStorage = (directory: string) => Promise<Storage>;
 
 const sqliteIn: SubjectStorage = (directory) => openNodeSqliteStorage(join(directory, "agent.sqlite"));
 
-export function durableSubject(openStorage: SubjectStorage = sqliteIn): AgentApiSubject {
+export interface DurableSubjectOptions {
+  readonly sandbox?: SandboxMode;
+  readonly sandboxProvider?: SandboxProvider;
+}
+
+export function durableSubject(
+  openStorage: SubjectStorage = sqliteIn,
+  subjectOptions?: DurableSubjectOptions,
+): AgentApiSubject {
   let directory = "";
   let current: DurableAgent | undefined;
   let currentInterruptStore: InterruptStore | undefined;
+  let currentSandboxSession: SandboxSession | undefined;
   let fail: () => void = () => {};
   let held: (() => void)[] = [];
   let effects = 0;
@@ -326,6 +338,16 @@ export function durableSubject(openStorage: SubjectStorage = sqliteIn): AgentApi
     const coordinator = await createInterruptCoordinator({ store: currentInterruptStore, work });
     const filtered = allTools.filter((tool) => !without.includes(tool.name));
     const registry = createRegistry();
+    if (subjectOptions?.sandboxProvider !== undefined) {
+      registry.install(CodingTools);
+      currentSandboxSession = await subjectOptions.sandboxProvider.open({
+        instanceName: "subject",
+        workdir: directory,
+        mode: subjectOptions.sandbox ?? "workspace",
+        requiresShell: true,
+      });
+    }
+    const sandboxSession = currentSandboxSession;
     registry.install(tools(coordinator.wrapTools(filtered) as ToolRegistration[]));
     const storage = failable(await openStorage(directory));
     fail = storage.fail;
@@ -338,6 +360,16 @@ export function durableSubject(openStorage: SubjectStorage = sqliteIn): AgentApi
       starters: ["Say hello", "What can you do?"],
       model,
       work,
+      ...(sandboxSession === undefined
+        ? {}
+        : {
+            env: ({ cwd }) =>
+              new SandboxedExecutionEnv({
+                session: sandboxSession,
+                cwd: cwd ?? sandboxSession.workdir,
+                processEnv: {},
+              }),
+          }),
       commands: () => [{ name: "greet", description: "Greets someone", expand: (args) => `hello ${args}` }],
       // A manual compaction of the suite's short sessions finds something to summarize only when little is kept.
       settings: {
@@ -353,7 +385,9 @@ export function durableSubject(openStorage: SubjectStorage = sqliteIn): AgentApi
   return {
     async start(options) {
       await current?.close();
+      await Promise.resolve(currentSandboxSession?.close()).catch(() => undefined);
       await currentInterruptStore?.close().catch(() => undefined);
+      currentSandboxSession = undefined;
       currentInterruptStore = undefined;
       directory = mkdtempSync(join(tmpdir(), "fastagent-durable-"));
       held = [];
@@ -364,13 +398,16 @@ export function durableSubject(openStorage: SubjectStorage = sqliteIn): AgentApi
     },
     async restart(options) {
       const previous = current;
+      const previousSandbox = currentSandboxSession;
       const previousInterrupts = currentInterruptStore;
       current = undefined;
+      currentSandboxSession = undefined;
       currentInterruptStore = undefined;
       // Closing interrupts running work without settling it, as a process that stops does.
       const closing = previous?.close();
       for (const release of held.splice(0)) release();
       await closing;
+      await Promise.resolve(previousSandbox?.close()).catch(() => undefined);
       await previousInterrupts?.close().catch(() => undefined);
       return open(options?.removeTools);
     },
@@ -385,8 +422,10 @@ export function durableSubject(openStorage: SubjectStorage = sqliteIn): AgentApi
     async stop() {
       for (const release of held.splice(0)) release();
       await current?.close().catch(() => undefined);
+      await Promise.resolve(currentSandboxSession?.close()).catch(() => undefined);
       await currentInterruptStore?.close().catch(() => undefined);
       current = undefined;
+      currentSandboxSession = undefined;
       currentInterruptStore = undefined;
     },
   };

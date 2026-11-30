@@ -92,11 +92,11 @@ fastagent start
 
 `fastagent build` 会执行类型检查并将 Agent 编译打包至 `dist/`。`fastagent start` 以生产姿态运行编译产物（关闭文件监听，输出结构化 `info` 日志）。
 
-需要为内置编码工具（`read`、`write`、`edit`、`bash`）启用内核级 OS 沙箱？安装 `@fastagent-sh/harness-dsh` 并通过 `--harness dsh` 启动：
+需要在 macOS 或 Linux 上为内置编码工具（`read`、`write`、`edit`、`bash`）开启本地 OS 沙箱？在 `pi-durable` 或 `dsh` 上直接追加 `--sandbox workspace` 或 `--sandbox read-only`；如需评估实验性 DeepSeek Harness 执行循环，可安装 `@fastagent-sh/harness-dsh` 并追加 `--harness dsh`：
 
 ```bash
-npm i @fastagent-sh/harness-dsh
-fastagent dev --harness dsh
+fastagent dev --sandbox read-only
+npm i @fastagent-sh/harness-dsh && fastagent dev --harness dsh
 ```
 
 ## 下一步

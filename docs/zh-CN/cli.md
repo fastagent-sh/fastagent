@@ -30,7 +30,7 @@ fastagent <command> --help     # 由源码生成的权威参数与示例
 | --- | --- |
 | `invoke [message]` | 发送单条消息（位置参数、`-` 或管道 `stdin`），将回复流式输出到 `stdout` 后退出（`--session`、`--conversation`、`--url`、`--remote`、`--json`） |
 | `session list\|export` | 列出本地或远程（`--url` / `--remote`）会话，或将完整会话轨迹与用量脱敏导出为无凭证 `SessionSnapshot` JSON 文件（`-o <file>`、`--json`） |
-| `compare [message]` | 在隔离临时工作区中并发运行 2 个及以上 `-t, --target <[harness:]provider/modelId>` 组合对比单条指令或 `--suite <file.jsonl>` 用例集（`--save-snapshots`、`--json`） |
+| `compare [message]` | 在隔离临时工作区中并发运行 2 个及以上 `-t, --target <[[harness][@sandbox]:]provider/modelId>` 组合对比单条指令或 `--suite <file.jsonl>` 用例集（`--save-snapshots`、`--json`） |
 | `login [provider]` | 在本地、全局（`-g`）或远程部署（`--url` / `--remote`）登录模型提供商；搭配 `--check` 检查就绪状态（`ready`、`not_ready`、`invalid`） |
 | `logout [provider]` | 移除本地、全局（`-g`）或远程部署（`--url` / `--remote`）中存储的提供商凭证 |
 | `remote list\|add\|remove\|default` | 管理 `~/.config/fastagent/remotes.json` 中的远程端点（见[远程实例与客户端](remotes.md)） |
@@ -51,7 +51,7 @@ fastagent <command> --help     # 由源码生成的权威参数与示例
 | `-C <dir>` | 任意命令之前 | 切换到 `<dir>` 运行（包含项目本地 CLI 版本委托） |
 | `--model <provider/modelId>` | `dev`、`start`、`invoke`、`info` | 覆盖模型（`--model` > `FASTAGENT_MODEL` > 配置文件） |
 | `--harness <pi-durable\|dsh>` | `dev`、`start`、`invoke`、`session`、`info` | 覆盖运行时 Harness（`--harness` > `FASTAGENT_HARNESS` > 配置 > `pi-durable`） |
-| `--sandbox <workspace\|read-only\|off>` | `dev`、`start`、`invoke`、`session`、`compare`、`info` | 支持沙箱的 Harness 下的 OS 沙箱模式 |
+| `--sandbox <workspace\|read-only\|off>` | `dev`、`start`、`invoke`、`session`、`compare`、`info` | `pi-durable` 与 `dsh` 通用的沙箱模式（默认 `off`） |
 | `--port <n>` | `dev`、`start` | HTTP 端口（`dev` 默认 `8787`；`start`：`--port` > `PORT` > `8787`） |
 | `--bind <addr>` | `dev`、`start` | 绑定 IP 或 `localhost`（`dev`：`127.0.0.1`；`start`：`0.0.0.0`） |
 | `--root <dir>` | `dev`、`start`、`invoke`、`session`、`info` | 覆盖实例根目录（`--root` > `FASTAGENT_ROOT` > `.fastagent/<mode>`） |

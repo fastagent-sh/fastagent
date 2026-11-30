@@ -40,7 +40,7 @@ All fields are optional; unknown keys fail startup immediately.
 | `model` | none | Default `provider/modelId` ([Model selection](#model-selection)) |
 | `thinkingLevel` | harness default | Reasoning effort: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
 | `harness` | `"pi-durable"` | Runtime harness: `"pi-durable"` or `"dsh"` (experimental; requires `@fastagent-sh/harness-dsh`) |
-| `sandbox` | `"workspace"` (on `dsh`) | OS sandbox mode when `harness: "dsh"`: `"workspace"`, `"read-only"`, or `"off"` |
+| `sandbox` | `"off"` (or `"workspace"` when `sandboxProvider` is passed) | Sandbox mode across `pi-durable` and `dsh`: `"off"`, `"workspace"`, or `"read-only"` |
 | `codingTools` | `true` | Built-in `read`, `write`, `edit`, `bash`: `true`, `false`, or an explicit subset such as `["read"]` |
 | `maxSteps` | unlimited | Maximum model steps (tool rounds) per message turn before stopping `incomplete` (positive integer; overridable per session) |
 | `starters` | none | Up to 6 example first messages exposed in `info().starters` |
@@ -110,15 +110,17 @@ Precedence (highest first):
 
 ```text
 --harness > FASTAGENT_HARNESS > harness in fastagent.config.ts > "pi-durable"
---sandbox > FASTAGENT_SANDBOX > sandbox in fastagent.config.ts > "workspace" (on "dsh")
+--sandbox > FASTAGENT_SANDBOX > sandbox in fastagent.config.ts > "off" ("workspace" when sandboxProvider is passed)
 ```
+
+Sandboxing is orthogonal to the harness: both `pi-durable` and `dsh` enforce `sandbox` identically through the shared `SandboxProvider` contract (local OS sandbox by default, or any custom/cloud provider via `openAgent({ sandboxProvider })`).
 
 | Choice | When to pick it |
 | --- | --- |
-| **`pi-durable` (default)** | Standard production choice built into `@fastagent-sh/fastagent`. |
-| **`dsh` + `sandbox: "workspace"`** | When your agent enables `bash`/file tools and you want kernel-enforced confinement (`sandbox-exec` on macOS, `bwrap`/`Landlock` on Linux, restricted tokens on Windows) limited to the working directory. Fails closed if OS sandboxing is unavailable. |
-| **`dsh` + `sandbox: "read-only"`** | When the agent may inspect workspace files and run read-only commands but must not modify files (`write` and `edit` are refused). |
-| **`dsh` + `sandbox: "off"`** | Running `dsh` inside an already-isolated container without nested kernel sandboxing. |
+| **`sandbox: "off"` (default)** | Standard local dev and container/MicroVM deployments (Docker, Fly.io, Railway, AWS AgentCore, Kubernetes `agent-sandbox`) where the container itself is the isolation boundary. Still strips host `process.env` and protects `.state` / `.fastagent`. |
+| **`sandbox: "workspace"`** | Confines file tools to `workdir` (protecting `.state` and `.fastagent`) and runs `bash` inside a local OS sandbox (`sandbox-exec` on macOS, `bwrap` on Linux) or a custom remote `SandboxProvider`. Fails closed if `bash` is enabled and no sandbox is usable. |
+| **`sandbox: "read-only"`** | Allows inspecting workspace files and running read-only commands while refusing all writes (`write`, `edit`, and `bash` mutations). |
+| **`harness: "pi-durable"` (default) vs `"dsh"`** | Both share identical Agent API, tools, skills, and sandboxing; choose `pi-durable` for built-in zero-extra-dep production durability or `dsh` to evaluate the DeepSeek Harness loop. |
 
 Both harnesses share the same SQLite file or PostgreSQL database in disjoint table namespaces (`durable_*` vs `dsh_*`), while sharing durable credentials and conversation mappings. Every agent asset—`AGENTS.md`, `SYSTEM.md`, `skills/`, `prompts/`, `.mcp.json`, `src/tools/`, and `mcpServers`—runs identically on both harnesses.
 
@@ -245,7 +247,7 @@ CLI commands read `OTEL_*` from the environment or `.secrets/.env`; `openAgent()
 | --- | --- | --- |
 | `FASTAGENT_MODEL` | Runtime / CLI | Default `provider/modelId` override |
 | `FASTAGENT_HARNESS` | Runtime / CLI | Harness override (`pi-durable` or `dsh`) |
-| `FASTAGENT_SANDBOX` | Runtime / CLI | DSH OS sandbox override (`workspace`, `read-only`, `off`) |
+| `FASTAGENT_SANDBOX` | Runtime / CLI | Sandbox mode override across `pi-durable` and `dsh` (`workspace`, `read-only`, `off`) |
 | `FASTAGENT_API_KEY` | Server / CLI | Comma-separated bearer keys enabling `/v1` HTTP routes (also default key for `--url`) |
 | `FASTAGENT_ROOT` | Runtime / CLI | Instance root directory (working directory + `.state/`) |
 | `FASTAGENT_NAME` | Runtime / CLI | Instance name (required with PostgreSQL and containers) |

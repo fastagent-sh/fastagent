@@ -56,7 +56,7 @@ describe("deploy/preflight: what the container is checked for", () => {
       expect.stringMatching(/harness: "dsh".*@fastagent-sh\/harness-dsh/),
     );
     expect(missingChecked.messages.filter((m) => m.level === "note").map((m) => m.text)).toContainEqual(
-      expect.stringMatching(/read-only sandbox.*Landlock.*bubblewrap/),
+      expect.stringMatching(/read-only sandbox.*bubblewrap.*sandboxProvider/),
     );
 
     const declaredNoBashDir = await agent({
@@ -75,7 +75,7 @@ describe("deploy/preflight: what the container is checked for", () => {
       expect.stringMatching(/@fastagent-sh\/harness-dsh/),
     );
     expect(declaredChecked.messages.filter((m) => m.level === "note").map((m) => m.text)).not.toContainEqual(
-      expect.stringMatching(/Landlock/),
+      expect.stringMatching(/bubblewrap/),
     );
 
     // optionalDependencies does not satisfy a required harness package, and a kept custom Dockerfile skips the generated-image note.
@@ -195,7 +195,7 @@ describe("deploy/preflight: what the container is checked for", () => {
         expect.stringMatching(/npm install @fastagent-sh\/harness-custom/),
       );
       expect(customChecked.messages.map((m) => m.text).join("\n")).not.toContain("undefined sandbox");
-      expect(customChecked.messages.map((m) => m.text).join("\n")).not.toContain("Landlock");
+      expect(customChecked.messages.map((m) => m.text).join("\n")).not.toContain("bubblewrap");
     }
   });
 });

@@ -1,6 +1,6 @@
 # @fastagent-sh/harness-dsh (Experimental)
 
-Run any [FastAgent](https://github.com/fastagent-sh/fastagent) with kernel-enforced OS sandboxing (`sandbox-exec` on macOS, `bwrap` / `Landlock` on Linux, restricted tokens on Windows) powered by [DeepSeek Harness (`@deepseek-ai/dsh`)](https://github.com/deepseek-ai/deepseek-harness)—with zero changes to your prompt, skills, portable tools, or callers.
+Run any [FastAgent](https://github.com/fastagent-sh/fastagent) on [DeepSeek Harness (`@deepseek-ai/dsh`)](https://github.com/deepseek-ai/deepseek-harness) with full Agent API parity and shared `SandboxProvider` confinement (local OS `sandbox-exec` / `bwrap` or any pluggable remote `SandboxProvider`)—with zero changes to your prompt, skills, portable tools, or callers.
 
 ## Install
 
@@ -18,7 +18,7 @@ import { defineAgent } from "@fastagent-sh/fastagent";
 export default defineAgent({
   model: "anthropic/claude-sonnet-4-6",
   harness: "dsh",
-  sandbox: "workspace", // "workspace" (default) | "read-only" | "off"
+  sandbox: "workspace", // "off" (default) | "workspace" | "read-only"
   codingTools: true,
 });
 ```

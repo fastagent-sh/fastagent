@@ -26,7 +26,7 @@ export interface AgentConfig {
   thinkingLevel?: ModelThinkingLevel;
   /** Runtime harness. Default `"pi-durable"`; pass `"dsh"` or another `@fastagent-sh/harness-<name>` plugin name. */
   harness?: HarnessName;
-  /** OS sandbox mode on sandbox-capable harnesses (`"workspace"` default, `"read-only"`, or `"off"`). */
+  /** Sandbox mode across `pi-durable` and `dsh` (`"off"` default, `"workspace"`, or `"read-only"`). */
   sandbox?: SandboxMode;
   /** Built-in coding tools (`read`, `write`, `edit`, `bash`). Default `true`; pass `false` or a subset to restrict. */
   codingTools?: CodingToolsConfig;

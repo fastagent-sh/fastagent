@@ -4,15 +4,16 @@ import { join } from "node:path";
 import * as EffectSchema from "effect/Schema";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { defineTool, sessionIdOf } from "@fastagent-sh/fastagent";
-import { InstanceHeld, classifyPiAiError, createEventChannel } from "@fastagent-sh/fastagent/harness";
+import {
+  InstanceHeld,
+  classifyPiAiError,
+  createEventChannel,
+  createLocalSandboxProvider,
+} from "@fastagent-sh/fastagent/harness";
 import { MemoryDshEventStore, openDshAgent, openSqliteDshStore } from "@fastagent-sh/harness-dsh";
 import { openPostgresDshStore } from "../../../packages/harness-dsh/src/postgres-store.ts";
 import { harnessProvider } from "@fastagent-sh/harness-dsh/provider";
-import {
-  buildDshSandboxPolicy,
-  resolveConfinedPath,
-  verifyBashSandbox,
-} from "../../../packages/harness-dsh/src/sandbox.ts";
+import { buildDshSandboxPolicy, resolveConfinedPath } from "../../../packages/harness-dsh/src/sandbox.ts";
 import { classifyLlmFailure, isRetryableLlmFailure } from "../../../packages/harness-dsh/src/projection.ts";
 import { bridgeDshRuntimeTool } from "../../../packages/harness-dsh/src/tools.ts";
 import { openPgDatabase, openPostgresDatabase } from "../../../packages/fastagent/src/postgres.ts";
@@ -404,6 +405,7 @@ describe("@fastagent-sh/harness-dsh skeleton contracts", () => {
         systemPrompt: "You are a sandboxed engineer.\nAlways follow workspace rules.\ndeploy",
         models,
         model,
+        sandbox: "workspace",
         codingTools: ["read", "write", "edit"],
         protectedPaths: [join(agentDir, ".fastagent")],
         commands: () => [
@@ -1357,37 +1359,57 @@ export default defineTool({
     }
   });
 
-  it("verifies bash OS sandbox fail-fast and skips probing when bash or sandbox is off", async () => {
+  it("verifies bash OS sandbox fail-fast via async SandboxProvider probe and skips probing when bash or sandbox is off", async () => {
     const workdir = mkdtempSync(join(tmpdir(), "fa-dsh-sandbox-preflight-"));
     try {
-      await expect(verifyBashSandbox(undefined, { workdir, mode: "read-only" })).rejects.toMatchObject({
-        code: "unavailable",
-        message: expect.stringMatching(/no sandbox provider is available/),
-      });
-
-      const failingConfine = vi.fn(async () => {
-        throw new Error("SANDBOX_UNAVAILABLE: neither bwrap nor landlock is usable");
-      });
+      const failingSpawn = vi.fn(async () => ({
+        exitCode: 1,
+        signal: null,
+        timedOut: false,
+        aborted: false,
+        stderr: "bwrap: unprivileged userns disabled",
+      }));
+      const failingProvider = createLocalSandboxProvider({ platform: "linux", spawnCommand: failingSpawn });
       await expect(
-        verifyBashSandbox({ confine: failingConfine }, { workdir, mode: "read-only" }),
+        openDshAgent({
+          name: "failing-linux-sandbox",
+          workdir,
+          sandbox: "read-only",
+          sandboxProvider: failingProvider,
+          codingTools: ["read", "bash"],
+        }),
       ).rejects.toMatchObject({
         code: "unavailable",
-        message: expect.stringMatching(/OS sandbox \(read-only\) is unavailable for bash tools.*SANDBOX_UNAVAILABLE/),
+        message: expect.stringMatching(
+          /OS sandbox \(read-only\) is unavailable for bash tools.*neither bwrap nor landlock-run/,
+        ),
       });
-      expect(failingConfine).toHaveBeenCalledTimes(1);
 
-      const passingConfine = vi.fn(async () => ({
-        argv: ["bwrap", "--", "true"],
-        enforcement: "full" as const,
-        denialSignatures: [],
-        runnerFailureRules: [],
+      const passingSpawn = vi.fn(async () => ({
+        exitCode: 0,
+        signal: null,
+        timedOut: false,
+        aborted: false,
+        stderr: "",
       }));
-      await verifyBashSandbox({ confine: passingConfine }, { workdir, mode: "off" });
-      expect(passingConfine).not.toHaveBeenCalled();
+      const passingProvider = createLocalSandboxProvider({ platform: "darwin", spawnCommand: passingSpawn });
+      const offSession = await passingProvider.open({
+        instanceName: "off-check",
+        workdir,
+        mode: "off",
+        requiresShell: true,
+      });
+      await offSession.close();
+      expect(passingSpawn).not.toHaveBeenCalled();
 
-      await verifyBashSandbox({ confine: passingConfine }, { workdir, mode: "workspace" });
-      expect(passingConfine).toHaveBeenCalledTimes(1);
-      expect(passingConfine).toHaveBeenCalledWith(["true"], expect.objectContaining({ mode: "workspace-write" }));
+      const wsSession = await passingProvider.open({
+        instanceName: "ws-check",
+        workdir,
+        mode: "workspace",
+        requiresShell: true,
+      });
+      await wsSession.close();
+      expect(passingSpawn).toHaveBeenCalledTimes(1);
 
       // Real openDshAgent entry must fail fast (and dispose Cordis) when the host has no usable OS sandbox.
       const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform");

@@ -15,7 +15,7 @@ import type { PostgresDatabase } from "../postgres.ts";
 import { PromiseFailure, fromPromise, originalError } from "../promise-bridge.ts";
 import { type Service, serveAgent } from "../service.ts";
 import { NOT_HOSTED } from "../serving-command.ts";
-import type { HarnessProvider } from "../harness.ts";
+import type { HarnessProvider, SandboxProvider } from "../harness.ts";
 import type { HarnessName, SandboxMode } from "./define.ts";
 import {
   type WorkspaceContext,
@@ -82,8 +82,10 @@ export interface OpenAgentOptions {
   model?: string;
   /** Runtime harness override (`"pi-durable"`, `"dsh"`, another `@fastagent-sh/harness-<name>`, or a `HarnessProvider`). */
   harness?: HarnessName | HarnessProvider;
-  /** OS sandbox mode override on sandbox-capable harnesses (`"workspace"`, `"read-only"`, or `"off"`). */
+  /** Sandbox mode override on sandbox-capable harnesses (`"workspace"`, `"read-only"`, or `"off"`). */
   sandbox?: SandboxMode;
+  /** Custom or remote `SandboxProvider` overriding the built-in local OS sandbox. */
+  sandboxProvider?: SandboxProvider;
   /**
    * PostgreSQL database for instance sessions instead of `<root>/.state/agent.sqlite`, overriding
    * `secrets.FASTAGENT_DATABASE_URL`. Requires `name` to identify the instance.
@@ -119,6 +121,7 @@ export async function openAgent(definition: AgentDefinition, options: OpenAgentO
     ...(options.model === undefined ? {} : { model: options.model }),
     ...(options.harness === undefined ? {} : { harness: options.harness }),
     ...(options.sandbox === undefined ? {} : { sandbox: options.sandbox }),
+    ...(options.sandboxProvider === undefined ? {} : { sandboxProvider: options.sandboxProvider }),
     ...(options.database === undefined ? {} : { database: options.database }),
     ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
   });
