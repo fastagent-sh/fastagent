@@ -13,7 +13,7 @@ import { type AgentDefinition, assertDefinition } from "../definition/definition
 import { STATE_DIRNAME } from "../paths.ts";
 import type { PostgresDatabase } from "../postgres.ts";
 import { PromiseFailure, fromPromise, originalError } from "../promise-bridge.ts";
-import { type Service, serveAgent } from "../service.ts";
+import { type ServeProtocolsOptions, type Service, serveAgent } from "../service.ts";
 import { NOT_HOSTED } from "../serving-command.ts";
 import type { HarnessProvider, SandboxProvider } from "../harness.ts";
 import type { HarnessName, SandboxMode } from "./define.ts";
@@ -57,6 +57,8 @@ export interface ServeAgentOptions {
   apiKeys?: readonly SecretInput[];
   /** Mount `/v1/auth/*` endpoints for remote OAuth / API-key provider sign-in. Default: false. */
   remoteAuth?: boolean;
+  /** Optional stateless protocol projections mounted directly on this service (`uiStream`, `agUi`, `a2a`). */
+  protocols?: ServeProtocolsOptions;
   /** Optional bounded drain window (ms) during `service.close()` for active turns to settle before closing. */
   drainTimeoutMs?: number;
 }

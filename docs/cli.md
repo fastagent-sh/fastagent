@@ -53,6 +53,7 @@ Global options (`-C <dir>`, `-v`/`--version`) come before the command name; comm
 | `--harness <pi-durable\|dsh>` | `dev`, `start`, `invoke`, `session`, `info` | Runtime harness override (`--harness` > `FASTAGENT_HARNESS` > config > `pi-durable`) |
 | `--sandbox <workspace\|read-only\|off>` | `dev`, `start`, `invoke`, `session`, `compare`, `info` | Sandbox mode across `pi-durable` and `dsh` (default: `off`) |
 | `--port <n>` | `dev`, `start` | HTTP port (`dev`: default `8787`; `start`: `--port` > `PORT` > `8787`) |
+| `--protocols <list>` | `dev`, `start` | Mount stateless protocol projections directly: `ui-stream`, `ag-ui`, `a2a`, or `all` (also `FASTAGENT_PROTOCOLS`) |
 | `--bind <addr>` | `dev`, `start` | Bind IP or `localhost` (`dev`: `127.0.0.1`; `start`: `0.0.0.0`) |
 | `--root <dir>` | `dev`, `start`, `invoke`, `session`, `info` | Instance root override (`--root` > `FASTAGENT_ROOT` > `.fastagent/<mode>`) |
 | `--name <name>` | `dev`, `start`, `invoke`, `session`, `info` | Instance name override (`--name` > `FASTAGENT_NAME`) |

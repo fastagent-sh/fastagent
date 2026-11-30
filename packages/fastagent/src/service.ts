@@ -6,10 +6,14 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
+import { a2aHandler } from "@fastagent-sh/client/a2a";
+import { agUiHandler } from "@fastagent-sh/client/ag-ui";
 import type { Agent, AuthApi, InvokeApi } from "@fastagent-sh/client/agent-api";
+import { uiMessageStreamHandler } from "@fastagent-sh/client/ui-stream";
 import { createCloseSignal } from "./close-signal.ts";
-import { type SecretInput, redactSecret } from "./declared-secrets.ts";
+import { type SecretInput, redactSecret, revealSecret } from "./declared-secrets.ts";
 import { text } from "./http/respond.ts";
+import { secretEquals } from "./http/secret.ts";
 import { type Handler, serveHandler, totalFetch } from "./http/serve.ts";
 import { apiHandler, isApiPath } from "./http/server.ts";
 import { log } from "./log.ts";
@@ -185,12 +189,26 @@ export function serviceOver(
   };
 }
 
+/** Optional stateless protocol projections mounted directly alongside the Agent API. */
+export interface ServeProtocolsOptions {
+  /** Mount Vercel AI SDK `UIMessageStream` v1 at `POST /v1/ui-stream` (requires `apiKeys`). */
+  readonly uiStream?: boolean;
+  /** Mount AG-UI 1.0 SSE endpoint at `POST /v1/ag-ui` (requires `apiKeys`). */
+  readonly agUi?: boolean;
+  /** Mount AAIF A2A 1.0 Agent Card (`GET /.well-known/agent-card.json` & `/.well-known/agent.json`) and `POST /v1/a2a` (requires `apiKeys`). */
+  readonly a2a?: boolean;
+  /** Optional public URL advertised in the A2A Agent Card (`supportedInterfaces[].url`). */
+  readonly publicUrl?: string;
+}
+
 /** What {@link serveAgent} needs beyond an opened agent. */
 export interface ServeOptions {
   /** The keys the Agent API takes; without one it is not served. */
   apiKeys?: readonly SecretInput[];
   /** Mount `/v1/auth/*` endpoints for remote OAuth / API-key provider sign-in. Default: false. */
   remoteAuth?: boolean;
+  /** Optional stateless protocol projections mounted directly on this service (`uiStream`, `agUi`, `a2a`). */
+  protocols?: ServeProtocolsOptions;
   /** Optional bounded window (ms) during `close()` to let in-flight turns settle after listener teardown. */
   drainTimeoutMs?: number;
   /** Also close `opened.agent` (flushing workspace and releasing storage locks/leases) when `service.close()` runs. */
@@ -209,11 +227,74 @@ interface ServableAgent {
   waitForIdle?(timeoutMs: number): Promise<boolean>;
 }
 
-/** `GET /health` (and its HEAD) reflects agent readiness (200 ok, 503 unavailable once closing); nothing else outside the Agent API is here. */
-function surface(api: ReturnType<typeof apiHandler> | undefined, isReady: () => boolean): Handler {
+function bearerAuthorized(req: Request, keys: readonly ReturnType<typeof redactSecret>[]): boolean {
+  const header = req.headers.get("authorization");
+  if (!header) return false;
+  const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
+  if (!match) return false;
+  const token = match[1];
+  return keys.some((key) => secretEquals(token, revealSecret(key)));
+}
+
+function unauthorizedProtocolResponse(): Response {
+  return Response.json(
+    { error: { code: "unauthorized", message: "missing or invalid API key", retryable: false } },
+    { status: 401, headers: { "www-authenticate": "Bearer" } },
+  );
+}
+
+interface MountedProtocols {
+  readonly uiStream?: Handler;
+  readonly agUi?: Handler;
+  readonly a2aCard?: Handler;
+  readonly a2aRpc?: Handler;
+}
+
+/** `GET /health` (and its HEAD) reflects agent readiness (200 ok, 503 unavailable once closing); optional protocol routes share the same Agent API auth gate. */
+function surface(
+  api: ReturnType<typeof apiHandler> | undefined,
+  isReady: () => boolean,
+  protocols: MountedProtocols,
+  keys: readonly ReturnType<typeof redactSecret>[],
+  protocolAbort: AbortSignal,
+): Handler {
+  const withSignal = (req: Request, handler: Handler): Promise<Response> => {
+    if (protocolAbort.aborted) {
+      return Promise.resolve(
+        Response.json(
+          { error: { code: "unavailable", message: "service is shutting down", retryable: true } },
+          { status: 503 },
+        ),
+      );
+    }
+    const mergedSignal = AbortSignal.any([req.signal, protocolAbort]);
+    const forwarded = new Request(req, { signal: mergedSignal });
+    return Promise.resolve(handler(forwarded));
+  };
+
   return (req) => {
     const path = new URL(req.url).pathname;
-    if (api !== undefined && isApiPath(path)) return api.fetch(req);
+    if (
+      protocols.a2aCard !== undefined &&
+      (path === "/.well-known/agent-card.json" || path === "/.well-known/agent.json")
+    ) {
+      return withSignal(req, protocols.a2aCard);
+    }
+    if (api !== undefined) {
+      if (protocols.uiStream !== undefined && path === "/v1/ui-stream") {
+        if (!bearerAuthorized(req, keys)) return Promise.resolve(unauthorizedProtocolResponse());
+        return withSignal(req, protocols.uiStream);
+      }
+      if (protocols.agUi !== undefined && path === "/v1/ag-ui") {
+        if (!bearerAuthorized(req, keys)) return Promise.resolve(unauthorizedProtocolResponse());
+        return withSignal(req, protocols.agUi);
+      }
+      if (protocols.a2aRpc !== undefined && path === "/v1/a2a") {
+        if (!bearerAuthorized(req, keys)) return Promise.resolve(unauthorizedProtocolResponse());
+        return withSignal(req, protocols.a2aRpc);
+      }
+      if (isApiPath(path)) return api.fetch(req);
+    }
     if (path !== "/health") return text("not found\n", 404);
     if (req.method !== "GET" && req.method !== "HEAD") return text("method not allowed\n", 405);
     const ok = isReady();
@@ -227,13 +308,33 @@ function surface(api: ReturnType<typeof apiHandler> | undefined, isReady: () => 
 const serveAgentEffect = Effect.fn("service.serveAgent")(function* (opened: ServableAgent, options: ServeOptions = {}) {
   const { agent, invoker } = opened;
   const auth = options.remoteAuth === true ? opened.auth : undefined;
-  const api = options.apiKeys?.length
-    ? apiHandler(agent, {
-        keys: options.apiKeys.map(redactSecret),
-        ...(invoker === undefined ? {} : { invoker }),
-        ...(auth === undefined ? {} : { auth }),
-      })
-    : undefined;
+  const redactedKeys = (options.apiKeys ?? []).map(redactSecret);
+  const api =
+    redactedKeys.length > 0
+      ? apiHandler(agent, {
+          keys: redactedKeys,
+          ...(invoker === undefined ? {} : { invoker }),
+          ...(auth === undefined ? {} : { auth }),
+        })
+      : undefined;
+  const protocolAgent =
+    invoker === undefined ? agent : { ...agent, invoke: invoker.invoke, invokeStream: invoker.invokeStream };
+  const protoOpts = options.protocols;
+  const a2aMounted =
+    protoOpts?.a2a === true
+      ? a2aHandler(protocolAgent, {
+          ...(protoOpts.publicUrl === undefined ? {} : { url: protoOpts.publicUrl }),
+          rpcPath: "/v1/a2a",
+          bearerAuth: redactedKeys.length > 0,
+        })
+      : undefined;
+  const mountedProtocols: MountedProtocols = {
+    ...(protoOpts?.uiStream === true && api !== undefined ? { uiStream: uiMessageStreamHandler(protocolAgent) } : {}),
+    ...(protoOpts?.agUi === true && api !== undefined ? { agUi: agUiHandler(protocolAgent) } : {}),
+    ...(a2aMounted !== undefined ? { a2aCard: a2aMounted } : {}),
+    ...(a2aMounted !== undefined && api !== undefined ? { a2aRpc: a2aMounted } : {}),
+  };
+  const protocolAbort = new AbortController();
   const runtimeClose = createCloseSignal();
   if (agent.ready?.() === false) runtimeClose.mark();
   const unsubscribeClose = agent.subscribeClose?.(runtimeClose.mark);
@@ -258,7 +359,7 @@ const serveAgentEffect = Effect.fn("service.serveAgent")(function* (opened: Serv
     const isReady = () => !serviceClose.isClosing() && !runtimeClose.isClosing();
     const drainMs = options.drainTimeoutMs ?? 0;
     const base = serviceOver(
-      surface(api, isReady),
+      surface(api, isReady, mountedProtocols, redactedKeys, protocolAbort.signal),
       async () => {
         if (drainMs > 0 && !runtimeClose.isClosing() && opened.waitForIdle !== undefined) {
           await opened.waitForIdle(drainMs);
@@ -270,6 +371,7 @@ const serveAgentEffect = Effect.fn("service.serveAgent")(function* (opened: Serv
       },
       async () => {
         serviceClose.mark();
+        protocolAbort.abort();
         await api?.endStreams();
       },
       isReady,

@@ -15,7 +15,7 @@ import { DEFAULT_HTTP_PORT, serveAgent } from "../../service.ts";
 import { valueFileOf } from "../../value-file.ts";
 import { failStartup, failUsage } from "../fail.ts";
 import { ownerKey } from "../owner.ts";
-import { cliMountOptions, parseBind, parsePort, serveService } from "../serve.ts";
+import { PROTOCOLS_ENV, cliMountOptions, parseBind, parsePort, parseProtocols, serveService } from "../serve.ts";
 import { type EnteredInstance, type InstanceFlags, instanceInputs } from "../instance.ts";
 import { enterAgentCommand, reportAssembly } from "../shared.ts";
 
@@ -31,6 +31,7 @@ export interface DevOptions {
   model?: string;
   harness?: string;
   sandbox?: string;
+  protocols?: string;
   /** false ⇔ `--no-watch`. */
   watch?: boolean;
   /** false ⇔ `--no-input`. */
@@ -39,6 +40,9 @@ export interface DevOptions {
 }
 
 export async function runDev(dirArg: string, opts: DevOptions): Promise<void> {
+  parsePort(opts.port, "--port", "flag");
+  parseBind(opts.bind);
+  parseProtocols(opts.protocols, "--protocols", "flag");
   setLogLevel("debug"); // dev posture: verbose, includes the debug turn trace (content) — supervisor and worker both
   markDevServe(); // the worker inherits this mark
   // Snapshot ambient shell env before enterAgentCommand merges initial .secrets/.env into process.env.
@@ -87,6 +91,7 @@ export async function runDev(dirArg: string, opts: DevOptions): Promise<void> {
   // Flag-shape checks before spawning.
   parsePort(opts.port, "--port", "flag");
   parseBind(opts.bind);
+  parseProtocols(opts.protocols, "--protocols", "flag");
   if (opts.harness !== undefined || opts.sandbox !== undefined) {
     const def = await loadSourceDefinition(agentDir).catch(failStartup);
     try {
@@ -114,6 +119,7 @@ export async function runDev(dirArg: string, opts: DevOptions): Promise<void> {
         : { [INSTANCE_NAME_ENV]: instance.name }),
       ...(opts.harness === undefined ? {} : { [HARNESS_ENV]: opts.harness }),
       ...(opts.sandbox === undefined ? {} : { [SANDBOX_ENV]: opts.sandbox }),
+      ...(opts.protocols === undefined ? {} : { [PROTOCOLS_ENV]: opts.protocols }),
     },
     ambientShellEnv,
   );
@@ -164,7 +170,7 @@ async function serveOnce(
   await reportAssembly(opened, modelSpec);
   // This machine's other commands reach the instance through the serve that owns it (owner.ts).
   const key = ownerKey();
-  const mount = cliMountOptions();
+  const mount = cliMountOptions(opts.protocols);
   const service = await serveAgent(opened, { ...mount, apiKeys: [...(mount.apiKeys ?? []), key] }).catch(failStartup);
   serveService(service, { port: portFlag ?? DEFAULT_HTTP_PORT, host }, { stateRoot: opened.stateRoot, key });
 }

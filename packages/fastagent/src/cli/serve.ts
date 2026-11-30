@@ -1,10 +1,10 @@
 /** What `dev` (its worker) and `start` need beyond the service itself. */
 import { bindAddress, bindLabel, classifyBind, isBindAddress } from "../bind.ts";
-import type { ServedAgent, ServeOptions } from "../service.ts";
+import type { ServedAgent, ServeOptions, ServeProtocolsOptions } from "../service.ts";
 import { API_PREFIX } from "@fastagent-sh/client/http/contract";
 import { API_KEY_VARIABLE, apiKeysFrom } from "../http/server.ts";
 import { log } from "../log.ts";
-import { readApiKeyEnv } from "../process-env.ts";
+import { decodeRuntimeCliEnv, readApiKeyEnv } from "../process-env.ts";
 import { failStartup, failUsage } from "./fail.ts";
 import { announceOwner } from "./owner.ts";
 
@@ -32,12 +32,55 @@ export function parseBind(value: string | undefined): string | undefined {
 }
 
 const DEFAULT_DRAIN_TIMEOUT_MS = 10_000;
+const ALLOWED_PROTOCOLS = ["ui-stream", "ag-ui", "a2a", "all"] as const;
 
-/** What the CLI adds to the assembly: the API's keys, remote provider auth endpoints, and graceful drain budget. */
-export function cliMountOptions(): ServeOptions {
+export const PROTOCOLS_ENV = "FASTAGENT_PROTOCOLS";
+
+/** Parse comma-separated protocol projection names (`ui-stream`, `ag-ui`, `a2a`, or `all`). */
+export function parseProtocols(
+  value: string | undefined,
+  source: string,
+  from: "flag" | "env",
+): ServeProtocolsOptions | undefined {
+  if (value === undefined) return undefined;
+  const parts = value
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+  if (parts.length === 0) return undefined;
+  let uiStream = false;
+  let agUi = false;
+  let a2a = false;
+  for (const part of parts) {
+    if (part === "all") {
+      uiStream = true;
+      agUi = true;
+      a2a = true;
+    } else if (part === "ui-stream") {
+      uiStream = true;
+    } else if (part === "ag-ui") {
+      agUi = true;
+    } else if (part === "a2a") {
+      a2a = true;
+    } else {
+      const message = `invalid ${source} "${value}": unknown protocol "${part}" (allowed: ${ALLOWED_PROTOCOLS.join(", ")})`;
+      if (from === "flag") failUsage(message);
+      failStartup(new Error(message));
+    }
+  }
+  return { uiStream, agUi, a2a };
+}
+
+/** What the CLI adds to the assembly: the API's keys, remote provider auth endpoints, optional protocol projections, and graceful drain budget. */
+export function cliMountOptions(protocolsFlag?: string): ServeOptions {
+  const protocols =
+    protocolsFlag !== undefined
+      ? parseProtocols(protocolsFlag, "--protocols", "flag")
+      : parseProtocols(decodeRuntimeCliEnv().protocols, `${PROTOCOLS_ENV} env`, "env");
   return {
     apiKeys: apiKeysFrom(readApiKeyEnv()),
     remoteAuth: true,
+    ...(protocols === undefined ? {} : { protocols }),
     drainTimeoutMs: DEFAULT_DRAIN_TIMEOUT_MS,
     closeAgent: true,
   };
