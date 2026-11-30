@@ -1,20 +1,16 @@
 /**
  * Harness-neutral serving-layer interrupt coordinator (`awaiting_approval` / `input_required`).
- * Delegates storage & pure transforms to `./store.ts`, tool staging to `./tool-wrapper.ts`, and read/SSE
- * projections to `./projection.ts`, owning only the per-session admission, resolution, and recovery state machine.
+ * Delegates pure state transitions to `./state-machine.ts`, resolved tool replay to `./tool-replay.ts`,
+ * storage & transforms to `./store.ts`, tool staging to `./tool-wrapper.ts`, and read/SSE projections to
+ * `./projection.ts`, owning only per-session lock serialization, persistence, waiters, and `Agent` delegation.
  */
 import { randomUUID } from "node:crypto";
 import {
   type Agent,
-  type ContentPart,
   IdempotencyKey,
-  InterruptId,
-  type Json,
-  LIMITS,
   type Message,
   MessageId,
   MessageKey,
-  type MessageStatus,
   ResolveInterruptRequest,
   SendRequest,
   type SessionEvent,
@@ -31,35 +27,35 @@ import { messageStream } from "@fastagent-sh/client/stream";
 import { type WorkTracker, createWorkTracker } from "../busy.ts";
 import type { EventChannelWatcher } from "../harness.ts";
 import type { Unfinished } from "../harnesses/assembly.ts";
-import {
-  type PortableTool,
-  REQUEST_TOOL_INPUT,
-  type ToolExecutionApi,
-  type ToolExecutionContext,
-  compileToolSchema,
-  retainToolOutput,
-} from "../harnesses/tool.ts";
+import type { PortableTool } from "../harnesses/tool.ts";
 import { log } from "../log.ts";
 import { type ProjectionRuntimeView, createProjectedSessionEvents, readProjectedEntries } from "./projection.ts";
+import {
+  applyOutcomeRewrites,
+  forkSessionInterruptState,
+  interruptedRecoveryOutcomes,
+  transitionCancelSession,
+  transitionEnqueueSend,
+  transitionResolveInterrupt,
+  transitionToParked,
+  transitionToReparked,
+  transitionToSettled,
+  transitionToTerminated,
+} from "./state-machine.ts";
 import {
   type InterruptStore,
   type RewrittenToolResult,
   type SessionInterruptState,
-  type StoredInterruptItem,
   type StoredInterruptMessage,
-  type StoredQueuedSend,
   emptySessionState,
   formatContinuationPrompt,
   overlaySession,
-  parkedStatusOf,
   toPublicInterruptMessage,
-  validateResolutionPayload,
 } from "./store.ts";
+import { replayResolvedTools } from "./tool-replay.ts";
 import {
   type ActiveAttempt,
-  EXECUTING_RESOLVED_TOOL,
   type PendingStreamToolEntry,
-  ToolParkedSignal,
   makeParkReady,
   wrapToolForInterrupts,
 } from "./tool-wrapper.ts";
@@ -184,6 +180,15 @@ export async function createInterruptCoordinator(options: {
     return byCallId;
   };
 
+  const buildPendingToolEntries = (
+    items: StoredInterruptMessage["items"],
+    outcomes: readonly RewrittenToolResult[],
+  ): PendingStreamToolEntry[] =>
+    outcomes.map((outcome, idx) => {
+      const placeholderId = idx < outcomes.length - 1 ? items[idx]?.placeholderEntryId : undefined;
+      return { ...(placeholderId === undefined ? {} : { placeholderId }), outcome };
+    });
+
   const monitorInnerRun = async (params: {
     readonly sessionId: SessionId;
     readonly outerMessage: StoredInterruptMessage;
@@ -218,25 +223,13 @@ export async function createInterruptCoordinator(options: {
         try {
           const currentState = states.get(sessionId) ?? emptySessionState(sessionId);
           const existingOuter = currentState.messages[outerMessage.id] ?? outerMessage;
-          const hiddenEntryIds = [...currentState.hiddenEntryIds];
-          let rewrittenEntries = { ...currentState.rewrittenEntries };
-
-          if (outcomesToProject !== undefined && outcomesToProject.length > 0) {
-            for (let i = 0; i < outcomesToProject.length - 1; i++) {
-              const outcome = outcomesToProject[i];
-              const placeholderId = existingOuter.items[i]?.placeholderEntryId;
-              if (outcome !== undefined && placeholderId !== undefined) {
-                const idx = hiddenEntryIds.indexOf(placeholderId);
-                if (idx !== -1) hiddenEntryIds.splice(idx, 1);
-                rewrittenEntries = { ...rewrittenEntries, [placeholderId]: outcome };
-              }
-            }
-            const primary = outcomesToProject.at(-1);
-            if (primary !== undefined && settledInner.entryId !== undefined) {
-              rewrittenEntries = { ...rewrittenEntries, [settledInner.entryId]: primary };
-            }
-          }
-
+          const { hiddenEntryIds, rewrittenEntries } = applyOutcomeRewrites(
+            currentState.hiddenEntryIds,
+            currentState.rewrittenEntries,
+            existingOuter.items,
+            outcomesToProject ?? [],
+            settledInner.entryId,
+          );
           const entryId = existingOuter.entryId ?? settledInner.entryId;
 
           if (attempt.staged.length > 0 && settledInner.status !== "canceled") {
@@ -245,52 +238,17 @@ export async function createInterruptCoordinator(options: {
               settledInner.entryId,
               attempt.stagedToolCallIds,
             );
-            for (const pid of placeholdersByCall.values()) {
-              if (!hiddenEntryIds.includes(pid)) hiddenEntryIds.push(pid);
-            }
-            const items: StoredInterruptItem[] = attempt.staged.map((staged) => {
-              const placeholderEntryId = placeholdersByCall.get(staged.toolCallId);
-              return {
-                interrupt: {
-                  id: staged.id,
-                  sessionId,
-                  messageId: existingOuter.id,
-                  kind: staged.kind,
-                  toolCallId: staged.toolCallId,
-                  toolName: staged.toolName,
-                  summary: staged.summary,
-                  ...(staged.args === undefined ? {} : { args: staged.args }),
-                  ...(staged.inputSchema === undefined ? {} : { inputSchema: staged.inputSchema }),
-                  createdAt: staged.createdAt,
-                },
-                rawArgs: staged.rawArgs,
-                ...(placeholderEntryId === undefined ? {} : { placeholderEntryId }),
-                state: { status: "pending" },
-              };
-            });
-            const parkedMsg: StoredInterruptMessage = {
-              id: existingOuter.id,
+            const { nextState, parkedMsg, items } = transitionToParked({
+              currentState,
+              existingOuter,
               sessionId,
-              ...(existingOuter.idempotencyKey === undefined ? {} : { idempotencyKey: existingOuter.idempotencyKey }),
-              ...(existingOuter.metadata === undefined ? {} : { metadata: existingOuter.metadata }),
-              ...(entryId === undefined ? {} : { entryId }),
-              phase: "parked",
-              status: parkedStatusOf(items),
-              items,
-              createdAt: existingOuter.createdAt,
-              updatedAt: Date.now(),
-            };
-            const parkedInterruptIds = [
-              ...new Set([...(currentState.parkedInterruptIds ?? []), ...items.map((i) => i.interrupt.id)]),
-            ];
-            const nextState: SessionInterruptState = {
-              ...currentState,
-              messages: { ...currentState.messages, [parkedMsg.id]: parkedMsg },
-              activeMessageId: parkedMsg.id,
+              entryId,
+              staged: attempt.staged,
+              placeholdersByCall,
               hiddenEntryIds,
               rewrittenEntries,
-              parkedInterruptIds,
-            };
+              now: Date.now(),
+            });
             const rawSessionBeforeSave = await agent.sessions.get(sessionId);
             await saveState(nextState);
             const snap = overlaySession(rawSessionBeforeSave, nextState);
@@ -305,35 +263,17 @@ export async function createInterruptCoordinator(options: {
 
           activeAttempts.delete(sessionId);
           if (states.has(sessionId) || outcomesToProject !== undefined) {
-            const finalMsg: StoredInterruptMessage = {
-              id: existingOuter.id,
+            const { nextState, finalMsg } = transitionToSettled({
+              currentState,
+              existingOuter,
               sessionId,
-              ...(existingOuter.idempotencyKey === undefined ? {} : { idempotencyKey: existingOuter.idempotencyKey }),
-              ...(existingOuter.metadata === undefined ? {} : { metadata: existingOuter.metadata }),
-              ...(entryId === undefined ? {} : { entryId }),
-              phase: "settled",
-              status: settledInner.status as MessageStatus,
-              ...(settledInner.answer === undefined ? {} : { answer: settledInner.answer }),
-              ...(settledInner.error === undefined ? {} : { error: settledInner.error }),
-              items: [],
-              createdAt: existingOuter.createdAt,
-              updatedAt: Date.now(),
-            };
-            const clearedActive =
-              currentState.activeMessageId === finalMsg.id ? undefined : currentState.activeMessageId;
-            const nextState: SessionInterruptState = {
-              ...currentState,
-              messages: { ...currentState.messages, [finalMsg.id]: finalMsg },
-              ...(clearedActive === undefined ? {} : { activeMessageId: clearedActive }),
+              entryId,
+              settledInner,
               hiddenEntryIds,
               rewrittenEntries,
-            };
-            if (clearedActive === undefined) {
-              const { activeMessageId: _dropped, ...withoutActive } = nextState;
-              await saveState(withoutActive);
-            } else {
-              await saveState(nextState);
-            }
+              now: Date.now(),
+            });
+            await saveState(nextState);
             const pub = toPublicInterruptMessage(finalMsg);
             if (outcomesToProject !== undefined) {
               const snap = overlaySession(await agent.sessions.get(sessionId), states.get(sessionId));
@@ -394,39 +334,13 @@ export async function createInterruptCoordinator(options: {
     }
 
     if (existingState?.activeMessageId !== undefined) {
-      const active = existingState.messages[existingState.activeMessageId];
-      const whenBusy = request.whenBusy ?? "queue";
-      if (whenBusy === "reject") {
-        const reason = active?.phase === "parked" ? active.status : "running";
-        throw agentError("busy", `Session ${sessionId} is currently ${reason}`, { reason });
-      }
-      if (existingState.queued.length >= LIMITS.queuedPerSession) {
-        throw agentError("busy", `Session ${sessionId} queue is full`, { reason: "queue_full" });
-      }
-      const queuedId = MessageId.make(`msg_${randomUUID()}`);
-      const mode: "steer" | "queue" = whenBusy === "steer" ? "steer" : "queue";
-      const queuedEntry: StoredQueuedSend = { id: queuedId, request, mode, createdAt: Date.now() };
-      const steers = existingState.queued.filter((q) => q.mode === "steer");
-      const queues = existingState.queued.filter((q) => q.mode === "queue");
-      const nextQueued = mode === "steer" ? [...steers, queuedEntry, ...queues] : [...steers, ...queues, queuedEntry];
-      const queuedMsg: StoredInterruptMessage = {
-        id: queuedId,
+      const { nextState, queuedMsg } = transitionEnqueueSend({
+        existingState,
         sessionId,
-        ...(request.idempotencyKey === undefined
-          ? {}
-          : { idempotencyKey: IdempotencyKey.make(request.idempotencyKey) }),
-        ...(request.metadata === undefined ? {} : { metadata: request.metadata }),
-        phase: "resuming",
-        status: "queued",
-        items: [],
-        createdAt: queuedEntry.createdAt,
-        updatedAt: queuedEntry.createdAt,
-      };
-      const nextState: SessionInterruptState = {
-        ...existingState,
-        messages: { ...existingState.messages, [queuedId]: queuedMsg },
-        queued: nextQueued,
-      };
+        request,
+        queuedId: MessageId.make(`msg_${randomUUID()}`),
+        now: Date.now(),
+      });
       await saveState(nextState);
       emitExtra(sessionId, { type: "state", session: overlaySession(await agent.sessions.get(sessionId), nextState) });
       return { message: toPublicInterruptMessage(queuedMsg), replayed: false };
@@ -528,194 +442,49 @@ export async function createInterruptCoordinator(options: {
       const outer = states.get(sessionId)?.messages[messageId];
       if (outer === undefined || outer.phase !== "resuming") return;
 
-      const outcomes: RewrittenToolResult[] = [];
-      let shouldTerminateImmediately = false;
+      const replay = await replayResolvedTools({
+        sessionId,
+        items: outer.items,
+        toolsByName,
+        signal: cancelCtrl.signal,
+        isClosed: () => closed,
+        onProgress: (progress) => emitExtra(sessionId, { type: "tool_progress", ...progress }),
+      });
 
-      for (const item of outer.items) {
-        if (cancelCtrl.signal.aborted || closed) return;
-        const { toolCallId, toolName } = item.interrupt;
-        if (item.state.status === "denied") {
-          const reasonSuffix = item.state.reason ? `: ${item.state.reason}` : ".";
-          outcomes.push({
-            toolCallId,
-            toolName,
-            isError: true,
-            content: [{ type: "text", text: `Tool "${toolName}" was denied by the user${reasonSuffix}` }],
-          });
-          continue;
-        }
-        const tool = toolsByName.get(toolName);
-        if (tool === undefined) {
-          outcomes.push({
-            toolCallId,
-            toolName,
-            isError: true,
-            content: [{ type: "text", text: `Tool "${toolName}" is no longer registered on this agent.` }],
-          });
-          continue;
-        }
+      if (replay.kind === "aborted") return;
 
-        let streamedOutput = "";
-        let lastLine = "";
-        const execContext: ToolExecutionContext = { abortSignal: cancelCtrl.signal, sessionId, toolCallId };
-        const execApi: ToolExecutionApi = {
-          output(chunk: string) {
-            streamedOutput = retainToolOutput(streamedOutput + chunk, tool.outputLimits);
-            const lines = streamedOutput
-              .split(/\r?\n/)
-              .map((l) => l.trim())
-              .filter(Boolean);
-            const latest = lines.at(-1);
-            if (latest !== undefined && latest !== lastLine) {
-              lastLine = latest;
-              emitExtra(sessionId, {
-                type: "tool_progress",
-                toolCallId,
-                text: latest,
-                ...(lines.length > 1 ? { output: streamedOutput.trimEnd() } : {}),
-              });
-            }
-          },
-          async executeTool(nestedName, nestedArgs, nestedCtx) {
-            const target = toolsByName.get(nestedName);
-            if (target === undefined) throw new Error(`Unknown tool: ${nestedName}`);
-            const nestedResult = await target.execute(nestedArgs, execApi, {
-              abortSignal: nestedCtx?.abortSignal ?? cancelCtrl.signal,
-              sessionId: nestedCtx?.sessionId ?? sessionId,
-            });
-            return { ...(nestedResult.isError === undefined ? {} : { isError: nestedResult.isError }) };
-          },
-        };
-        const submittedInput = item.state.status === "submitted" ? item.state.input : undefined;
-        let consumedSubmittedInput = false;
-        Object.defineProperty(execApi, EXECUTING_RESOLVED_TOOL, { value: true, enumerable: false });
-        Object.defineProperty(execApi, REQUEST_TOOL_INPUT, {
-          enumerable: false,
-          value: async (reqOptions: { readonly prompt: string; readonly schema?: unknown }) => {
-            if (submittedInput !== undefined && !consumedSubmittedInput) {
-              consumedSubmittedInput = true;
-              if (reqOptions.schema !== undefined) {
-                const compiled = compileToolSchema(tool.name, reqOptions.schema);
-                if (compiled.validate !== undefined) {
-                  const validated = await compiled.validate(submittedInput);
-                  if (!validated.ok) throw new Error(`Invalid submitted input: ${validated.message}`);
-                  return validated.value;
-                }
-              }
-              return submittedInput;
-            }
-            const compiledSchema =
-              reqOptions.schema === undefined ? undefined : compileToolSchema(tool.name, reqOptions.schema);
-            throw new ToolParkedSignal({
-              id: InterruptId.make(`int_${randomUUID()}`),
-              kind: "input",
-              toolCallId,
-              toolName,
-              summary: reqOptions.prompt.trim() || `Input requested by "${toolName}"`,
-              ...(compiledSchema === undefined
-                ? {}
-                : { inputSchema: compiledSchema.jsonSchema as Record<string, Json> }),
-              rawArgs: item.rawArgs,
-              createdAt: Date.now(),
-            });
-          },
-        });
-
-        try {
-          const result = await tool.execute(item.rawArgs, execApi, execContext);
-          if (result.control?.terminate === true) shouldTerminateImmediately = true;
-          const explicitParts: ContentPart[] = (result.output ?? []).map((p) => ({ type: "text", text: p.text }));
-          const content: ContentPart[] =
-            explicitParts.length > 0
-              ? explicitParts
-              : streamedOutput.trimEnd().length > 0
-                ? [{ type: "text", text: streamedOutput.trimEnd() }]
-                : [{ type: "text", text: "ok" }];
-          outcomes.push({
-            toolCallId,
-            toolName,
-            isError: result.isError === true,
-            content,
-            ...(result.details === undefined ? {} : { details: result.details as Json }),
-          });
-        } catch (error) {
-          if (cancelCtrl.signal.aborted) return;
-          if (error instanceof ToolParkedSignal) {
-            await withSessionLock(sessionId, async () => {
-              const cur = states.get(sessionId);
-              const curMsg = cur?.messages[messageId];
-              if (cur === undefined || curMsg === undefined) return;
-              const nextItem: StoredInterruptItem = {
-                interrupt: {
-                  id: error.item.id,
-                  sessionId,
-                  messageId,
-                  kind: error.item.kind,
-                  toolCallId: error.item.toolCallId,
-                  toolName: error.item.toolName,
-                  summary: error.item.summary,
-                  ...(error.item.args === undefined ? {} : { args: error.item.args }),
-                  ...(error.item.inputSchema === undefined ? {} : { inputSchema: error.item.inputSchema }),
-                  createdAt: error.item.createdAt,
-                },
-                rawArgs: error.item.rawArgs,
-                state: { status: "pending" },
-              };
-              const reParked: StoredInterruptMessage = {
-                ...curMsg,
-                phase: "parked",
-                status: parkedStatusOf([nextItem]),
-                items: [nextItem],
-                updatedAt: Date.now(),
-              };
-              const parkedInterruptIds = [...new Set([...(cur.parkedInterruptIds ?? []), nextItem.interrupt.id])];
-              const nextState: SessionInterruptState = {
-                ...cur,
-                messages: { ...cur.messages, [messageId]: reParked },
-                activeMessageId: messageId,
-                parkedInterruptIds,
-              };
-              const rawSnap = await requireInner().sessions.get(sessionId);
-              await saveState(nextState);
-              emitExtra(sessionId, { type: "interrupt_requested", interrupt: nextItem.interrupt });
-              emitExtra(sessionId, { type: "state", session: overlaySession(rawSnap, nextState) });
-              notifyWaiters(toPublicInterruptMessage(reParked));
-            });
-            return;
-          }
-          outcomes.push({
-            toolCallId,
-            toolName,
-            isError: true,
-            content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
-          });
-        }
-      }
-
-      if (cancelCtrl.signal.aborted || closed) return;
-
-      if (shouldTerminateImmediately) {
+      if (replay.kind === "reparked") {
         await withSessionLock(sessionId, async () => {
           const cur = states.get(sessionId);
-          const curMsg = cur?.messages[messageId];
-          if (cur === undefined || curMsg === undefined) return;
-          const completedMsg: StoredInterruptMessage = {
-            ...curMsg,
-            phase: "settled",
-            status: "completed",
-            items: [],
-            updatedAt: Date.now(),
-          };
-          const { activeMessageId: _dropped, ...restState } = cur;
-          const nextState: SessionInterruptState = {
-            ...restState,
-            messages: { ...cur.messages, [messageId]: completedMsg },
-          };
+          if (cur === undefined) return;
+          const transitioned = transitionToReparked({
+            currentState: cur,
+            messageId,
+            sessionId,
+            parkedItem: replay.parkedItem,
+            now: Date.now(),
+          });
+          if (transitioned === undefined) return;
           const rawSnap = await requireInner().sessions.get(sessionId);
-          await saveState(nextState);
-          const pub = toPublicInterruptMessage(completedMsg);
+          await saveState(transitioned.nextState);
+          emitExtra(sessionId, { type: "interrupt_requested", interrupt: transitioned.interrupt });
+          emitExtra(sessionId, { type: "state", session: overlaySession(rawSnap, transitioned.nextState) });
+          notifyWaiters(toPublicInterruptMessage(transitioned.reParked));
+        });
+        return;
+      }
+
+      if (replay.shouldTerminateImmediately) {
+        await withSessionLock(sessionId, async () => {
+          const cur = states.get(sessionId);
+          if (cur === undefined) return;
+          const terminated = transitionToTerminated({ currentState: cur, messageId, now: Date.now() });
+          if (terminated === undefined) return;
+          const rawSnap = await requireInner().sessions.get(sessionId);
+          await saveState(terminated.nextState);
+          const pub = toPublicInterruptMessage(terminated.completedMsg);
           emitExtra(sessionId, { type: "done", message: pub });
-          emitExtra(sessionId, { type: "state", session: overlaySession(rawSnap, nextState) });
+          emitExtra(sessionId, { type: "state", session: overlaySession(rawSnap, terminated.nextState) });
           notifyWaiters(pub);
           await drainQueuedMessagesLocked(sessionId);
         });
@@ -723,26 +492,16 @@ export async function createInterruptCoordinator(options: {
       }
 
       const nonce = randomUUID();
-      const pendingToolEntries: PendingStreamToolEntry[] = outcomes.map((outcome, idx) => {
-        const placeholderId = idx < outcomes.length - 1 ? outer.items[idx]?.placeholderEntryId : undefined;
-        return {
-          ...(placeholderId === undefined ? {} : { placeholderId }),
-          outcome,
-        };
-      });
       await withSessionLock(sessionId, async () => {
         const cur = states.get(sessionId);
         if (cur === undefined) return;
-        await saveState({
-          ...cur,
-          continuationNonces: [...(cur.continuationNonces ?? []), nonce],
-        });
+        await saveState({ ...cur, continuationNonces: [...(cur.continuationNonces ?? []), nonce] });
       });
       const attempt: ActiveAttempt = {
         sessionId,
         outerMessageId: messageId,
         continuationNonce: nonce,
-        pendingToolEntries,
+        pendingToolEntries: buildPendingToolEntries(outer.items, replay.outcomes),
         staged: [],
         stagedToolCallIds: new Set(),
         parkReady: makeParkReady(),
@@ -750,7 +509,7 @@ export async function createInterruptCoordinator(options: {
       activeAttempts.set(sessionId, attempt);
       const continuationAdmitted = await requireInner().messages.send({
         sessionId,
-        content: formatContinuationPrompt(nonce, outcomes),
+        content: formatContinuationPrompt(nonce, replay.outcomes),
       });
       attempt.innerMessageId = continuationAdmitted.id;
       attemptsByInnerId.set(continuationAdmitted.id, attempt);
@@ -758,23 +517,13 @@ export async function createInterruptCoordinator(options: {
         const cur = states.get(sessionId);
         const curMsg = cur?.messages[messageId];
         if (cur === undefined || curMsg === undefined) return;
-        const hiddenEntryIds = [...cur.hiddenEntryIds];
-        let rewrittenEntries = { ...cur.rewrittenEntries };
-        for (let i = 0; i < outcomes.length - 1; i++) {
-          const outcome = outcomes[i];
-          const placeholderId = outer.items[i]?.placeholderEntryId;
-          if (outcome !== undefined && placeholderId !== undefined) {
-            const idx = hiddenEntryIds.indexOf(placeholderId);
-            if (idx !== -1) hiddenEntryIds.splice(idx, 1);
-            rewrittenEntries = { ...rewrittenEntries, [placeholderId]: outcome };
-          }
-        }
-        if (continuationAdmitted.entryId !== undefined && outcomes.at(-1) !== undefined) {
-          rewrittenEntries = {
-            ...rewrittenEntries,
-            [continuationAdmitted.entryId]: outcomes.at(-1) as RewrittenToolResult,
-          };
-        }
+        const { hiddenEntryIds, rewrittenEntries } = applyOutcomeRewrites(
+          cur.hiddenEntryIds,
+          cur.rewrittenEntries,
+          outer.items,
+          replay.outcomes,
+          continuationAdmitted.entryId,
+        );
         await saveState({
           ...cur,
           messages: {
@@ -790,7 +539,7 @@ export async function createInterruptCoordinator(options: {
         outerMessage: outer,
         innerMessageId: continuationAdmitted.id,
         attempt,
-        outcomesToProject: outcomes,
+        outcomesToProject: replay.outcomes,
       });
     } finally {
       if (activeCancelControllers.get(sessionId) === cancelCtrl) activeCancelControllers.delete(sessionId);
@@ -933,34 +682,17 @@ export async function createInterruptCoordinator(options: {
             void executeResolvedRound(state.sessionId, active.id);
           } else {
             void withSessionLock(state.sessionId, async () => {
-              const interruptedOutcomes: RewrittenToolResult[] = active.items.map((item) => ({
-                toolCallId: item.interrupt.toolCallId,
-                toolName: item.interrupt.toolName,
-                isError: true,
-                content: [
-                  {
-                    type: "text",
-                    text: `Approved tool "${item.interrupt.toolName}" was interrupted by a process restart before completion.`,
-                  },
-                ],
-              }));
+              const interruptedOutcomes = interruptedRecoveryOutcomes(active.items);
               const nonce = randomUUID();
               const cur = states.get(state.sessionId);
               if (cur !== undefined) {
-                await saveState({
-                  ...cur,
-                  continuationNonces: [...(cur.continuationNonces ?? []), nonce],
-                });
+                await saveState({ ...cur, continuationNonces: [...(cur.continuationNonces ?? []), nonce] });
               }
               const attempt: ActiveAttempt = {
                 sessionId: state.sessionId,
                 outerMessageId: active.id,
                 continuationNonce: nonce,
-                pendingToolEntries: interruptedOutcomes.map((outcome, idx) => {
-                  const placeholderId =
-                    idx < interruptedOutcomes.length - 1 ? active.items[idx]?.placeholderEntryId : undefined;
-                  return { ...(placeholderId === undefined ? {} : { placeholderId }), outcome };
-                }),
+                pendingToolEntries: buildPendingToolEntries(active.items, interruptedOutcomes),
                 staged: [],
                 stagedToolCallIds: new Set(),
                 parkReady: makeParkReady(),
@@ -1014,13 +746,7 @@ export async function createInterruptCoordinator(options: {
             if (createOptions?.forkFrom !== undefined) {
               const sourceState = states.get(createOptions.forkFrom.sessionId);
               if (sourceState !== undefined) {
-                await saveState({
-                  ...emptySessionState(created.id),
-                  hiddenEntryIds: [...sourceState.hiddenEntryIds],
-                  rewrittenEntries: { ...sourceState.rewrittenEntries },
-                  continuationNonces: [...(sourceState.continuationNonces ?? [])],
-                  parkedInterruptIds: [...(sourceState.parkedInterruptIds ?? [])],
-                });
+                await saveState(forkSessionInterruptState(created.id, sourceState));
               }
             }
             return created;
@@ -1060,68 +786,17 @@ export async function createInterruptCoordinator(options: {
               if (state === undefined || (state.activeMessageId === undefined && state.queued.length === 0)) {
                 return innerCancelled;
               }
-              const stoppedIds: string[] = [];
-              const nextMessages = { ...state.messages };
-
-              if (state.activeMessageId !== undefined) {
-                const active = nextMessages[state.activeMessageId];
-                if (active !== undefined && !hasEnded(active)) {
-                  stoppedIds.push(active.id);
-                  const pendingItems = active.items.filter((i) => i.state.status === "pending");
-                  const canceledItems = active.items.map((item) =>
-                    item.state.status === "pending" ? { ...item, state: { status: "canceled" as const } } : item,
-                  );
-                  const canceledMsg: StoredInterruptMessage = {
-                    ...active,
-                    phase: "settled",
-                    status: "canceled",
-                    items: canceledItems,
-                    updatedAt: Date.now(),
-                  };
-                  nextMessages[active.id] = canceledMsg;
-                  for (const p of pendingItems) {
-                    emitExtra(sessionId, {
-                      type: "interrupt_resolved",
-                      interruptId: p.interrupt.id,
-                      messageId: active.id,
-                      resolution: "canceled",
-                    });
-                  }
-                  const pub = toPublicInterruptMessage(canceledMsg);
-                  emitExtra(sessionId, { type: "done", message: pub });
-                  notifyWaiters(pub);
-                }
-              }
-
-              for (const q of state.queued) {
-                stoppedIds.push(q.id);
-                const existingQ = nextMessages[q.id];
-                const canceledQ: StoredInterruptMessage = {
-                  id: q.id,
-                  sessionId: SessionId.make(sessionId),
-                  ...(q.request.idempotencyKey === undefined
-                    ? {}
-                    : { idempotencyKey: IdempotencyKey.make(q.request.idempotencyKey) }),
-                  ...(q.request.metadata === undefined ? {} : { metadata: q.request.metadata }),
-                  phase: "settled",
-                  status: "canceled",
-                  items: [],
-                  createdAt: existingQ?.createdAt ?? q.createdAt,
-                  updatedAt: Date.now(),
-                };
-                nextMessages[q.id] = canceledQ;
-                const pubQ = toPublicInterruptMessage(canceledQ);
-                emitExtra(sessionId, { type: "done", message: pubQ });
-                notifyWaiters(pubQ);
-              }
-
-              const { activeMessageId: _dropped, ...withoutActive } = state;
-              const nextState: SessionInterruptState = { ...withoutActive, messages: nextMessages, queued: [] };
+              const canceled = transitionCancelSession({
+                state,
+                sessionId: SessionId.make(sessionId),
+                now: Date.now(),
+              });
               const rawSnap = await inner.sessions.get(sessionId);
-              await saveState(nextState);
-              emitExtra(sessionId, { type: "state", session: overlaySession(rawSnap, nextState) });
-
-              return { stopped: [...new Set([...stoppedIds, ...innerCancelled.stopped])] };
+              await saveState(canceled.nextState);
+              for (const ev of canceled.events) emitExtra(sessionId, ev);
+              for (const msg of canceled.doneMessages) notifyWaiters(msg);
+              emitExtra(sessionId, { type: "state", session: overlaySession(rawSnap, canceled.nextState) });
+              return { stopped: [...new Set([...canceled.stoppedIds, ...innerCancelled.stopped])] };
             });
           },
         },
@@ -1193,94 +868,27 @@ export async function createInterruptCoordinator(options: {
             await inner.sessions.get(sessionId);
 
             const decision = await withSessionLock(sessionId, async () => {
-              const state = states.get(sessionId);
-              if (state === undefined) {
-                throw agentError("not_found", `Interrupt ${interruptId} not found in session ${sessionId}`);
+              const result = transitionResolveInterrupt({
+                state: states.get(sessionId),
+                sessionId,
+                interruptId,
+                resolution,
+                idempotencyKey,
+                now: Date.now(),
+              });
+              if (result.kind === "replay") {
+                return { shouldExecuteRound: false, messageId: result.messageId };
               }
-
-              const prevResolved = state.resolvedKeys[interruptId];
-              if (prevResolved !== undefined) {
-                if (idempotencyKey !== undefined && prevResolved.key === idempotencyKey) {
-                  return { shouldExecuteRound: false, messageId: prevResolved.messageId };
-                }
-                throw agentError("conflict", `Interrupt ${interruptId} has already been resolved`);
-              }
-
-              const activeId = state.activeMessageId;
-              const activeMsg = activeId === undefined ? undefined : state.messages[activeId];
-              const itemIndex = activeMsg?.items.findIndex((item) => item.interrupt.id === interruptId) ?? -1;
-
-              if (activeMsg === undefined || itemIndex === -1) {
-                const historical = Object.values(state.messages).find((m) =>
-                  m.items.some((i) => i.interrupt.id === interruptId),
-                );
-                if (historical !== undefined) {
-                  throw agentError("conflict", `Interrupt ${interruptId} is no longer pending (${historical.status})`);
-                }
-                throw agentError("not_found", `Interrupt ${interruptId} not found in session ${sessionId}`);
-              }
-
-              const targetItem = activeMsg.items[itemIndex] as StoredInterruptItem;
-              if (targetItem.state.status !== "pending") {
-                if (
-                  idempotencyKey !== undefined &&
-                  "key" in targetItem.state &&
-                  targetItem.state.key === idempotencyKey
-                ) {
-                  return { shouldExecuteRound: false, messageId: activeMsg.id };
-                }
-                throw agentError("conflict", `Interrupt ${interruptId} is already ${targetItem.state.status}`);
-              }
-
-              validateResolutionPayload(targetItem, resolution);
-
-              const nextItemState: StoredInterruptItem["state"] =
-                resolution.action === "approve"
-                  ? { status: "approved", ...(idempotencyKey === undefined ? {} : { key: idempotencyKey }) }
-                  : resolution.action === "deny"
-                    ? {
-                        status: "denied",
-                        ...(resolution.reason === undefined ? {} : { reason: resolution.reason }),
-                        ...(idempotencyKey === undefined ? {} : { key: idempotencyKey }),
-                      }
-                    : {
-                        status: "submitted",
-                        input: resolution.input,
-                        ...(idempotencyKey === undefined ? {} : { key: idempotencyKey }),
-                      };
-
-              const nextItems = activeMsg.items.with(itemIndex, { ...targetItem, state: nextItemState });
-              const allResolved = nextItems.every((i) => i.state.status !== "pending");
-              const nextMsg: StoredInterruptMessage = {
-                ...activeMsg,
-                phase: allResolved ? "resuming" : "parked",
-                status: allResolved ? "running" : parkedStatusOf(nextItems),
-                items: nextItems,
-                updatedAt: Date.now(),
-              };
-              const nextResolvedKeys =
-                idempotencyKey === undefined
-                  ? state.resolvedKeys
-                  : { ...state.resolvedKeys, [interruptId]: { key: idempotencyKey, messageId: activeMsg.id } };
-              const nextState: SessionInterruptState = {
-                ...state,
-                messages: { ...state.messages, [activeMsg.id]: nextMsg },
-                resolvedKeys: nextResolvedKeys,
-              };
               const rawSnap = await inner.sessions.get(sessionId);
-              await saveState(nextState);
-
-              const eventResolution =
-                resolution.action === "approve" ? "approved" : resolution.action === "deny" ? "denied" : "submitted";
+              await saveState(result.nextState);
               emitExtra(sessionId, {
                 type: "interrupt_resolved",
                 interruptId,
-                messageId: activeMsg.id,
-                resolution: eventResolution,
+                messageId: result.messageId,
+                resolution: result.eventResolution,
               });
-              emitExtra(sessionId, { type: "state", session: overlaySession(rawSnap, nextState) });
-
-              return { shouldExecuteRound: allResolved, messageId: activeMsg.id };
+              emitExtra(sessionId, { type: "state", session: overlaySession(rawSnap, result.nextState) });
+              return { shouldExecuteRound: result.shouldExecuteRound, messageId: result.messageId };
             });
 
             if (decision.shouldExecuteRound) {
