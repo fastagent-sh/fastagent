@@ -15,7 +15,7 @@ export type CodingToolsConfig = boolean | readonly CodingToolName[];
 /** First-party runtime harnesses; third-party `@fastagent-sh/harness-<name>` plugins are also accepted. */
 export type HarnessName = "pi-durable" | "dsh" | (string & {});
 
-/** OS sandbox posture (applicable on sandbox-capable harnesses such as `"dsh"`). */
+/** Sandbox execution posture across `pi-durable`, `dsh`, and custom `SandboxProvider` implementations. */
 export const SANDBOX_MODES = ["workspace", "read-only", "off"] as const;
 export type SandboxMode = (typeof SANDBOX_MODES)[number];
 

@@ -87,7 +87,7 @@ const dev: CommandSpec = {
     ...INSTANCE_FLAGS,
     ENV_FILE_FLAG,
   ],
-  examples: [{ cmd: "fastagent dev" }, { cmd: "fastagent dev --harness dsh", note: "run with DSH + OS sandbox" }],
+  examples: [{ cmd: "fastagent dev" }, { cmd: "fastagent dev --sandbox read-only", note: "run with local OS sandbox" }],
   run: async (_args, f) =>
     (await import("./commands/dev.ts")).runDev(".", {
       ...(typeof f.port === "string" ? { port: f.port } : {}),

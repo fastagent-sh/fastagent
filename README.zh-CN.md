@@ -189,7 +189,7 @@ export const POST = uiMessageStreamHandler(agent);
 | --- | --- | --- | --- |
 | **1–20 个后台 Agent**<br>（PR 审查、AI SRE、每日简报） | 常驻容器 95% 以上时间空转 | **空闲休眠（Sleep when idle）**：Fly.io（`suspend`）或 Railway（App Sleeping）配合 `POST /v1/invoke` 按需唤醒 | 相比 24/7 常驻容器**减少约 98% 闲置算力消耗**（每天 20 次 × 1 分钟 ≈ 每月 10 活跃小时 vs 720 常驻小时） |
 | **100–1,000+ SaaS 租户**<br>（产品内嵌 Copilot） | 每租户独立微服务、1,000 个连接池或高频租约心跳压垮 Postgres | **嵌入现有后端**：`openAgent()` + 共享 `openPostgresDatabase({ url }, { max: 20 })`（`codingTools: false`） | **0 额外微服务**；**1 个固定 20 连接池**，**按每批最多 500 租户批量续约**，多副本滚动发版自动协作让渡空闲租户 |
-| **每用户隔离的云端工作区**<br>（每用户可跑代码/命令的助手） | 常驻虚拟机空转烧钱，容器回收后历史丢失 | **按需休眠沙箱容器**（`--harness dsh`）+ **共享 PostgreSQL**（`FASTAGENT_DATABASE_URL`） | **0 常驻闲置算力费**；容器空闲自动休眠回收，持久化会话与租约安全保存在同一个共享 PostgreSQL 集群中 |
+| **每用户隔离的云端工作区**<br>（每用户可跑代码/命令的助手） | 常驻虚拟机空转烧钱，容器回收后历史丢失 | **按需休眠沙箱容器**（`--sandbox workspace` 或自定义 `SandboxProvider`）+ **共享 PostgreSQL**（`FASTAGENT_DATABASE_URL`） | **0 常驻闲置算力费**；容器空闲自动休眠回收，持久化会话与租约安全保存在同一个共享 PostgreSQL 集群中 |
 
 <sub>单写者租约隔离确保同一实例同一时刻只有一个活跃写进程（默认上限：`inFlightPerProcess: 100`、`queuedPerSession: 20`）。通过多实例及多副本空闲协作让渡实现水平扩展。</sub>
 
