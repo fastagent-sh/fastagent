@@ -310,11 +310,21 @@ describe("cli: session list/export and compare", () => {
       expect(remoteList.code, remoteList.stderr).toBe(0);
       expect(JSON.parse(remoteList.stdout).data.map((s: { id: string }) => s.id)).toContain(remoteSession.id);
 
+      expect(remoteSession.id.startsWith("-")).toBe(false);
       const remoteExport = await runInProcess(["session", "export", remoteSession.id, "--url", url], dir, env);
       expect(remoteExport.code, remoteExport.stderr).toBe(0);
       const remoteSnap = parseSessionSnapshot(JSON.parse(remoteExport.stdout));
       expect(remoteSnap.session.id).toBe(remoteSession.id);
       expect(remoteSnap.session.title).toBe("Remote Debug");
+
+      const { mintIncarnation } = await import("../../../packages/fastagent/src/harnesses/pi-durable/ids.ts");
+      let draws = 0;
+      const minted = mintIncarnation(() =>
+        draws++ === 0 ? Buffer.from([0xf8, 1, 2, 3, 4, 5, 6, 7]) : Buffer.from([0x04, 1, 2, 3, 4, 5, 6, 7]),
+      );
+      expect(Buffer.from([0xf8, 1, 2, 3, 4, 5, 6, 7]).toString("base64url").startsWith("-")).toBe(true);
+      expect(minted.startsWith("-")).toBe(false);
+      expect(draws).toBe(2);
     } finally {
       await opened.close();
     }
