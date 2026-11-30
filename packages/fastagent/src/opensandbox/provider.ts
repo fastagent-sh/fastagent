@@ -20,7 +20,7 @@ import {
   type SandboxOpenContext,
   type SandboxProvider,
   type SandboxSession,
-} from "@fastagent-sh/fastagent/harness";
+} from "../harnesses/sandbox.ts";
 import { consumeExecdEventStream } from "./sse.ts";
 import type { OpenSandboxCreateSpec, OpenSandboxProviderOptions, SecretTokenSource } from "./types.ts";
 

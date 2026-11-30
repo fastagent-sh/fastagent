@@ -113,7 +113,7 @@ Precedence (highest first):
 --sandbox > FASTAGENT_SANDBOX > sandbox in fastagent.config.ts > "off" ("workspace" when sandboxProvider is passed)
 ```
 
-Sandboxing is orthogonal to the harness: both `pi-durable` and `dsh` enforce `sandbox` identically through the shared `SandboxProvider` contract (local OS sandbox by default, or a remote provider such as `@fastagent-sh/opensandbox` via `openAgent({ sandboxProvider })`).
+Sandboxing is orthogonal to the harness: both `pi-durable` and `dsh` enforce `sandbox` identically through the shared `SandboxProvider` contract (local OS sandbox by default, or a remote provider such as `@fastagent-sh/fastagent/opensandbox` via `openAgent({ sandboxProvider })`).
 
 | Choice | When to pick it |
 | --- | --- |

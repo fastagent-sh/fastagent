@@ -188,7 +188,7 @@ it("runtime harness and sandbox modules never call event-loop-blocking spawnSync
   const guardedPrefixes = [
     "packages/fastagent/src/harnesses/",
     "packages/harness-dsh/src/",
-    "packages/opensandbox/src/",
+    "packages/fastagent/src/opensandbox/",
   ];
   const offenders = packageSources
     .filter(({ rel }) => guardedPrefixes.some((prefix) => rel.startsWith(prefix)))

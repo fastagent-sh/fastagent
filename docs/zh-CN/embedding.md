@@ -49,7 +49,7 @@ await agent.close();
 - **`secrets`：** `needs()`、MCP `${VAR}` 占位符、环境变量型模型密钥与 `OTEL_*` 追踪配置的唯一来源。`openAgent` 绝不读取 `process.env`、`.secrets/` 或 `~/.fastagent`（模型凭证也可来自实例持久化存储 `/v1/auth/*` / `service.auth` 或 `<root>/.state/auth.json`）。
 - **`env`：** Agent 派生子进程（`bash`、技能脚本、stdio MCP 服务器）的基础环境变量。默认为空；传入 `baseEnv(process.env)` 以透传标准 `PATH`、`HOME`、locale 与代理设置。请把 `OTEL_*` 放在 `secrets` 而非 `env`，防止子进程读到收集端凭证。
 - **`model`：** 可选的 `provider/modelId`，覆盖 `fastagent.config.ts`。
-- **`harness` / `sandbox` / `sandboxProvider`：** 可选 `"pi-durable"`（默认）或 `"dsh"`（需安装 `@fastagent-sh/harness-dsh`）。`sandbox` 默认 `"off"`（容器优先），两者均支持显式配置 `"workspace"` 或 `"read-only"`；传入 `sandboxProvider`（例如 `@fastagent-sh/opensandbox` 的 `createOpenSandboxProvider(...)`，此时默认自动设为 `"workspace"`）即可将内置编码工具卸载至远端 AAIF OpenSandbox 集群或热池。
+- **`harness` / `sandbox` / `sandboxProvider`：** 可选 `"pi-durable"`（默认）或 `"dsh"`（需安装 `@fastagent-sh/harness-dsh`）。`sandbox` 默认 `"off"`（容器优先），两者均支持显式配置 `"workspace"` 或 `"read-only"`；传入 `sandboxProvider`（例如 `@fastagent-sh/fastagent/opensandbox` 的 `createOpenSandboxProvider(...)`，此时默认自动设为 `"workspace"`）即可将内置编码工具卸载至远端 AAIF OpenSandbox 集群或热池。
 - **`database`：** PostgreSQL 描述符（`{ url }` 或 `openPostgresDatabase(...)`）。
 - **`workspace`：** 可选的 `{ hydrate?(ctx), flush?(ctx) }` 钩子，用于在单写者存储锁/租约边界内与对象存储同步 `workdir` 文件（`hydrate` 在获取租约后立即执行；`flush` 在轮次结束回到空闲时及 `close()` 释放租约前执行，若租约已丢失则自动跳过以防旧副本覆盖）。
 

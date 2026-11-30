@@ -79,7 +79,7 @@ npm install @fastagent-sh/harness-dsh
 ### OS sandbox refuses to start
 
 **Why:** When `sandbox: "workspace"` or `"read-only"` is enabled with `bash`, startup fails closed if the host OS cannot enforce confinement (for example inside a restricted Linux container without `bwrap` / user namespaces, nested macOS Seatbelt, or Windows without a remote `sandboxProvider`).
-**Fix:** Install `bubblewrap` (`bwrap`) on a supported Linux host, pass a remote `sandboxProvider` (`@fastagent-sh/opensandbox`), rely on container isolation with `--sandbox off`, or disable `bash` via `codingTools: ["read"]` or `codingTools: false`.
+**Fix:** Install `bubblewrap` (`bwrap`) on a supported Linux host, pass a remote `sandboxProvider` (`@fastagent-sh/fastagent/opensandbox`), rely on container isolation with `--sandbox off`, or disable `bash` via `codingTools: ["read"]` or `codingTools: false`.
 
 ## Remotes & remote auth
 

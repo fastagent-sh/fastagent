@@ -1,5 +1,5 @@
 /**
- * Public configuration and wire DTO types for `@fastagent-sh/opensandbox`,
+ * Public configuration and wire DTO types for `@fastagent-sh/fastagent/opensandbox`,
  * aligned with the AAIF OpenSandbox Lifecycle API (v0.1.0) and Execd API (v1.0.0).
  */
 import type * as Redacted from "effect/Redacted";

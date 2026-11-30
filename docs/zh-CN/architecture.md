@@ -83,7 +83,7 @@ FastAgent 在四个独立边界隔离不可信输入、密钥与运行时状态�
 3. **正交工具与沙箱隔离（`Harness × Sandbox × Cloud`）：**
    - **容器优先默认姿态（`sandbox: "off"`）：** 在 Docker、Fly.io、Railway、AWS AgentCore MicroVM 或 Kubernetes `agent-sandbox` 中开箱即丝滑运行，不强加嵌套沙箱；同时依然默认清洗子进程 `process.env` 并保护 `.state` / `.fastagent`。
    - **跨 `pi-durable` 与 `dsh` 显式开启本地 OS 沙箱：** 在任一 Harness 上设置 `sandbox: "workspace"` 或 `"read-only"`，统一强制规范化 `realpath` 路径限制、只读 `skills/` 目录及内核级 `bash` 隔离（macOS `sandbox-exec`、Linux `bwrap` 或可选 `landlock-run`，通过进程级缓存的异步非阻塞探测校验），不可用时 fail closed。
-   - **远端 AAIF OpenSandbox：** 向 `openAgent()` 传入 `@fastagent-sh/opensandbox` 的 `createOpenSandboxProvider(...)`（未传 `sandbox` 时自动默认 `"workspace"`），通过标准 OpenSandbox Lifecycle + Execd API 将 `read`/`write`/`edit`/`bash` 卸载至远端容器或 MicroVM 热池，且不泄漏宿主机密钥。
+   - **远端 AAIF OpenSandbox：** 向 `openAgent()` 传入 `@fastagent-sh/fastagent/opensandbox` 的 `createOpenSandboxProvider(...)`（未传 `sandbox` 时自动默认 `"workspace"`），通过标准 OpenSandbox Lifecycle + Execd API 将 `read`/`write`/`edit`/`bash` 卸载至远端容器或 MicroVM 热池，且不泄漏宿主机密钥。
    - **纯工具多租户嵌入：** 共享进程的 SaaS 助手可设置 `codingTools: false`，配合自定义工具与后端路由会话鉴权。
 4. **精确的空闲休眠探活（`agent.busy()`）：** 每个实例实时追踪自身未结束的消息轮次与活跃远程认证流程，使托管平台在活跃时保持存活、在空闲时安全休眠。
 
@@ -97,14 +97,13 @@ FastAgent 在四个独立边界隔离不可信输入、密钥与运行时状态�
 
 ## 6. 包清单与依赖边界
 
-FastAgent 以 6 个版本号锁定、依赖树彼此独立的 npm 包发布，按角色按需安装：
+FastAgent 以 5 个版本号锁定、依赖树彼此独立的 npm 包发布，按角色按需安装：
 
 | 包 | 何时安装 | 依赖体量 |
 | --- | --- | --- |
-| [`@fastagent-sh/fastagent`](api-reference.md) | 编写、运行（`dev`/`start`/`invoke`）、打包（`build`）或在 Node/Bun 中嵌入 Agent | 云运行时、`HarnessProvider` 与 `SandboxProvider` SDK、本地 OS 沙箱、CLI、HTTP 服务；零 `@deepseek-ai/*` 或云 SDK |
+| [`@fastagent-sh/fastagent`](api-reference.md) | 编写、运行（`dev`/`start`/`invoke`）、打包（`build`）或在 Node/Bun 中嵌入 Agent（内置 `./opensandbox` 子入口） | 云运行时、`HarnessProvider` 与 `SandboxProvider` SDK、本地 OS 沙箱、AAIF OpenSandbox 子入口、CLI、HTTP 服务；零 `@deepseek-ai/*` 或云 SDK |
 | [`@fastagent-sh/client`](api-reference.md) | 从 Node、Bun、Deno、浏览器或边缘函数调用 HTTP FastAgent 服务 | 仅依赖 `effect`；零 Node API、零运行时或云依赖 |
 | [`@fastagent-sh/harness-dsh`](api-reference.md) | 选用实验性 DeepSeek Harness 执行循环（`--harness dsh`） | `@deepseek-ai/dsh` 服务端适配器；由 `@fastagent-sh/fastagent` 懒加载 |
-| [`@fastagent-sh/opensandbox`](api-reference.md) | 将编码工具卸载至远端 AAIF OpenSandbox 集群或 MicroVM 热池 | `@fastagent-sh/client` + `effect`；零云厂商 SDK |
 | [`@fastagent-sh/agentcore`](api-reference.md) | 在 AWS Bedrock AgentCore MicroVM 中运行编译制品并对接 PostgreSQL | `@fastagent-sh/client` + `effect`；零 AWS SDK 或 CDK 依赖 |
 | [`@fastagent-sh/client-agentcore`](api-reference.md) | 通过 AWS IAM SigV4 调用 AgentCore 部署实例 | `@fastagent-sh/client` + `@aws-sdk/client-bedrock-agentcore`；零 Node/服务端依赖 |
 
@@ -113,4 +112,4 @@ FastAgent 以 6 个版本号锁定、依赖树彼此独立的 npm 包发布，�
 | 包分层 | 包含包 | 编译目标 | 运行时基线 | 说明 |
 | --- | --- | --- | --- | --- |
 | **客户端 SDK** | `@fastagent-sh/client`、`@fastagent-sh/client-agentcore` | ES2024 ESM | Node 22+、Web Baseline 浏览器、Cloudflare Workers、Vercel Edge、Bun | 不锁定 `engines`，零 Node API 依赖；公开入口返回标准 `Promise` / `AsyncIterable`。 |
-| **服务端运行时、CLI 与云适配** | `@fastagent-sh/fastagent`、`@fastagent-sh/harness-dsh`、`@fastagent-sh/opensandbox`、`@fastagent-sh/agentcore` | ES2024 ESM | Node ≥ 22.22.0（推荐 Node 24/26 LTS）或 Bun ≥ 1.4.4 | `node:sqlite` 仅在打开本地 SQLite 存储时按需加载；纯 PostgreSQL 云端部署无需加载 `node:sqlite`。 |
+| **服务端运行时、CLI 与云适配** | `@fastagent-sh/fastagent`、`@fastagent-sh/harness-dsh`、`@fastagent-sh/agentcore` | ES2024 ESM | Node ≥ 22.22.0（推荐 Node 24/26 LTS）或 Bun ≥ 1.4.4 | `node:sqlite` 仅在打开本地 SQLite 存储时按需加载；纯 PostgreSQL 云端部署无需加载 `node:sqlite`。 |

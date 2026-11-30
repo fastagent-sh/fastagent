@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
  * only by name when declared in its own `package.json`, and never leaks cloud-vendor or harness SDKs into core.
  */
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const PACKAGES = ["client", "client-agentcore", "fastagent", "agentcore", "harness-dsh", "opensandbox"] as const;
+const PACKAGES = ["client", "client-agentcore", "fastagent", "agentcore", "harness-dsh"] as const;
 const srcOf = (name: string) => resolve(repo, "packages", name, "src");
 const manifestOf = (name: string) =>
   JSON.parse(readFileSync(resolve(repo, "packages", name, "package.json"), "utf8")) as {
@@ -139,7 +139,7 @@ describe("package lines", () => {
     expect(manifest.peerDependenciesMeta?.["@fastagent-sh/fastagent"]?.optional).not.toBe(true);
   });
 
-  it("@fastagent-sh/client, @fastagent-sh/fastagent, and @fastagent-sh/harness-dsh never import cloud-vendor SDKs, AgentCore, or remote sandbox adapters", () => {
+  it("@fastagent-sh/client, @fastagent-sh/fastagent, and @fastagent-sh/harness-dsh never import cloud-vendor SDKs or AgentCore packages", () => {
     for (const pkg of ["client", "fastagent", "harness-dsh"] as const) {
       const offenders = filesUnder(srcOf(pkg)).flatMap((file) =>
         importsOf(file)
@@ -147,8 +147,7 @@ describe("package lines", () => {
             (spec) =>
               spec.startsWith("@aws-sdk/") ||
               spec.startsWith("@fastagent-sh/agentcore") ||
-              spec.startsWith("@fastagent-sh/client-agentcore") ||
-              spec.startsWith("@fastagent-sh/opensandbox"),
+              spec.startsWith("@fastagent-sh/client-agentcore"),
           )
           .map((spec) => `${relative(repo, file)} → ${spec}`),
       );
@@ -156,15 +155,14 @@ describe("package lines", () => {
     }
   });
 
-  it("@fastagent-sh/opensandbox carries zero cloud-vendor SDK deps and declares @fastagent-sh/fastagent as a required peerDependency", () => {
-    const manifest = JSON.parse(readFileSync(resolve(repo, "packages/opensandbox/package.json"), "utf8")) as {
-      dependencies?: Record<string, string>;
-      peerDependencies?: Record<string, string>;
-      peerDependenciesMeta?: Record<string, { optional?: boolean }>;
-    };
-    expect(Object.keys(manifest.dependencies ?? {}).toSorted()).toEqual(["@fastagent-sh/client", "effect"]);
-    expect(manifest.peerDependencies?.["@fastagent-sh/fastagent"]).toBeDefined();
-    expect(manifest.peerDependenciesMeta?.["@fastagent-sh/fastagent"]?.optional).not.toBe(true);
+  it("@fastagent-sh/fastagent/opensandbox stays zero-cloud-SDK and is not statically pulled by root or ./harness", () => {
+    const entry = resolve(srcOf("fastagent"), "opensandbox.ts");
+    const reached = [...staticPackageGraph(entry)].map(packageOf);
+    expect(reached.filter((p) => p !== "@fastagent-sh/client" && p !== "effect")).toEqual([]);
+    for (const file of ["index.ts", "harness.ts"] as const) {
+      const text = readFileSync(resolve(srcOf("fastagent"), file), "utf8");
+      expect(text).not.toContain("./opensandbox");
+    }
   });
 
   it("@fastagent-sh/client root and ./auth entries reach no Node API and no package but effect, and keep AuthApi off root", () => {

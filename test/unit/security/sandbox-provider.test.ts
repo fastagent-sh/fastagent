@@ -1,6 +1,6 @@
 /**
  * Orthogonal `SandboxProvider` contract, async local OS probe caching, cross-harness (`pi-durable` & `dsh`)
- * workspace/read-only security confinement, bare-directory defaults, and `@fastagent-sh/opensandbox`
+ * workspace/read-only security confinement, bare-directory defaults, and `@fastagent-sh/fastagent/opensandbox`
  * Lifecycle + Execd HTTP/SSE protocol verification.
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -19,7 +19,7 @@ import {
   createLocalSandboxProvider,
   type SpawnCommandFn,
 } from "@fastagent-sh/fastagent/harness";
-import { createOpenSandboxProvider } from "@fastagent-sh/opensandbox";
+import { createOpenSandboxProvider } from "@fastagent-sh/fastagent/opensandbox";
 import { loadSourceDefinition } from "../../../packages/fastagent/src/harnesses/assembly.ts";
 import { besideAgent } from "../../doubles/cli-run.ts";
 import { createRemoteSandboxDouble, createSandboxDouble } from "../../doubles/sandbox-double.ts";
@@ -340,7 +340,7 @@ export default defineAgent({
   );
 });
 
-describe("@fastagent-sh/opensandbox: Lifecycle + Execd HTTP/SSE contract", () => {
+describe("@fastagent-sh/fastagent/opensandbox: Lifecycle + Execd HTTP/SSE contract", () => {
   interface MockServerHandle {
     readonly lifecycleUrl: string;
     readonly execdUrl: string;
@@ -741,7 +741,7 @@ describe("@fastagent-sh/opensandbox: Lifecycle + Execd HTTP/SSE contract", () =>
   });
 
   it.each(["pi-durable", "dsh"] as const)(
-    "runs %s openAgent end-to-end over @fastagent-sh/opensandbox without host secret leakage",
+    "runs %s openAgent end-to-end over @fastagent-sh/fastagent/opensandbox without host secret leakage",
     async (harness) => {
       const mock = await startMockOpenSandboxServer({ apiKey: "k", accessToken: "t" });
       const agentDir = freshDir(`fa-osb-e2e-${harness}-`);
