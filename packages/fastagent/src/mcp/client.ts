@@ -34,8 +34,10 @@ export interface McpClients {
   /**
    * Update HTTP MCP request headers in place and restart only stdio MCP child processes whose resolved
    * command, args, cwd, or declared env changed. Rolls back newly opened replacements on failure.
+   * Optional `beforeCommit` hook can reject synchronously to abort before mutating live connections, or commit
+   * sibling state in the same synchronous turn before superseded stdio connections drain.
    */
-  updateServers(servers: readonly McpServer[]): Promise<void>;
+  updateServers(servers: readonly McpServer[], options?: { readonly onCommit?: () => void }): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -106,6 +108,7 @@ interface OpenedMcpServer {
     signal?: AbortSignal,
     progress?: (text: string) => void,
   ): Promise<CallToolResult>;
+  retire(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -120,6 +123,9 @@ const openSingleMcpServerEffect = Effect.fn("mcp.openSingleServer")(function* (
   const cleanupErrors = yield* Ref.make<unknown[]>([]);
   const closeOutcome = Ref.makeUnsafe<Deferred.Deferred<void, PromiseFailure> | undefined>(undefined);
   let currentHeaders: Readonly<Record<string, string>> = server.type === "http" ? { ...server.headers } : {};
+  let inFlight = 0;
+  let retiring = false;
+  let retireIdle: PromiseWithResolvers<void> | undefined;
 
   const runEffect = Effect.fn("mcp.callTool")(function* <A>(work: Effect.Effect<A, unknown>) {
     const fiber = yield* Effect.forkIn(work, lifetime);
@@ -251,6 +257,7 @@ const openSingleMcpServerEffect = Effect.fn("mcp.openSingleServer")(function* (
       async callTool(rawToolName, args, signal, progress) {
         if (Ref.getUnsafe(disconnected))
           throw new McpError("connection", "MCP server disconnected; reopen the agent to reconnect", server.name);
+        inFlight += 1;
         const abort = new AbortController();
         const forwarded = signal ? AbortSignal.any([signal, abort.signal]) : abort.signal;
         try {
@@ -277,11 +284,30 @@ const openSingleMcpServerEffect = Effect.fn("mcp.openSingleServer")(function* (
             ),
           );
         } catch (error) {
-          if (forwarded.aborted) throw forwarded.reason;
+          if (signal?.aborted) throw signal.reason;
+          if (forwarded.aborted) {
+            throw new McpError("connection", "MCP clients are closed", server.name);
+          }
           throw mcpFailure(error, "MCP tool call", server.name);
+        } finally {
+          inFlight -= 1;
+          if (retiring && inFlight === 0) {
+            retireIdle?.resolve();
+          }
         }
       },
-      close,
+      async retire() {
+        retiring = true;
+        if (inFlight > 0 && Ref.getUnsafe(closeOutcome) === undefined) {
+          retireIdle ??= Promise.withResolvers<void>();
+          await retireIdle.promise;
+        }
+        await close();
+      },
+      close() {
+        retireIdle?.resolve();
+        return close();
+      },
     } satisfies OpenedMcpServer;
   }).pipe(
     Scope.provide(lifetime),
@@ -325,6 +351,7 @@ export async function openMcpClients(
         };
 
   const connections = new Map<string, OpenedMcpServer>();
+  const retiring = new Set<OpenedMcpServer>();
   const tools: McpTool[] = [];
   const names = new Set<string>();
   let closed = false;
@@ -386,7 +413,7 @@ export async function openMcpClients(
 
   return {
     tools,
-    async updateServers(nextServers) {
+    async updateServers(nextServers, updateOptions) {
       if (closed) throw new McpError("connection", "MCP clients are closed");
       if (nextServers.length !== connections.size) {
         throw new McpError("configuration", "Cannot add or remove MCP servers during live secret update");
@@ -433,6 +460,13 @@ export async function openMcpClients(
         throw new McpError("connection", "MCP clients are closed");
       }
 
+      try {
+        updateOptions?.onCommit?.();
+      } catch (commitError) {
+        await Promise.allSettled([...replacements.values()].map((conn) => conn.close()));
+        throw commitError;
+      }
+
       const superseded: OpenedMcpServer[] = [];
       for (const { conn, server } of httpUpdates) {
         conn.setHttpHeaders?.(server.headers);
@@ -440,16 +474,28 @@ export async function openMcpClients(
       }
       for (const [serverName, replacement] of replacements) {
         const prev = connections.get(serverName);
-        if (prev !== undefined) superseded.push(prev);
+        if (prev !== undefined) {
+          superseded.push(prev);
+          retiring.add(prev);
+        }
         connections.set(serverName, replacement);
       }
-      await closeAll(superseded).catch((error: unknown) => {
-        log.warn(`[mcp] closing superseded stdio server failed: ${String(error)}`);
-      });
+      await Promise.all(
+        superseded.map((prev) =>
+          prev
+            .retire()
+            .catch((error: unknown) => {
+              log.warn(`[mcp] closing superseded stdio server failed: ${String(error)}`);
+            })
+            .finally(() => {
+              retiring.delete(prev);
+            }),
+        ),
+      );
     },
     close() {
       closed = true;
-      closePromise ??= closeAll([...connections.values()]);
+      closePromise ??= closeAll([...retiring, ...connections.values()]);
       return closePromise;
     },
   };

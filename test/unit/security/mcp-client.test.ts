@@ -55,6 +55,8 @@ it("updateServers rotates HTTP headers in place, restarts only stdio servers who
   const spawns: Record<string, number> = { alpha: 0, beta: 0 };
   const closedGenerations = new Set<string>();
   const serverHandles: Array<{ close: () => Promise<void> }> = [];
+  let holdStarted: (() => void) | undefined;
+  let releaseHold: (() => void) | undefined;
 
   const createInMemoryStdio = (srv: { name: string; env: Record<string, string> }) => {
     spawns[srv.name] = (spawns[srv.name] ?? 0) + 1;
@@ -81,6 +83,23 @@ it("updateServers rotates HTTP headers in place, restarts only stdio servers who
             }),
           },
           async () => ({ content: [{ type: "text", text: `${gen}:${srv.env.KEY ?? "none"}` }] }),
+        );
+        sdkServer.registerTool(
+          "slow_hold",
+          {
+            inputSchema: fromJsonSchema<Record<string, never>>({
+              type: "object",
+              properties: {},
+              additionalProperties: false,
+            }),
+          },
+          async () => {
+            holdStarted?.();
+            await new Promise<void>((resolveHold) => {
+              releaseHold = resolveHold;
+            });
+            return { content: [{ type: "text", text: `held:${gen}:${srv.env.KEY ?? "none"}` }] };
+          },
         );
         return sdkServer;
       },
@@ -151,6 +170,47 @@ it("updateServers rotates HTTP headers in place, restarts only stdio servers who
   ]);
   expect((await byName.get("mcp__alpha__whoami")!.call({})).content).toEqual([{ type: "text", text: "alpha#2:a-v2" }]);
   expect((await byName.get("mcp__beta__whoami")!.call({})).content).toEqual([{ type: "text", text: "beta#1:b-v1" }]);
+
+  // An in-flight stdio tool call on alpha#2 drains cleanly without AbortError when updateServers swaps to alpha#3,
+  // while concurrent new calls immediately route to alpha#3.
+  const enteredHold = new Promise<void>((resolveEntered) => {
+    holdStarted = resolveEntered;
+  });
+  const inFlightCall = byName.get("mcp__alpha__slow_hold")!.call({});
+  try {
+    await enteredHold;
+
+    let committed = false;
+    const updatePromise = opened.updateServers(
+      [
+        { name: "remote", type: "http", url: baseFixture.url, headers: { Authorization: "Bearer http-v2" } },
+        { name: "alpha", type: "stdio", command: "node", args: ["a.js"], cwd: "/w", env: { KEY: "a-v4" } },
+        { name: "beta", type: "stdio", command: "node", args: ["b.js"], cwd: "/w", env: { KEY: "b-v1" } },
+      ],
+      {
+        onCommit: () => {
+          committed = true;
+        },
+      },
+    );
+
+    while (!committed) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    // alpha#2 is still retiring (not closed yet!) while new calls already reach alpha#4 (after failed alpha#3)!
+    expect([...closedGenerations]).toEqual(["alpha#1"]);
+    expect((await byName.get("mcp__alpha__whoami")!.call({})).content).toEqual([
+      { type: "text", text: "alpha#4:a-v4" },
+    ]);
+
+    releaseHold?.();
+    expect((await inFlightCall).content).toEqual([{ type: "text", text: "held:alpha#2:a-v2" }]);
+    await updatePromise;
+    expect([...closedGenerations]).toEqual(["alpha#1", "alpha#2"]);
+  } finally {
+    releaseHold?.();
+    await inFlightCall.catch(() => {});
+  }
 
   for (const s of serverHandles) await s.close().catch(() => {});
 });

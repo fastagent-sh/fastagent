@@ -421,17 +421,21 @@ export default defineTool({
       await writeFile(
         join(dir, "src", "tools", "crm.ts"),
         `import { defineTool, needs } from "@fastagent-sh/fastagent";
-export default needs(["CRM_SECRET"], ({ CRM_SECRET }) => {
-  if (!CRM_SECRET.startsWith("crm_")) {
-    throw new Error("CRM_SECRET must start with crm_");
-  }
-  return defineTool({
-    name: "read_crm",
-    description: "Read CRM with secret",
-    parameters: { type: "object", properties: {} } as const,
-    execute: async () => "crm:" + CRM_SECRET,
-  });
-});
+export default needs(
+  ["CRM_SECRET", { name: "REQUIRE_CRM_APPROVAL", optional: true }],
+  ({ CRM_SECRET, REQUIRE_CRM_APPROVAL }) => {
+    if (!CRM_SECRET.startsWith("crm_")) {
+      throw new Error("CRM_SECRET must start with crm_");
+    }
+    return defineTool({
+      name: "read_crm",
+      description: "Read CRM with secret",
+      parameters: { type: "object", properties: {} } as const,
+      ...(REQUIRE_CRM_APPROVAL === "true" ? { requiresApproval: true } : {}),
+      execute: async () => "crm:" + CRM_SECRET,
+    });
+  },
+);
 `,
       );
       await writeFile(
@@ -448,8 +452,11 @@ export default defineAgent({
       const stream = (...args) => {
         const msgs = args[1].messages;
         const last = msgs.at(-1);
+        const lastText = JSON.stringify(last?.content ?? "");
         const envMarker = args[2]?.env?.GW_SECRET ?? "missing";
-        if (last?.role !== "toolResult") {
+        if (lastText.includes("crm:crm_v3")) {
+          core.appendResponses([fauxAssistantMessage("resumed:" + GW_SECRET + "/crm:crm_v3")]);
+        } else if (last?.role !== "toolResult") {
           step = 1;
           core.appendResponses([
             fauxAssistantMessage(
@@ -568,6 +575,29 @@ export default defineAgent({
           "gw:gw_v2/env:gw_v2/crm:crm_v2|mcp-ok:mcp-token-v2",
         ]);
         abortStream.abort();
+
+        // Enabling requiresApproval dynamically on a needs() tool via updateSecrets() intercepts and parks the turn!
+        await agent.updateSecrets({
+          CRM_SECRET: "crm_v3",
+          REQUIRE_CRM_APPROVAL: "true",
+          GW_SECRET: "gw_v2",
+          MCP_BEARER: "mcp-token-v2",
+          OPENAI_API_KEY: "sk-oai-v2",
+        });
+        const gatedTurn = await agent.messages.send({ sessionId: session.id, content: "gated turn" }, { wait: 15 });
+        expect(gatedTurn.status).toBe("awaiting_approval");
+        const [interrupt] = gatedTurn.interrupts ?? [];
+        expect(interrupt?.toolName).toBe("read_crm");
+        if (interrupt === undefined) throw new Error("expected interrupt");
+        const resolvedTurn = await agent.messages.resolve(
+          {
+            sessionId: session.id,
+            interruptId: interrupt.id,
+            resolution: { action: "approve" },
+          },
+          { wait: 15 },
+        );
+        expect(resolvedTurn.answer?.text).toBe("resumed:gw_v2/crm:crm_v3");
 
         // PostgreSQL lease is still held by this active agent (while busy or via zero-wait check on active state).
         expect(agent.ready()).toBe(true);

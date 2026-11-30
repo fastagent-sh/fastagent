@@ -645,7 +645,13 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
     );
 
     const mcp = options.inspectOnly
-      ? { tools: [], updateServers: async () => {}, close: async () => {} }
+      ? {
+          tools: [],
+          updateServers: async (_servers: unknown, opts?: { readonly onCommit?: () => void }) => {
+            opts?.onCommit?.();
+          },
+          close: async () => {},
+        }
       : yield* Effect.acquireRelease(
           fromPromise(() =>
             openMcpClients(resolveMcpServers(mcpServers, currentRevealedSecrets, undefined, workdir, mcpBaseEnv)),
@@ -669,30 +675,23 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
     const liveToolsByName = new Map<string, PortableTool>(currentCode.tools.map((tool) => [tool.name, tool]));
     const expectedToolNames = currentCode.tools.map((tool) => tool.name);
     const expectedProviderIds = currentCode.providers.map((p) => p.id);
-    const proxiedAuthoredTools = currentCode.tools.map((initialTool): PortableTool => {
-      const initialValidate = initialTool.validateArguments;
-      return {
+    const proxiedAuthoredTools = currentCode.tools.map(
+      (initialTool): PortableTool => ({
         ...initialTool,
-        ...(initialValidate === undefined
-          ? {}
-          : {
-              validateArguments: (rawArgs) => {
-                const active = liveToolsByName.get(initialTool.name) ?? initialTool;
-                return (active.validateArguments ?? initialValidate)(rawArgs);
-              },
-            }),
-        ...(initialTool.requiresApproval === undefined
-          ? {}
-          : {
-              requiresApproval: (args) => {
-                const policy = (liveToolsByName.get(initialTool.name) ?? initialTool).requiresApproval;
-                return typeof policy === "function" ? policy(args) : (policy ?? false);
-              },
-            }),
+        validateArguments: async (rawArgs) => {
+          const active = liveToolsByName.get(initialTool.name) ?? initialTool;
+          return active.validateArguments !== undefined
+            ? active.validateArguments(rawArgs)
+            : { ok: true as const, value: rawArgs };
+        },
+        requiresApproval: (args) => {
+          const policy = (liveToolsByName.get(initialTool.name) ?? initialTool).requiresApproval;
+          return typeof policy === "function" ? policy(args) : (policy ?? false);
+        },
         execute: (args, api, context) =>
           (liveToolsByName.get(initialTool.name) ?? initialTool).execute(args, api, context),
-      };
-    });
+      }),
+    );
 
     const interruptCoordinator = yield* fromPromise(() =>
       createInterruptCoordinator({
@@ -911,7 +910,26 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
                   : agentError("invalid_request", cause instanceof Error ? cause.message : String(cause)),
               ),
           });
-          yield* fromPromise(() => mcp.updateServers(nextMcpServers)).pipe(
+          if (closeSignal.isClosing()) {
+            return yield* Effect.fail(new PromiseFailure(agentError("unavailable", "The agent is closed")));
+          }
+          yield* fromPromise(() =>
+            mcp.updateServers(nextMcpServers, {
+              onCommit: () => {
+                if (closeSignal.isClosing()) {
+                  throw agentError("unavailable", "The agent is closed");
+                }
+                currentRedactedSecrets = nextRedacted;
+                currentRevealedSecrets = nextRevealed;
+                currentProcessEnv = buildBashEnv(nextRedacted);
+                currentCode = nextCode;
+                for (const tool of nextCode.tools) {
+                  liveToolsByName.set(tool.name, tool);
+                }
+                models.updateProviders(nextCode.providers);
+              },
+            }),
+          ).pipe(
             Effect.mapError((failure) => {
               const cause = failure.cause;
               if (cause instanceof AgentError) return failure;
@@ -935,17 +953,6 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
               return failure;
             }),
           );
-          if (closeSignal.isClosing()) {
-            return yield* Effect.fail(new PromiseFailure(agentError("unavailable", "The agent is closed")));
-          }
-          currentRedactedSecrets = nextRedacted;
-          currentRevealedSecrets = nextRevealed;
-          currentProcessEnv = buildBashEnv(nextRedacted);
-          currentCode = nextCode;
-          for (const tool of nextCode.tools) {
-            liveToolsByName.set(tool.name, tool);
-          }
-          models.updateProviders(nextCode.providers);
         }),
       ),
     );
