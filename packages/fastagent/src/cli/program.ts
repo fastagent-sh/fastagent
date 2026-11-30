@@ -419,53 +419,6 @@ const session: CommandSpec = {
   ],
 };
 
-const compare: CommandSpec = {
-  name: "compare",
-  summary: "benchmark 2+ (harness x sandbox x model) targets against a prompt or JSONL task suite",
-  description:
-    "Run one prompt or a JSONL task suite concurrently across 2+ isolated (harness x sandbox x model) targets over " +
-    "in-memory storage and print deterministic status, wall time, step/tool counts, token usage, and USD cost.",
-  args: [{ name: "[message]", description: "prompt message (omit with --suite, or pass '-' to read from stdin)" }],
-  flags: [
-    {
-      flags: "-t, --target <spec>",
-      description: "target spec: [[harness][@sandbox]:]provider/modelId (pass at least two)",
-      repeatable: true,
-    },
-    { flags: "--suite <file>", description: "JSONL task suite ({id?, prompt} per line)" },
-    { flags: "--concurrency <n>", description: "max concurrent runs (default: 4)" },
-    { flags: "--timeout <seconds>", description: "per-run wait ceiling in seconds (default: 300)" },
-    {
-      flags: "--sandbox <mode>",
-      description: "default sandbox mode when omitted in --target: workspace, read-only, or off",
-    },
-    { flags: "--save-snapshots <dir>", description: "write sanitized SessionSnapshot JSON files into <dir>" },
-    JSON_FLAG,
-    ENV_FILE_FLAG,
-  ],
-  examples: [
-    {
-      cmd: 'fastagent compare -t pi-durable:openai/gpt-5.5 -t dsh:deepseek/deepseek-v4-pro "triage this alert"',
-      note: "compare harnesses & models",
-    },
-    {
-      cmd: "fastagent compare --suite evals.jsonl -t openai/gpt-5.5 -t anthropic/claude-sonnet-4-6 --json",
-      note: "JSONL suite",
-    },
-  ],
-  run: async (args, f) =>
-    (await import("./commands/compare.ts")).runCompare(args[0] as string | undefined, ".", {
-      ...(Array.isArray(f.target) ? { targets: f.target as string[] } : {}),
-      ...(typeof f.suite === "string" ? { suite: f.suite } : {}),
-      ...(typeof f.concurrency === "string" ? { concurrency: f.concurrency } : {}),
-      ...(typeof f.timeout === "string" ? { timeout: f.timeout } : {}),
-      ...(typeof f.sandbox === "string" ? { sandbox: f.sandbox } : {}),
-      ...(typeof f.saveSnapshots === "string" ? { saveSnapshots: f.saveSnapshots } : {}),
-      json: f.json === true,
-      instance: instanceFlags(f),
-    }),
-};
-
 const specs: readonly CommandSpec[] = [
   init,
   login,
@@ -473,7 +426,6 @@ const specs: readonly CommandSpec[] = [
   dev,
   invoke,
   session,
-  compare,
   info,
   models,
   build,
