@@ -18,7 +18,14 @@ import {
   fastagentCredentialStore,
   resolveAuthLayers,
 } from "./credentials.ts";
-import { environmentAuth, modelsOver, probeAuthSource } from "./models.ts";
+import {
+  type EnvironmentSource,
+  environmentAuth,
+  modelsOver,
+  probeAuthSource,
+  readEnvironmentSource,
+  setModelProviders,
+} from "./models.ts";
 
 /** What authenticates one provider for an agent ({@link ModelEnvironment.authStatus}). */
 interface AuthStatus {
@@ -49,6 +56,8 @@ export interface ModelEnvironment {
    * (auth is provider-scoped).
    */
   authStatus(provider: string, modelId?: string): Promise<AuthStatus>;
+  /** Replace rebuilt definition providers in place when `needs()` secrets rotate. */
+  updateProviders(providers: readonly Provider[]): void;
 }
 
 /**
@@ -62,26 +71,33 @@ export async function modelEnvironment(
   source: FastagentAuthOptions & { authPath?: string | null } = {},
   providers: readonly Provider[] = [],
   options: {
-    environment?: Readonly<Record<string, string>>;
+    environment?: EnvironmentSource;
     /** Optional wrapper around the resolved file store (e.g. layering instance-durable storage ahead of local files). */
     credentialStore?: (fallback: CredentialStore | undefined) => CredentialStore;
   } = {},
 ): Promise<ModelEnvironment> {
   const environment = options.environment ?? {};
+  let currentProviders: readonly Provider[] = providers;
   const files =
     source.authPath === null
       ? undefined
       : agentDir
         ? resolveAuthLayers(agentDir, source.authPath)
         : { path: source.authPath ?? GLOBAL_AUTH_PATH };
-  const store = files === undefined ? undefined : layeredStore(files, providers, source.warn, environment);
+  const layered = files === undefined ? undefined : layeredStore(files, currentProviders, source.warn, environment);
+  const store = layered?.store;
   const credentials: CredentialStore =
     options.credentialStore !== undefined ? options.credentialStore(store) : (store ?? new InMemoryCredentialStore());
-  const models = modelsOver(credentials, providers, environment);
+  const models = modelsOver(credentials, currentProviders, environment);
   return {
     ...(files ? { auth: files } : {}),
     credentials,
     models,
+    updateProviders(nextProviders) {
+      currentProviders = nextProviders;
+      layered?.updateProviders(nextProviders);
+      setModelProviders(models, nextProviders, environment);
+    },
     async authStatus(provider, modelId) {
       const id = modelId ?? models.getProvider(provider)?.getModels()[0]?.id;
       let resolved: { source?: string; error?: string } = {};
@@ -101,8 +117,11 @@ export async function modelEnvironment(
       } catch (error) {
         resolved = { error: String((error as Error).message).split("\n")[0] as string };
       }
+      const envSnapshot = readEnvironmentSource(environment);
       const fromEnvironment =
-        stored === undefined ? undefined : (await environmentAuth(provider, environment, undefined, providers))?.source;
+        stored === undefined
+          ? undefined
+          : (await environmentAuth(provider, envSnapshot, undefined, currentProviders))?.source;
       const shadowed =
         resolved.source !== undefined && fromEnvironment !== resolved.source ? fromEnvironment : undefined;
       return {
@@ -125,14 +144,17 @@ function layeredStore(
   auth: AuthLayers,
   providers: readonly Provider[],
   warn: FastagentAuthOptions["warn"],
-  environment: Readonly<Record<string, string>>,
-): FastagentCredentialStore {
+  environment: EnvironmentSource,
+): { store: FastagentCredentialStore; updateProviders: (nextProviders: readonly Provider[]) => void } {
   const own = () => fastagentCredentialStore(auth.path, { ...(warn ? { warn } : {}) });
-  if (auth.fallback === undefined) return own();
+  if (auth.fallback === undefined) return { store: own(), updateProviders: () => {} };
   const project = modelsOver(own(), providers, environment);
-  return fastagentCredentialStore(auth.path, {
-    ...(warn ? { warn } : {}),
-    fallbackPath: auth.fallback,
-    projectAuthenticates: async (providerId) => (await project.checkAuth(providerId)) !== undefined,
-  });
+  return {
+    store: fastagentCredentialStore(auth.path, {
+      ...(warn ? { warn } : {}),
+      fallbackPath: auth.fallback,
+      projectAuthenticates: async (providerId) => (await project.checkAuth(providerId)) !== undefined,
+    }),
+    updateProviders: (nextProviders) => setModelProviders(project, nextProviders, environment),
+  };
 }

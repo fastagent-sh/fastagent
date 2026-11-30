@@ -18,7 +18,7 @@ import { type WorkTracker, createWorkTracker } from "../../busy.ts";
 import type { DurableCredentialStore } from "./credentials.ts";
 import type { ModelEnvironment } from "./environment.ts";
 import { SignInCancelled, loginOver } from "./login.ts";
-import { interactiveAuth, loginProviders } from "./models.ts";
+import { type EnvironmentSource, interactiveAuth, loginProviders, readEnvironmentSource } from "./models.ts";
 
 const MAX_ACTIVE_FLOWS = 8;
 const ACTIVE_FLOW_TTL_MS = 5 * 60_000;
@@ -144,8 +144,8 @@ function waitForChange(
 export function createAuthManager(options: {
   models?: ModelEnvironment;
   durableStore: DurableCredentialStore;
-  providers?: readonly Provider[];
-  environment?: Readonly<Record<string, string>>;
+  providers?: readonly Provider[] | (() => readonly Provider[]);
+  environment?: EnvironmentSource;
   verifyWith?: string;
   activeFlowTtlMs?: number;
   work?: WorkTracker;
@@ -159,6 +159,7 @@ export function createAuthManager(options: {
     activeFlowTtlMs = ACTIVE_FLOW_TTL_MS,
     work = createWorkTracker(),
   } = options;
+  const currentProviders = (): readonly Provider[] => (typeof providers === "function" ? providers() : providers);
   const flows = new Map<string, FlowRecord>();
   let closed = false;
 
@@ -201,7 +202,7 @@ export function createAuthManager(options: {
   };
 
   const resolveProviderAndMethod = (request: StartAuthLoginRequest): { provider: Provider; method: AuthMethod } => {
-    const all = loginProviders(providers);
+    const all = loginProviders(currentProviders());
     const needle = request.provider.trim().toLowerCase();
     const provider = all.find((p) => p.id.toLowerCase() === needle || p.name.toLowerCase() === needle);
     if (provider === undefined) {
@@ -234,7 +235,7 @@ export function createAuthManager(options: {
   return {
     async providers(): Promise<AuthProviderStatus[]> {
       prune();
-      const all = loginProviders(providers);
+      const all = loginProviders(currentProviders());
       if (models === undefined) {
         throw agentError("internal", "auth provider status requires a model environment");
       }
@@ -362,8 +363,8 @@ export function createAuthManager(options: {
           },
         },
         {
-          providers,
-          ...(environment === undefined ? {} : { environment }),
+          providers: currentProviders(),
+          ...(environment === undefined ? {} : { environment: readEnvironmentSource(environment) }),
           ...(verifyWith === undefined ? {} : { verifyWith }),
         },
       ).then(
@@ -452,7 +453,7 @@ export function createAuthManager(options: {
 
     async logout(provider): Promise<{ removed: boolean }> {
       prune();
-      const all = loginProviders(providers);
+      const all = loginProviders(currentProviders());
       const needle = provider.trim().toLowerCase();
       const resolved =
         all.find((p) => p.id.toLowerCase() === needle || p.name.toLowerCase() === needle)?.id ?? provider;

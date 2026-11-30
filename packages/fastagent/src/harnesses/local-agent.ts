@@ -7,7 +7,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
-import type { Agent, InvokeApi } from "@fastagent-sh/client/agent-api";
+import { type Agent, type InvokeApi, agentError } from "@fastagent-sh/client/agent-api";
 import type { SecretInput, SecretValuesInput } from "../declared-secrets.ts";
 import { type AgentDefinition, assertDefinition } from "../definition/definition.ts";
 import { STATE_DIRNAME } from "../paths.ts";
@@ -43,6 +43,11 @@ export interface LocalAgent extends Agent, InvokeApi {
    * for graceful drain and scale-to-zero liveness probes.
    */
   busy(): boolean;
+  /**
+   * Atomically replace runtime secrets (`needs()`, model provider keys, HTTP MCP headers, stdio MCP child envs,
+   * and sanitized subprocess envs) without releasing storage leases or dropping active SSE streams.
+   */
+  updateSecrets(secrets: SecretValuesInput): Promise<void>;
   /** Close what `serve` started, then release the instance's storage. */
   close(): Promise<void>;
 }
@@ -231,6 +236,12 @@ export async function openAgent(definition: AgentDefinition, options: OpenAgentO
     ...(agent.closed === undefined ? {} : { closed: agent.closed }),
     ready: () => Ref.getUnsafe(state)._tag !== "closed" && (agent.ready?.() ?? true),
     busy: () => opened.busy(),
+    updateSecrets: async (nextSecrets) => {
+      if (Ref.getUnsafe(state)._tag === "closed") {
+        throw agentError("unavailable", "The agent is closed");
+      }
+      await opened.updateSecrets(nextSecrets);
+    },
     serve: (serveOptions = {}) => runServingPromise(serveEffect(serveOptions)),
     close: () => {
       if (localClose === undefined) {

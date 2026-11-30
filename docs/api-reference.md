@@ -12,7 +12,7 @@ FastAgent publishes five version-locked npm packages with independent dependency
 
 | Package | When to install | Key exports |
 | --- | --- | --- |
-| **`@fastagent-sh/fastagent`** | Writing an agent, packaging it, running the CLI, or embedding in Node/Bun | `defineAgent`, `defineTool`, `needs`, `sessionIdOf`, `openAgent`, `openPostgresDatabase`, `baseEnv`, `AgentError`, `LIMITS`, `hasEnded`, `McpError`, plus all core Agent API types (`Agent`, `LocalAgent`, `RemoteAgent`, `Session`, `Message`, `Entry`, `InvokeRequest`, …) |
+| **`@fastagent-sh/fastagent`** | Writing an agent, packaging it, running the CLI, or embedding in Node/Bun | `defineAgent`, `defineTool`, `needs`, `sessionIdOf`, `openAgent`, `openPostgresDatabase`, `baseEnv`, `AgentError`, `LIMITS`, `hasEnded`, `McpError`, `SecretInput`, `SecretValuesInput`, plus all core Agent API types (`Agent`, `LocalAgent`, `RemoteAgent`, `Session`, `Message`, `Entry`, `InvokeRequest`, …) |
 | **`@fastagent-sh/harness-dsh`** | Opting into kernel-enforced OS sandboxing (`--harness dsh`, experimental; loaded lazily by `@fastagent-sh/fastagent`) | `openDshAgent`, `MemoryDshEventStore`, `openSqliteDshStore` |
 | **`@fastagent-sh/agentcore`** | Serving a compiled agent inside Amazon Bedrock AgentCore MicroVMs backed by PostgreSQL (zero AWS SDK/CDK deps) | `serveAgentCore`, `agentCoreHandler`, `SESSION_HEADER`, `AgentCoreOptions`, `AgentCoreHandler` |
 

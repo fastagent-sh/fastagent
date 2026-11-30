@@ -3,10 +3,11 @@
  * debounced edits to the agent's CODE inputs.
  */
 import { spawn } from "node:child_process";
-import { relative, sep } from "node:path";
+import { relative, resolve, sep } from "node:path";
 import { watch as watchTree } from "chokidar";
+import { definedValues } from "../declared-secrets.ts";
 import { AGENT_CONFIG_FILE, MCP_CONFIG_FILES, isUnderDir } from "../paths.ts";
-import { dotEnvPath } from "../value-file.ts";
+import { dotEnvPath, loadEnvValues } from "../value-file.ts";
 import { log } from "../log.ts";
 import { readProcessEnv } from "../process-env.ts";
 
@@ -42,6 +43,18 @@ const DEV_RESTART_WAIT_MS = 10 * 60_000;
  * instance supplies), then `stop`. Bounded by `limitMs`, after which it stops anyway and says it cut work off: a chat
  * that keeps the worker busy must not hold an edit back forever. A second `restart` while waiting is the same restart.
  */
+/**
+ * Resolve fresh secret values from `envFile` layered under `shellEnv` (shell variables win over `.env`, matching
+ * Node's `--env-file` precedence, while edits or removals in `.env` take effect immediately).
+ */
+export function resolveDevEnvSecrets(
+  shellEnv: Readonly<Record<string, string | undefined>>,
+  envFile: string | undefined,
+): Record<string, string> {
+  const fromFile = envFile === undefined ? {} : Object.fromEntries(loadEnvValues(envFile));
+  return { ...fromFile, ...definedValues(shellEnv) };
+}
+
 export function listenForRestart(
   stop: () => void,
   options: { busy?: () => number; limitMs?: number; pollMs?: number } = {},
@@ -68,11 +81,15 @@ export function listenForRestart(
 export async function runDevSupervisor(
   agentDir: string,
   workerEnv: Readonly<Record<string, string>> = {},
+  ambientEnv: Readonly<Record<string, string | undefined>> = readProcessEnv(),
 ): Promise<void> {
   // The agent directory arrives RESOLVED from the command (which already routed its refusal through failStartup).
+  const envFilePath = resolve(dotEnvPath(agentDir));
   let worker: ReturnType<typeof spawn> | undefined;
   let reloadPending = false;
   let everServed = false; // has any worker successfully bound (sent `ready`) yet?
+  let hasChanges = false;
+  let pendingEnvOnly = true;
   let timer: NodeJS.Timeout | undefined;
 
   const spawnWorker = (): void => {
@@ -80,7 +97,7 @@ export async function runDevSupervisor(
     // biome-ignore lint/style/noNonNullAssertion: argv[1] is always the script path under a node entry
     const w = spawn(process.execPath, [process.argv[1]!, ...process.argv.slice(2)], {
       stdio: ["inherit", "inherit", "inherit", "ipc"],
-      env: { ...readProcessEnv(), ...workerEnv, FASTAGENT_DEV_WORKER: "1" },
+      env: { ...ambientEnv, ...workerEnv, FASTAGENT_DEV_WORKER: "1" },
     });
     worker = w;
     w.on("message", (m: { type?: string }) => {
@@ -104,6 +121,14 @@ export async function runDevSupervisor(
   };
 
   const triggerReload = (): void => {
+    if (!hasChanges) return;
+    const envOnly = pendingEnvOnly;
+    hasChanges = false;
+    pendingEnvOnly = true;
+    if (envOnly && worker?.connected && everServed && !reloadPending) {
+      worker.send({ type: "reload-env" });
+      return;
+    }
     log.info(`[fastagent] change detected — restarting…`);
     if (worker) {
       reloadPending = true;
@@ -119,9 +144,13 @@ export async function runDevSupervisor(
   // chokidar gives reliable cross-platform recursion + structural ignore that native fs.watch cannot.
   const watcher = watchTree(agentDir, {
     ignoreInitial: true, // the startup scan is not a change
-    ignored: devWatchIgnored(agentDir, dotEnvPath(agentDir)),
+    ignored: devWatchIgnored(agentDir, envFilePath),
   });
-  watcher.on("all", () => {
+  watcher.on("all", (_event, changedPath) => {
+    hasChanges = true;
+    if (resolve(changedPath) !== envFilePath) {
+      pendingEnvOnly = false;
+    }
     clearTimeout(timer);
     timer = setTimeout(triggerReload, 200);
   });
@@ -129,7 +158,7 @@ export async function runDevSupervisor(
     log.warn(`[fastagent] file watching error (${(error as Error).message}); some edits may need a manual restart`),
   );
   log.info(
-    `[fastagent] watching ${WATCHED_HINT} — code edits restart the dev worker (--no-watch to disable); SYSTEM.md, AGENTS.md, skills/ and prompts/ go live without a restart`,
+    `[fastagent] watching ${WATCHED_HINT} — code edits restart the dev worker (--no-watch to disable); SYSTEM.md, AGENTS.md, skills/, prompts/ and .secrets/.env go live without a restart`,
   );
   // --env-file can move the `.env` OUT of the agent dir entirely.
   if (!isUnderDir(dotEnvPath(agentDir), agentDir)) {

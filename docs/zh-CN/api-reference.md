@@ -12,7 +12,7 @@ FastAgent 发布 5 个版本号同步锁定、依赖树彼此独立的 npm 包�
 
 | 包名 | 何时安装 | 核心导出 |
 | --- | --- | --- |
-| **`@fastagent-sh/fastagent`** | 编写 Agent、打包制品、运行 CLI 或在 Node/Bun 后端中嵌入 | `defineAgent`、`defineTool`、`needs`、`sessionIdOf`、`openAgent`、`openPostgresDatabase`、`baseEnv`、`AgentError`、`LIMITS`、`hasEnded`、`McpError`，以及全部核心 Agent API 类型（`Agent`、`LocalAgent`、`RemoteAgent`、`Session`、`Message`、`Entry`、`InvokeRequest` 等） |
+| **`@fastagent-sh/fastagent`** | 编写 Agent、打包制品、运行 CLI 或在 Node/Bun 后端中嵌入 | `defineAgent`、`defineTool`、`needs`、`sessionIdOf`、`openAgent`、`openPostgresDatabase`、`baseEnv`、`AgentError`、`LIMITS`、`hasEnded`、`McpError`、`SecretInput`、`SecretValuesInput`，以及全部核心 Agent API 类型（`Agent`、`LocalAgent`、`RemoteAgent`、`Session`、`Message`、`Entry`、`InvokeRequest` 等） |
 | **`@fastagent-sh/harness-dsh`** | 启用内核级 OS 沙箱（`--harness dsh`，实验性；由 `@fastagent-sh/fastagent` 懒加载） | `openDshAgent`、`MemoryDshEventStore`、`openSqliteDshStore` |
 | **`@fastagent-sh/agentcore`** | 在 Amazon Bedrock AgentCore MicroVM 中运行编译后的 Agent 并对接 PostgreSQL（零 AWS SDK/CDK 依赖） | `serveAgentCore`、`agentCoreHandler`、`SESSION_HEADER`、`AgentCoreOptions`、`AgentCoreHandler` |
 

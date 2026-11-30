@@ -4,6 +4,7 @@ import {
   Client,
   StreamableHTTPClientTransport,
   type Tool,
+  type Transport,
   type CallToolResult,
   SdkError,
   SdkErrorCode,
@@ -30,7 +31,19 @@ export interface McpTool {
 }
 export interface McpClients {
   tools: McpTool[];
+  /**
+   * Update HTTP MCP request headers in place and restart only stdio MCP child processes whose resolved
+   * command, args, cwd, or declared env changed. Rolls back newly opened replacements on failure.
+   * Optional `beforeCommit` hook can reject synchronously to abort before mutating live connections, or commit
+   * sibling state in the same synchronous turn before superseded stdio connections drain.
+   */
+  updateServers(servers: readonly McpServer[], options?: { readonly onCommit?: () => void }): Promise<void>;
   close(): Promise<void>;
+}
+
+export interface McpClientOpenOptions {
+  readonly fetch?: typeof globalThis.fetch;
+  readonly createStdioTransport?: (server: Extract<McpServer, { type: "stdio" }>) => Transport;
 }
 
 /**
@@ -45,21 +58,63 @@ function ownEnvironment(env: Record<string, string>): Record<string, string> {
   return { ...withheld, ...env } as Record<string, string>;
 }
 
-/** One HTTP request to a server: bounded in time, and never redirected (its headers are for the URL declared). */
-function requestFetch(fetchImpl: typeof globalThis.fetch, timeoutMs: number): typeof globalThis.fetch {
+/** One HTTP request to a server: bounded in time, never redirected, and carrying the server's current headers. */
+function requestFetch(
+  fetchImpl: typeof globalThis.fetch,
+  timeoutMs: number,
+  getHeaders: () => Readonly<Record<string, string>>,
+): typeof globalThis.fetch {
   return (input, init) => {
     const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+    const headers = new Headers(input instanceof Request ? input.headers : undefined);
+    if (init?.headers !== undefined) {
+      new Headers(init.headers).forEach((value, key) => {
+        headers.set(key, value);
+      });
+    }
+    for (const [key, value] of Object.entries(getHeaders())) {
+      headers.set(key, value);
+    }
     return fetchImpl(input, {
       ...init,
+      headers,
       redirect: "error",
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
     });
   };
 }
 
-const openMcpClientsEffect = Effect.fn("mcp.openClients")(function* (
-  servers: readonly McpServer[],
-  fetchImpl: typeof globalThis.fetch,
+function stdioServerEquals(
+  left: Extract<McpServer, { type: "stdio" }>,
+  right: Extract<McpServer, { type: "stdio" }>,
+): boolean {
+  if (left.command !== right.command || left.cwd !== right.cwd || left.args.length !== right.args.length) {
+    return false;
+  }
+  if (!left.args.every((arg, index) => arg === right.args[index])) return false;
+  const leftKeys = Object.keys(left.env);
+  const rightKeys = Object.keys(right.env);
+  if (leftKeys.length !== rightKeys.length) return false;
+  return leftKeys.every((key) => Object.hasOwn(right.env, key) && left.env[key] === right.env[key]);
+}
+
+interface OpenedMcpServer {
+  server: McpServer;
+  readonly listedTools: readonly Tool[];
+  readonly setHttpHeaders?: (headers: Readonly<Record<string, string>>) => void;
+  callTool(
+    rawToolName: string,
+    args: Record<string, unknown>,
+    signal?: AbortSignal,
+    progress?: (text: string) => void,
+  ): Promise<CallToolResult>;
+  retire(): Promise<void>;
+  close(): Promise<void>;
+}
+
+const openSingleMcpServerEffect = Effect.fn("mcp.openSingleServer")(function* (
+  server: McpServer,
+  options: Required<Pick<McpClientOpenOptions, "fetch">> & Pick<McpClientOpenOptions, "createStdioTransport">,
 ) {
   const services = yield* Effect.context<never>();
   const runPromiseExit = Effect.runPromiseExitWith(services);
@@ -67,8 +122,11 @@ const openMcpClientsEffect = Effect.fn("mcp.openClients")(function* (
   const lifetime = yield* Scope.make();
   const cleanupErrors = yield* Ref.make<unknown[]>([]);
   const closeOutcome = Ref.makeUnsafe<Deferred.Deferred<void, PromiseFailure> | undefined>(undefined);
-  const tools: McpTool[] = [];
-  const names = new Set<string>();
+  let currentHeaders: Readonly<Record<string, string>> = server.type === "http" ? { ...server.headers } : {};
+  let inFlight = 0;
+  let retiring = false;
+  let retireIdle: PromiseWithResolvers<void> | undefined;
+
   const runEffect = Effect.fn("mcp.callTool")(function* <A>(work: Effect.Effect<A, unknown>) {
     const fiber = yield* Effect.forkIn(work, lifetime);
     return yield* Fiber.join(fiber);
@@ -79,7 +137,7 @@ const openMcpClientsEffect = Effect.fn("mcp.openClients")(function* (
     if (Exit.isFailure(result)) throw originalError(result.cause);
     return result.value;
   };
-  const closeEffect = Effect.fn("mcp.close")(function* () {
+  const closeEffect = Effect.fn("mcp.closeServer")(function* () {
     const decision = yield* Ref.modify(
       closeOutcome,
       (
@@ -115,141 +173,147 @@ const openMcpClientsEffect = Effect.fn("mcp.openClients")(function* (
     if (Exit.isFailure(exit)) throw originalError(exit.cause);
   };
 
-  const openingServer = yield* Ref.make<string | undefined>(undefined);
   return yield* Effect.gen(function* () {
-    for (const server of servers) {
-      yield* Ref.set(openingServer, server.name);
-      const client = yield* Effect.acquireRelease(
-        Effect.sync(
-          () =>
-            new Client(
-              { name: "FastAgent", version: "1" },
-              { versionNegotiation: { mode: { pin: "2026-07-28" }, probe: { timeoutMs: 15_000, maxRetries: 0 } } },
-            ),
+    const client = yield* Effect.acquireRelease(
+      Effect.sync(
+        () =>
+          new Client(
+            { name: "FastAgent", version: "1" },
+            { versionNegotiation: { mode: { pin: "2026-07-28" }, probe: { timeoutMs: 15_000, maxRetries: 0 } } },
+          ),
+      ),
+      (acquired) =>
+        joinPromise(() => acquired.close()).pipe(
+          Effect.catchCause((cause) =>
+            Ref.update(cleanupErrors, (list) => [
+              ...list,
+              mcpFailure(originalError(cause), "MCP cleanup", server.name),
+            ]),
+          ),
         ),
-        (acquired) =>
-          joinPromise(() => acquired.close()).pipe(
-            Effect.catchCause((cause) =>
-              Ref.update(cleanupErrors, (list) => [
-                ...list,
-                mcpFailure(originalError(cause), "MCP cleanup", server.name),
-              ]),
-            ),
-          ),
-      );
-      client.onerror = (error) => log.warn(`[mcp] ${mcpFailure(error, "Protocol error", server.name).message}`);
-      const disconnected = Ref.makeUnsafe(false);
-      client.onclose = () => {
-        runSync(Ref.set(disconnected, true));
-      };
-      // Register the transport separately: SDK discovery can fail before Client takes ownership of it.
-      const transport = yield* Effect.acquireRelease(
-        Effect.try({
-          try: () => {
-            if (server.type === "stdio") {
-              const stdio = new StdioClientTransport({
-                command: server.command,
-                args: server.args,
-                cwd: server.cwd,
-                env: ownEnvironment(server.env),
-                stderr: "pipe",
-              });
-              // Draining prevents a noisy child from blocking. Raw stderr can contain its supplied secrets.
-              stdio.stderr?.on("data", () => {});
-              return stdio;
+    );
+    client.onerror = (error) => log.warn(`[mcp] ${mcpFailure(error, "Protocol error", server.name).message}`);
+    const disconnected = Ref.makeUnsafe(false);
+    client.onclose = () => {
+      runSync(Ref.set(disconnected, true));
+    };
+    const transport = yield* Effect.acquireRelease(
+      Effect.try({
+        try: (): Transport => {
+          if (server.type === "stdio") {
+            if (options.createStdioTransport !== undefined) {
+              return options.createStdioTransport(server);
             }
-            return new StreamableHTTPClientTransport(new URL(server.url), {
-              fetch: requestFetch(fetchImpl, 60_000),
-              requestInit: { headers: server.headers },
+            const stdio = new StdioClientTransport({
+              command: server.command,
+              args: server.args,
+              cwd: server.cwd,
+              env: ownEnvironment(server.env),
+              stderr: "pipe",
             });
-          },
-          catch: (cause) => new PromiseFailure(cause),
-        }),
-        (acquired) =>
-          joinPromise(() => acquired.close()).pipe(
-            Effect.catchCause((cause) =>
-              Ref.update(cleanupErrors, (list) => [
-                ...list,
-                mcpFailure(originalError(cause), "MCP transport cleanup", server.name),
-              ]),
-            ),
+            // Draining prevents a noisy child from blocking. Raw stderr can contain its supplied secrets.
+            stdio.stderr?.on("data", () => {});
+            return stdio;
+          }
+          return new StreamableHTTPClientTransport(new URL(server.url), {
+            fetch: requestFetch(options.fetch, 60_000, () => currentHeaders),
+          });
+        },
+        catch: (cause) => new PromiseFailure(cause),
+      }),
+      (acquired) =>
+        joinPromise(() => acquired.close()).pipe(
+          Effect.catchCause((cause) =>
+            Ref.update(cleanupErrors, (list) => [
+              ...list,
+              mcpFailure(originalError(cause), "MCP transport cleanup", server.name),
+            ]),
           ),
+        ),
+    );
+    yield* fromPromise(() => client.connect(transport, { timeout: 30_000 }));
+    if (!client.getServerCapabilities()?.tools) {
+      return yield* Effect.fail(
+        new PromiseFailure(
+          new McpError(
+            "protocol",
+            "MCP server does not offer tools; other capabilities are not supported",
+            server.name,
+          ),
+        ),
       );
-      yield* fromPromise(() => client.connect(transport, { timeout: 30_000 }));
-      if (!client.getServerCapabilities()?.tools) {
-        return yield* Effect.fail(
-          new PromiseFailure(
-            new McpError(
-              "protocol",
-              "MCP server does not offer tools; other capabilities are not supported",
-              server.name,
-            ),
-          ),
-        );
-      }
-      const listed = yield* fromPromise(() => client.listTools(undefined, { timeout: 30_000 }));
-      for (const definition of listed.tools) {
-        const name = `mcp__${server.name}__${definition.name}`;
-        if (!/^[a-zA-Z0-9_-]{1,64}$/.test(name) || names.has(name)) {
-          return yield* Effect.fail(
-            new PromiseFailure(
-              new McpError("configuration", `Invalid or duplicate MCP tool name ${name}`, server.name),
+    }
+    const listed = yield* fromPromise(() => client.listTools(undefined, { timeout: 30_000 }));
+    return {
+      server,
+      listedTools: listed.tools,
+      ...(server.type === "http"
+        ? {
+            setHttpHeaders: (headers: Readonly<Record<string, string>>) => {
+              currentHeaders = { ...headers };
+            },
+          }
+        : {}),
+      async callTool(rawToolName, args, signal, progress) {
+        if (Ref.getUnsafe(disconnected))
+          throw new McpError("connection", "MCP server disconnected; reopen the agent to reconnect", server.name);
+        inFlight += 1;
+        const abort = new AbortController();
+        const forwarded = signal ? AbortSignal.any([signal, abort.signal]) : abort.signal;
+        try {
+          return await run(
+            abortThenJoin(
+              "MCP tool",
+              () =>
+                client.callTool(
+                  { name: rawToolName, arguments: args },
+                  {
+                    signal: forwarded,
+                    timeout: 60_000,
+                    ...(progress
+                      ? {
+                          onprogress: (value) =>
+                            progress(
+                              `MCP ${server.name}: ${value.progress}${value.total === undefined ? "" : `/${value.total}`}`,
+                            ),
+                        }
+                      : {}),
+                  },
+                ),
+              () => abort.abort(),
             ),
           );
+        } catch (error) {
+          if (signal?.aborted) throw signal.reason;
+          if (forwarded.aborted) {
+            throw new McpError("connection", "MCP clients are closed", server.name);
+          }
+          throw mcpFailure(error, "MCP tool call", server.name);
+        } finally {
+          inFlight -= 1;
+          if (retiring && inFlight === 0) {
+            retireIdle?.resolve();
+          }
         }
-        names.add(name);
-        const requiresApproval =
-          server.requiresApproval === true ||
-          (Array.isArray(server.requiresApproval) &&
-            (server.requiresApproval.includes(definition.name) || server.requiresApproval.includes(name)));
-        tools.push({
-          name,
-          server: server.name,
-          definition,
-          ...(requiresApproval ? { requiresApproval: true } : {}),
-          async call(args, signal, progress) {
-            if (Ref.getUnsafe(disconnected))
-              throw new McpError("connection", "MCP server disconnected; reopen the agent to reconnect", server.name);
-            const abort = new AbortController();
-            const forwarded = signal ? AbortSignal.any([signal, abort.signal]) : abort.signal;
-            try {
-              return await run(
-                abortThenJoin(
-                  "MCP tool",
-                  () =>
-                    client.callTool(
-                      { name: definition.name, arguments: args },
-                      {
-                        signal: forwarded,
-                        timeout: 60_000,
-                        ...(progress
-                          ? {
-                              onprogress: (value) =>
-                                progress(
-                                  `MCP ${server.name}: ${value.progress}${value.total === undefined ? "" : `/${value.total}`}`,
-                                ),
-                            }
-                          : {}),
-                      },
-                    ),
-                  () => abort.abort(),
-                ),
-              );
-            } catch (error) {
-              if (forwarded.aborted) throw forwarded.reason;
-              throw mcpFailure(error, "MCP tool call", server.name);
-            }
-          },
-        });
-      }
-    }
-    return { tools, close } satisfies McpClients;
+      },
+      async retire() {
+        retiring = true;
+        if (inFlight > 0 && Ref.getUnsafe(closeOutcome) === undefined) {
+          retireIdle ??= Promise.withResolvers<void>();
+          await retireIdle.promise;
+        }
+        await close();
+      },
+      close() {
+        retireIdle?.resolve();
+        return close();
+      },
+    } satisfies OpenedMcpServer;
   }).pipe(
     Scope.provide(lifetime),
     Effect.catchCause((cause) =>
       Effect.gen(function* () {
-        const serverName = yield* Ref.get(openingServer);
-        const openErr = mcpFailure(originalError(cause), "MCP open", serverName);
+        const openErr = mcpFailure(originalError(cause), "MCP open", server.name);
         const cleanupExit = yield* Effect.exit(closeEffect());
         if (Exit.isFailure(cleanupExit)) {
           return yield* Effect.fail(
@@ -264,14 +328,177 @@ const openMcpClientsEffect = Effect.fn("mcp.openClients")(function* (
   );
 });
 
-export async function openMcpClients(
-  servers: readonly McpServer[],
-  /** The transport HTTP servers are reached with; a test's stand-in. Default: the global `fetch`. */
-  fetchImpl: typeof globalThis.fetch = globalThis.fetch,
-): Promise<McpClients> {
-  const exit = await Effect.runPromiseExit(openMcpClientsEffect(servers, fetchImpl));
+async function openSingleMcpServer(
+  server: McpServer,
+  options: Required<Pick<McpClientOpenOptions, "fetch">> & Pick<McpClientOpenOptions, "createStdioTransport">,
+): Promise<OpenedMcpServer> {
+  const exit = await Effect.runPromiseExit(openSingleMcpServerEffect(server, options));
   if (Exit.isSuccess(exit)) return exit.value;
   throw originalError(exit.cause);
+}
+
+export async function openMcpClients(
+  servers: readonly McpServer[],
+  /** HTTP `fetch` stand-in or transport options for tests. Default: the global `fetch`. */
+  optionsOrFetch: typeof globalThis.fetch | McpClientOpenOptions = globalThis.fetch,
+): Promise<McpClients> {
+  const resolvedOptions =
+    typeof optionsOrFetch === "function"
+      ? { fetch: optionsOrFetch }
+      : {
+          fetch: optionsOrFetch.fetch ?? globalThis.fetch,
+          ...(optionsOrFetch.createStdioTransport ? { createStdioTransport: optionsOrFetch.createStdioTransport } : {}),
+        };
+
+  const connections = new Map<string, OpenedMcpServer>();
+  const retiring = new Set<OpenedMcpServer>();
+  const tools: McpTool[] = [];
+  const names = new Set<string>();
+  let closed = false;
+  let closePromise: Promise<void> | undefined;
+
+  const closeAll = async (list: readonly OpenedMcpServer[]): Promise<void> => {
+    const errors: unknown[] = [];
+    for (const conn of [...list].toReversed()) {
+      try {
+        await conn.close();
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    if (errors.length > 0) {
+      throw new AggregateError(errors, "MCP cleanup failed");
+    }
+  };
+
+  try {
+    for (const server of servers) {
+      const conn = await openSingleMcpServer(server, resolvedOptions);
+      connections.set(server.name, conn);
+      for (const definition of conn.listedTools) {
+        const name = `mcp__${server.name}__${definition.name}`;
+        if (!/^[a-zA-Z0-9_-]{1,64}$/.test(name) || names.has(name)) {
+          throw new McpError("configuration", `Invalid or duplicate MCP tool name ${name}`, server.name);
+        }
+        names.add(name);
+        const requiresApproval =
+          server.requiresApproval === true ||
+          (Array.isArray(server.requiresApproval) &&
+            (server.requiresApproval.includes(definition.name) || server.requiresApproval.includes(name)));
+        tools.push({
+          name,
+          server: server.name,
+          definition,
+          ...(requiresApproval ? { requiresApproval: true } : {}),
+          async call(args, signal, progress) {
+            if (closed) throw new McpError("connection", "MCP clients are closed");
+            const active = connections.get(server.name);
+            if (active === undefined) {
+              throw new McpError("connection", `MCP server "${server.name}" is unavailable`, server.name);
+            }
+            return active.callTool(definition.name, args, signal, progress);
+          },
+        });
+      }
+    }
+  } catch (error) {
+    const openErr = error instanceof McpError ? error : mcpFailure(error, "MCP open");
+    try {
+      await closeAll([...connections.values()]);
+    } catch (cleanupErr) {
+      throw new AggregateError([openErr, cleanupErr], "MCP open and cleanup failed");
+    }
+    throw openErr;
+  }
+
+  return {
+    tools,
+    async updateServers(nextServers, updateOptions) {
+      if (closed) throw new McpError("connection", "MCP clients are closed");
+      if (nextServers.length !== connections.size) {
+        throw new McpError("configuration", "Cannot add or remove MCP servers during live secret update");
+      }
+      const replacements = new Map<string, OpenedMcpServer>();
+      const httpUpdates: Array<{
+        readonly conn: OpenedMcpServer;
+        readonly server: Extract<McpServer, { type: "http" }>;
+      }> = [];
+      try {
+        for (const next of nextServers) {
+          const prev = connections.get(next.name);
+          if (prev === undefined || prev.server.type !== next.type) {
+            throw new McpError(
+              "configuration",
+              `Cannot change MCP server topology during live secret update (${next.name})`,
+              next.name,
+            );
+          }
+          if (next.type === "http") {
+            if (prev.server.type === "http" && prev.server.url !== next.url) {
+              throw new McpError(
+                "configuration",
+                `Cannot change HTTP MCP URL during live secret update (${next.name})`,
+                next.name,
+              );
+            }
+            httpUpdates.push({ conn: prev, server: next });
+            continue;
+          }
+          if (prev.server.type === "stdio" && stdioServerEquals(prev.server, next)) {
+            continue;
+          }
+          const reopened = await openSingleMcpServer(next, resolvedOptions);
+          replacements.set(next.name, reopened);
+        }
+      } catch (error) {
+        await Promise.allSettled([...replacements.values()].map((conn) => conn.close()));
+        throw error;
+      }
+
+      if (closed) {
+        await Promise.allSettled([...replacements.values()].map((conn) => conn.close()));
+        throw new McpError("connection", "MCP clients are closed");
+      }
+
+      try {
+        updateOptions?.onCommit?.();
+      } catch (commitError) {
+        await Promise.allSettled([...replacements.values()].map((conn) => conn.close()));
+        throw commitError;
+      }
+
+      const superseded: OpenedMcpServer[] = [];
+      for (const { conn, server } of httpUpdates) {
+        conn.setHttpHeaders?.(server.headers);
+        conn.server = server;
+      }
+      for (const [serverName, replacement] of replacements) {
+        const prev = connections.get(serverName);
+        if (prev !== undefined) {
+          superseded.push(prev);
+          retiring.add(prev);
+        }
+        connections.set(serverName, replacement);
+      }
+      await Promise.all(
+        superseded.map((prev) =>
+          prev
+            .retire()
+            .catch((error: unknown) => {
+              log.warn(`[mcp] closing superseded stdio server failed: ${String(error)}`);
+            })
+            .finally(() => {
+              retiring.delete(prev);
+            }),
+        ),
+      );
+    },
+    close() {
+      closed = true;
+      closePromise ??= closeAll([...retiring, ...connections.values()]);
+      return closePromise;
+    },
+  };
 }
 
 const safeReasons = new Map<string, string>([

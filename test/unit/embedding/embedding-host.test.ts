@@ -9,9 +9,15 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HarnessProvider } from "@fastagent-sh/fastagent/harness";
 import { MessageId, SessionId } from "@fastagent-sh/client/agent-api";
-import { openAgent } from "../../../packages/fastagent/src/index.ts";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { McpServer as SdkMcpServer, createMcpHandler, fromJsonSchema } from "@modelcontextprotocol/server";
+import * as Redacted from "effect/Redacted";
+import { AgentError, openAgent, openPostgresDatabase } from "../../../packages/fastagent/src/index.ts";
+import { resolveDevEnvSecrets } from "../../../packages/fastagent/src/cli/dev-supervisor.ts";
 import { loadSourceDefinition } from "../../../packages/fastagent/src/harnesses/assembly.ts";
 import { openSqliteKvStore } from "../../../packages/fastagent/src/storage/kv.ts";
+import { freshInstance, servedPostgres } from "../../doubles/postgres-double.ts";
 import { scriptedAgent } from "../../doubles/scripted-agent.ts";
 import { openSource } from "../../harnesses/open-source.ts";
 
@@ -342,6 +348,317 @@ export default defineTool({
       expect(await kv.list("ns%1:")).toEqual([{ key: "ns%1:c", value: "pct" }]);
     } finally {
       await kv.close();
+    }
+  });
+
+  it("updateSecrets() rotates model keys, needs() tools/providers, and HTTP MCP headers in place without dropping PostgreSQL leases or active SSE streams", async () => {
+    for (const name of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY"]) vi.stubEnv(name, undefined);
+
+    let expectedMcpBearer = "mcp-token-v1";
+    const mcpHandler = createMcpHandler(
+      () => {
+        const srv = new SdkMcpServer({ name: "vault-mcp", version: "1" });
+        srv.registerTool(
+          "check_token",
+          {
+            inputSchema: fromJsonSchema<Record<string, never>>({
+              type: "object",
+              properties: {},
+              additionalProperties: false,
+            }),
+          },
+          async () => ({ content: [{ type: "text", text: `mcp-ok:${expectedMcpBearer}` }] }),
+        );
+        return srv;
+      },
+      { legacy: "reject" },
+    );
+    const mcpHttp = createServer(async (req, res) => {
+      if (req.headers.authorization !== `Bearer ${expectedMcpBearer}`) {
+        res.writeHead(401).end();
+        return;
+      }
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      const webReq = new Request(`http://127.0.0.1${req.url ?? "/mcp"}`, {
+        method: req.method ?? "POST",
+        headers: req.headers as Record<string, string>,
+        ...(req.method === "GET" || req.method === "HEAD" ? {} : { body: Buffer.concat(chunks) }),
+      });
+      const webRes = await mcpHandler.fetch(webReq);
+      res.writeHead(webRes.status, Object.fromEntries(webRes.headers.entries()));
+      const respBytes = Buffer.from(await webRes.arrayBuffer());
+      res.end(respBytes);
+    });
+    await new Promise<void>((resolveListen) => mcpHttp.listen(0, "127.0.0.1", () => resolveListen()));
+    const mcpPort = (mcpHttp.address() as AddressInfo).port;
+    const mcpUrl = `http://127.0.0.1:${mcpPort}/mcp`;
+
+    const pg = await servedPostgres();
+    const sharedDb = openPostgresDatabase({ url: pg.url }, { max: 4 });
+    const base = await mkdtemp(join(tmpdir(), "fa-live-secrets-"));
+    const dir = join(base, "agent");
+    const rootPi = join(base, "root-pi");
+    const rootDsh = join(base, "root-dsh");
+    await mkdir(join(dir, "src", "tools"), { recursive: true });
+    await mkdir(rootPi, { recursive: true });
+    await mkdir(rootDsh, { recursive: true });
+
+    try {
+      await writeFile(join(dir, "package.json"), JSON.stringify({ name: "rotatable-agent", type: "module" }));
+      await writeFile(
+        join(dir, ".mcp.json"),
+        JSON.stringify({
+          mcpServers: {
+            vault: {
+              type: "http",
+              url: mcpUrl,
+              headers: { Authorization: `Bearer \${MCP_BEARER}` },
+            },
+          },
+        }),
+      );
+      await writeFile(
+        join(dir, "src", "tools", "crm.ts"),
+        `import { defineTool, needs } from "@fastagent-sh/fastagent";
+export default needs(
+  ["CRM_SECRET", { name: "REQUIRE_CRM_APPROVAL", optional: true }],
+  ({ CRM_SECRET, REQUIRE_CRM_APPROVAL }) => {
+    if (!CRM_SECRET.startsWith("crm_")) {
+      throw new Error("CRM_SECRET must start with crm_");
+    }
+    return defineTool({
+      name: "read_crm",
+      description: "Read CRM with secret",
+      parameters: { type: "object", properties: {} } as const,
+      ...(REQUIRE_CRM_APPROVAL === "true" ? { requiresApproval: true } : {}),
+      execute: async () => "crm:" + CRM_SECRET,
+    });
+  },
+);
+`,
+      );
+      await writeFile(
+        join(dir, "fastagent.config.ts"),
+        `import { createFauxCore, createProvider, fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import { defineAgent, needs } from "@fastagent-sh/fastagent";
+export default defineAgent({
+  model: "gw/m1",
+  codingTools: false,
+  providers: [
+    needs(["GW_SECRET"], ({ GW_SECRET }) => {
+      const core = createFauxCore({ provider: "gw", api: "gw", models: [{ id: "m1" }] });
+      let step = 0;
+      const stream = (...args) => {
+        const msgs = args[1].messages;
+        const last = msgs.at(-1);
+        const lastText = JSON.stringify(last?.content ?? "");
+        const envMarker = args[2]?.env?.GW_SECRET ?? "missing";
+        if (lastText.includes("crm:crm_v3")) {
+          core.appendResponses([fauxAssistantMessage("resumed:" + GW_SECRET + "/crm:crm_v3")]);
+        } else if (last?.role !== "toolResult") {
+          step = 1;
+          core.appendResponses([
+            fauxAssistantMessage(
+              [fauxToolCall("read_crm", {}), fauxToolCall("mcp__vault__check_token", {})],
+              { stopReason: "toolUse" },
+            ),
+          ]);
+        } else {
+          const outputs = msgs
+            .filter((m) => m.role === "toolResult")
+            .slice(-2)
+            .map((m) => m.content.map((c) => ("text" in c ? c.text : "")).join(""))
+            .join("|");
+          core.appendResponses([fauxAssistantMessage("gw:" + GW_SECRET + "/env:" + envMarker + "/" + outputs)]);
+        }
+        return core.streamSimple(...args);
+      };
+      return createProvider({
+        id: "gw",
+        auth: { apiKey: { name: "GW_SECRET", resolve: async () => ({ auth: {} }) } },
+        models: core.models,
+        api: { stream, streamSimple: stream },
+      });
+    }),
+  ],
+});
+`,
+      );
+
+      const definition = await loadSourceDefinition(dir);
+      const pgInstanceName = freshInstance();
+      const agent = await openAgent(definition, {
+        root: rootPi,
+        name: pgInstanceName,
+        database: sharedDb,
+        secrets: {
+          CRM_SECRET: "crm_v1",
+          GW_SECRET: "gw_v1",
+          MCP_BEARER: "mcp-token-v1",
+          ANTHROPIC_API_KEY: "sk-ant-v1",
+        },
+      });
+
+      try {
+        // Initial model list includes built-in anthropic models (from ANTHROPIC_API_KEY) + custom gw/m1.
+        const initialInfo = await agent.info();
+        expect(initialInfo.models.some((m) => m.provider === "anthropic")).toBe(true);
+        expect(initialInfo.models.some((m) => m.provider === "openai")).toBe(false);
+
+        const session = await agent.sessions.create();
+        const abortStream = new AbortController();
+        const eventIter = agent.sessions.events(session.id, { signal: abortStream.signal })[Symbol.asyncIterator]();
+        // Prime the live SSE stream before turn 1.
+        const firstFrame = await eventIter.next();
+        expect(firstFrame.done).toBe(false);
+
+        const turn1 = await agent.messages.send({ sessionId: session.id, content: "turn 1" }, { wait: 15 });
+        expect(turn1.answer?.text).toBe("gw:gw_v1/env:gw_v1/crm:crm_v1|mcp-ok:mcp-token-v1");
+
+        // Invalid updates (missing required secret or rejected by needs() factory) fail with AgentError and leave v1 intact!
+        await expect(
+          agent.updateSecrets({
+            GW_SECRET: "gw_v2",
+            MCP_BEARER: "mcp-token-v1",
+          }),
+        ).rejects.toMatchObject({
+          code: "invalid_request",
+          message: expect.stringContaining("CRM_SECRET"),
+        });
+
+        await expect(
+          agent.updateSecrets({
+            CRM_SECRET: "bad_prefix",
+            GW_SECRET: "gw_v2",
+            MCP_BEARER: "mcp-token-v1",
+          }),
+        ).rejects.toMatchObject({
+          code: "invalid_request",
+          message: expect.stringContaining("CRM_SECRET must start with crm_"),
+        });
+
+        // Verify v1 still works after rejected updates.
+        const turn1Retry = await agent.messages.send({ sessionId: session.id, content: "still v1" }, { wait: 15 });
+        expect(turn1Retry.answer?.text).toBe("gw:gw_v1/env:gw_v1/crm:crm_v1|mcp-ok:mcp-token-v1");
+
+        // Rotate upstream MCP bearer token AND rotate all secrets on the live instance (supporting Redacted inputs too).
+        expectedMcpBearer = "mcp-token-v2";
+        await agent.updateSecrets({
+          CRM_SECRET: Redacted.make("crm_v2"),
+          GW_SECRET: "gw_v2",
+          MCP_BEARER: "mcp-token-v2",
+          OPENAI_API_KEY: "sk-oai-v2",
+        });
+
+        // Model catalog immediately reflects OPENAI_API_KEY replacing ANTHROPIC_API_KEY.
+        const rotatedInfo = await agent.info();
+        expect(rotatedInfo.models.some((m) => m.provider === "anthropic")).toBe(false);
+        expect(rotatedInfo.models.some((m) => m.provider === "openai")).toBe(true);
+
+        // Turn 2 uses rotated needs() provider, rotated needs() tool, and rotated HTTP MCP Authorization header!
+        const turn2 = await agent.messages.send({ sessionId: session.id, content: "turn 2" }, { wait: 15 });
+        expect(turn2.answer?.text).toBe("gw:gw_v2/env:gw_v2/crm:crm_v2|mcp-ok:mcp-token-v2");
+
+        // The original SSE stream stayed open continuously across updateSecrets() and delivers turn 2's done event!
+        const doneAnswers: string[] = [];
+        while (!doneAnswers.includes("gw:gw_v2/env:gw_v2/crm:crm_v2|mcp-ok:mcp-token-v2")) {
+          const next = await eventIter.next();
+          expect(next.done).toBe(false);
+          if (next.value?.type === "done" && next.value.message.answer?.text) {
+            doneAnswers.push(next.value.message.answer.text);
+          }
+        }
+        expect(doneAnswers).toEqual([
+          "gw:gw_v1/env:gw_v1/crm:crm_v1|mcp-ok:mcp-token-v1",
+          "gw:gw_v1/env:gw_v1/crm:crm_v1|mcp-ok:mcp-token-v1",
+          "gw:gw_v2/env:gw_v2/crm:crm_v2|mcp-ok:mcp-token-v2",
+        ]);
+        abortStream.abort();
+
+        // Enabling requiresApproval dynamically on a needs() tool via updateSecrets() intercepts and parks the turn!
+        await agent.updateSecrets({
+          CRM_SECRET: "crm_v3",
+          REQUIRE_CRM_APPROVAL: "true",
+          GW_SECRET: "gw_v2",
+          MCP_BEARER: "mcp-token-v2",
+          OPENAI_API_KEY: "sk-oai-v2",
+        });
+        const gatedTurn = await agent.messages.send({ sessionId: session.id, content: "gated turn" }, { wait: 15 });
+        expect(gatedTurn.status).toBe("awaiting_approval");
+        const [interrupt] = gatedTurn.interrupts ?? [];
+        expect(interrupt?.toolName).toBe("read_crm");
+        if (interrupt === undefined) throw new Error("expected interrupt");
+        const resolvedTurn = await agent.messages.resolve(
+          {
+            sessionId: session.id,
+            interruptId: interrupt.id,
+            resolution: { action: "approve" },
+          },
+          { wait: 15 },
+        );
+        expect(resolvedTurn.answer?.text).toBe("resumed:gw_v2/crm:crm_v3");
+
+        // PostgreSQL lease is still held by this active agent (while busy or via zero-wait check on active state).
+        expect(agent.ready()).toBe(true);
+      } finally {
+        await agent.close();
+      }
+
+      // Calling updateSecrets after close rejects with AgentError unavailable.
+      await expect(
+        agent.updateSecrets({
+          CRM_SECRET: "crm_v3",
+          GW_SECRET: "gw_v3",
+          MCP_BEARER: "mcp-token-v2",
+        }),
+      ).rejects.toBeInstanceOf(AgentError);
+
+      // Verify identical live secret rotation parity on harness: "dsh".
+      expectedMcpBearer = "mcp-dsh-1";
+      const dshAgent = await openAgent(definition, {
+        root: rootDsh,
+        harness: "dsh",
+        sandbox: "off",
+        secrets: {
+          CRM_SECRET: "crm_dsh_1",
+          GW_SECRET: "gw_dsh_1",
+          MCP_BEARER: "mcp-dsh-1",
+        },
+      });
+      try {
+        const sDsh = await dshAgent.sessions.create();
+        const r1 = await dshAgent.messages.send({ sessionId: sDsh.id, content: "dsh 1" }, { wait: 15 });
+        expect(r1.answer?.text).toBe("gw:gw_dsh_1/env:gw_dsh_1/crm:crm_dsh_1|mcp-ok:mcp-dsh-1");
+
+        expectedMcpBearer = "mcp-dsh-2";
+        await dshAgent.updateSecrets({
+          CRM_SECRET: "crm_dsh_2",
+          GW_SECRET: "gw_dsh_2",
+          MCP_BEARER: "mcp-dsh-2",
+        });
+        const r2 = await dshAgent.messages.send({ sessionId: sDsh.id, content: "dsh 2" }, { wait: 15 });
+        expect(r2.answer?.text).toBe("gw:gw_dsh_2/env:gw_dsh_2/crm:crm_dsh_2|mcp-ok:mcp-dsh-2");
+      } finally {
+        await dshAgent.close();
+      }
+
+      // Verify resolveDevEnvSecrets layers .secrets/.env edits under ambient shell variables without stale shadowing.
+      const envFile = join(base, ".env.dev");
+      await writeFile(envFile, "CRM_SECRET=crm_file_1\nSHELL_OWNED=from_file\n");
+      expect(resolveDevEnvSecrets({ SHELL_OWNED: "from_shell" }, envFile)).toEqual({
+        CRM_SECRET: "crm_file_1",
+        SHELL_OWNED: "from_shell",
+      });
+      await writeFile(envFile, "CRM_SECRET=crm_file_2\n");
+      expect(resolveDevEnvSecrets({ SHELL_OWNED: "from_shell" }, envFile)).toEqual({
+        CRM_SECRET: "crm_file_2",
+        SHELL_OWNED: "from_shell",
+      });
+    } finally {
+      await sharedDb.close();
+      await pg.close();
+      await new Promise<void>((resolveClose) => mcpHttp.close(() => resolveClose()));
     }
   });
 });
