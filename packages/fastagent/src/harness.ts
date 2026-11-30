@@ -20,7 +20,7 @@ import type { RunsAs } from "./serving-command.ts";
 export { INSTANCE_NAME_ENV } from "./instance-name.ts";
 export { type Handler, serveHandler } from "./http/serve.ts";
 export { Unavailable } from "./unavailable.ts";
-export { resolveConfinedPath } from "./harnesses/sandbox.ts";
+export { resolveConfinedPath, resolveReadablePath } from "./harnesses/sandbox.ts";
 export {
   DEFAULT_LEASE_MS,
   DEFAULT_LEASE_WAIT_MS,
@@ -164,6 +164,7 @@ export interface HarnessAgentOpenContext<S extends HarnessStorageHandle = Harnes
   readonly storage: S;
   readonly definition: AgentDefinition;
   readonly code: BuiltDefinition;
+  readonly skillTools?: readonly PortableTool[];
   readonly mcpTools: readonly PortableTool[];
   readonly codingTools: readonly CodingToolName[];
   readonly presentation: HarnessAgentPresentation;

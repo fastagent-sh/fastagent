@@ -125,7 +125,7 @@ export default defineAgent({
 ## 提示词、技能与模板
 
 - **`SYSTEM.md`：** 每条消息都会重新读取。FastAgent 会自动附加 `AGENTS.md`（若存在）、`skills/` 的技能元数据、工作区指引（当启用 `codingTools` 时）以及部署说明（在容器部署模式下）。绝不读取本机 `~/.pi/agent` 中的文件。
-- **`skills/<name>/SKILL.md`：** 自动发现并列在系统提示词中，可通过 `/skill:<name>` 直接调用。
+- **`skills/<name>/SKILL.md`（AAIF Agent Skills）：** 严格遵循 AAIF `Agent Skills` 规范校验 YAML frontmatter：必填 `name`（1 至 64 位小写字母、数字或单连字符，且必须与父目录 `<name>` 一致）与 `description`（不超过 1024 字符），可选 `license`、`compatibility`（不超过 500 字符）、`metadata`（字符串键值映射）、`allowed-tools`（空格分隔字符串）以及扩展字段 `disable-model-invocation`（`boolean`）。启用工作区 `read` 时（含挂载外部 `--root` 的 `dist/` 编译包部署）通过 `read` 渐进式读取；禁用 `read`（如 `codingTools: false`）时自动注册受限只读工具 `read_skill` 按需加载，也可通过 `/skill:<name>` 显式调用。
 - **`prompts/<name>.md`：** 当消息以 `/<name>` 开头时自动展开的提示词模板。
 
 ## 可移植工具（`src/tools/`）
@@ -140,7 +140,7 @@ export default defineAgent({
 - **简洁的返回值：** `execute` 可直接返回纯字符串 `string`，或返回完整的 `ToolExecutionResult`（`{ output, details?, isError? }`）。
 - **人工审批与结构化输入挂起：** 在 `defineTool` 上配置 `requiresApproval: true`（或 `(args) => ({ summary, includeArgs })`），或在 `execute` 内调用 `await api.requestInput({ prompt, schema })`，即可将当前轮次持久化休眠（`agent.busy() === false`，支持零算力缩容与跨实例恢复），直至调用方通过 `agent.messages.resolve()` 唤醒。
 - **查询当前会话 ID：** 调用 `@fastagent-sh/fastagent` 导出的 `await sessionIdOf(api, context)`，在两种 Harness 上均可获取当前 Agent API 会话 ID。
-- **内置编码工具：** 默认启用 `read`、`write`、`edit` 和 `bash`。纯工具模式或多租户嵌入场景请设 `codingTools: false`（同时会从系统提示词中移除文件系统指引），或传入子集如 `codingTools: ["read"]`。即使禁用 `read`，技能仍可通过 `/skill:<name>` 正常访问。
+- **内置编码工具：** 默认启用 `read`、`write`、`edit` 和 `bash`。纯工具模式或多租户嵌入场景请设 `codingTools: false`（同时从系统提示词中移除工作区文件系统指引与宿主机路径），或传入子集如 `codingTools: ["read"]`。当禁用 `read` 且存在可由模型调用的技能时，FastAgent 会自动注册受限的 `read_skill` 工具（同时保留 `/skill:<name>`），在不暴露宿主机路径的前提下支持按需加载 `SKILL.md` 及其 `references/` 资源。
 
 ## 认证与密钥
 

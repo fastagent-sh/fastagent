@@ -38,10 +38,22 @@ export interface Ids {
   decodeCursor(text: string): number | undefined;
 }
 
+/**
+ * Mint a URL- and CLI-safe storage incarnation prefix: rejection-samples base64url so an Agent-minted SessionId or
+ * MessageId never begins with `"-"` (which CLI parsers treat as an option flag in positional commands like
+ * `fastagent session export <sessionId>`), while `idsOf` continues decoding any historic `"-..."` incarnation.
+ */
+export function mintIncarnation(draw: () => Buffer = () => randomBytes(8)): string {
+  for (;;) {
+    const candidate = draw().toString("base64url");
+    if (candidate.length > 0 && !candidate.startsWith("-")) return candidate;
+  }
+}
+
 export async function storageIds(harness: Harness, context: Context): Promise<Ids> {
   const incarnation = await harness.commit(async (tx) => {
     const doc = await tx.doc(StorageDoc);
-    if (doc.incarnation === "") doc.incarnation = randomBytes(8).toString("base64url");
+    if (doc.incarnation === "") doc.incarnation = mintIncarnation();
     return doc.incarnation;
   }, context);
   return idsOf(incarnation);

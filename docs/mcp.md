@@ -37,6 +37,8 @@ export default defineAgent({
 
 ## Remote servers (Streamable HTTP)
 
+Set `type: "http"` (or `"streamable-http"` in `.mcp.json` / `mcpServers` for cross-client compatibility):
+
 ```ts
 import { defineAgent } from "@fastagent-sh/fastagent";
 

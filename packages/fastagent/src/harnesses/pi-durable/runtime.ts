@@ -75,6 +75,7 @@ export const piDurableProvider: HarnessProvider<PiDurableStorageHandle> = {
   async openAgent(ctx: HarnessAgentOpenContext<PiDurableStorageHandle>): Promise<HarnessRuntimeAgent> {
     const agent = await assembleAgent(ctx.definition, {
       name: ctx.name,
+      ...(ctx.skillTools === undefined ? {} : { skillTools: ctx.skillTools }),
       mcpTools: ctx.mcpTools,
       runsAs: ctx.runsAs,
       storage: ctx.storage.raw,

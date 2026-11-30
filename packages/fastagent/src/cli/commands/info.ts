@@ -14,7 +14,7 @@ import { definitionSecrets } from "../../definition/definition.ts";
 import { buildDefinition, loadSourceDefinition, modelSpecFor } from "../../harnesses/assembly.ts";
 import { resolveHarnessProvider } from "../../harnesses/harness-loader.ts";
 import { describeInstanceStorage } from "../../harnesses/instance-lifecycle.ts";
-import { readCommands } from "../../harnesses/text.ts";
+import { inspectSkills, readCommands, skillWarnings } from "../../harnesses/text.ts";
 import { declareMcp } from "../../mcp/config.ts";
 import * as Redacted from "effect/Redacted";
 import { DATABASE_URL_ENV, resolveStateRoot, resolveWorkdir } from "../../paths.ts";
@@ -109,6 +109,16 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
   const storagePlace = { stateRoot, env: storageEnv, ...(entered === undefined ? {} : { name: entered }) };
   const codingTools = [...resolveCodingTools(config.codingTools)];
   const commands = readCommands(agentDir).map(({ name, description }) => ({ name, description: description ?? null }));
+  const skills = inspectSkills(agentDir).skills.map((skill) => ({
+    name: skill.name,
+    description: skill.description,
+    license: skill.license ?? null,
+    compatibility: skill.compatibility ?? null,
+    metadata: skill.metadata ?? null,
+    allowedTools: skill.allowedTools ?? null,
+    disableModelInvocation: skill.disableModelInvocation,
+  }));
+  const invalidSkills = skillWarnings(agentDir);
   const auth = models.auth;
   const mcp = declareMcp(config.mcpServers, definition.dir).map(({ name, server }) => ({
     name,
@@ -133,6 +143,8 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
           codingTools,
           tools: code?.tools.map(({ name }) => name) ?? null,
           mcp,
+          skills,
+          skillWarnings: invalidSkills,
           commands,
           secrets: definition.inputs.secrets,
           unsetSecrets: unsetSecrets.map(({ name }) => name),
@@ -171,6 +183,10 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
   line("coding tools", codingTools.join(", ") || "(none)");
   line("tools", code ? code.tools.map(({ name }) => name).join(", ") || "(none)" : unbuilt);
   line("mcp", mcp.map((server) => `${server.name} (${server.transport})`).join(", ") || "(none)");
+  if (skills.length > 0 || invalidSkills.length > 0) {
+    line("skills", skills.map(({ name: skillName }) => skillName).join(", ") || "(none)");
+  }
+  for (const issue of invalidSkills) cont(`⚠ ${issue}`);
   line("commands", commands.map(({ name }) => `/${name}`).join(", ") || "(none)");
   line("secrets", declared.length > 0 ? describeSecrets(declared) : "(none declared)");
   if (unsetSecrets.length > 0) {

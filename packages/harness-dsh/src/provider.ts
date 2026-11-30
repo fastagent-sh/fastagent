@@ -3,7 +3,7 @@
  * Loaded lazily by `@fastagent-sh/fastagent` when `harness: "dsh"` is selected; owns DSH SQLite/PostgreSQL/memory
  * event store creation and `openDshAgent` assembly while `@fastagent-sh/fastagent` manages MCP, auth, and teardown.
  */
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   DEFAULT_LEASE_WAIT_MS,
   INSTANCE_NAME_ENV,
@@ -92,9 +92,12 @@ export const harnessProvider: HarnessProvider<DshStorageHandle> = {
       ...(ctx.unusableDefault === undefined ? {} : { unusableDefault: ctx.unusableDefault }),
       ...(config.thinkingLevel === undefined ? {} : { thinkingLevel: config.thinkingLevel }),
       ...(config.maxSteps === undefined ? {} : { maxSteps: config.maxSteps }),
-      tools: [...ctx.code.tools, ...ctx.mcpTools],
+      tools: [...(ctx.skillTools ?? []), ...ctx.code.tools, ...ctx.mcpTools],
       codingTools: ctx.codingTools,
       protectedPaths: [ctx.stateRoot],
+      ...(resolve(ctx.workdir) !== resolve(ctx.definition.dir)
+        ? { extraReadablePaths: [join(ctx.definition.dir, "skills")] }
+        : {}),
       env: ctx.processEnv,
       commands: ctx.commands,
       sandbox: ctx.selection.sandbox ?? "workspace",

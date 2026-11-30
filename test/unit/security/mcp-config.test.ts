@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
+import { defineAgent } from "@fastagent-sh/fastagent";
 import {
   declareMcp,
   literalCredentials,
@@ -175,6 +176,33 @@ describe("the servers of the project, from .mcp.json / mcp.json and fastagent.co
     } finally {
       await rm(dirWithFolderMcp, { recursive: true, force: true });
     }
+
+    // defineAgent({ mcpServers }) and .mcp.json both accept "type": "streamable-http" in static types and runtime,
+    // normalizing it to canonical "http" with full secret & HTTPS checks.
+    const typedConfig = defineAgent({
+      mcpServers: {
+        remote_mcp: {
+          type: "streamable-http",
+          url: "https://mcp.example.com/v1",
+          headers: { Authorization: "Bearer ${STREAMABLE_TOKEN}" },
+        },
+      },
+    });
+    const streamable = declareMcp(typedConfig.mcpServers, "/tmp/nonexistent-agent");
+    expect(streamable[0]?.server).toEqual({
+      type: "http",
+      url: "https://mcp.example.com/v1",
+      headers: { Authorization: "Bearer ${STREAMABLE_TOKEN}" },
+    });
+    expect(mcpSecrets(streamable)).toEqual([
+      { name: "STREAMABLE_TOKEN", declaredIn: "fastagent.config.ts mcpServers.remote_mcp", optional: false },
+    ]);
+    expect(() =>
+      declareMcp(
+        { insecure: { type: "streamable-http", url: "http://evil.example.com/mcp" } },
+        "/tmp/nonexistent-agent",
+      ),
+    ).toThrow(/MCP endpoints require HTTPS/);
 
     // MCP requiresApproval accepts boolean or tool-name array in .mcp.json and fastagent.config.ts.
     const gated = declareMcp(

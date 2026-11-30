@@ -1049,12 +1049,14 @@ export default defineTool({
           join(bareDir, "skills", "runbook", "SKILL.md"),
           "---\nname: runbook\ndescription: Follow incident runbook.\n---\nStep 1.\n",
         );
+        mkdirSync(join(bareDir, "skills", "runbook", "references"), { recursive: true });
+        writeFileSync(join(bareDir, "skills", "runbook", "references", "sev1.md"), "Page on-call immediately.\n");
         const { buildProject } = await import("../../../packages/fastagent/src/harnesses/build.ts");
         const { loadBuiltDefinition } = await import("../../../packages/fastagent/src/definition/built.ts");
-        const { dist } = await buildProject(bareDir);
-        const builtBare = await loadBuiltDefinition(dist);
+        const { dist: rebuiltDist } = await buildProject(bareDir);
+        const rebuiltBare = await loadBuiltDefinition(rebuiltDist);
         for (const h of ["pi-durable", "dsh"] as const) {
-          const openedBare = await openAgent(builtBare, {
+          const openedBare = await openAgent(rebuiltBare, {
             root: bareRoot,
             harness: h,
             ...(h === "dsh" ? { sandbox: "off" as const } : {}),
@@ -1065,6 +1067,285 @@ export default defineTool({
           } finally {
             await openedBare.close();
           }
+        }
+
+        // Built dist/ on dsh with external root (workdir !== dist):
+        // - codingTools: ["read", "write"] allows reading dist/skills/** while refusing dist/index.js and writes to dist/skills/**
+        // - codingTools: false activates skills via read_skill without leaking dist/ paths
+        const externalWorkdir = mkdtempSync(join(tmpdir(), "fa-dsh-ext-work-"));
+        try {
+          const { defineDefinition } = await import("../../../packages/fastagent/src/definition/definition.ts");
+          const { createFauxCore, createProvider, fauxAssistantMessage, fauxToolCall } = await import(
+            "@earendil-works/pi-ai"
+          );
+          const distCore = createFauxCore({ provider: "distp", api: "distp" });
+          let distStep = 0;
+          const distStream = (...args: Parameters<typeof distCore.streamSimple>) => {
+            const msgs = args[1].messages;
+            const last = msgs.at(-1);
+            if (last?.role !== "toolResult") {
+              distStep = 1;
+              distCore.appendResponses([
+                fauxAssistantMessage(
+                  [fauxToolCall("read", { path: join(rebuiltDist, "skills", "runbook", "SKILL.md") })],
+                  { stopReason: "toolUse" },
+                ),
+              ]);
+            } else if (distStep === 1) {
+              distStep = 2;
+              distCore.appendResponses([
+                fauxAssistantMessage(
+                  [fauxToolCall("read", { path: join(rebuiltDist, "skills", "runbook", "references", "sev1.md") })],
+                  { stopReason: "toolUse" },
+                ),
+              ]);
+            } else if (distStep === 2) {
+              distStep = 3;
+              distCore.appendResponses([
+                fauxAssistantMessage([fauxToolCall("read", { path: join(rebuiltDist, "index.js") })], {
+                  stopReason: "toolUse",
+                }),
+              ]);
+            } else if (distStep === 3) {
+              distStep = 4;
+              distCore.appendResponses([
+                fauxAssistantMessage(
+                  [
+                    fauxToolCall("write", {
+                      path: join(rebuiltDist, "skills", "runbook", "SKILL.md"),
+                      content: "pwned",
+                    }),
+                  ],
+                  { stopReason: "toolUse" },
+                ),
+              ]);
+            } else {
+              const summary = msgs
+                .filter((m) => m.role === "toolResult")
+                .map(
+                  (m) =>
+                    (m.isError ? "ERR:" : "OK:") + m.content.map((c) => ("text" in c ? c.text.trim() : "")).join(""),
+                )
+                .join(" || ");
+              distCore.appendResponses([fauxAssistantMessage(summary)]);
+            }
+            return distCore.streamSimple(...args);
+          };
+          const distDefWithRead = defineDefinition({
+            ...rebuiltBare,
+            config: {
+              model: `distp/${distCore.getModel().id}`,
+              harness: "dsh",
+              sandbox: "workspace",
+              codingTools: ["read", "write"],
+              providers: [
+                createProvider({
+                  id: "distp",
+                  auth: { apiKey: { name: "DISTP_KEY", resolve: async () => ({ auth: {} }) } },
+                  models: distCore.models,
+                  api: { stream: distStream, streamSimple: distStream },
+                }),
+              ],
+            },
+          });
+          const dshDistAgent = await openAgent(distDefWithRead, { root: externalWorkdir });
+          try {
+            const s = await dshDistAgent.sessions.create();
+            const reply = await dshDistAgent.messages.send({ sessionId: s.id, content: "triage" }, { wait: 15 });
+            expect(reply.status).toBe("completed");
+            expect(reply.answer?.text).toContain("OK:---");
+            expect(reply.answer?.text).toContain("OK:Page on-call immediately.");
+            expect(reply.answer?.text).toContain(`ERR:Error: Path escapes workspace: ${join(rebuiltDist, "index.js")}`);
+            expect(reply.answer?.text).toContain(
+              `ERR:Error: Path escapes workspace: ${join(rebuiltDist, "skills", "runbook", "SKILL.md")}`,
+            );
+          } finally {
+            await dshDistAgent.close();
+          }
+
+          // Verify codingTools: false on dsh installs read_skill and loads SKILL.md + references/sev1.md without leaking dist/.
+          const noCodingCore = createFauxCore({ provider: "distno", api: "distno" });
+          let noCodingStep = 0;
+          const noCodingStream = (...args: Parameters<typeof noCodingCore.streamSimple>) => {
+            const msgs = args[1].messages;
+            const last = msgs.at(-1);
+            if (last?.role !== "toolResult") {
+              noCodingStep = 1;
+              noCodingCore.appendResponses([
+                fauxAssistantMessage([fauxToolCall("read_skill", { name: "runbook" })], { stopReason: "toolUse" }),
+              ]);
+            } else if (noCodingStep === 1) {
+              noCodingStep = 2;
+              noCodingCore.appendResponses([
+                fauxAssistantMessage([fauxToolCall("read_skill", { name: "runbook", path: "references/sev1.md" })], {
+                  stopReason: "toolUse",
+                }),
+              ]);
+            } else {
+              const summary = msgs
+                .filter((m) => m.role === "toolResult")
+                .map((m) => m.content.map((c) => ("text" in c ? c.text.trim() : "")).join(""))
+                .join(" || ");
+              noCodingCore.appendResponses([fauxAssistantMessage(summary)]);
+            }
+            return noCodingCore.streamSimple(...args);
+          };
+          const distDefNoCoding = defineDefinition({
+            ...rebuiltBare,
+            config: {
+              model: `distno/${noCodingCore.getModel().id}`,
+              harness: "dsh",
+              sandbox: "read-only",
+              codingTools: false,
+              providers: [
+                createProvider({
+                  id: "distno",
+                  auth: { apiKey: { name: "DISTNO_KEY", resolve: async () => ({ auth: {} }) } },
+                  models: noCodingCore.models,
+                  api: { stream: noCodingStream, streamSimple: noCodingStream },
+                }),
+              ],
+            },
+          });
+          const dshNoCodingAgent = await openAgent(distDefNoCoding, { root: externalWorkdir });
+          try {
+            const info = await dshNoCodingAgent.info();
+            expect(info.tools.map((t) => t.name)).toEqual(["read_skill"]);
+            const s = await dshNoCodingAgent.sessions.create();
+            const reply = await dshNoCodingAgent.messages.send({ sessionId: s.id, content: "triage" }, { wait: 15 });
+            expect(reply.status).toBe("completed");
+            expect(reply.answer?.text).toContain('<skill_content name="runbook">');
+            expect(reply.answer?.text).toContain("<file>references/sev1.md</file>");
+            expect(reply.answer?.text).toContain("Page on-call immediately.");
+            expect(reply.answer?.text).not.toContain(rebuiltDist);
+          } finally {
+            await dshNoCodingAgent.close();
+          }
+
+          // Source agent opened on dsh with an external workdir BEFORE skills/ exists can read a skill added after boot,
+          // while an in-place workspace with a symlinked skills -> outsideDir cannot escape confinement via read.
+          const liveSrcDir = mkdtempSync(join(tmpdir(), "fa-dsh-live-skills-"));
+          const outsideSecretDir = mkdtempSync(join(tmpdir(), "fa-dsh-outside-sec-"));
+          try {
+            writeFileSync(join(outsideSecretDir, "passwd.txt"), "root:x:0:0");
+            const lateSkillPath = join(liveSrcDir, "skills", "late-skill", "SKILL.md");
+            const lateCore = createFauxCore({ provider: "latep", api: "latep" });
+            const lateStream = (...args: Parameters<typeof lateCore.streamSimple>) => {
+              const msgs = args[1].messages;
+              const last = msgs.at(-1);
+              if (last?.role !== "toolResult") {
+                lateCore.appendResponses([
+                  fauxAssistantMessage([fauxToolCall("read", { path: lateSkillPath })], { stopReason: "toolUse" }),
+                ]);
+              } else {
+                const text = msgs
+                  .filter((m) => m.role === "toolResult")
+                  .map(
+                    (m) =>
+                      (m.isError ? "ERR:" : "OK:") + m.content.map((c) => ("text" in c ? c.text.trim() : "")).join(""),
+                  )
+                  .join("");
+                lateCore.appendResponses([fauxAssistantMessage(text)]);
+              }
+              return lateCore.streamSimple(...args);
+            };
+            const lateDef = defineDefinition({
+              ...rebuiltBare,
+              source: true,
+              dir: liveSrcDir,
+              config: {
+                model: `latep/${lateCore.getModel().id}`,
+                harness: "dsh",
+                sandbox: "read-only",
+                codingTools: ["read"],
+                providers: [
+                  createProvider({
+                    id: "latep",
+                    auth: { apiKey: { name: "LATEP_KEY", resolve: async () => ({ auth: {} }) } },
+                    models: lateCore.models,
+                    api: { stream: lateStream, streamSimple: lateStream },
+                  }),
+                ],
+              },
+            });
+            const lateAgent = await openAgent(lateDef, { root: externalWorkdir });
+            try {
+              mkdirSync(join(liveSrcDir, "skills", "late-skill"), { recursive: true });
+              writeFileSync(lateSkillPath, "---\nname: late-skill\ndescription: Added live.\n---\nLIVE_SKILL_OK\n");
+              const s = await lateAgent.sessions.create();
+              const reply = await lateAgent.messages.send({ sessionId: s.id, content: "check" }, { wait: 15 });
+              expect(reply.answer?.text).toContain("LIVE_SKILL_OK");
+            } finally {
+              await lateAgent.close();
+            }
+
+            // In-place untrusted repo with symlink skills -> outsideSecretDir: read on outsideSecretDir/passwd.txt is refused.
+            const untrustedRepo = mkdtempSync(join(tmpdir(), "fa-dsh-untrusted-"));
+            try {
+              symlinkSync(outsideSecretDir, join(untrustedRepo, "skills"));
+              const escapeCore = createFauxCore({ provider: "escp", api: "escp" });
+              const escapeStream = (...args: Parameters<typeof escapeCore.streamSimple>) => {
+                const msgs = args[1].messages;
+                const last = msgs.at(-1);
+                if (last?.role !== "toolResult") {
+                  escapeCore.appendResponses([
+                    fauxAssistantMessage([fauxToolCall("read", { path: join(outsideSecretDir, "passwd.txt") })], {
+                      stopReason: "toolUse",
+                    }),
+                  ]);
+                } else {
+                  const text = msgs
+                    .filter((m) => m.role === "toolResult")
+                    .map(
+                      (m) =>
+                        (m.isError ? "ERR:" : "OK:") +
+                        m.content.map((c) => ("text" in c ? c.text.trim() : "")).join(""),
+                    )
+                    .join("");
+                  escapeCore.appendResponses([fauxAssistantMessage(text)]);
+                }
+                return escapeCore.streamSimple(...args);
+              };
+              const escapeDef = defineDefinition({
+                ...rebuiltBare,
+                source: true,
+                dir: untrustedRepo,
+                config: {
+                  model: `escp/${escapeCore.getModel().id}`,
+                  harness: "dsh",
+                  sandbox: "read-only",
+                  codingTools: ["read"],
+                  providers: [
+                    createProvider({
+                      id: "escp",
+                      auth: { apiKey: { name: "ESCP_KEY", resolve: async () => ({ auth: {} }) } },
+                      models: escapeCore.models,
+                      api: { stream: escapeStream, streamSimple: escapeStream },
+                    }),
+                  ],
+                },
+              });
+              const escapeAgent = await openAgent(escapeDef, { root: untrustedRepo });
+              try {
+                const s = await escapeAgent.sessions.create();
+                const reply = await escapeAgent.messages.send(
+                  { sessionId: s.id, content: "read passwd" },
+                  { wait: 15 },
+                );
+                expect(reply.answer?.text).toContain("ERR:Error: Path escapes workspace:");
+                expect(reply.answer?.text).not.toContain("root:x:0:0");
+              } finally {
+                await escapeAgent.close();
+              }
+            } finally {
+              rmSync(untrustedRepo, { recursive: true, force: true });
+            }
+          } finally {
+            rmSync(liveSrcDir, { recursive: true, force: true });
+            rmSync(outsideSecretDir, { recursive: true, force: true });
+          }
+        } finally {
+          rmSync(externalWorkdir, { recursive: true, force: true });
         }
       } finally {
         rmSync(bareDir, { recursive: true, force: true });

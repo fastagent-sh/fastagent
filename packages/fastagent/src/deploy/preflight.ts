@@ -9,6 +9,7 @@ import { describeSecrets } from "../declared-secrets.ts";
 import { definitionSecrets } from "../definition/definition.ts";
 import { resolveAuthPath } from "../harnesses/models/credentials.ts";
 import { loadSourceDefinition } from "../harnesses/assembly.ts";
+import { skillWarnings } from "../harnesses/text.ts";
 import { harnessPackage, resolveCodingTools, resolveHarnessSelection } from "../harnesses/config.ts";
 import { INSTANCE_NAME_ENV, instanceName } from "../instance-name.ts";
 import { type McpDeclaration, declareMcp, literalCredentialAdvice, literalCredentials } from "../mcp/config.ts";
@@ -125,6 +126,7 @@ async function gatherFacts(
   const rawProgram = await loadRawProgramConfig(agentDir).catch((error: unknown) => {
     throw new DeployGate(`cannot read fastagent.config.ts: ${messageOf(error)}`);
   });
+  for (const issue of skillWarnings(agentDir)) report.warn(issue);
   checkMcp(agentDir, rawProgram.value?.mcpServers, rawProgram.file, report);
   const requiredSecrets = definitionSecrets(definition).filter((secret) => !secret.optional);
   if (requiredSecrets.length > 0) {

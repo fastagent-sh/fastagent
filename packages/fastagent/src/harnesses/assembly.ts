@@ -182,3 +182,23 @@ export function assertNoMcpToolConflicts(code: BuiltDefinition, mcpTools: readon
     if (authoredNames.has(tool.name)) throw new Error(`MCP tool ${tool.name} conflicts with an authored tool`);
   }
 }
+
+/** Refuse authored or MCP tools whose names collide with built-in skill tools (such as `read_skill`). */
+export function assertNoSkillToolConflicts(
+  skillTools: readonly { name: string }[],
+  authoredTools: readonly { name: string }[],
+  mcpTools: readonly { name: string }[] = [],
+): void {
+  if (skillTools.length === 0) return;
+  const reserved = new Set(skillTools.map((tool) => tool.name));
+  for (const tool of authoredTools) {
+    if (reserved.has(tool.name)) {
+      throw new Error(`authored tool "${tool.name}" conflicts with built-in skill tool "${tool.name}"`);
+    }
+  }
+  for (const tool of mcpTools) {
+    if (reserved.has(tool.name)) {
+      throw new Error(`MCP tool ${tool.name} conflicts with built-in skill tool "${tool.name}"`);
+    }
+  }
+}

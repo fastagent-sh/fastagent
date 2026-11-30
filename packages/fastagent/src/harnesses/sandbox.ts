@@ -80,3 +80,50 @@ export function resolveConfinedPath(workdir: string, targetPath: string): string
     }
   }
 }
+
+/**
+ * Resolve `targetPath` for read-only access inside `workdir` or an explicit absolute root in `extraReadableRoots`
+ * (such as a built definition's `skills/` directory when `workdir` is an external data volume).
+ * Relative paths resolve strictly against `workdir`; every root enforces the same symlink and `..` confinement.
+ */
+export function resolveReadablePath(
+  workdir: string,
+  targetPath: string,
+  extraReadableRoots?: readonly string[],
+): string {
+  for (const extraRoot of extraReadableRoots ?? []) {
+    if (!isAbsolute(extraRoot)) {
+      throw new Error(`Extra readable root must be an absolute path, got ${JSON.stringify(extraRoot)}`);
+    }
+  }
+  try {
+    return resolveConfinedPath(workdir, targetPath);
+  } catch (workdirError) {
+    if (
+      !isAbsolute(targetPath) ||
+      extraReadableRoots === undefined ||
+      extraReadableRoots.length === 0 ||
+      !(workdirError instanceof Error) ||
+      !workdirError.message.startsWith("Path escapes workspace:")
+    ) {
+      throw workdirError;
+    }
+    for (const extraRoot of extraReadableRoots) {
+      let rootStat: ReturnType<typeof lstatSync>;
+      try {
+        rootStat = lstatSync(extraRoot);
+      } catch {
+        continue;
+      }
+      if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) continue;
+      try {
+        return resolveConfinedPath(extraRoot, targetPath);
+      } catch (extraError) {
+        if (extraError instanceof Error && extraError.message.startsWith("Refusing dangling symlink:")) {
+          throw extraError;
+        }
+      }
+    }
+    throw workdirError;
+  }
+}

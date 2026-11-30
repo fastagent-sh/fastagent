@@ -114,6 +114,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     workdir: options.workdir,
     mode: sandboxMode,
     ...(options.sandboxNetwork === undefined ? {} : { network: options.sandboxNetwork }),
+    ...(options.extraReadablePaths === undefined ? {} : { extraReadablePaths: options.extraReadablePaths }),
   });
   let enabledCodingTools: readonly ("read" | "write" | "edit" | "bash")[];
   try {
@@ -196,6 +197,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     sandbox: sandboxMode,
     getSandboxProvider: () => ctx.get("sandbox"),
     ...(options.protectedPaths !== undefined ? { protectedPaths: options.protectedPaths } : {}),
+    ...(options.extraReadablePaths !== undefined ? { extraReadablePaths: options.extraReadablePaths } : {}),
     ...(options.env !== undefined ? { env: options.env } : {}),
   });
   const toolsList: PortableTool[] = [...builtInCodingTools, ...userTools];

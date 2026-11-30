@@ -6,7 +6,7 @@ status: current
 
 # Packaging, Distribution & CI/CD
 
-A FastAgent project is standard Markdown and TypeScript — no proprietary graph DSL and no hidden cloud state. `fastagent build` compiles that project into a self-contained, immutable npm package under `dist/` so you can version, test, publish, embed, and roll back agents through the same engineering workflow as any other TypeScript library.
+A FastAgent project authors instructions, skills, and MCP servers in AAIF open standards (`AGENTS.md`, `skills/<name>/SKILL.md`, `.mcp.json`) and in-process TypeScript tools with Standard JSON Schema v1 (`defineTool`). `fastagent build` packages that open-standard source directory into a self-contained, immutable Node.js SemVer ESM package under `dist/` so you can version, test, publish, embed, and roll back agents through the same engineering workflow as any other TypeScript library.
 
 ## 1. What `fastagent build` produces
 
@@ -42,7 +42,7 @@ Every build enforces strict artifact boundaries before anything is written to `d
 - **Zero-ceremony or full TypeScript verification:** Bare open-standard directories (`AGENTS.md`, `skills/`, `.mcp.json`) compile directly into an ESM `dist/` package even without `package.json`; when `fastagent.config.ts` or `src/tools/` exists, `tsc` type-checks and compiles every module (pass `--no-check` only when you already ran `tsc --noEmit`).
 - **No out-of-tree imports:** Refuses source imports from outside the agent directory that `dist/` cannot carry.
 - **No machine state or secrets:** Never copies `.secrets/`, `.env*`, `.state/`, `node_modules/`, `.git/`, or anything from `~/.pi/agent`.
-- **MCP hygiene checks:** Verifies relative stdio MCP commands exist inside `dist/` and warns if `.mcp.json` / `mcpServers` contains literal credentials instead of `${VAR}` references.
+- **Skill & MCP hygiene checks:** Validates `skills/<name>/SKILL.md` frontmatter against the AAIF `Agent Skills` specification, verifies relative stdio MCP commands exist inside `dist/`, and warns if `.mcp.json` / `mcpServers` contains literal credentials instead of `${VAR}` references.
 - **Shared runtime via `peerDependencies`:** `dist/package.json` moves `@fastagent-sh/fastagent`, `@fastagent-sh/harness-*`, and `@earendil-works/*` packages into `peerDependencies`. When a host application embeds several agents at once, Node installs one shared runtime instead of duplicating it per agent.
 
 ## 2. Distribute & version as an npm package

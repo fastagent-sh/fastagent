@@ -185,6 +185,8 @@ export interface DshHarnessOptions {
   readonly codingTools?: boolean | readonly DshCodingToolName[];
   /** Absolute paths inside `workdir` that `write` and `edit` must never modify (e.g. `.fastagent`). */
   readonly protectedPaths?: readonly string[];
+  /** Additional read-only absolute directories (such as a built definition's `skills/` directory). */
+  readonly extraReadablePaths?: readonly string[];
   /** Sanitized environment variables passed to sandboxed shell commands. Defaults to process.env when omitted. */
   readonly env?: Readonly<Record<string, string>>;
   /** Slash commands offered by `info().commands`. */

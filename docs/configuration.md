@@ -125,7 +125,7 @@ Both harnesses share the same SQLite file or PostgreSQL database in disjoint tab
 ## Prompts, skills, and templates
 
 - **`SYSTEM.md`:** Re-read on every message. FastAgent appends `AGENTS.md` (when present), skill metadata from `skills/`, workspace instructions (when `codingTools` is enabled), and deployment notes (when deployed). Machine-local files like `~/.pi/agent` are never read.
-- **`skills/<name>/SKILL.md`:** Discovered automatically, listed in the system prompt, and invokable directly via `/skill:<name>`.
+- **`skills/<name>/SKILL.md` (AAIF Agent Skills):** Validated against the AAIF `Agent Skills` specification: YAML frontmatter requires `name` (1 to 64 lowercase alphanumeric/hyphen characters matching the `<name>` directory) and `description` (up to 1024 characters), with optional `license`, `compatibility` (up to 500 characters), `metadata` (string map), `allowed-tools` (space-separated string), and `disable-model-invocation` (`boolean`). Skills load progressively via `read` when workspace file reading is enabled (including built `dist/` deployments with external `--root`), via a confined built-in `read_skill` tool when `read` is disabled (`codingTools: false`), or explicitly via `/skill:<name>`.
 - **`prompts/<name>.md`:** Prompt templates expanded whenever a message begins with `/<name>`.
 
 ## Portable tools (`src/tools/`)
@@ -140,7 +140,7 @@ Every file placed directly in `src/tools/` is auto-loaded by default export—no
 - **Simple return values:** `execute` can return a plain `string` or a full `ToolExecutionResult` (`{ output, details?, isError? }`).
 - **Human-in-the-loop approvals & structured input:** Set `requiresApproval: true` (or `(args) => ({ summary, includeArgs })`) on `defineTool`, or call `await api.requestInput({ prompt, schema })` inside `execute` to durably hibernate the turn (`agent.busy() === false`) across restarts until resolved via `agent.messages.resolve()`.
 - **Session id lookup:** Call `await sessionIdOf(api, context)` from `@fastagent-sh/fastagent` to read the active Agent API session id on either harness.
-- **Built-in coding tools:** `read`, `write`, `edit`, and `bash` are enabled by default. Set `codingTools: false` for tool-only or multi-user embedded agents (this also omits workspace filesystem guidance from the system prompt), or pass a subset like `codingTools: ["read"]`. Even with `read` disabled, skills remain accessible via `/skill:<name>`.
+- **Built-in coding tools:** `read`, `write`, `edit`, and `bash` are enabled by default. Set `codingTools: false` for tool-only or multi-user embedded agents (this omits workspace filesystem guidance and host directory paths from the system prompt), or pass a subset like `codingTools: ["read"]`. When `read` is disabled and model-invocable skills exist, FastAgent registers a confined `read_skill` tool (and keeps `/skill:<name>` available) so skills and their `references/` still load progressively without exposing host paths.
 
 ## Auth and secrets
 

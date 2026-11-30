@@ -6,7 +6,7 @@ status: current
 
 # 打包、分发与 CI/CD
 
-FastAgent 项目由标准的 Markdown 和 TypeScript 构成——没有专有图编排 DSL，也没有隐藏的云端状态。`fastagent build` 会将项目编译为一个自包含的不可变 npm 包并输出到 `dist/`，让你可以用与普通 TypeScript 库完全相同的软件工程流程来完成版本控制、测试、发布、嵌入和回滚。
+FastAgent 项目在源码层使用 AAIF 开放标准编写指令、技能与 MCP 服务（`AGENTS.md`、`skills/<name>/SKILL.md`、`.mcp.json`），并使用 Standard JSON Schema v1（`defineTool`）定义进程内 TypeScript 工具。`fastagent build` 会将该开放标准目录打包为自包含的不可变 Node.js SemVer ESM npm 包并输出到 `dist/`，让你用与普通 TypeScript 库完全相同的软件工程流程完成版本控制、测试、发布、嵌入和回滚。
 
 ## 1. `fastagent build` 的产物结构
 
@@ -42,7 +42,7 @@ dist/
 - **零配置打包或完整 TypeScript 类型检查：** 仅含开放标准文件（`AGENTS.md`、`skills/`、`.mcp.json`）的裸目录即使没有 `package.json` 也能直接编译为标准 ESM `dist/` 包；当存在 `fastagent.config.ts` 或 `src/tools/` 时，使用项目自身的 `tsc` 完成类型检查与编译（仅当你已单独运行过 `tsc --noEmit` 时才传 `--no-check`）。
 - **禁止跨目录越界导入：** 拒绝引用 Agent 目录之外的源码文件，防止产出的 `dist/` 缺失依赖。
 - **绝不夹带本机状态或密钥：** 永不拷贝 `.secrets/`、`.env*`、`.state/`、`node_modules/`、`.git/`，也不会读取本机 `~/.pi/agent` 中的任何内容。
-- **MCP 安全与打包校验：** 验证相对路径的本地 stdio MCP 命令确实存在于 `dist/` 中；若 `.mcp.json` 或 `mcpServers` 出现明文硬编码凭证（而非 `${VAR}` 占位符），会发出构建警告。
+- **Skill 与 MCP 规范校验：** 按 AAIF `Agent Skills` 规范校验 `skills/<name>/SKILL.md` frontmatter，验证相对路径的本地 stdio MCP 命令确实存在于 `dist/` 中；若 `.mcp.json` 或 `mcpServers` 出现明文硬编码凭证（而非 `${VAR}` 占位符），会发出构建警告。
 - **通过 `peerDependencies` 共享运行时：** `dist/package.json` 会将 `@fastagent-sh/fastagent`、`@fastagent-sh/harness-*` 与 `@earendil-works/*` 包移入 `peerDependencies`。当宿主应用同时嵌入多个 Agent 包时，Node 只会安装一份共享运行时，不会重复膨胀。
 
 ## 2. 作为标准 npm 包分发与版本管理

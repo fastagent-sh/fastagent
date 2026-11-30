@@ -54,6 +54,7 @@ import {
   type BuiltDefinition,
   type Unfinished,
   assertNoMcpToolConflicts,
+  assertNoSkillToolConflicts,
   buildDefinition,
   buildDefinitionShape,
   resolveDefaultModel,
@@ -71,7 +72,7 @@ import {
 import { type ModelEnvironment, modelEnvironment } from "./models/environment.ts";
 import { type AuthManager, createAuthManager } from "./models/remote-auth.ts";
 import { otlpTraces } from "./telemetry/otlp.ts";
-import { readCommands, renderDefinitionPrompt } from "./text.ts";
+import { readCommands, renderDefinitionPrompt, skillToolsFor } from "./text.ts";
 
 export interface WorkspaceContext {
   readonly name: string;
@@ -628,10 +629,15 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
           fromPromise(() => openMcpClients(resolveMcpServers(mcpServers, secrets, undefined, workdir, processEnv))),
           (clients) => release(() => clients.close()),
         );
+    const skillTools = yield* Effect.try({
+      try: () => (options.inspectOnly ? [] : skillToolsFor(dir, codingTools)),
+      catch: (cause) => new PromiseFailure(cause),
+    });
     const bridgedMcpTools = yield* Effect.try({
       try: () => {
         const built = mcpTools(mcp.tools);
         assertNoMcpToolConflicts(code, built);
+        assertNoSkillToolConflicts(skillTools, code.tools, built);
         return built;
       },
       catch: (cause) => new PromiseFailure(cause),
@@ -654,6 +660,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
             ...code,
             tools: interruptCoordinator.wrapTools(code.tools),
           },
+          skillTools,
           mcpTools: interruptCoordinator.wrapTools(bridgedMcpTools),
           codingTools,
           presentation,
@@ -669,13 +676,14 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
           ...(effectiveUnfinished === undefined ? {} : { unfinished: effectiveUnfinished }),
           ...(traces?.context === undefined ? {} : { telemetry: traces.context as HarnessTelemetryContext }),
           work,
-          commands: () => readCommands(dir),
+          commands: () => readCommands(dir, { codingTools }),
           renderSystemPrompt: () =>
             renderDefinitionPrompt(dir, {
               workdir,
               source: definition.source === true,
               runsAs: options.runsAs,
               codingTools,
+              hasSkillTool: skillTools.length > 0,
             }),
         });
         return interruptCoordinator.wrapAgent(inner);

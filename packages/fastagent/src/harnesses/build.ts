@@ -14,6 +14,7 @@ import { readPackageJson } from "../runtime.ts";
 import { toPackageName } from "../scaffold/templates.ts";
 import { type AgentDefinition, DEFINITION_FORMAT } from "../definition/definition.ts";
 import { loadSourceDefinition, validateDefinitionStatic } from "./assembly.ts";
+import { skillWarnings } from "./text.ts";
 import { REGISTRY_KINDS } from "../definition/registry.ts";
 import { type ProjectCompiler, projectCompiler } from "../definition/tsc.ts";
 
@@ -67,7 +68,7 @@ export async function buildProject(directory: string, options: BuildOptions = {}
     await rm(staging, { recursive: true, force: true });
     throw error;
   }
-  const warnings = literalMcpCredentials(dir, definition.config.mcpServers);
+  const warnings = [...skillWarnings(dir), ...literalMcpCredentials(dir, definition.config.mcpServers)];
   return { dist, definition, warnings };
 }
 
