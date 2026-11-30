@@ -712,7 +712,11 @@ export function createLocalSandboxProvider(options: LocalSandboxProviderOptions 
                 await rm(createdTmpDir, { recursive: true, force: true }).catch(() => undefined);
                 throw new SandboxError("aborted", "Sandbox session is closed");
               }
-              privateTmpDir = createdTmpDir;
+              if (privateTmpDir !== undefined) {
+                await rm(createdTmpDir, { recursive: true, force: true }).catch(() => undefined);
+              } else {
+                privateTmpDir = createdTmpDir;
+              }
             }
           }
 
