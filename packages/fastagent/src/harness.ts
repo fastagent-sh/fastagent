@@ -39,14 +39,9 @@ export {
   type SandboxSession,
 } from "./harnesses/sandbox.ts";
 export {
-  buildBwrapArgs,
-  buildLandlockArgs,
-  buildSeatbeltArgs,
-  clearLocalSandboxProbeCacheForTest,
   createLocalSandboxProvider,
   defaultSandboxProvider,
   localSandboxProvider,
-  setDefaultSandboxProviderForTest,
   type LocalSandboxProviderOptions,
   type SpawnCommandFn,
   type SpawnCommandOutcome,
@@ -83,14 +78,6 @@ export {
   type SharedPostgresHandle,
 } from "./postgres.ts";
 export { classifyPiAiError, toPiThinkingLevel, type PiAiErrorCode } from "./harnesses/models/pi-ai-bridge.ts";
-export {
-  createInterruptCoordinator,
-  memoryInterruptStore,
-  postgresInterruptStore,
-  sqliteInterruptStore,
-  type InterruptRuntimeHandle,
-  type InterruptStore,
-} from "./interrupts/index.ts";
 export {
   retainToolOutput,
   type PortableTool,

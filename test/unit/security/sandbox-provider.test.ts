@@ -19,15 +19,17 @@ import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { openAgent } from "@fastagent-sh/fastagent";
 import {
   SandboxError,
-  buildBwrapArgs,
-  buildLandlockArgs,
-  buildSeatbeltArgs,
-  clearLocalSandboxProbeCacheForTest,
   createLocalSandboxProvider,
   isProtectedPath,
   resolveConfinedPath,
   type SpawnCommandFn,
 } from "@fastagent-sh/fastagent/harness";
+import {
+  buildBwrapArgs,
+  buildLandlockArgs,
+  buildSeatbeltArgs,
+  clearLocalSandboxProbeCacheForTest,
+} from "../../../packages/fastagent/src/harnesses/sandbox-local.ts";
 import { openDshAgent } from "@fastagent-sh/harness-dsh";
 import { loadSourceDefinition } from "../../../packages/fastagent/src/harnesses/assembly.ts";
 import { besideAgent } from "../../doubles/cli-run.ts";
