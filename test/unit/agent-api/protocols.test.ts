@@ -158,6 +158,40 @@ describe("pure protocol projections (framing, triads, interrupts, errors)", () =
     }
     expect(errParts.find((p) => p.type === "error")).toEqual({ type: "error", errorText: "boom" });
     expect(errParts.at(-1)?.type).toBe("finish");
+
+    // Parallel tool calls in one step stay within a single start-step / finish-step until all results arrive.
+    const parallelParts: UIMessageStreamPart[] = [];
+    for await (const p of toUIMessageStream(
+      fromArray([
+        { type: "message", message: baseMessage },
+        { type: "tool_started", toolCallId: "tc_a", name: "alpha", args: {} },
+        { type: "tool_started", toolCallId: "tc_b", name: "beta", args: {} },
+        {
+          type: "entry",
+          entry: {
+            id: "ent_a",
+            timestamp: 1,
+            kind: "tool_result",
+            data: { toolCallId: "tc_a", toolName: "alpha", isError: false, content: [{ type: "text", text: "A" }] },
+          },
+        },
+        {
+          type: "entry",
+          entry: {
+            id: "ent_b",
+            timestamp: 2,
+            kind: "tool_result",
+            data: { toolCallId: "tc_b", toolName: "beta", isError: false, content: [{ type: "text", text: "B" }] },
+          },
+        },
+        { type: "done", message: { ...baseMessage, status: "completed", answer: { entryId: "ent_c", text: "AB" } } },
+      ]),
+    )) {
+      parallelParts.push(p);
+    }
+    const outputAIdx = parallelParts.findIndex((p) => p.type === "tool-output-available" && p.toolCallId === "tc_a");
+    const outputBIdx = parallelParts.findIndex((p) => p.type === "tool-output-available" && p.toolCallId === "tc_b");
+    expect(parallelParts.slice(outputAIdx, outputBIdx).some((p) => p.type === "finish-step")).toBe(false);
   });
 
   it("projects MessageStreamEvent into normative AG-UI 1.0 events with balanced triads and interrupt outcomes", async () => {
@@ -538,9 +572,23 @@ export default defineAgent({
       expect(streamPayloads.some((p) => p.result?.artifactUpdate !== undefined)).toBe(true);
       expect(streamPayloads.at(-1)?.result?.statusUpdate?.status?.state).toBe("TASK_STATE_COMPLETED");
 
-      // Unknown JSON-RPC method returns -32601
+      // Unknown JSON-RPC method returns -32601; missing taskId in SendMessage returns -32001 (not -32602)
       const badMethod = await a2aRpcJson({ jsonrpc: "2.0", id: "req-5", method: "NoSuchMethod" });
       expect(badMethod.error?.code).toBe(-32601);
+      const missingTaskSend = await a2aRpcJson({
+        jsonrpc: "2.0",
+        id: "req-5b",
+        method: "SendMessage",
+        params: {
+          message: {
+            messageId: "m-missing",
+            role: "ROLE_USER",
+            taskId: "nonexistent-session::nonexistent-msg",
+            parts: [{ text: "hello" }],
+          },
+        },
+      });
+      expect(missingTaskSend.error?.code).toBe(-32001);
 
       // 4. Standalone /v1/ag-ui direct call
       const directAgUiRes = await fetch(`${baseUrl}/v1/ag-ui`, {

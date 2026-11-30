@@ -137,6 +137,7 @@ export async function* toUIMessageStream(
   let currentSessionId: string | undefined;
   let currentMessageId = options.messageId;
   const announcedTools = new Set<string>();
+  const pendingToolsInStep = new Set<string>();
   const emittedInterrupts = new Set<string>();
   let parkedInterruptCount = 0;
   let terminalEmitted = false;
@@ -176,6 +177,7 @@ export async function* toUIMessageStream(
     yield* closeText();
     if (!stepOpen) return;
     stepOpen = false;
+    pendingToolsInStep.clear();
     yield { type: "finish-step" };
   };
 
@@ -256,6 +258,7 @@ export async function* toUIMessageStream(
         yield* closeReasoning();
         yield* closeText();
         announcedTools.add(event.toolCallId);
+        pendingToolsInStep.add(event.toolCallId);
         yield { type: "tool-input-start", toolCallId: event.toolCallId, toolName: event.name };
         yield {
           type: "tool-input-available",
@@ -351,7 +354,10 @@ export async function* toUIMessageStream(
               output: toolResult.text,
             };
           }
-          yield* closeStep();
+          pendingToolsInStep.delete(toolResult.toolCallId);
+          if (pendingToolsInStep.size === 0) {
+            yield* closeStep();
+          }
         }
         break;
       }

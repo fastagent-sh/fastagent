@@ -5,6 +5,7 @@
  * FastAgent's `Agent` + `InvokeApi` with zero second session store and zero Node.js dependencies.
  */
 import {
+  AgentError,
   type AgentInfo,
   type InterruptResolution,
   type Json,
@@ -571,6 +572,7 @@ export function a2aHandler(agent: ProtocolAgent, options: A2aHandlerOptions = {}
           try {
             plan = await resolveSendParams(agent, rpc.params, req.signal);
           } catch (paramError) {
+            if (paramError instanceof AgentError) throw paramError;
             return jsonRpcError(
               rpcId,
               -32602,
@@ -630,6 +632,7 @@ export function a2aHandler(agent: ProtocolAgent, options: A2aHandlerOptions = {}
           try {
             plan = await resolveSendParams(agent, rpc.params, req.signal);
           } catch (paramError) {
+            if (paramError instanceof AgentError) throw paramError;
             return jsonRpcError(
               rpcId,
               -32602,
