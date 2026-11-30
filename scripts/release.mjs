@@ -11,6 +11,7 @@ const WORKSPACES = [
 	"packages/client",
 	"packages/client-agentcore",
 	"packages/fastagent",
+	"packages/create-fastagent",
 	"packages/agentcore",
 	"packages/harness-dsh",
 ];

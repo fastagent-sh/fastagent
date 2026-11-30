@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
  * only by name when declared in its own `package.json`, and never leaks cloud-vendor or harness SDKs into core.
  */
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const PACKAGES = ["client", "client-agentcore", "fastagent", "agentcore", "harness-dsh"] as const;
+const PACKAGES = ["client", "client-agentcore", "fastagent", "create-fastagent", "agentcore", "harness-dsh"] as const;
 const srcOf = (name: string) => resolve(repo, "packages", name, "src");
 const manifestOf = (name: string) =>
   JSON.parse(readFileSync(resolve(repo, "packages", name, "package.json"), "utf8")) as {

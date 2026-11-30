@@ -6,7 +6,7 @@ status: current
 
 # Overview
 
-**The TypeScript runtime for production AI agents.**
+**Take AI agents from folder to production in minutes.**
 
 FastAgent is an open-source TypeScript & Node.js runtime for embedded, background, and self-hosted AI agents. Write your agent in Markdown (`SYSTEM.md`, `AGENTS.md`, `skills/`), typed TypeScript tools (`defineTool`), and MCP servers — built for both engineers and coding agents. Compile it into a versioned npm package (`fastagent build`), then embed it directly in Next.js, Hono, Express, or Fastify (keeping your own auth and database), self-host it with Docker, or deploy to Fly.io, Railway, and any cloud behind one Agent API.
 
@@ -14,8 +14,8 @@ FastAgent is an open-source TypeScript & Node.js runtime for embedded, backgroun
 
 1. **Embed in your existing app without rewriting your stack.** Drop an agent directly into Next.js, Hono, Express, or Fastify with `openAgent()`, or mount its Fetch handler alongside your existing routes. Your application keeps its authentication, user model, and PostgreSQL database—no separate Python service to maintain.
 2. **Background runs that survive crashes, disconnects, and retries.** Accepted messages persist before acknowledgment in SQLite or PostgreSQL with single-writer safety. Long-running tasks resume automatically after deploys or restarts, SSE streams reconnect from the last durable entry (`after`), retried webhooks never double-fire (`Idempotency-Key`), and idle containers scale to zero and wake on demand (`POST /v1/invoke`).
-3. **Production security beyond prompt guardrails.** Secrets are declared beside the code that reads them (`needs()`), blocked from leaking into container images (`fastagent deploy check`), and kept out of child shells. Confine execution with tool-only mode (`codingTools: false`), kernel-enforced OS sandboxing (`--harness dsh`), or isolated containers, and export OpenTelemetry traces without logging prompt or answer text.
-4. **Move from laptop to any infrastructure without changing caller code.** Because every caller—CLI, embedded `openAgent()`, and zero-Node-dep HTTP `@fastagent-sh/client`—uses the same [Agent API](agent-api.md), you can move from local SQLite to Docker, Fly.io, Railway, or shared PostgreSQL, or swap models and harnesses (`pi-durable` ↔ `dsh`), with zero rewrites.
+3. **Production security beyond prompt guardrails.** Secrets are declared beside the code that reads them (`needs()`), rotated live without restarting (`agent.updateSecrets()`), blocked from leaking into container images (`fastagent deploy check`), and kept out of child shells. Confine execution with tool-only mode (`codingTools: false`), local OS sandboxing (`--sandbox workspace|read-only`), pluggable remote sandboxes (`SandboxProvider`), or isolated containers, and export OpenTelemetry traces without logging prompt or answer text.
+4. **Move from laptop to any infrastructure without changing caller code.** Remote callers install **only `@fastagent-sh/client`** (zero Node.js dependencies), speaking the [Agent API](agent-api.md) or its stateless protocol projections (`@fastagent-sh/client/ui-stream`, `/ag-ui`, `/a2a`). Move from local SQLite to Docker, Fly.io, Railway, or shared PostgreSQL, or swap models, sandboxes, and harnesses (`pi-durable` ↔ `dsh`), with zero rewrites.
 
 ## How an agent is structured
 

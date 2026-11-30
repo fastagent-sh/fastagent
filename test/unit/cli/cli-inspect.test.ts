@@ -476,4 +476,27 @@ describe("cli: session list/export and compare", () => {
     expect(invalidSandboxTarget.code).toBe(2);
     expect(invalidSandboxTarget.stderr).toMatch(/unknown sandbox mode "bogus"/);
   });
+
+  it("create-fastagent argv translation forwards to init and preserves --version", async () => {
+    const { createFastagentArgv } = await import("../../../packages/create-fastagent/src/argv.ts");
+    expect(createFastagentArgv(["node", "create-fastagent"])).toEqual(["node", "create-fastagent", "init"]);
+    expect(createFastagentArgv(["node", "create-fastagent", "my-agent", "--no-install"])).toEqual([
+      "node",
+      "create-fastagent",
+      "init",
+      "my-agent",
+      "--no-install",
+    ]);
+    expect(createFastagentArgv(["node", "create-fastagent", "init", "my-agent"])).toEqual([
+      "node",
+      "create-fastagent",
+      "init",
+      "my-agent",
+    ]);
+    expect(createFastagentArgv(["node", "create-fastagent", "--version"])).toEqual([
+      "node",
+      "create-fastagent",
+      "--version",
+    ]);
+  });
 });

@@ -24,6 +24,10 @@
       "project": ["src/**/*.ts"],
       "ignore": ["src/scaffold/templates/**"]
     },
+    "packages/create-fastagent": {
+      "entry": ["src/cli.ts"],
+      "project": ["src/**/*.ts"]
+    },
     "packages/agentcore": {
       "project": ["src/**/*.ts"],
       "includeEntryExports": true
@@ -34,5 +38,5 @@
       "ignoreDependencies": ["@fastagent-sh/fastagent"]
     }
   },
-  "ignoreBinaries": ["fastagent", "flock", "tsc"]
+  "ignoreBinaries": ["create-fastagent", "fastagent", "flock", "tsc"]
 }

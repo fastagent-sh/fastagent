@@ -10,25 +10,23 @@ status: current
 
 **前提条件：** Node ≥ 22.22（推荐 Node 24/26 LTS）或 Bun ≥ 1.4.4。
 
-```bash
-npm i -g @fastagent-sh/fastagent
-```
-
-> 在 Agent 目录内，全局 `fastagent` 命令会自动委托给该项目安装的本地版本。不想全局安装？可以使用 `npx @fastagent-sh/fastagent <command>`（切勿使用 `npx fastagent`，那是另一个无关的包）或项目里的 `npm run dev` / `build` / `start` 脚本。
+> **只需要调用已部署的远程 Agent？** 浏览器应用、React 前端（`useChat`、`AG-UI`）、Edge Worker 与业务微服务**只需安装 `npm i @fastagent-sh/client`**（零 Node.js 依赖，调用方无需安装 `@fastagent-sh/fastagent`）。
 
 ## 1. 创建或初始化你的 Agent
 
 ```bash
-fastagent init my-agent          # 创建全新 Agent 目录
+npm create fastagent@latest my-agent   # 或：pnpm create fastagent / bun create fastagent
 cd my-agent
 ```
 
-如果当前目录已有 `SYSTEM.md` 或 `skills/`，或在现有应用仓库里新增一个 Agent：
+如果当前目录已有 `AGENTS.md`、`SYSTEM.md`、`skills/` 或 `.mcp.json`，或在现有应用仓库里新增一个 Agent：
 
 ```bash
-fastagent init                   # 初始化或断点续跑当前目录（保留已有文件）
-fastagent init agents/support    # 在现有应用的子目录中创建 Agent
+npm create fastagent@latest                  # 初始化或断点续跑当前目录（保留已有文件）
+npm create fastagent@latest agents/support   # 在现有应用的子目录中创建 Agent
 ```
+
+> 习惯全局 CLI？可安装 `npm i -g @fastagent-sh/fastagent`（在项目内会自动委托给本地安装的版本），或使用 `npx @fastagent-sh/fastagent <command>`（切勿使用 `npx fastagent`，那是另一个无关的包）及项目内的 `npm run dev` / `build` / `start` 脚本。
 
 对于全新目录，`init` 会初始化独立 Git 仓库并生成初始提示词（`SYSTEM.md`）、配置文件（`fastagent.config.ts`）、`package.json` 以及 `.gitignore`（确保 `.secrets/` 和 `.fastagent/` 不会进入版本控制）。对于已有 Agent 目录（`AGENTS.md`、`SYSTEM.md`、`.mcp.json`、`skills/` 或 `src/tools/`），它会保留你的原有文件、仅补齐缺失配置并检查依赖——可先运行 `fastagent info --json` 确认已有技能和工具已被识别。
 
