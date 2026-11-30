@@ -13,6 +13,7 @@ const WORKSPACES = [
 	"packages/fastagent",
 	"packages/agentcore",
 	"packages/harness-dsh",
+	"packages/sandbox-opensandbox",
 ];
 const BUMP_TYPES = new Set(["major", "minor", "patch"]);
 const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;

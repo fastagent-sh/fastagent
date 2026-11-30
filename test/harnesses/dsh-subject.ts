@@ -21,6 +21,8 @@ import { defineTool } from "@fastagent-sh/fastagent";
 import {
   type InterruptStore,
   type PortableTool,
+  type SandboxMode,
+  type SandboxProvider,
   createInterruptCoordinator,
   sqliteInterruptStore,
 } from "@fastagent-sh/fastagent/harness";
@@ -221,7 +223,12 @@ export type DshSubjectStore = (directory: string) => Promise<DshEventStoreBacken
 
 const sqliteIn: DshSubjectStore = async (directory) => openSqliteDshStore(join(directory, "dsh.sqlite"));
 
-export function dshSubject(openStore: DshSubjectStore = sqliteIn): AgentApiSubject {
+export interface DshSubjectOptions {
+  readonly sandbox?: SandboxMode;
+  readonly sandboxProvider?: SandboxProvider;
+}
+
+export function dshSubject(openStore: DshSubjectStore = sqliteIn, subjectOptions?: DshSubjectOptions): AgentApiSubject {
   let directory = "";
   let current: DshAgent | undefined;
   let currentBackend: (DshEventStoreBackend & { close(): Promise<void> }) | undefined;
@@ -392,7 +399,13 @@ export function dshSubject(openStore: DshSubjectStore = sqliteIn): AgentApiSubje
       tools: coordinator.wrapTools(allTools.filter((tool) => !without.includes(tool.name))),
       commands: () => [{ name: "greet", description: "Greets someone", expand: (args) => `hello ${args}` }],
       retry: { maxRetries: 1, baseDelayMs: 1 },
-      sandbox: "off",
+      ...(subjectOptions?.sandboxProvider === undefined
+        ? { sandbox: "off" as const }
+        : {
+            codingTools: true,
+            sandbox: subjectOptions.sandbox ?? "workspace",
+            sandboxProvider: subjectOptions.sandboxProvider,
+          }),
       storage: wrapped.backend,
     });
     current = coordinator.wrapAgent(inner);

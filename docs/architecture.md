@@ -50,17 +50,17 @@ See [Agent API](agent-api.md) for the full specification.
 
 ## 2. Unified serving layer & server-grade harnesses
 
-FastAgent centralizes all platform capabilities in one shared serving layer and delegates only the agent loop, event storage, and optional OS sandbox to the selected `HarnessProvider`:
+FastAgent centralizes all platform capabilities—including the orthogonal `SandboxProvider` layer—in one shared serving layer and delegates only the agent execution loop and session event storage to the selected `HarnessProvider`:
 
 | Capability | Shared serving layer | Harness-specific |
 | --- | --- | --- |
 | Prompts (`AGENTS.md`, `SYSTEM.md`), skills, templates, `fastagent.config.ts`, `fastagent build` | ✓ | — |
 | Portable tools (`defineTool` / Standard JSON Schema v1), `needs()` secrets, `.mcp.json` & MCP servers | ✓ | — |
 | `pi-ai` model providers & layered/durable credentials (`/v1/auth/*`) | ✓ | — |
+| Orthogonal `SandboxProvider` (`workspace`, `read-only`, `off`; local OS or remote AAIF OpenSandbox) | ✓ | — |
 | Caller-named `POST /v1/invoke` conversation mapping | ✓ | — |
 | HTTP server (`/health`, `/v1/*`) & OpenTelemetry OTLP traces | ✓ | — |
 | Agent execution loop & session/message event log | — | `pi-durable` or `dsh` |
-| Kernel-enforced OS sandbox (`workspace`, `read-only`, `off`) | — | `@fastagent-sh/harness-dsh` |
 
 Because `pi-durable` and `dsh` store their session event logs in separate table namespaces while sharing durable credentials and conversation mappings, you can test or switch harnesses against the same storage without corrupting existing sessions.
 
@@ -80,10 +80,10 @@ FastAgent isolates untrusted inputs, secrets, and runtime state at four distinct
 
 1. **Artifact vs. environment:** Built bundles (`dist/`) and container images contain only your agent's definition—never `~/.pi/agent`, `.secrets/`, `.env*`, or `.state/`. Required secrets declared with `needs()` are checked at open; `fastagent deploy check` aborts builds that would leak local secrets or state.
 2. **Sanitized subprocess environments:** Shell commands (`bash`), skill scripts, and stdio MCP servers never inherit the host's raw `process.env`. They receive only an explicit base environment (`baseEnv(process.env)` or `openAgent({ env })`), the agent's own `node_modules/.bin` on `PATH`, and declared secrets.
-3. **Configurable tool & OS isolation:**
-   - **Instance-level trust:** One `FASTAGENT_API_KEY` opens an entire instance. When coding tools (`read`, `write`, `edit`, `bash`) are enabled on `pi-durable`, isolate users who must not see each other into separate containers.
-   - **OS sandboxing (`harness: "dsh"`):** Filesystem tools enforce canonical `realpath` confinement to the instance's working directory (or read-only), and `bash` runs inside a kernel sandbox (`sandbox-exec` on macOS, `bwrap`/`Landlock` on Linux, restricted tokens on Windows), failing closed if confinement is unavailable.
-   - **Tool-only multi-user embedding:** Set `codingTools: false` in `fastagent.config.ts`, author custom tools that cannot access shared files or storage, and enforce per-user session ownership in your own backend routes.
+3. **Orthogonal tool & sandbox isolation (`Harness × Sandbox × Cloud`):**
+   - **Shared `SandboxProvider` across `pi-durable` and `dsh`:** Both built-in server harnesses default to `sandbox: "workspace"` (or `"read-only"` / `"off"`), enforcing canonical `realpath` confinement, protected `.state` / `.fastagent` paths, read-only `skills/` roots, and kernel-enforced `bash` isolation (`sandbox-exec` on macOS, `bwrap` or `Landlock` on Linux via a cached non-blocking async probe), failing closed if confinement is unavailable.
+   - **Remote AAIF OpenSandbox:** Pass `sandboxProvider: createOpenSandboxProvider(...)` from `@fastagent-sh/sandbox-opensandbox` to `openAgent()` to offload `read`/`write`/`edit`/`bash` to remote containers or warm microVM pools over the OpenSandbox Lifecycle + Execd APIs with zero host secret leakage.
+   - **Safe bare-directory & tool-only defaults:** Bare AAIF directories (`AGENTS.md` + `skills/`, no `fastagent.config.ts`) default to `codingTools: ["read"]` (never exposing `bash` unexpectedly). For multi-tenant embedded SaaS copilots, set `codingTools: false`, author custom tools that cannot access shared files or storage, and enforce per-user session ownership in your backend routes.
 4. **Accurate scale-to-zero liveness (`agent.busy()`):** Each instance tracks its own unsettled message turns and active remote auth flows so hosting platforms keep active instances alive and safely suspend idle ones.
 
 ## 5. Zero-content observability
@@ -96,13 +96,14 @@ When `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is co
 
 ## 6. Package map
 
-FastAgent ships as five version-locked npm packages with isolated dependency trees so you install only what your role needs:
+FastAgent ships as six version-locked npm packages with isolated dependency trees so you install only what your role needs:
 
 | Package | Install when you want to… | Dependency footprint |
 | --- | --- | --- |
-| [`@fastagent-sh/fastagent`](api-reference.md) | Write, run (`dev`/`start`/`invoke`), package (`build`), or embed an agent in Node/Bun | Cloud runtime, `HarnessProvider` SDK, CLI, HTTP server; zero `@deepseek-ai/*` or cloud SDKs |
+| [`@fastagent-sh/fastagent`](api-reference.md) | Write, run (`dev`/`start`/`invoke`), package (`build`), or embed an agent in Node/Bun | Cloud runtime, `HarnessProvider` & `SandboxProvider` SDKs, local OS sandbox, CLI, HTTP server; zero `@deepseek-ai/*` or cloud SDKs |
 | [`@fastagent-sh/client`](api-reference.md) | Call any HTTP FastAgent instance from Node, Bun, Deno, browsers, or edge workers | Depends only on `effect`; zero Node APIs, zero runtime or cloud deps |
-| [`@fastagent-sh/harness-dsh`](api-reference.md) | Run an agent with kernel-enforced OS sandboxing (`--harness dsh`) | `@deepseek-ai/dsh` server adapter; lazily loaded by `@fastagent-sh/fastagent` |
+| [`@fastagent-sh/harness-dsh`](api-reference.md) | Run an agent on the alternative DeepSeek Harness loop (`--harness dsh`) | `@deepseek-ai/dsh` server adapter; lazily loaded by `@fastagent-sh/fastagent` |
+| [`@fastagent-sh/sandbox-opensandbox`](api-reference.md) | Offload coding tools to remote AAIF OpenSandbox clusters or warm microVM pools | `@fastagent-sh/client` + `effect`; zero vendor cloud SDKs |
 | [`@fastagent-sh/agentcore`](api-reference.md) | Serve a compiled agent inside AWS Bedrock AgentCore MicroVMs over PostgreSQL | `@fastagent-sh/client` + `effect`; zero AWS SDK or CDK deps |
 | [`@fastagent-sh/client-agentcore`](api-reference.md) | Call an AgentCore-deployed FastAgent over AWS IAM SigV4 | `@fastagent-sh/client` + `@aws-sdk/client-bedrock-agentcore`; zero Node/server deps |
 
@@ -111,4 +112,4 @@ FastAgent ships as five version-locked npm packages with isolated dependency tre
 | Package tier | Packages | Build target | Runtime baseline | Notes |
 | --- | --- | --- | --- | --- |
 | **Client SDKs** | `@fastagent-sh/client`, `@fastagent-sh/client-agentcore` | ES2024 ESM | Node 22+, Web Baseline browsers, Cloudflare Workers, Vercel Edge, Bun | No `engines` lock, zero Node APIs; public entrypoints return standard `Promise` / `AsyncIterable`. |
-| **Server runtime, CLI & adapters** | `@fastagent-sh/fastagent`, `@fastagent-sh/harness-dsh`, `@fastagent-sh/agentcore` | ES2024 ESM | Node ≥ 22.22.0 (Node 24/26 LTS recommended) or Bun ≥ 1.4.4 | `node:sqlite` is loaded lazily only when SQLite storage is opened; PostgreSQL deployments run without loading `node:sqlite`. |
+| **Server runtime, CLI & adapters** | `@fastagent-sh/fastagent`, `@fastagent-sh/harness-dsh`, `@fastagent-sh/sandbox-opensandbox`, `@fastagent-sh/agentcore` | ES2024 ESM | Node ≥ 22.22.0 (Node 24/26 LTS recommended) or Bun ≥ 1.4.4 | `node:sqlite` is loaded lazily only when SQLite storage is opened; PostgreSQL deployments run without loading `node:sqlite`. |

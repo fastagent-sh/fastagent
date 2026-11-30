@@ -9,7 +9,7 @@ import { Context } from "@deepseek-ai/cordis";
 import { type Agent as DshLoopAgent, AgentRegistry } from "@deepseek-ai/dsh-agent";
 import { AgentLoop } from "@deepseek-ai/dsh-agent-loop";
 import { LlmRuntime, createUserMessage } from "@deepseek-ai/dsh-llm";
-import { LocalSandboxProvider } from "@deepseek-ai/dsh-sandbox-local";
+
 import {
   type SessionEvent as DshSessionEventRecord,
   SessionId,
@@ -48,7 +48,12 @@ import {
   decodeRequest,
   hasEnded,
 } from "@fastagent-sh/client/agent-api";
-import { type PortableTool, createEventChannel } from "@fastagent-sh/fastagent/harness";
+import {
+  type PortableTool,
+  type SandboxSession,
+  createEventChannel,
+  defaultSandboxProvider,
+} from "@fastagent-sh/fastagent/harness";
 import { buildCodingTools, resolveEnabledCodingTools } from "./coding-tools.ts";
 import { applyScopedSettings, bindDshAgentEvents, ensureDshAgent } from "./event-bridge.ts";
 import { PiAiModelsAdapter } from "./llm-pi-ai.ts";
@@ -64,7 +69,7 @@ import {
   toPublicMessage,
 } from "./projection.ts";
 import { restoreAndRecoverSessions } from "./recovery.ts";
-import { buildDshSandboxPolicy, verifyBashSandbox } from "./sandbox.ts";
+import { buildDshSandboxPolicy } from "./sandbox.ts";
 import {
   type DshRuntimeState,
   type LiveSession,
@@ -155,14 +160,25 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
       failSessionWatchersAndWaiters(state.liveSessions, sessionId, error),
     ),
   );
+  let ownedSandboxSession: SandboxSession | undefined;
+  let activeSandboxSession: SandboxSession | undefined = options.sandboxSession;
+  if (activeSandboxSession === undefined && enabledCodingTools.length > 0) {
+    ownedSandboxSession = await (options.sandboxProvider ?? defaultSandboxProvider()).open({
+      instanceName: options.name,
+      workdir: options.workdir,
+      mode: sandboxMode,
+      ...(options.protectedPaths === undefined ? {} : { protectedPaths: options.protectedPaths }),
+      ...(options.extraReadablePaths === undefined ? {} : { extraReadableRoots: options.extraReadablePaths }),
+      requiresShell: codingToolNames.has("bash"),
+    });
+    activeSandboxSession = ownedSandboxSession;
+  }
+
   ctx.plugin(LlmRuntime);
   ctx.plugin(ToolsService);
   ctx.plugin(SystemPrompt);
   ctx.plugin(AgentRegistry);
   ctx.plugin(AgentLoop);
-  if (sandboxMode !== "off") {
-    ctx.plugin(LocalSandboxProvider);
-  }
 
   const requiredServices = [
     "sessions",
@@ -172,34 +188,29 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     "systemPrompt",
     "agents",
     "agentLoop",
-    ...(sandboxMode !== "off" ? (["sandbox"] as const) : []),
   ] as const;
 
-  const ready = new Promise<void>((resolve) => {
-    ctx.inject([...requiredServices], () => {
-      ctx.tools.setExecutor(new NativeToolExecutor(ctx));
-      resolve();
+  try {
+    const ready = new Promise<void>((resolve) => {
+      ctx.inject([...requiredServices], () => {
+        ctx.tools.setExecutor(new NativeToolExecutor(ctx));
+        resolve();
+      });
     });
-  });
-  await ready;
-
-  if (sandboxMode !== "off" && codingToolNames.has("bash")) {
-    try {
-      await verifyBashSandbox(ctx.get("sandbox"), { workdir: options.workdir, mode: sandboxMode });
-    } catch (error) {
-      await ctx.fiber.dispose().catch(() => {});
-      throw error;
-    }
+    await ready;
+  } catch (error) {
+    await Promise.resolve(ownedSandboxSession?.close()).catch(() => undefined);
+    await ctx.fiber.dispose().catch(() => undefined);
+    throw error;
   }
 
-  const builtInCodingTools = buildCodingTools(enabledCodingTools, {
-    workdir: options.workdir,
-    sandbox: sandboxMode,
-    getSandboxProvider: () => ctx.get("sandbox"),
-    ...(options.protectedPaths !== undefined ? { protectedPaths: options.protectedPaths } : {}),
-    ...(options.extraReadablePaths !== undefined ? { extraReadablePaths: options.extraReadablePaths } : {}),
-    ...(options.env !== undefined ? { env: options.env } : {}),
-  });
+  const builtInCodingTools =
+    activeSandboxSession === undefined
+      ? []
+      : buildCodingTools(enabledCodingTools, {
+          session: activeSandboxSession,
+          ...(options.env !== undefined ? { env: options.env } : {}),
+        });
   const toolsList: PortableTool[] = [...builtInCodingTools, ...userTools];
   for (const tool of toolsList) state.toolsByName.set(tool.name, tool);
 
@@ -754,7 +765,8 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
         live.toolsDisposer?.();
         await live.dshHandle?.dispose().catch(() => {});
       }
-      await store.flush().catch(() => {});
+      await store.flush().catch(() => undefined);
+      await Promise.resolve(ownedSandboxSession?.close()).catch(() => undefined);
       await ctx.fiber.dispose();
     },
   };

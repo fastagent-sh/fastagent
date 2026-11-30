@@ -36,16 +36,18 @@ import {
 const DEFINITION_EXTENSION = "fastagent.definition";
 import { agentPresentation, resolveCodingTools } from "../config.ts";
 import { CODING_TOOL_NAMES, type CodingToolName } from "../define.ts";
+import type { SandboxSession } from "../../harness.ts";
 import { definitionSections, readCommands, skillToolsFor } from "../text.ts";
 import type { PortableTool } from "../tool.ts";
 import { type DurableAgent, openDurableAgent } from "./agent.ts";
-import { InstanceExecutionEnv, type ProcessEnvSource } from "./execution-env.ts";
+import { InstanceExecutionEnv, type ProcessEnvSource, SandboxedExecutionEnv } from "./execution-env.ts";
 
 export interface AssembleAgentOptions {
   storage: Storage;
   runsAs: RunsAs;
   name?: string;
   workdir?: string;
+  sandboxSession?: SandboxSession;
   code: BuiltDefinition;
   skillTools?: readonly PortableTool[];
   mcpTools?: readonly PortableTool[];
@@ -122,7 +124,14 @@ export async function assembleAgent(definition: AgentDefinition, options: Assemb
     ...(options.unfinished === undefined ? {} : { unfinished: options.unfinished }),
     ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
     ...(options.work === undefined ? {} : { work: options.work }),
-    env: ({ cwd }) => new InstanceExecutionEnv({ cwd: cwd ?? options.workdir ?? dir, processEnv: options.processEnv }),
+    env: ({ cwd }) =>
+      options.sandboxSession !== undefined
+        ? new SandboxedExecutionEnv({
+            session: options.sandboxSession,
+            cwd: cwd ?? options.workdir ?? options.sandboxSession.workdir,
+            processEnv: options.processEnv,
+          })
+        : new InstanceExecutionEnv({ cwd: cwd ?? options.workdir ?? dir, processEnv: options.processEnv }),
     commands: () => readCommands(dir, { codingTools: selectedCodingTools }),
   });
 }

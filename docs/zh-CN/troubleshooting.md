@@ -76,10 +76,10 @@ FASTAGENT_MODEL=provider/modelId fastagent dev   # Shell 或容器环境
 npm install @fastagent-sh/harness-dsh
 ```
 
-### DSH 沙箱拒绝启动
+### OS 沙箱拒绝启动
 
-**原因：** 在 `harness: "dsh"` 且 `sandbox: "workspace"` 或 `"read-only"` 下，若宿主机系统无法提供内核隔离（例如受限容器未开启 `bwrap` 所需的 user namespaces 或不支持 Landlock），`bash` 会按 fail-closed 原则拒绝启动。
-**解决：** 为容器授予所需沙箱权限、在已隔离容器中使用 `--sandbox off`，或通过 `codingTools: ["read"]` / `codingTools: false` 关闭 `bash`。
+**原因：** 在 `sandbox: "workspace"` 或 `"read-only"`（`pi-durable` 与 `dsh` 均默认开启）下，若宿主机系统无法提供内核隔离（例如受限容器不支持 `bwrap` 或 Linux 内核 Landlock，或 macOS 嵌套 Seatbelt 受限），`bash` 会按 fail-closed 原则拒绝启动。
+**解决：** 为容器授予所需沙箱权限、传入远端 `sandboxProvider`（`@fastagent-sh/sandbox-opensandbox`）、在已隔离容器中使用 `--sandbox off`，或通过 `codingTools: ["read"]` / `codingTools: false` 关闭 `bash`。
 
 ## 远程端点与远程认证
 

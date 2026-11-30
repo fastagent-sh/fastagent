@@ -32,6 +32,10 @@
       "project": ["src/**/*.ts"],
       "includeEntryExports": true,
       "ignoreDependencies": ["@fastagent-sh/fastagent"]
+    },
+    "packages/sandbox-opensandbox": {
+      "project": ["src/**/*.ts"],
+      "includeEntryExports": true
     }
   },
   "ignoreBinaries": ["fastagent", "flock", "tsc"]

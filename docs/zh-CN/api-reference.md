@@ -6,14 +6,15 @@ status: current
 
 # API 参考
 
-FastAgent 发布 5 个版本号同步锁定、依赖树彼此独立的 npm 包，你可以按角色只安装所需部分。每个包均包含完整 TypeScript 类型声明（`dist/*.d.ts`）以支持编辑器内联文档提示。
+FastAgent 发布 6 个版本号同步锁定、依赖树彼此独立的 npm 包，你可以按角色只安装所需部分。每个包均包含完整 TypeScript 类型声明（`dist/*.d.ts`）以支持编辑器内联文档提示。
 
 ## 编写、打包或嵌入 Agent
 
 | 包名 | 何时安装 | 核心导出 |
 | --- | --- | --- |
-| **`@fastagent-sh/fastagent`** | 编写 Agent、打包制品、运行 CLI 或在 Node/Bun 后端中嵌入 | `defineAgent`、`defineTool`、`needs`、`sessionIdOf`、`openAgent`、`openPostgresDatabase`、`baseEnv`、`AgentError`、`LIMITS`、`hasEnded`、`McpError`、`SecretInput`、`SecretValuesInput`，以及全部核心 Agent API 类型（`Agent`、`LocalAgent`、`RemoteAgent`、`Session`、`Message`、`Entry`、`InvokeRequest` 等） |
-| **`@fastagent-sh/harness-dsh`** | 启用内核级 OS 沙箱（`--harness dsh`，实验性；由 `@fastagent-sh/fastagent` 懒加载） | `openDshAgent`、`MemoryDshEventStore`、`openSqliteDshStore` |
+| **`@fastagent-sh/fastagent`** | 编写 Agent、打包制品、运行 CLI 或在 Node/Bun 后端中嵌入 | `defineAgent`、`defineTool`、`needs`、`sessionIdOf`、`openAgent`、`openPostgresDatabase`、`baseEnv`、`AgentError`、`LIMITS`、`hasEnded`、`McpError`、`SecretInput`、`SecretValuesInput`、`SandboxProvider`，以及全部核心 Agent API 类型（`Agent`、`LocalAgent`、`RemoteAgent`、`Session`、`Message`、`Entry`、`InvokeRequest` 等） |
+| **`@fastagent-sh/harness-dsh`** | 选用实验性 DeepSeek Harness（`--harness dsh`；由 `@fastagent-sh/fastagent` 懒加载） | `openDshAgent`、`MemoryDshEventStore`、`openSqliteDshStore` |
+| **`@fastagent-sh/sandbox-opensandbox`** | 将 `read`/`write`/`edit`/`bash` 卸载至远端 AAIF OpenSandbox 容器或热池（零厂商 SDK 依赖） | `createOpenSandboxProvider`、`OpenSandboxProviderOptions`、`OpenSandboxCreateSpec`、`OpenSandboxNetworkPolicy` |
 | **`@fastagent-sh/agentcore`** | 在 Amazon Bedrock AgentCore MicroVM 中运行编译后的 Agent 并对接 PostgreSQL（零 AWS SDK/CDK 依赖） | `serveAgentCore`、`agentCoreHandler`、`SESSION_HEADER`、`AgentCoreOptions`、`AgentCoreHandler` |
 
 ## 调用或运维已部署的 Agent
@@ -29,7 +30,7 @@ FastAgent 发布 5 个版本号同步锁定、依赖树彼此独立的 npm 包�
 
 | 入口路径 | 用途 | 核心导出 |
 | --- | --- | --- |
-| **`@fastagent-sh/fastagent/harness`** | 构建可插拔服务端运行时 Harness 与云适配器（`@fastagent-sh/harness-<name>/provider`） | `HarnessProvider`、`HarnessStorageOpenContext`、`HarnessAgentOpenContext`、`serveHandler`、`Handler`、`Unavailable`、`PortableTool`、`retainToolOutput`、`resolveConfinedPath`、`resolveReadablePath`、`createEventChannel`、`classifyPiAiError`、`toPiThinkingLevel`、`openExclusiveSqliteDatabase`、`openSharedPgHarnessStorage`、`createFencedPgWriter`、`migratePgSchema`、`acquirePgInstanceLease`、`InstanceHeld`、`isPgConflict` |
+| **`@fastagent-sh/fastagent/harness`** | 构建可插拔服务端运行时 Harness、沙箱与云适配器（`@fastagent-sh/harness-<name>/provider`） | `HarnessProvider`、`HarnessStorageOpenContext`、`HarnessAgentOpenContext`、`SandboxProvider`、`SandboxSession`、`SandboxOpenContext`、`SandboxError`、`createLocalSandboxProvider`、`localSandboxProvider`、`serveHandler`、`Handler`、`Unavailable`、`PortableTool`、`retainToolOutput`、`resolveConfinedPath`、`resolveReadablePath`、`createEventChannel`、`classifyPiAiError`、`toPiThinkingLevel`、`openExclusiveSqliteDatabase`、`openSharedPgHarnessStorage`、`createFencedPgWriter`、`migratePgSchema`、`acquirePgInstanceLease`、`InstanceHeld`、`isPgConflict` |
 | **`@fastagent-sh/client/agent-api`** | 直接校验或组合 Agent API 的 Effect Schema | 全部 Agent API 类型、事件、认证流程的 Effect Schema、`AgentError`、`LIMITS`、`hasEnded`、`decodeRequest` |
 | **`@fastagent-sh/client/http/contract`** | 直接对接 HTTP 契约与 OpenAPI Schema | `AgentHttpApi`、`API_PREFIX`、`statusOf`、`Refusal`、`Authorization`、`Malformed`、`SessionEventFrame`、`MessageStreamEventFrame` |
 | **`@fastagent-sh/client/stream`** | 在 `Agent` 实现之上组合 `messages.stream` | `messageStream`、`StreamSource`、`leavableIterator` |

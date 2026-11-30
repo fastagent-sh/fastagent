@@ -31,7 +31,7 @@ describe("cli: info", () => {
       agent: { name: expect.any(String), description: null },
     });
     expect(info.harness).toBe("pi-durable");
-    expect(info.sandbox).toBeNull();
+    expect(info.sandbox).toBe("workspace");
     expect(info.codingTools).toEqual(["read", "write", "edit", "bash"]);
     expect(info.tools).toEqual(["lookup"]);
     expect(info.skills).toEqual([
@@ -121,9 +121,9 @@ describe("cli: info's MCP servers", () => {
     expect(dshFlag.code, dshFlag.stderr).toBe(0);
     expect(JSON.parse(dshFlag.stdout)).toMatchObject({ harness: "dsh", sandbox: "read-only" });
 
-    const sandboxOnPi = await runInProcess(["-C", dir, "info", "--sandbox", "workspace"]);
-    expect(sandboxOnPi.code).toBe(2);
-    expect(sandboxOnPi.stderr).toMatch(/requires harness: "dsh"/);
+    const sandboxOnPi = await runInProcess(["-C", dir, "info", "--sandbox", "read-only", "--json"]);
+    expect(sandboxOnPi.code, sandboxOnPi.stderr).toBe(0);
+    expect(JSON.parse(sandboxOnPi.stdout)).toMatchObject({ harness: "pi-durable", sandbox: "read-only" });
 
     const invalidHarness = await runInProcess(["-C", dir, "info", "--harness", "../bad"]);
     expect(invalidHarness.code).toBe(2);
@@ -401,8 +401,8 @@ describe("cli: session list/export and compare", () => {
     const report = JSON.parse(okRun.stdout);
     expect(report.cases).toHaveLength(2);
     expect(report.targets).toEqual([
-      { target: "pi-durable:bench-a/fast", harness: "pi-durable", model: "bench-a/fast" },
-      { target: "dsh:bench-b/deep", harness: "dsh", model: "bench-b/deep" },
+      { target: "pi-durable:bench-a/fast", harness: "pi-durable", sandbox: "off", model: "bench-a/fast" },
+      { target: "dsh:bench-b/deep", harness: "dsh", sandbox: "off", model: "bench-b/deep" },
     ]);
     expect(report.results).toHaveLength(4);
     expect(report.results.every((r: { status: string }) => r.status === "completed")).toBe(true);
@@ -425,5 +425,55 @@ describe("cli: session list/export and compare", () => {
     expect(failedRun.stdout).toContain("pi-durable:bench-a/fast");
     expect(failedRun.stdout).toContain("pi-durable:bench-err/broken");
     expect(failedRun.stdout).toContain("failed");
+
+    // (Harness x Sandbox x Model) per-target @sandbox specs benchmark distinct postures side-by-side.
+    const matrixRun = await runInProcess(
+      [
+        "compare",
+        "-t",
+        "pi-durable@workspace:bench-a/fast",
+        "-t",
+        "pi-durable@read-only:bench-a/fast",
+        "-t",
+        "dsh@off:bench-b/deep",
+        "-t",
+        "@read-only:bench-b/deep",
+        "evaluate sandbox matrix",
+        "--json",
+      ],
+      dir,
+      env,
+    );
+    expect(matrixRun.code, matrixRun.stderr).toBe(0);
+    const matrixReport = JSON.parse(matrixRun.stdout);
+    expect(matrixReport.targets).toEqual([
+      {
+        target: "pi-durable@workspace:bench-a/fast",
+        harness: "pi-durable",
+        sandbox: "workspace",
+        model: "bench-a/fast",
+      },
+      {
+        target: "pi-durable@read-only:bench-a/fast",
+        harness: "pi-durable",
+        sandbox: "read-only",
+        model: "bench-a/fast",
+      },
+      { target: "dsh@off:bench-b/deep", harness: "dsh", sandbox: "off", model: "bench-b/deep" },
+      {
+        target: "pi-durable@read-only:bench-b/deep",
+        harness: "pi-durable",
+        sandbox: "read-only",
+        model: "bench-b/deep",
+      },
+    ]);
+
+    const invalidSandboxTarget = await runInProcess(
+      ["compare", "-t", "pi-durable@bogus:bench-a/fast", "-t", "bench-b/deep", "hi"],
+      dir,
+      env,
+    );
+    expect(invalidSandboxTarget.code).toBe(2);
+    expect(invalidSandboxTarget.stderr).toMatch(/unknown sandbox mode "bogus"/);
   });
 });

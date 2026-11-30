@@ -92,11 +92,11 @@ fastagent start
 
 `fastagent build` type-checks and compiles your agent into `dist/`. `fastagent start` serves that compiled build in production posture (no file watching, structured `info` logs).
 
-Need kernel-enforced OS sandboxing around built-in coding tools (`read`, `write`, `edit`, `bash`)? Install `@fastagent-sh/harness-dsh` and run with `--harness dsh`:
+Built-in coding tools (`read`, `write`, `edit`, `bash`) run inside the orthogonal OS sandbox (`--sandbox workspace` by default, or `read-only` / `off`) on both `pi-durable` and `dsh`. To evaluate the alternative DeepSeek Harness loop, install `@fastagent-sh/harness-dsh` and pass `--harness dsh`:
 
 ```bash
-npm i @fastagent-sh/harness-dsh
-fastagent dev --harness dsh
+fastagent dev --sandbox read-only
+npm i @fastagent-sh/harness-dsh && fastagent dev --harness dsh
 ```
 
 ## Where to go next

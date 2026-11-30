@@ -184,6 +184,20 @@ it("direct process.env access is restricted to approved boundary decoders", () =
   expect(offenders).toEqual([]);
 });
 
+it("runtime harness and sandbox modules never call event-loop-blocking spawnSync", () => {
+  const guardedPrefixes = [
+    "packages/fastagent/src/harnesses/",
+    "packages/harness-dsh/src/",
+    "packages/sandbox-opensandbox/src/",
+  ];
+  const offenders = packageSources
+    .filter(({ rel }) => guardedPrefixes.some((prefix) => rel.startsWith(prefix)))
+    .flatMap(({ rel, code }) =>
+      code.split("\n").flatMap((line, i) => (/\bspawnSync\b/.test(line) ? [`${rel}:${i + 1}: ${line.trim()}`] : [])),
+    );
+  expect(offenders).toEqual([]);
+});
+
 it("source files contain no silent empty catch blocks", () => {
   const offenders = packageSources.flatMap(({ rel, raw }) =>
     [...raw.matchAll(/\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}/g)].map((match) => {

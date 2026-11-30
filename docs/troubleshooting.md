@@ -76,10 +76,10 @@ FASTAGENT_MODEL=provider/modelId fastagent dev   # shell or container
 npm install @fastagent-sh/harness-dsh
 ```
 
-### DSH sandbox refuses to start
+### OS sandbox refuses to start
 
-**Why:** With `harness: "dsh"` and `sandbox: "workspace"` or `"read-only"`, `bash` fails closed if the host OS cannot enforce confinement (for example inside a restricted container without user namespaces for `bwrap` or Landlock support).
-**Fix:** Grant the required sandbox capability, rely on container isolation with `--sandbox off`, or disable `bash` via `codingTools: ["read"]` or `codingTools: false`.
+**Why:** With `sandbox: "workspace"` or `"read-only"` (default on both `pi-durable` and `dsh`), `bash` fails closed if the host OS cannot enforce confinement (for example inside a restricted container without `bwrap` or Linux kernel Landlock support, or nested macOS Seatbelt).
+**Fix:** Grant the required sandbox capability, pass a remote `sandboxProvider` (`@fastagent-sh/sandbox-opensandbox`), rely on container isolation with `--sandbox off`, or disable `bash` via `codingTools: ["read"]` or `codingTools: false`.
 
 ## Remotes & remote auth
 

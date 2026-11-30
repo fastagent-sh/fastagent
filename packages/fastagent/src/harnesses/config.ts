@@ -68,7 +68,7 @@ function validateHarnessIdentifier(raw: string, prefix = ""): void {
 /**
  * Resolve the effective harness and sandbox posture with precedence:
  * explicit override (CLI flag / openAgent option) > environment (`FASTAGENT_HARNESS` / `FASTAGENT_SANDBOX`) >
- * `fastagent.config.ts` > defaults (`"pi-durable"`, and `"workspace"` when `"dsh"`).
+ * `fastagent.config.ts` > defaults (`"pi-durable"`, with `sandbox: "workspace"` on built-in server harnesses).
  */
 export function resolveHarnessSelection(
   config: Pick<AgentConfig, "harness" | "sandbox">,
@@ -95,13 +95,7 @@ export function resolveHarnessSelection(
     }
     return { harness, sandbox: sandbox ?? "workspace" };
   }
-  if (harness === "pi-durable") {
-    if (sandbox !== undefined) {
-      throw new Error(`sandbox (${JSON.stringify(sandbox)}) requires harness: "dsh"`);
-    }
-    return { harness };
-  }
-  if (harness === "dsh") {
+  if (harness === "pi-durable" || harness === "dsh") {
     return { harness, sandbox: sandbox ?? "workspace" };
   }
   return sandbox === undefined ? { harness } : { harness, sandbox };
@@ -192,9 +186,6 @@ export function checkProgramConfig(config: unknown, file: string): AgentConfig {
   }
   if (sandbox !== undefined && (typeof sandbox !== "string" || !SANDBOX_SET.has(sandbox))) {
     throw new Error(`${file}: unknown sandbox mode ${JSON.stringify(sandbox)} (allowed: ${SANDBOX_MODES.join(", ")})`);
-  }
-  if (sandbox !== undefined && (harness ?? "pi-durable") === "pi-durable") {
-    throw new Error(`${file}: "sandbox" requires harness: "dsh"`);
   }
   checkCodingTools(codingTools, file);
   if (model !== undefined) modelRefOf(model, `${file}: /model`);

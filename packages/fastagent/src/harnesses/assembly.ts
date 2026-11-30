@@ -24,8 +24,12 @@ import { type PortableTool, normalizePortableTool } from "./tool.ts";
 /** What a process does with messages an earlier process accepted and did not finish. */
 export type Unfinished = "resume" | "refuse" | "hold";
 
+/** Bare AAIF directories without `fastagent.config.ts` default to read-only skill/file access (no shell or writes). */
+const BARE_DIRECTORY_CODING_TOOLS = ["read"] as const;
+
 async function loadConfig(dir: string): Promise<AgentConfig> {
-  const { value, file } = await loadRawProgramConfig(dir);
+  const { value, file, found } = await loadRawProgramConfig(dir);
+  if (!found) return { codingTools: BARE_DIRECTORY_CODING_TOOLS };
   return checkProgramConfig(value, file);
 }
 

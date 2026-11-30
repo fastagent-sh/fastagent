@@ -28,7 +28,7 @@ Confirm the agent's goal, allowed actions, external contacts, and approval rules
 
 Let the agent decide its own steps; keep rigid multi-step pipelines in your app only when the product requires fixed orchestration.
 
-**Choose the right isolation posture:** on the default `pi-durable` harness, built-in coding tools (`read`, `write`, `edit`, `bash`) run with the OS process's permissions—a prompt or typed tool is not a sandbox. When you need confinement, either set `codingTools: false` (or `["read"]`) in `fastagent.config.ts`, run on `harness: "dsh"` with kernel-enforced OS sandboxing (`workspace` or `read-only`), or isolate the agent in a container.
+**Choose the right isolation posture:** both `pi-durable` and `dsh` enforce `sandbox: "workspace"` (default) or `"read-only"` through the shared `SandboxProvider` (local OS `sandbox-exec` / `bwrap` / `Landlock`, or remote `@fastagent-sh/sandbox-opensandbox`). Bare AAIF directories without `fastagent.config.ts` default to `codingTools: ["read"]`. For multi-tenant SaaS copilots, set `codingTools: false` in `fastagent.config.ts`.
 
 ## 2. Create or initialize the agent
 
