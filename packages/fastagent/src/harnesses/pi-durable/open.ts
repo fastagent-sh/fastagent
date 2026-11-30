@@ -2,6 +2,7 @@
  * `pi-durable` agent assembler: takes an already-built definition (`harnesses/assembly.ts`) and opens a
  * `DurableAgent` over `pi-durable` with its coding tools, authored tools, MCP tools, and execution env.
  */
+import { resolve } from "node:path";
 import type { AgentInfo, ModelRef } from "@fastagent-sh/client/agent-api";
 import type { Models } from "@earendil-works/pi-ai";
 import {
@@ -24,6 +25,7 @@ import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { WorkTracker } from "../../busy.ts";
 import type { AgentDefinition } from "../../definition/definition.ts";
 import { instanceName } from "../../instance-name.ts";
+import { log } from "../../log.ts";
 import type { RunsAs } from "../../serving-command.ts";
 import {
   type BuiltDefinition,
@@ -115,7 +117,7 @@ export async function assembleAgent(definition: AgentDefinition, options: Assemb
     options.sandboxSession === undefined
       ? await defaultSandboxProvider().open({
           instanceName: effectiveName,
-          workdir: options.workdir ?? dir,
+          workdir: resolve(options.workdir ?? dir),
           mode: "off",
           requiresShell: selectedCodingTools.includes("bash"),
         })
@@ -150,7 +152,11 @@ export async function assembleAgent(definition: AgentDefinition, options: Assemb
       commands: () => readCommands(dir, { codingTools: selectedCodingTools }),
     });
   } catch (error) {
-    await ownedSandboxSession?.close();
+    try {
+      await ownedSandboxSession?.close();
+    } catch (closeError) {
+      log.warn(`[fastagent] closing fallback sandbox after assembleAgent failure failed: ${String(closeError)}`);
+    }
     throw error;
   }
   if (ownedSandboxSession === undefined) return agent;
@@ -160,7 +166,11 @@ export async function assembleAgent(definition: AgentDefinition, options: Assemb
       try {
         await agent.close();
       } finally {
-        await ownedSandboxSession.close();
+        try {
+          await ownedSandboxSession.close();
+        } catch (closeError) {
+          log.warn(`[fastagent] closing fallback sandbox failed: ${String(closeError)}`);
+        }
       }
     },
   };
