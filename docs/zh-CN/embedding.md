@@ -225,12 +225,12 @@ app.register(async (scope) => {
 
 ### 将编码工具卸载至云端微虚拟机（`SandboxProvider`）
 
-当嵌入式 Agent 需要执行 `read`、`write`、`edit` 或 `bash` 且不能触碰宿主机文件系统时，可按需安装官方商业沙箱适配器及其厂商 SDK，并将 `sandboxProvider` 传入 `openAgent()`（未显式指定 `sandbox` 时自动默认为 `"workspace"`）：
+当嵌入式 Agent 需要执行 `read`、`write`、`edit` 或 `bash` 且不能触碰宿主机文件系统时，可安装 `@fastagent-sh/sandboxes` 及你使用的单个厂商 SDK，并将 `sandboxProvider` 传入 `openAgent()`（未显式指定 `sandbox` 时自动默认为 `"workspace"`）：
 
 ```ts
 import { baseEnv, openAgent } from "@fastagent-sh/fastagent";
-import { createE2bSandboxProvider } from "@fastagent-sh/e2b"; // npm i @fastagent-sh/e2b e2b
-// 或: import { createVercelSandboxProvider } from "@fastagent-sh/vercel-sandbox"; // npm i @fastagent-sh/vercel-sandbox @vercel/sandbox
+import { createE2bSandboxProvider } from "@fastagent-sh/sandboxes/e2b"; // npm i @fastagent-sh/sandboxes e2b
+// 或: import { createVercelSandboxProvider } from "@fastagent-sh/sandboxes/vercel"; // npm i @fastagent-sh/sandboxes @vercel/sandbox
 import coder from "@acme/coding-agent";
 
 const agent = await openAgent(coder, {
@@ -241,7 +241,7 @@ const agent = await openAgent(coder, {
 });
 ```
 
-两个适配器在 `pi-durable` 与 `dsh` 上行为完全一致：在远端工作区内强制 POSIX 路径围栏、保护 `.state`/`.fastagent`、只读暂存 `skills/`、在 `sandbox: "read-only"` 下拒绝写盘与 `bash`，且绝不透传宿主机 `process.env`。如需接入其他沙箱厂商（如 Daytona、Modal 或自建微虚拟机池），可直接复用 `@fastagent-sh/fastagent/harness` 导出的 `createRemotePathRouter`、`collectStageableFiles` 与 `formatPosixCommand` 实现自定义 `SandboxProvider`。
+所有 `@fastagent-sh/sandboxes/*` 子路径适配器在 `pi-durable` 与 `dsh` 上行为完全一致：在远端工作区内强制 POSIX 路径围栏、保护 `.state`/`.fastagent`、只读暂存 `skills/`、在 `sandbox: "read-only"` 下拒绝写盘与 `bash`，且绝不透传宿主机 `process.env`。如需接入其他沙箱厂商（如 Daytona、Modal 或自建微虚拟机池），可直接复用 `@fastagent-sh/fastagent/harness` 导出的 `createRemotePathRouter`、`collectStageableFiles` 与 `formatPosixCommand` 实现自定义 `SandboxProvider`。
 
 ## 5. 模型发现与滚动升级
 

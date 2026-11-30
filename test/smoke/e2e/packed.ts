@@ -23,8 +23,7 @@ const expectEqual = (what: string, actual: unknown, expected: unknown) => {
   }
 };
 
-const isOptionalSandboxAdapter = (t: string): boolean =>
-  t.includes("fastagent-sh-e2b-") || t.includes("fastagent-sh-vercel-sandbox-");
+const isOptionalSandboxAdapter = (t: string): boolean => t.includes("fastagent-sh-sandboxes-");
 const coreTarballs = tarballs.filter((t) => !isOptionalSandboxAdapter(t));
 
 const tools = join(work, "tools");
@@ -103,17 +102,22 @@ if (adapterTarballs.length > 0) {
   const checkAdapters = join(adaptersDir, "check.mjs");
   writeFileSync(
     checkAdapters,
-    `import { createE2bSandboxProvider } from "@fastagent-sh/e2b";
-import { createVercelSandboxProvider } from "@fastagent-sh/vercel-sandbox";
+    `import { createE2bSandboxProvider } from "@fastagent-sh/sandboxes/e2b";
+import { createVercelSandboxProvider } from "@fastagent-sh/sandboxes/vercel";
+import * as root from "@fastagent-sh/sandboxes";
 const e2b = createE2bSandboxProvider();
 const vercel = createVercelSandboxProvider();
-console.log(JSON.stringify({ e2b: e2b.name, vercel: vercel.name }));
+console.log(JSON.stringify({
+  e2b: e2b.name,
+  vercel: vercel.name,
+  rootMatch: root.createE2bSandboxProvider === createE2bSandboxProvider && root.createVercelSandboxProvider === createVercelSandboxProvider,
+}));
 `,
   );
   expectEqual(
     "packed cloud sandbox adapters load cleanly",
     JSON.parse(sh(process.execPath, [checkAdapters], adaptersDir)),
-    { e2b: "e2b", vercel: "vercel-sandbox" },
+    { e2b: "e2b", vercel: "vercel-sandbox", rootMatch: true },
   );
 }
 

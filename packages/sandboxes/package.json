@@ -1,14 +1,14 @@
 {
-  "name": "@fastagent-sh/vercel-sandbox",
+  "name": "@fastagent-sh/sandboxes",
   "version": "0.39.0",
-  "description": "Vercel Sandbox Linux MicroVM SandboxProvider adapter for FastAgent.",
+  "description": "Official commercial cloud SandboxProvider adapters (E2B, Vercel Sandbox) for FastAgent via subpath exports.",
   "keywords": [
     "agent",
     "ai-agent",
-    "vercel",
-    "vercel-sandbox",
     "sandbox",
     "microvm",
+    "e2b",
+    "vercel-sandbox",
     "fastagent"
   ],
   "license": "MIT",
@@ -30,6 +30,16 @@
       "@fastagent-sh/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./e2b": {
+      "@fastagent-sh/source": "./src/e2b.ts",
+      "types": "./dist/e2b.d.ts",
+      "default": "./dist/e2b.js"
+    },
+    "./vercel": {
+      "@fastagent-sh/source": "./src/vercel.ts",
+      "types": "./dist/vercel.d.ts",
+      "default": "./dist/vercel.js"
     },
     "./package.json": "./package.json"
   },
@@ -53,10 +63,14 @@
   },
   "peerDependencies": {
     "@fastagent-sh/fastagent": "0.39.0",
-    "@vercel/sandbox": "^5.0.0"
+    "@vercel/sandbox": "^5.0.0",
+    "e2b": "^2.0.0"
   },
   "peerDependenciesMeta": {
     "@vercel/sandbox": {
+      "optional": true
+    },
+    "e2b": {
       "optional": true
     }
   }

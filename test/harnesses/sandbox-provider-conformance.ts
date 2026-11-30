@@ -1,6 +1,6 @@
 /**
  * Reusable L1 contract conformance suite for `SandboxProvider` implementations (local OS, remote doubles,
- * and commercial cloud microVM adapters such as `@fastagent-sh/e2b` and `@fastagent-sh/vercel-sandbox`).
+ * and commercial cloud microVM adapters under `@fastagent-sh/sandboxes` (`./e2b`, `./vercel`).
  * Verifies workspace confinement, `read-only` refusal, protected `.state`/`.fastagent` paths,
  * `extraReadableRoots` staging, streamed `exec`, timeout/abort cancellation, zero host secret leakage,
  * and closed-session safety.

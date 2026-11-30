@@ -97,7 +97,7 @@ FastAgent 在四个独立边界隔离不可信输入、密钥与运行时状态�
 
 ## 6. 包清单与依赖边界
 
-FastAgent 以 8 个版本号锁定、依赖树彼此独立的 npm 包发布，按角色按需安装：
+FastAgent 以 7 个版本号锁定、依赖树彼此独立的 npm 包发布，按角色按需安装：
 
 | 包 | 何时安装 | 依赖体量 |
 | --- | --- | --- |
@@ -107,12 +107,11 @@ FastAgent 以 8 个版本号锁定、依赖树彼此独立的 npm 包发布，�
 | [`@fastagent-sh/harness-dsh`](api-reference.md) | 选用实验性 DeepSeek Harness 执行循环（`--harness dsh`） | `@deepseek-ai/dsh` 服务端适配器；由 `@fastagent-sh/fastagent` 懒加载 |
 | [`@fastagent-sh/agentcore`](api-reference.md) | 在 AWS Bedrock AgentCore MicroVM 中运行编译制品并对接 PostgreSQL | `@fastagent-sh/client` + `effect`；零 AWS SDK 或 CDK 依赖 |
 | [`@fastagent-sh/client-agentcore`](api-reference.md) | 通过 AWS IAM SigV4 调用 AgentCore 部署实例 | `@fastagent-sh/client` + `@aws-sdk/client-bedrock-agentcore`；零 Node/服务端依赖 |
-| [`@fastagent-sh/e2b`](api-reference.md) | 将编码工具卸载至 E2B Firecracker MicroVM | 零运行时依赖；`@fastagent-sh/fastagent` 与 `e2b` 为 `peerDependencies` |
-| [`@fastagent-sh/vercel-sandbox`](api-reference.md) | 将编码工具卸载至 Vercel Sandbox Linux MicroVM | 零运行时依赖；`@fastagent-sh/fastagent` 与 `@vercel/sandbox` 为 `peerDependencies` |
+| [`@fastagent-sh/sandboxes`](api-reference.md) | 将编码工具卸载至商业云端微虚拟机（`./e2b`、`./vercel`） | 零运行时依赖；`@fastagent-sh/fastagent` 与各厂商可选 SDK 为 `peerDependencies` |
 
 ### 运行时兼容矩阵
 
 | 包分层 | 包含包 | 编译目标 | 运行时基线 | 说明 |
 | --- | --- | --- | --- | --- |
 | **客户端 SDK** | `@fastagent-sh/client`、`@fastagent-sh/client-agentcore` | ES2024 ESM | Node 22+、Web Baseline 浏览器、Cloudflare Workers、Vercel Edge、Bun | 不锁定 `engines`，零 Node API 依赖；公开入口返回标准 `Promise` / `AsyncIterable`。 |
-| **服务端运行时、CLI 与云适配** | `create-fastagent`、`@fastagent-sh/fastagent`、`@fastagent-sh/harness-dsh`、`@fastagent-sh/agentcore`、`@fastagent-sh/e2b`、`@fastagent-sh/vercel-sandbox` | ES2024 ESM | Node ≥ 22.22.0（推荐 Node 24/26 LTS）或 Bun ≥ 1.4.4 | `node:sqlite` 仅在打开本地 SQLite 存储时按需加载；纯 PostgreSQL 云端部署无需加载 `node:sqlite`。 |
+| **服务端运行时、CLI 与云适配** | `create-fastagent`、`@fastagent-sh/fastagent`、`@fastagent-sh/harness-dsh`、`@fastagent-sh/agentcore`、`@fastagent-sh/sandboxes` | ES2024 ESM | Node ≥ 22.22.0（推荐 Node 24/26 LTS）或 Bun ≥ 1.4.4 | `node:sqlite` 仅在打开本地 SQLite 存储时按需加载；纯 PostgreSQL 云端部署无需加载 `node:sqlite`。 |

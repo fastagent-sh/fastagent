@@ -37,11 +37,7 @@
       "includeEntryExports": true,
       "ignoreDependencies": ["@fastagent-sh/fastagent"]
     },
-    "packages/e2b": {
-      "project": ["src/**/*.ts"],
-      "includeEntryExports": true
-    },
-    "packages/vercel-sandbox": {
+    "packages/sandboxes": {
       "project": ["src/**/*.ts"],
       "includeEntryExports": true
     }

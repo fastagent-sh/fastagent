@@ -6,7 +6,7 @@ status: current
 
 # API 参考
 
-FastAgent 发布 8 个版本号同步锁定、依赖树彼此独立的 npm 包，你可以按角色只安装所需部分。每个包均包含完整 TypeScript 类型声明（`dist/*.d.ts`）以支持编辑器内联文档提示。
+FastAgent 发布 7 个版本号同步锁定、依赖树彼此独立的 npm 包，你可以按角色只安装所需部分。每个包均包含完整 TypeScript 类型声明（`dist/*.d.ts`）以支持编辑器内联文档提示。
 
 ## 编写、打包或嵌入 Agent
 
@@ -16,8 +16,8 @@ FastAgent 发布 8 个版本号同步锁定、依赖树彼此独立的 npm 包�
 | **`@fastagent-sh/fastagent`** | 编写 Agent、打包制品、运行 CLI 或在 Node/Bun 后端中嵌入 | `defineAgent`、`defineTool`、`needs`、`sessionIdOf`、`openAgent`、`openPostgresDatabase`、`baseEnv`、`AgentError`、`LIMITS`、`hasEnded`、`McpError`、`SecretInput`、`SecretValuesInput`、`SandboxProvider`，以及全部核心 Agent API 类型（`Agent`、`LocalAgent`、`RemoteAgent`、`Session`、`Message`、`Entry`、`InvokeRequest` 等） |
 | **`@fastagent-sh/harness-dsh`** | 选用实验性 DeepSeek Harness（`--harness dsh`；由 `@fastagent-sh/fastagent` 懒加载） | `openDshAgent`、`MemoryDshEventStore`、`openSqliteDshStore` |
 | **`@fastagent-sh/agentcore`** | 在 Amazon Bedrock AgentCore MicroVM 中运行编译后的 Agent 并对接 PostgreSQL（零 AWS SDK/CDK 依赖） | `serveAgentCore`、`agentCoreHandler`、`SESSION_HEADER`、`AgentCoreOptions`、`AgentCoreHandler` |
-| **`@fastagent-sh/e2b`** | 将 `read`/`write`/`edit`/`bash` 卸载至 E2B Firecracker MicroVM（`e2b` 为 `peerDependency`） | `createE2bSandboxProvider`、`E2bSandboxProviderOptions`、`E2bSandboxLike` |
-| **`@fastagent-sh/vercel-sandbox`** | 将 `read`/`write`/`edit`/`bash` 卸载至 Vercel Sandbox Linux MicroVM（`@vercel/sandbox` 为 `peerDependency`） | `createVercelSandboxProvider`、`VercelSandboxProviderOptions`、`VercelSandboxLike` |
+| **`@fastagent-sh/sandboxes/e2b`** | 将 `read`/`write`/`edit`/`bash` 卸载至 E2B Firecracker MicroVM（`e2b` 为可选 `peerDependency`） | `createE2bSandboxProvider`、`E2bSandboxProviderOptions`、`E2bSandboxLike` |
+| **`@fastagent-sh/sandboxes/vercel`** | 将 `read`/`write`/`edit`/`bash` 卸载至 Vercel Sandbox Linux MicroVM（`@vercel/sandbox` 为可选 `peerDependency`） | `createVercelSandboxProvider`、`VercelSandboxProviderOptions`、`VercelSandboxLike` |
 
 ## 调用或运维已部署的 Agent
 

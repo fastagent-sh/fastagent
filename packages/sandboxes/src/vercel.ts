@@ -1,5 +1,5 @@
 /**
- * Vercel Sandbox Linux MicroVM `SandboxProvider` adapter (`@fastagent-sh/vercel-sandbox`).
+ * Vercel Sandbox Linux MicroVM `SandboxProvider` adapter (`@fastagent-sh/sandboxes/vercel`).
  * Translates FastAgent's harness-neutral `SandboxSession` onto `@vercel/sandbox` v5 (`sandbox.fs`,
  * `sandbox.writeFiles`, `sandbox.runCommand`, `sandbox.stop`), enforcing POSIX workspace confinement,
  * `read-only` refusal, protected `.state`/`.fastagent` paths, `extraReadableRoots` staging,

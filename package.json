@@ -9,8 +9,7 @@
     "packages/agentcore",
     "packages/harness-dsh",
     "packages/create-fastagent",
-    "packages/e2b",
-    "packages/vercel-sandbox"
+    "packages/sandboxes"
   ],
   "engines": {
     "node": ">=22.22.0",

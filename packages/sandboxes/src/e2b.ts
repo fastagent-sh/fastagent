@@ -1,5 +1,5 @@
 /**
- * E2B Firecracker MicroVM `SandboxProvider` adapter (`@fastagent-sh/e2b`).
+ * E2B Firecracker MicroVM `SandboxProvider` adapter (`@fastagent-sh/sandboxes/e2b`).
  * Translates FastAgent's harness-neutral `SandboxSession` onto E2B's `Sandbox` SDK (`files` + `commands`),
  * enforcing POSIX workspace confinement, `read-only` refusal, protected `.state`/`.fastagent` paths,
  * `extraReadableRoots` staging, streamed `exec`, timeout/abort cancellation, and zero host secret leakage.

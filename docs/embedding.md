@@ -225,12 +225,12 @@ app.register(async (scope) => {
 
 ### Offloading coding tools to cloud microVMs (`SandboxProvider`)
 
-When an embedded agent needs `read`, `write`, `edit`, or `bash` without touching the host filesystem, install an optional commercial sandbox adapter alongside its vendor SDK and pass `sandboxProvider` to `openAgent()` (which auto-defaults `sandbox` to `"workspace"`):
+When an embedded agent needs `read`, `write`, `edit`, or `bash` without touching the host filesystem, install `@fastagent-sh/sandboxes` alongside only the vendor SDK you use and pass `sandboxProvider` to `openAgent()` (which auto-defaults `sandbox` to `"workspace"`):
 
 ```ts
 import { baseEnv, openAgent } from "@fastagent-sh/fastagent";
-import { createE2bSandboxProvider } from "@fastagent-sh/e2b"; // npm i @fastagent-sh/e2b e2b
-// or: import { createVercelSandboxProvider } from "@fastagent-sh/vercel-sandbox"; // npm i @fastagent-sh/vercel-sandbox @vercel/sandbox
+import { createE2bSandboxProvider } from "@fastagent-sh/sandboxes/e2b"; // npm i @fastagent-sh/sandboxes e2b
+// or: import { createVercelSandboxProvider } from "@fastagent-sh/sandboxes/vercel"; // npm i @fastagent-sh/sandboxes @vercel/sandbox
 import coder from "@acme/coding-agent";
 
 const agent = await openAgent(coder, {
@@ -241,7 +241,7 @@ const agent = await openAgent(coder, {
 });
 ```
 
-Both adapters work identically across `pi-durable` and `dsh`, confine paths under the remote workspace, protect `.state` / `.fastagent`, stage `skills/` read-only, refuse mutations and `bash` in `sandbox: "read-only"`, and never forward host `process.env`. To wrap another sandbox vendor (such as Daytona, Modal, or a custom microVM pool), implement `SandboxProvider` using `createRemotePathRouter`, `collectStageableFiles`, and `formatPosixCommand` from `@fastagent-sh/fastagent/harness`.
+All `@fastagent-sh/sandboxes/*` subpaths work identically across `pi-durable` and `dsh`, confine paths under the remote workspace, protect `.state` / `.fastagent`, stage `skills/` read-only, refuse mutations and `bash` in `sandbox: "read-only"`, and never forward host `process.env`. To wrap another sandbox vendor (such as Daytona, Modal, or a custom microVM pool), implement `SandboxProvider` using `createRemotePathRouter`, `collectStageableFiles`, and `formatPosixCommand` from `@fastagent-sh/fastagent/harness`.
 
 ## 5. Model discovery & rolling upgrades
 

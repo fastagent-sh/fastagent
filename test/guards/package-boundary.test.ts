@@ -15,8 +15,7 @@ const PACKAGES = [
   "create-fastagent",
   "agentcore",
   "harness-dsh",
-  "e2b",
-  "vercel-sandbox",
+  "sandboxes",
 ] as const;
 const srcOf = (name: string) => resolve(repo, "packages", name, "src");
 const manifestOf = (name: string) =>
@@ -161,8 +160,7 @@ describe("package lines", () => {
       spec.startsWith("@daytona/") ||
       spec === "modal" ||
       spec.startsWith("modal/") ||
-      spec.startsWith("@fastagent-sh/e2b") ||
-      spec.startsWith("@fastagent-sh/vercel-sandbox");
+      spec.startsWith("@fastagent-sh/sandboxes");
 
     for (const pkg of ["client", "fastagent", "harness-dsh"] as const) {
       const offenders = filesUnder(srcOf(pkg)).flatMap((file) =>
@@ -181,18 +179,30 @@ describe("package lines", () => {
     }
   });
 
-  it("commercial cloud sandbox adapters keep zero runtime dependencies and declare vendor SDKs + @fastagent-sh/fastagent as peerDependencies", () => {
-    const adapters = [
-      { dir: "e2b", vendorSdk: "e2b" },
-      { dir: "vercel-sandbox", vendorSdk: "@vercel/sandbox" },
-    ] as const;
-    for (const { dir, vendorSdk } of adapters) {
-      const manifest = manifestOf(dir);
-      expect(Object.keys(manifest.dependencies ?? {})).toEqual([]);
-      expect(Object.keys(manifest.peerDependencies ?? {}).toSorted()).toEqual(
-        ["@fastagent-sh/fastagent", vendorSdk].toSorted(),
-      );
-      expect(Object.keys(manifest.exports).toSorted()).toEqual([".", "./package.json"]);
+  it("@fastagent-sh/sandboxes keeps zero runtime deps, optional vendor peerDependencies, and isolated subpath exports", () => {
+    const manifest = JSON.parse(readFileSync(resolve(repo, "packages/sandboxes/package.json"), "utf8")) as {
+      dependencies?: Record<string, string>;
+      peerDependencies?: Record<string, string>;
+      peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+      exports: Record<string, unknown>;
+    };
+    expect(Object.keys(manifest.dependencies ?? {})).toEqual([]);
+    expect(Object.keys(manifest.peerDependencies ?? {}).toSorted()).toEqual([
+      "@fastagent-sh/fastagent",
+      "@vercel/sandbox",
+      "e2b",
+    ]);
+    expect(manifest.peerDependenciesMeta?.["@vercel/sandbox"]?.optional).toBe(true);
+    expect(manifest.peerDependenciesMeta?.e2b?.optional).toBe(true);
+    expect(Object.keys(manifest.exports).toSorted()).toEqual([".", "./e2b", "./package.json", "./vercel"]);
+
+    // Subpaths never statically import vendor SDKs or sibling adapters.
+    for (const sub of ["e2b.ts", "vercel.ts"] as const) {
+      const entry = resolve(srcOf("sandboxes"), sub);
+      const reached = [...staticPackageGraph(entry)].map(packageOf);
+      expect(reached.filter((pkg) => pkg !== "@fastagent-sh/fastagent")).toEqual([]);
+      const sibling = sub === "e2b.ts" ? "vercel.ts" : "e2b.ts";
+      expect(readFileSync(entry, "utf8")).not.toMatch(new RegExp(`\\./${sibling.replace(".", "\\.")}`));
     }
   });
 

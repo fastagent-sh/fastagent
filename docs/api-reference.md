@@ -6,7 +6,7 @@ status: current
 
 # API Reference
 
-FastAgent publishes eight version-locked npm packages with independent dependency trees so you install only what your role needs. Every package ships full TypeScript declarations (`dist/*.d.ts`) for inline editor documentation.
+FastAgent publishes seven version-locked npm packages with independent dependency trees so you install only what your role needs. Every package ships full TypeScript declarations (`dist/*.d.ts`) for inline editor documentation.
 
 ## Building or embedding an agent
 
@@ -16,8 +16,8 @@ FastAgent publishes eight version-locked npm packages with independent dependenc
 | **`@fastagent-sh/fastagent`** | Writing an agent, packaging it, running the CLI, or embedding in Node/Bun | `defineAgent`, `defineTool`, `needs`, `sessionIdOf`, `openAgent`, `openPostgresDatabase`, `baseEnv`, `AgentError`, `LIMITS`, `hasEnded`, `McpError`, `SecretInput`, `SecretValuesInput`, `SandboxProvider`, plus all core Agent API types (`Agent`, `LocalAgent`, `RemoteAgent`, `Session`, `Message`, `Entry`, `InvokeRequest`, …) |
 | **`@fastagent-sh/harness-dsh`** | Running on the alternative DeepSeek Harness (`--harness dsh`, experimental; loaded lazily by `@fastagent-sh/fastagent`) | `openDshAgent`, `MemoryDshEventStore`, `openSqliteDshStore` |
 | **`@fastagent-sh/agentcore`** | Serving a compiled agent inside Amazon Bedrock AgentCore MicroVMs backed by PostgreSQL (zero AWS SDK/CDK deps) | `serveAgentCore`, `agentCoreHandler`, `SESSION_HEADER`, `AgentCoreOptions`, `AgentCoreHandler` |
-| **`@fastagent-sh/e2b`** | Offloading `read`/`write`/`edit`/`bash` to E2B Firecracker MicroVMs (`e2b` peer dependency) | `createE2bSandboxProvider`, `E2bSandboxProviderOptions`, `E2bSandboxLike` |
-| **`@fastagent-sh/vercel-sandbox`** | Offloading `read`/`write`/`edit`/`bash` to Vercel Sandbox Linux MicroVMs (`@vercel/sandbox` peer dependency) | `createVercelSandboxProvider`, `VercelSandboxProviderOptions`, `VercelSandboxLike` |
+| **`@fastagent-sh/sandboxes/e2b`** | Offloading `read`/`write`/`edit`/`bash` to E2B Firecracker MicroVMs (`e2b` optional peer dependency) | `createE2bSandboxProvider`, `E2bSandboxProviderOptions`, `E2bSandboxLike` |
+| **`@fastagent-sh/sandboxes/vercel`** | Offloading `read`/`write`/`edit`/`bash` to Vercel Sandbox Linux MicroVMs (`@vercel/sandbox` optional peer dependency) | `createVercelSandboxProvider`, `VercelSandboxProviderOptions`, `VercelSandboxLike` |
 
 ## Calling or operating a deployed agent
 
