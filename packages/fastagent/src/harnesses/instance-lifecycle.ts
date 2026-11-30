@@ -658,7 +658,9 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
                 workdir,
                 mode: selection.sandbox ?? defaultSandbox,
                 protectedPaths: [stateRoot, join(workdir, ".fastagent")],
-                ...(resolve(workdir) !== resolve(dir) ? { extraReadableRoots: [join(dir, "skills")] } : {}),
+                ...(options.sandboxProvider !== undefined || resolve(workdir) !== resolve(dir)
+                  ? { extraReadableRoots: [join(dir, "skills")] }
+                  : {}),
                 requiresShell: codingTools.includes("bash"),
               }),
             ),

@@ -49,11 +49,6 @@
       "types": "./dist/harness.d.ts",
       "default": "./dist/harness.js"
     },
-    "./opensandbox": {
-      "@fastagent-sh/source": "./src/opensandbox.ts",
-      "types": "./dist/opensandbox.d.ts",
-      "default": "./dist/opensandbox.js"
-    },
     "./internal": {
       "@fastagent-sh/source": "./src/internal.ts",
       "types": "./dist/internal.d.ts",

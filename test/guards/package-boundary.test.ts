@@ -155,16 +155,6 @@ describe("package lines", () => {
     }
   });
 
-  it("@fastagent-sh/fastagent/opensandbox stays zero-cloud-SDK and is not statically pulled by root or ./harness", () => {
-    const entry = resolve(srcOf("fastagent"), "opensandbox.ts");
-    const reached = [...staticPackageGraph(entry)].map(packageOf);
-    expect(reached.filter((p) => p !== "@fastagent-sh/client" && p !== "effect")).toEqual([]);
-    for (const file of ["index.ts", "harness.ts"] as const) {
-      const text = readFileSync(resolve(srcOf("fastagent"), file), "utf8");
-      expect(text).not.toContain("./opensandbox");
-    }
-  });
-
   it("@fastagent-sh/client root and ./auth entries reach no Node API and no package but effect, and keep AuthApi off root", () => {
     for (const file of ["index.ts", "auth.ts"] as const) {
       const entry = resolve(srcOf("client"), file);

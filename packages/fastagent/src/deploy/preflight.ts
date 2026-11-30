@@ -191,7 +191,7 @@ async function gatherFacts(
     report.note(
       `harness "${harnessSelection.harness}" (${harnessSelection.sandbox} sandbox): local OS sandboxing for bash ` +
         `requires bubblewrap (bwrap) with user namespaces or landlock-run inside the container; install bubblewrap in ` +
-        `a custom Dockerfile, offload via @fastagent-sh/fastagent/opensandbox, or rely on container isolation with sandbox: "off".`,
+        `a custom Dockerfile, offload via a remote sandboxProvider, or rely on container isolation with sandbox: "off".`,
     );
   }
   const paths = await buildContextPaths(agentDir, resolveAuthPath(agentDir));

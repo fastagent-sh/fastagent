@@ -113,12 +113,12 @@ Precedence (highest first):
 --sandbox > FASTAGENT_SANDBOX > sandbox in fastagent.config.ts > "off" ("workspace" when sandboxProvider is passed)
 ```
 
-Sandboxing is orthogonal to the harness: both `pi-durable` and `dsh` enforce `sandbox` identically through the shared `SandboxProvider` contract (local OS sandbox by default, or a remote provider such as `@fastagent-sh/fastagent/opensandbox` via `openAgent({ sandboxProvider })`).
+Sandboxing is orthogonal to the harness: both `pi-durable` and `dsh` enforce `sandbox` identically through the shared `SandboxProvider` contract (local OS sandbox by default, or any custom/cloud provider via `openAgent({ sandboxProvider })`).
 
 | Choice | When to pick it |
 | --- | --- |
 | **`sandbox: "off"` (default)** | Standard local dev and container/MicroVM deployments (Docker, Fly.io, Railway, AWS AgentCore, Kubernetes `agent-sandbox`) where the container itself is the isolation boundary. Still strips host `process.env` and protects `.state` / `.fastagent`. |
-| **`sandbox: "workspace"`** | Confines file tools to `workdir` (protecting `.state` and `.fastagent`) and runs `bash` inside a local OS sandbox (`sandbox-exec` on macOS, `bwrap` on Linux) or remote OpenSandbox. Fails closed if `bash` is enabled and no sandbox is usable. |
+| **`sandbox: "workspace"`** | Confines file tools to `workdir` (protecting `.state` and `.fastagent`) and runs `bash` inside a local OS sandbox (`sandbox-exec` on macOS, `bwrap` on Linux) or a custom remote `SandboxProvider`. Fails closed if `bash` is enabled and no sandbox is usable. |
 | **`sandbox: "read-only"`** | Allows inspecting workspace files and running read-only commands while refusing all writes (`write`, `edit`, and `bash` mutations). |
 | **`harness: "pi-durable"` (default) vs `"dsh"`** | Both share identical Agent API, tools, skills, and sandboxing; choose `pi-durable` for built-in zero-extra-dep production durability or `dsh` to evaluate the DeepSeek Harness loop. |
 

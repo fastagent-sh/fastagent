@@ -93,12 +93,26 @@ export class SandboxError extends Error {
   }
 }
 
-function safeRealpath(target: string): string {
-  try {
-    return realpathSync(target);
-  } catch {
-    return resolve(target);
+/** Canonicalize `target` by resolving the deepest existing ancestor via `realpathSync` and rejoining trailing segments. */
+export function canonicalizePath(target: string): string {
+  const abs = resolve(target);
+  const trailing: string[] = [];
+  let current = abs;
+  for (;;) {
+    try {
+      const real = realpathSync(current);
+      return trailing.length === 0 ? real : resolve(real, ...trailing);
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) return abs;
+      trailing.unshift(relative(parent, current));
+      current = parent;
+    }
   }
+}
+
+function safeRealpath(target: string): string {
+  return canonicalizePath(target);
 }
 
 function isInsideRoot(root: string, candidate: string): boolean {
@@ -219,12 +233,13 @@ export function resolveReadablePath(
   }
 }
 
-/** Whether `resolvedPath` lies at or inside any protected host path (canonicalized when existing). */
+/** Whether `resolvedPath` lies at or inside any protected host path (both sides canonicalized via existing ancestors). */
 export function isProtectedPath(resolvedPath: string, protectedPaths: readonly string[] | undefined): boolean {
   if (protectedPaths === undefined || protectedPaths.length === 0) return false;
+  const canonicalTarget = canonicalizePath(resolvedPath);
   for (const rawProtected of protectedPaths) {
-    const canonical = safeRealpath(rawProtected);
-    const rel = relative(canonical, resolvedPath);
+    const canonicalProtected = canonicalizePath(rawProtected);
+    const rel = relative(canonicalProtected, canonicalTarget);
     if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) return true;
   }
   return false;

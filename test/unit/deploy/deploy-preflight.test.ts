@@ -56,7 +56,7 @@ describe("deploy/preflight: what the container is checked for", () => {
       expect.stringMatching(/harness: "dsh".*@fastagent-sh\/harness-dsh/),
     );
     expect(missingChecked.messages.filter((m) => m.level === "note").map((m) => m.text)).toContainEqual(
-      expect.stringMatching(/read-only sandbox.*bubblewrap.*opensandbox/),
+      expect.stringMatching(/read-only sandbox.*bubblewrap.*sandboxProvider/),
     );
 
     const declaredNoBashDir = await agent({

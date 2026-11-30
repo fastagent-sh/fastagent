@@ -6,6 +6,8 @@
  *   and no `SandboxSession` is supplied.
  */
 import { randomUUID } from "node:crypto";
+import { rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { isAbsolute, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Context } from "@earendil-works/chord/context";
@@ -40,6 +42,7 @@ export type ProcessEnvSource = Readonly<Record<string, string>> | (() => Readonl
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const MAX_TIMEOUT_SECONDS = MAX_TIMEOUT_MS / 1000;
 const SCAN_CHUNK_BYTES = 64 * 1024;
+const MAX_SPILL_BYTES = 4 * 1024 * 1024;
 
 export class InstanceExecutionEnv extends NodeExecutionEnv {
   readonly #processEnv: ProcessEnvSource;
@@ -108,6 +111,7 @@ export class SandboxedExecutionEnv implements ExecutionEnv {
   readonly #processEnv: ProcessEnvSource;
   readonly #usePosix: boolean;
   readonly #tempPaths = new Set<string>();
+  readonly #hostTempPaths = new Set<string>();
 
   constructor(options: { session: SandboxSession; cwd?: string; processEnv: ProcessEnvSource }) {
     this.#session = options.session;
@@ -521,15 +525,32 @@ export class SandboxedExecutionEnv implements ExecutionEnv {
     if (context.abortSignal?.aborted) execAbort.abort();
 
     const spillChunks: string[] = [];
+    let bufferedSpillBytes = 0;
+    let spillCapped = false;
     let seenBytes = 0;
     let seenNewlines = 0;
     let shouldSpill = false;
+    const canSpill =
+      options?.spill !== undefined && (this.#session.mode === "workspace" || this.#session.mode === "off");
 
     const persistSpillIfNeeded = async (): Promise<string | undefined> => {
-      if (!shouldSpill || this.#session.mode !== "workspace" || spillChunks.length === 0) return undefined;
+      if (!shouldSpill || !canSpill || spillChunks.length === 0) return undefined;
+      const body = spillCapped
+        ? `${spillChunks.join("")}\n[spill output capped at ${MAX_SPILL_BYTES} bytes]\n`
+        : spillChunks.join("");
+      if (!this.#usePosix) {
+        const hostTarget = join(tmpdir(), `fastagent-bash-${randomUUID()}.log`);
+        try {
+          await writeFile(hostTarget, body, "utf8");
+          this.#hostTempPaths.add(hostTarget);
+          return hostTarget;
+        } catch {
+          return undefined;
+        }
+      }
       const target = this.#join([this.#session.workdir, ".fastagent-tmp", `bash-output-${randomUUID()}.log`]);
       try {
-        await this.#session.writeBytes(target, spillChunks.join(""));
+        await this.#session.writeBytes(target, body);
         this.#tempPaths.add(target);
         return target;
       } catch {
@@ -546,10 +567,20 @@ export class SandboxedExecutionEnv implements ExecutionEnv {
         signal: execAbort.signal,
         onOutput: ({ stream, text }) => {
           if (text.length === 0 || callbackError !== undefined) return;
-          if (options?.spill !== undefined && this.#session.mode === "workspace") {
-            spillChunks.push(text);
+          if (canSpill && options?.spill !== undefined) {
+            const chunkBytes = Buffer.byteLength(text, "utf8");
+            if (bufferedSpillBytes < MAX_SPILL_BYTES) {
+              const remaining = MAX_SPILL_BYTES - bufferedSpillBytes;
+              spillChunks.push(
+                chunkBytes <= remaining ? text : Buffer.from(text, "utf8").subarray(0, remaining).toString("utf8"),
+              );
+              bufferedSpillBytes += Math.min(chunkBytes, remaining);
+              if (chunkBytes > remaining) spillCapped = true;
+            } else {
+              spillCapped = true;
+            }
             if (!shouldSpill) {
-              seenBytes += Buffer.byteLength(text, "utf8");
+              seenBytes += chunkBytes;
               for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) seenNewlines++;
               if (seenBytes > options.spill.afterBytes || seenNewlines > options.spill.afterLines) {
                 shouldSpill = true;
@@ -604,6 +635,11 @@ export class SandboxedExecutionEnv implements ExecutionEnv {
     this.#tempPaths.clear();
     for (const tempPath of paths) {
       await this.#session.remove(tempPath, { recursive: true, force: true }).catch(() => undefined);
+    }
+    const hostPaths = [...this.#hostTempPaths];
+    this.#hostTempPaths.clear();
+    for (const hostPath of hostPaths) {
+      await rm(hostPath, { force: true }).catch(() => undefined);
     }
   }
 }

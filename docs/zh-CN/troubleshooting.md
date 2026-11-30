@@ -79,7 +79,7 @@ npm install @fastagent-sh/harness-dsh
 ### OS 沙箱拒绝启动
 
 **原因：** 当显式开启 `sandbox: "workspace"` 或 `"read-only"` 且启用了 `bash` 时，若宿主机系统无法提供内核隔离（例如受限 Linux 容器未装 `bwrap` 或禁用 user namespaces、macOS 嵌套 Seatbelt 受限，或 Windows 未配置远端 `sandboxProvider`），启动会按 fail-closed 原则拒绝。
-**解决：** 在支持的 Linux 宿主机安装 `bubblewrap`（`bwrap`）、传入远端 `sandboxProvider`（`@fastagent-sh/fastagent/opensandbox`）、在已隔离容器中使用 `--sandbox off`，或通过 `codingTools: ["read"]` / `codingTools: false` 关闭 `bash`。
+**解决：** 在支持的 Linux 宿主机安装 `bubblewrap`（`bwrap`）、传入远端 `sandboxProvider`、在已隔离容器中使用 `--sandbox off`，或通过 `codingTools: ["read"]` / `codingTools: false` 关闭 `bash`。
 
 ## 远程端点与远程认证
 

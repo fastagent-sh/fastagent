@@ -84,7 +84,7 @@ export interface OpenAgentOptions {
   harness?: HarnessName | HarnessProvider;
   /** Sandbox mode override on sandbox-capable harnesses (`"workspace"`, `"read-only"`, or `"off"`). */
   sandbox?: SandboxMode;
-  /** Custom or remote `SandboxProvider` (e.g. `@fastagent-sh/fastagent/opensandbox`) overriding the local OS sandbox. */
+  /** Custom or remote `SandboxProvider` overriding the built-in local OS sandbox. */
   sandboxProvider?: SandboxProvider;
   /**
    * PostgreSQL database for instance sessions instead of `<root>/.state/agent.sqlite`, overriding

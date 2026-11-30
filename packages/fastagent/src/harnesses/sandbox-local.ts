@@ -5,7 +5,7 @@
  * the Node.js event loop via `spawnSync`.
  */
 import { spawn } from "node:child_process";
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, open as openFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
@@ -22,6 +22,7 @@ import {
   type SandboxProvider,
   type SandboxSession,
   SandboxError,
+  canonicalizePath,
   isProtectedPath,
   resolveConfinedPath,
   resolveReadablePath,
@@ -68,11 +69,7 @@ type SelectedRunner =
   | { readonly kind: "landlock-bin"; readonly executable: string };
 
 function safeRealpath(target: string): string {
-  try {
-    return realpathSync(target);
-  } catch {
-    return resolve(target);
-  }
+  return canonicalizePath(target);
 }
 
 function sbplQuote(path: string): string {
@@ -457,7 +454,7 @@ export function createLocalSandboxProvider(options: LocalSandboxProviderOptions 
             "unavailable",
             `OS sandbox (${ctx.mode}) is unavailable for bash tools on this host: ${detail}. ` +
               `Install bubblewrap (bwrap) on Linux or run on macOS (sandbox-exec), ` +
-              `pass a remote sandboxProvider (@fastagent-sh/fastagent/opensandbox), remove "bash" from codingTools, or set sandbox: "off".`,
+              `pass a remote sandboxProvider, remove "bash" from codingTools, or set sandbox: "off".`,
           );
         }
       }

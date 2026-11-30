@@ -185,11 +185,7 @@ it("direct process.env access is restricted to approved boundary decoders", () =
 });
 
 it("runtime harness and sandbox modules never call event-loop-blocking spawnSync", () => {
-  const guardedPrefixes = [
-    "packages/fastagent/src/harnesses/",
-    "packages/harness-dsh/src/",
-    "packages/fastagent/src/opensandbox/",
-  ];
+  const guardedPrefixes = ["packages/fastagent/src/harnesses/", "packages/harness-dsh/src/"];
   const offenders = packageSources
     .filter(({ rel }) => guardedPrefixes.some((prefix) => rel.startsWith(prefix)))
     .flatMap(({ rel, code }) =>

@@ -1,13 +1,20 @@
 /**
- * Orthogonal `SandboxProvider` contract, async local OS probe caching, cross-harness (`pi-durable` & `dsh`)
- * workspace/read-only security confinement, bare-directory defaults, and `@fastagent-sh/fastagent/opensandbox`
- * Lifecycle + Execd HTTP/SSE protocol verification.
+ * Orthogonal `SandboxProvider` contract, async local OS probe caching, canonical protected-path confinement
+ * across symlinked roots, cross-harness (`pi-durable` & `dsh`) workspace/read-only/off isolation, and
+ * remote `SandboxProvider` conformance across both server harnesses.
  */
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join, posix } from "node:path";
-import * as Redacted from "effect/Redacted";
+import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { openAgent } from "@fastagent-sh/fastagent";
 import {
@@ -17,9 +24,11 @@ import {
   buildSeatbeltArgs,
   clearLocalSandboxProbeCacheForTest,
   createLocalSandboxProvider,
+  isProtectedPath,
+  resolveConfinedPath,
   type SpawnCommandFn,
 } from "@fastagent-sh/fastagent/harness";
-import { createOpenSandboxProvider } from "@fastagent-sh/fastagent/opensandbox";
+import { openDshAgent } from "@fastagent-sh/harness-dsh";
 import { loadSourceDefinition } from "../../../packages/fastagent/src/harnesses/assembly.ts";
 import { besideAgent } from "../../doubles/cli-run.ts";
 import { createRemoteSandboxDouble, createSandboxDouble } from "../../doubles/sandbox-double.ts";
@@ -55,7 +64,7 @@ describe("local OS SandboxProvider: symmetric async probing and argv confinement
       instanceName: "darwin-ok",
       workdir,
       mode: "workspace",
-      protectedPaths: [join(workdir, ".state")],
+      protectedPaths: [join(workdir, ".state"), join(workdir, ".fastagent")],
       requiresShell: true,
     });
     try {
@@ -69,7 +78,10 @@ describe("local OS SandboxProvider: symmetric async probing and argv confinement
       expect(calls[1]!.program).toBe("/usr/bin/sandbox-exec");
       const sbpl = calls[1]!.args[1]!;
       expect(sbpl).toContain("(deny file-write*)");
-      expect(sbpl).toContain(`(subpath ${JSON.stringify(join(workdir, ".state"))})`);
+      // Non-existent protectedPaths under a symlinked parent (e.g. /var -> /private/var) still canonicalize cleanly.
+      const canonicalWorkdir = realpathSync(workdir);
+      expect(sbpl).toContain(`(subpath ${JSON.stringify(join(canonicalWorkdir, ".state"))})`);
+      expect(sbpl).toContain(`(subpath ${JSON.stringify(join(canonicalWorkdir, ".fastagent"))})`);
     } finally {
       await session.close();
     }
@@ -93,6 +105,30 @@ describe("local OS SandboxProvider: symmetric async probing and argv confinement
       code: "unavailable",
       message: expect.stringMatching(/macOS Seatbelt.*sandbox_apply: Operation not permitted/),
     });
+  });
+
+  it("canonicalizes protectedPaths across symlinked parent directories whether or not the protected dir exists yet", () => {
+    const parent = freshDir("fa-sbx-symlink-root-");
+    const realWorkdir = join(parent, "real-work");
+    const linkedWorkdir = join(parent, "linked-work");
+    mkdirSync(realWorkdir, { recursive: true });
+    symlinkSync(realWorkdir, linkedWorkdir);
+
+    // Case 1: non-existent .fastagent under symlinked workdir in workspace mode.
+    const confinedFastagent = resolveConfinedPath(linkedWorkdir, ".fastagent/evil.txt");
+    expect(isProtectedPath(confinedFastagent, [join(linkedWorkdir, ".fastagent")])).toBe(true);
+
+    // Case 2: existing .state under symlinked workdir accessed via uncanonicalized path in sandbox: "off" mode.
+    mkdirSync(join(realWorkdir, ".state"), { recursive: true });
+    expect(isProtectedPath(join(linkedWorkdir, ".state", "agent.sqlite"), [join(linkedWorkdir, ".state")])).toBe(true);
+
+    // Seatbelt profile emits canonical realpath for both workdir and non-existent .fastagent.
+    const sbpl = buildSeatbeltArgs({
+      mode: "workspace",
+      workdir: linkedWorkdir,
+      protectedPaths: [join(linkedWorkdir, ".fastagent")],
+    })[1]!;
+    expect(sbpl).toContain(`(subpath ${JSON.stringify(join(realpathSync(realWorkdir), ".fastagent"))})`);
   });
 
   it("falls back cleanly across Linux bwrap -> landlock-run and classifies runner failures", async () => {
@@ -230,29 +266,78 @@ export default defineAgent({
       await defaultAgent.close();
     }
 
-    // Passing a custom/remote sandboxProvider without an explicit sandbox defaults to "workspace" (enforcing confinement).
+    // Passing a custom/remote sandboxProvider without an explicit sandbox defaults to "workspace" and still
+    // stages skills/ even when host root === definition.dir.
     let observedMode: string | undefined;
-    const baseDouble = createSandboxDouble();
+    let observedExtras: readonly string[] | undefined;
+    const baseDouble = createRemoteSandboxDouble();
     const spyingProvider = {
       name: "spy-provider",
       open: async (ctx: Parameters<typeof baseDouble.open>[0]) => {
         observedMode = ctx.mode;
+        observedExtras = ctx.extraReadableRoots;
         return baseDouble.open(ctx);
       },
     };
     const remoteDefaultAgent = await openAgent(definition, {
-      root,
+      root: bareDir,
       sandboxProvider: spyingProvider,
     });
     try {
       expect(observedMode).toBe("workspace");
+      expect(observedExtras).toEqual([join(bareDir, "skills")]);
     } finally {
       await remoteDefaultAgent.close();
     }
   });
 
+  it("closes owned sandboxSession if openDshAgent fails mid-startup", async () => {
+    const workdir = freshDir("fa-dsh-rollback-");
+    const closeSpy = vi.fn(async () => undefined);
+    const baseDouble = createSandboxDouble();
+    const trackedProvider = {
+      name: "tracked-rollback",
+      open: async (ctx: Parameters<typeof baseDouble.open>[0]) => {
+        const inner = await baseDouble.open(ctx);
+        return {
+          ...inner,
+          close: async () => {
+            await closeSpy();
+            await inner.close();
+          },
+        };
+      },
+    };
+    const failingStore = {
+      list: async () => [],
+      listSessionMetas: async () => {
+        throw new Error("corrupt storage during restore");
+      },
+      stat: async () => undefined,
+      create: async () => {
+        throw new Error("unused");
+      },
+      open: async () => {
+        throw new Error("unused");
+      },
+      delete: async () => {},
+      flush: async () => {},
+    };
+
+    await expect(
+      openDshAgent({
+        name: "rollback-check",
+        workdir,
+        codingTools: ["read"],
+        sandboxProvider: trackedProvider,
+        storage: failingStore as never,
+      }),
+    ).rejects.toThrow("corrupt storage during restore");
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+  });
+
   it.each(["pi-durable", "dsh"] as const)(
-    "%s enforces workspace & read-only confinement, protected .state, extraReadableRoots, and bash isolation through SandboxProvider",
+    "%s enforces workspace & read-only confinement, protected .state/.fastagent, extraReadableRoots, and bash isolation through SandboxProvider",
     async (harness) => {
       const agentDir = makeAgentDir({ codingTools: ["read", "write", "edit", "bash"] });
       const definition = await loadSourceDefinition(agentDir);
@@ -293,10 +378,13 @@ export default defineAgent({
           /^ERR:[\s\S]*Path escapes workspace/,
         );
 
-        // Allowed write inside workspace, refused write to protected .state & outside workspace
+        // Allowed write inside workspace, refused write to protected .state, non-existent .fastagent, & outside workspace
         expect(await sendTool("write", { path: "created.txt", content: "ok" })).toMatch(/^OK:/);
         expect(readFileSync(join(root, "created.txt"), "utf8")).toBe("ok");
         expect(await sendTool("write", { path: ".state/tamper.txt", content: "bad" })).toMatch(/^ERR:[\s\S]*protected/);
+        expect(await sendTool("write", { path: ".fastagent/tamper.txt", content: "bad" })).toMatch(
+          /^ERR:[\s\S]*protected/,
+        );
         expect(await sendTool("write", { path: "../escaped.txt", content: "bad" })).toMatch(
           /^ERR:[\s\S]*Path escapes workspace/,
         );
@@ -309,6 +397,29 @@ export default defineAgent({
         expect(existsSync(bashEscapeTarget)).toBe(false);
       } finally {
         await wsAgent.close();
+      }
+
+      // Default sandbox: "off" still protects .state even under symlinked roots (e.g. macOS /var -> /private/var)
+      const offAgent = await openAgent(definition, {
+        root,
+        harness,
+        sandbox: "off",
+        sandboxProvider: createSandboxDouble(),
+      });
+      try {
+        const session = await offAgent.sessions.create();
+        const sendTool = async (tool: string, args: Record<string, unknown>) =>
+          (
+            await offAgent.messages.send(
+              { sessionId: session.id, content: JSON.stringify({ tool, args }) },
+              { wait: 15 },
+            )
+          ).answer?.text ?? "";
+        expect(await sendTool("write", { path: ".state/corrupt-off.txt", content: "bad" })).toMatch(
+          /^ERR:[\s\S]*protected/,
+        );
+      } finally {
+        await offAgent.close();
       }
 
       // Read-only mode blocks write/edit/bash mutations while allowing reads
@@ -340,482 +451,7 @@ export default defineAgent({
   );
 });
 
-describe("@fastagent-sh/fastagent/opensandbox: Lifecycle + Execd HTTP/SSE contract", () => {
-  interface MockServerHandle {
-    readonly lifecycleUrl: string;
-    readonly execdUrl: string;
-    readonly requests: Array<{
-      readonly method: string;
-      readonly url: string;
-      readonly headers: Record<string, string | string[] | undefined>;
-    }>;
-    readonly files: Map<string, { readonly content: Uint8Array; readonly type: "file" | "directory" | "symlink" }>;
-    readonly receivedCommandEnvs: Array<Record<string, string>>;
-    readonly interruptedIds: string[];
-    readonly lifecycleActions: string[];
-    close(): Promise<void>;
-  }
-
-  async function startMockOpenSandboxServer(opts: {
-    readonly apiKey: string;
-    readonly accessToken: string;
-    readonly startPaused?: boolean;
-  }): Promise<MockServerHandle> {
-    const requests: MockServerHandle["requests"] = [];
-    const files = new Map<string, { readonly content: Uint8Array; readonly type: "file" | "directory" | "symlink" }>();
-    files.set("/", { content: new Uint8Array(0), type: "directory" });
-    files.set("/workspace", { content: new Uint8Array(0), type: "directory" });
-    const receivedCommandEnvs: Array<Record<string, string>> = [];
-    const interruptedIds: string[] = [];
-    const lifecycleActions: string[] = [];
-    let sandboxState = opts.startPaused ? "Paused" : "Pending";
-    let pollCount = 0;
-
-    const readBody = (req: IncomingMessage): Promise<Buffer> =>
-      new Promise((resolveBody, rejectBody) => {
-        const chunks: Buffer[] = [];
-        req.on("data", (c: Buffer) => chunks.push(c));
-        req.on("end", () => resolveBody(Buffer.concat(chunks)));
-        req.on("error", rejectBody);
-      });
-
-    const json = (res: ServerResponse, status: number, payload: unknown) => {
-      res.writeHead(status, { "content-type": "application/json" });
-      res.end(JSON.stringify(payload));
-    };
-
-    const server = createServer(async (req, res) => {
-      const fullUrl = new URL(req.url ?? "/", "http://127.0.0.1");
-      requests.push({ method: req.method ?? "GET", url: fullUrl.pathname + fullUrl.search, headers: req.headers });
-
-      // Lifecycle API under /v1
-      if (fullUrl.pathname.startsWith("/v1/")) {
-        if (req.headers["open-sandbox-api-key"] !== opts.apiKey) {
-          return json(res, 401, { code: "UNAUTHORIZED", message: "invalid api key" });
-        }
-        if (req.method === "POST" && fullUrl.pathname === "/v1/sandboxes") {
-          lifecycleActions.push("create");
-          return json(res, 202, { id: "sbx_test_01", status: { state: sandboxState } });
-        }
-        if (req.method === "GET" && fullUrl.pathname === "/v1/sandboxes/sbx_test_01") {
-          pollCount++;
-          if (sandboxState === "Pending" && pollCount >= 2) sandboxState = "Running";
-          return json(res, 200, { id: "sbx_test_01", status: { state: sandboxState } });
-        }
-        if (req.method === "POST" && fullUrl.pathname === "/v1/sandboxes/sbx_test_01/resume") {
-          lifecycleActions.push("resume");
-          sandboxState = "Running";
-          res.writeHead(202);
-          return res.end();
-        }
-        if (req.method === "GET" && fullUrl.pathname === "/v1/sandboxes/sbx_test_01/endpoints/44772") {
-          const addr = server.address();
-          const port = typeof addr === "object" && addr ? addr.port : 0;
-          return json(res, 200, {
-            endpoint: `127.0.0.1:${port}/execd`,
-            headers: { "X-Gateway-Route": "sbx_test_01" },
-          });
-        }
-        if (req.method === "POST" && fullUrl.pathname === "/v1/sandboxes/sbx_test_01/renew-expiration") {
-          lifecycleActions.push("renew");
-          return json(res, 200, { expiresAt: new Date(Date.now() + 60_000).toISOString() });
-        }
-        if (req.method === "POST" && fullUrl.pathname === "/v1/sandboxes/sbx_test_01/pause") {
-          lifecycleActions.push("pause");
-          sandboxState = "Paused";
-          res.writeHead(202);
-          return res.end();
-        }
-        if (req.method === "DELETE" && fullUrl.pathname === "/v1/sandboxes/sbx_test_01") {
-          lifecycleActions.push("delete");
-          sandboxState = "Terminated";
-          res.writeHead(204);
-          return res.end();
-        }
-        return json(res, 404, { code: "NOT_FOUND", message: "not found" });
-      }
-
-      // Execd API under /execd
-      if (fullUrl.pathname.startsWith("/execd")) {
-        if (req.headers["x-execd-access-token"] !== opts.accessToken) {
-          return json(res, 401, { code: "UNAUTHORIZED", message: "missing execd token" });
-        }
-        const sub = fullUrl.pathname.slice("/execd".length) || "/";
-        if (req.method === "GET" && sub === "/ping") {
-          res.writeHead(200);
-          return res.end("ok");
-        }
-        if (req.method === "POST" && sub === "/directories") {
-          const body = JSON.parse((await readBody(req)).toString("utf8")) as Record<string, unknown>;
-          for (const dirPath of Object.keys(body)) {
-            let cur = dirPath;
-            while (cur && cur !== "/") {
-              if (!files.has(cur)) files.set(cur, { content: new Uint8Array(0), type: "directory" });
-              cur = posix.dirname(cur);
-            }
-          }
-          res.writeHead(200);
-          return res.end();
-        }
-        if (req.method === "POST" && sub === "/files/upload") {
-          const raw = await readBody(req);
-          const contentType = req.headers["content-type"] ?? "";
-          const fakeReq = new Request("http://127.0.0.1/upload", {
-            method: "POST",
-            headers: { "content-type": contentType },
-            body: raw,
-          });
-          const form = await fakeReq.formData();
-          const metaEntry = form.get("metadata");
-          const fileEntry = form.get("file");
-          const metaText = typeof metaEntry === "string" ? metaEntry : await (metaEntry as Blob).text();
-          const meta = JSON.parse(metaText) as { path: string };
-          const bytes = new Uint8Array(await (fileEntry as Blob).arrayBuffer());
-          let cur = posix.dirname(meta.path);
-          while (cur && cur !== "/") {
-            if (!files.has(cur)) files.set(cur, { content: new Uint8Array(0), type: "directory" });
-            cur = posix.dirname(cur);
-          }
-          files.set(meta.path, { content: bytes, type: "file" });
-          res.writeHead(200);
-          return res.end();
-        }
-        if (req.method === "GET" && sub === "/files/info") {
-          const path = fullUrl.searchParams.get("path") ?? "";
-          const entry = files.get(path);
-          if (!entry) return json(res, 404, { code: "NOT_FOUND", message: "missing" });
-          return json(res, 200, {
-            [path]: {
-              path,
-              type: entry.type,
-              size: entry.content.byteLength,
-              modified_at: "2026-01-01T00:00:00Z",
-              created_at: "2026-01-01T00:00:00Z",
-              owner: "root",
-              group: "root",
-              mode: 644,
-            },
-          });
-        }
-        if (req.method === "GET" && sub === "/files/download") {
-          const path = fullUrl.searchParams.get("path") ?? "";
-          const entry = files.get(path);
-          if (!entry) return json(res, 404, { code: "NOT_FOUND", message: "missing" });
-          const range = req.headers.range;
-          if (typeof range === "string") {
-            const match = /^bytes=(\d+)-(\d+)$/.exec(range);
-            if (match) {
-              const start = Number(match[1]);
-              const end = Number(match[2]);
-              const sliced = entry.content.subarray(start, end + 1);
-              res.writeHead(206, { "content-type": "application/octet-stream" });
-              return res.end(Buffer.from(sliced));
-            }
-          }
-          res.writeHead(200, { "content-type": "application/octet-stream" });
-          return res.end(Buffer.from(entry.content));
-        }
-        if (req.method === "GET" && sub === "/directories/list") {
-          const dir = fullUrl.searchParams.get("path") ?? "";
-          if (!files.has(dir)) return json(res, 404, { code: "NOT_FOUND", message: "missing" });
-          const items = [...files.entries()]
-            .filter(([p]) => p !== dir && posix.dirname(p) === dir)
-            .map(([p, e]) => ({
-              path: p,
-              type: e.type,
-              size: e.content.byteLength,
-              modified_at: "2026-01-01T00:00:00Z",
-              created_at: "2026-01-01T00:00:00Z",
-              owner: "root",
-              group: "root",
-              mode: 644,
-            }));
-          return json(res, 200, items);
-        }
-        if (req.method === "POST" && sub === "/files/mv") {
-          const items = JSON.parse((await readBody(req)).toString("utf8")) as Array<{ src: string; dest: string }>;
-          for (const { src, dest } of items) {
-            const existing = files.get(src);
-            if (!existing) return json(res, 404, { code: "NOT_FOUND", message: "missing" });
-            files.delete(src);
-            files.set(dest, existing);
-          }
-          res.writeHead(200);
-          return res.end();
-        }
-        if (req.method === "DELETE" && (sub === "/files" || sub === "/directories")) {
-          const p = fullUrl.searchParams.get("path") ?? "";
-          for (const key of [...files.keys()]) {
-            if (key === p || key.startsWith(`${p}/`)) files.delete(key);
-          }
-          res.writeHead(200);
-          return res.end();
-        }
-        if (req.method === "DELETE" && sub === "/command") {
-          const id = fullUrl.searchParams.get("id") ?? "";
-          interruptedIds.push(id);
-          res.writeHead(200);
-          return res.end();
-        }
-        if (req.method === "POST" && sub === "/command") {
-          const payload = JSON.parse((await readBody(req)).toString("utf8")) as {
-            command?: string;
-            argv?: string[];
-            envs?: Record<string, string>;
-          };
-          receivedCommandEnvs.push(payload.envs ?? {});
-          res.writeHead(200, { "content-type": "text/event-stream" });
-          const emit = (ev: unknown) => res.write(`data: ${JSON.stringify(ev)}\n\n`);
-          emit({ type: "init", text: "cmd-99" });
-
-          const cmdText = payload.command ?? (payload.argv ?? []).join(" ");
-          if (cmdText.includes("HANG_ABORT")) {
-            // Keep open until client aborts.
-            req.on("close", () => res.end());
-            return;
-          }
-          if (cmdText.includes("TIMEOUT_CMD")) {
-            emit({ type: "error", error: { ename: "CommandTimeout", evalue: "timed out" } });
-            return res.end();
-          }
-          if (cmdText.includes("FAIL_EXIT_7")) {
-            emit({ type: "stderr", text: "boom\n" });
-            emit({ type: "error", error: { ename: "CommandExecError", evalue: "7", exit_code: 7 } });
-            return res.end();
-          }
-          emit({ type: "stdout", text: `ran:${cmdText}|token=${payload.envs?.DECLARED_SECRET ?? ""}` });
-          emit({ type: "execution_complete", exit_code: 0 });
-          return res.end();
-        }
-      }
-      res.writeHead(404);
-      res.end();
-    });
-
-    await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", () => resolveListen()));
-    const addr = server.address();
-    const port = typeof addr === "object" && addr ? addr.port : 0;
-    return {
-      lifecycleUrl: `http://127.0.0.1:${port}/v1`,
-      execdUrl: `http://127.0.0.1:${port}/execd`,
-      requests,
-      files,
-      receivedCommandEnvs,
-      interruptedIds,
-      lifecycleActions,
-      close: () => new Promise<void>((resolveClose) => server.close(() => resolveClose())),
-    };
-  }
-
-  it("provisions via Lifecycle API, stages extraReadableRoots, streams Execd SSE, refuses escapes/symlinks, interrupts on abort, and deletes on close", async () => {
-    const mock = await startMockOpenSandboxServer({ apiKey: "osb-key-1", accessToken: "execd-tok-1" });
-    const hostSkills = freshDir("fa-osb-skills-");
-    mkdirSync(join(hostSkills, "runbook"), { recursive: true });
-    writeFileSync(join(hostSkills, "runbook", "SKILL.md"), "---\nname: runbook\ndescription: Runbook.\n---\nStep 1.\n");
-
-    const provider = createOpenSandboxProvider({
-      lifecycleUrl: mock.lifecycleUrl,
-      apiKey: Redacted.make("osb-key-1"),
-      accessToken: () => Redacted.make("execd-tok-1"),
-      pollIntervalMs: 5,
-      create: {
-        image: { uri: "ubuntu:24.04" },
-        timeout: 600,
-      },
-    });
-
-    const session = await provider.open({
-      instanceName: "tenant-acme",
-      workdir: "/host/never-used-directly",
-      mode: "workspace",
-      extraReadableRoots: [hostSkills],
-      requiresShell: true,
-    });
-
-    try {
-      expect(session.workdir).toBe("/workspace");
-      expect(mock.lifecycleActions).toEqual(["create"]);
-
-      // Upload, stat, full + ranged download, list, rename, remove.
-      await session.writeBytes("src/app.txt", "0123456789");
-      expect(new TextDecoder().decode(await session.readBytes("src/app.txt"))).toBe("0123456789");
-      expect(new TextDecoder().decode(await session.readBytes("src/app.txt", { offset: 2, length: 4 }))).toBe("2345");
-      expect((await session.listDir("src")).map((e) => e.name)).toEqual(["app.txt"]);
-      await session.rename("src/app.txt", "src/renamed.txt");
-      expect(await session.stat("src/app.txt")).toBeUndefined();
-      expect((await session.stat("src/renamed.txt"))?.size).toBe(10);
-
-      // Extra readable skill staged to remote read-only slot and readable via its host path.
-      const stagedSkill = await session.readBytes(join(hostSkills, "runbook", "SKILL.md"));
-      expect(new TextDecoder().decode(stagedSkill)).toContain("Step 1.");
-
-      // Confined remote path escapes, protected paths, and remote symlinks are refused.
-      await expect(session.readBytes("/etc/passwd")).rejects.toSatisfy(
-        (err: unknown) => err instanceof SandboxError && err.code === "permission_denied",
-      );
-      await expect(session.writeBytes(".state/agent.sqlite", "tamper")).rejects.toSatisfy(
-        (err: unknown) => err instanceof SandboxError && err.code === "permission_denied",
-      );
-      mock.files.set("/workspace/evil-link", { content: new Uint8Array(0), type: "symlink" });
-      await expect(session.readBytes("evil-link")).rejects.toSatisfy(
-        (err: unknown) =>
-          err instanceof SandboxError && err.code === "permission_denied" && err.message.includes("symbolic link"),
-      );
-
-      // SSE command execution forwards only explicit env (never host secrets), handles exit codes & timeouts.
-      let stdout = "";
-      const okRes = await session.exec({
-        command: "hello",
-        env: { DECLARED_SECRET: "safe-42" },
-        onOutput: ({ stream, text }) => {
-          if (stream === "stdout") stdout += text;
-        },
-      });
-      expect(okRes.exitCode).toBe(0);
-      expect(stdout).toBe("ran:hello|token=safe-42");
-      expect(mock.receivedCommandEnvs.at(-1)).toEqual({ DECLARED_SECRET: "safe-42" });
-
-      let stderr = "";
-      const failRes = await session.exec({
-        command: "FAIL_EXIT_7",
-        onOutput: ({ stream, text }) => {
-          if (stream === "stderr") stderr += text;
-        },
-      });
-      expect(failRes.exitCode).toBe(7);
-      expect(stderr).toBe("boom\n");
-
-      await expect(session.exec({ command: "TIMEOUT_CMD", timeoutMs: 200 })).rejects.toSatisfy(
-        (err: unknown) => err instanceof SandboxError && err.code === "timeout",
-      );
-
-      // AbortSignal sends DELETE /command?id=cmd-99 to interrupt the remote process.
-      const abortCtrl = new AbortController();
-      setTimeout(() => abortCtrl.abort(), 30);
-      await expect(session.exec({ command: "HANG_ABORT", signal: abortCtrl.signal })).rejects.toSatisfy(
-        (err: unknown) => err instanceof SandboxError && err.code === "aborted",
-      );
-      await vi.waitFor(() => expect(mock.interruptedIds).toContain("cmd-99"));
-
-      await session.remove("src/renamed.txt");
-      expect(await session.stat("src/renamed.txt")).toBeUndefined();
-    } finally {
-      await session.close();
-      await mock.close();
-    }
-    expect(mock.lifecycleActions).toEqual(["create", "delete"]);
-  });
-
-  it('resumes a Paused existing sandbox and pauses instead of deleting when onClose: "pause"', async () => {
-    const mock = await startMockOpenSandboxServer({
-      apiKey: "osb-key-2",
-      accessToken: "execd-tok-2",
-      startPaused: true,
-    });
-    const provider = createOpenSandboxProvider({
-      lifecycleUrl: mock.lifecycleUrl,
-      apiKey: "osb-key-2",
-      accessToken: "execd-tok-2",
-      sandboxId: "sbx_test_01",
-      pollIntervalMs: 5,
-      onClose: "pause",
-    });
-
-    const session = await provider.open({
-      instanceName: "resumed-tenant",
-      workdir: "/ignored",
-      mode: "read-only",
-      requiresShell: false,
-    });
-    try {
-      expect(mock.lifecycleActions).toEqual(["resume"]);
-      await expect(session.writeBytes("denied.txt", "x")).rejects.toSatisfy(
-        (err: unknown) => err instanceof SandboxError && err.code === "permission_denied",
-      );
-    } finally {
-      await session.close();
-      await mock.close();
-    }
-    // Attached existing sandboxes are not deleted/paused by close() unless provisioned by this session.
-    expect(mock.lifecycleActions).toEqual(["resume"]);
-  });
-
-  it.each(["pi-durable", "dsh"] as const)(
-    "runs %s openAgent end-to-end over @fastagent-sh/fastagent/opensandbox without host secret leakage",
-    async (harness) => {
-      const mock = await startMockOpenSandboxServer({ apiKey: "k", accessToken: "t" });
-      const agentDir = freshDir(`fa-osb-e2e-${harness}-`);
-      const root = freshDir(`fa-osb-e2e-root-${harness}-`);
-      writeFileSync(join(agentDir, "package.json"), JSON.stringify({ name: "osb-e2e", type: "module" }));
-      writeFileSync(join(agentDir, "SYSTEM.md"), "Remote sandbox agent.\n");
-      writeFileSync(
-        join(agentDir, "fastagent.config.ts"),
-        `import { createFauxCore, createProvider, fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
-import { defineAgent } from "@fastagent-sh/fastagent";
-const core = createFauxCore({ provider: "osb", api: "osb" });
-let step = 0;
-const stream = (...args) => {
-  const last = args[1].messages.at(-1);
-  if (last?.role === "toolResult") {
-    const text = Array.isArray(last.content) ? (last.content[0]?.text ?? "") : String(last.content);
-    if (step === 1) {
-      step = 2;
-      core.appendResponses([fauxAssistantMessage([fauxToolCall("read", { path: "remote.txt" })], { stopReason: "toolUse" })]);
-    } else if (step === 2) {
-      step = 3;
-      core.appendResponses([fauxAssistantMessage([fauxToolCall("bash", { command: "check-env" })], { stopReason: "toolUse" })]);
-    } else {
-      core.appendResponses([fauxAssistantMessage("FINAL:" + text)]);
-    }
-  } else {
-    step = 1;
-    core.appendResponses([fauxAssistantMessage([fauxToolCall("write", { path: "remote.txt", content: "in-microvm" })], { stopReason: "toolUse" })]);
-  }
-  return core.streamSimple(...args);
-};
-export default defineAgent({
-  model: "osb/" + core.getModel().id,
-  codingTools: ["read", "write", "bash"],
-  providers: [
-    createProvider({
-      id: "osb",
-      auth: { apiKey: { name: "OSB", resolve: async () => ({ auth: {} }) } },
-      models: core.models,
-      api: { stream, streamSimple: stream },
-    }),
-  ],
-});
-`,
-      );
-
-      const definition = await loadSourceDefinition(agentDir);
-      const agent = await openAgent(definition, {
-        root,
-        harness,
-        sandbox: "workspace",
-        secrets: { UNDECLARED_HOST_SECRET: "never-send-to-sandbox" },
-        sandboxProvider: createOpenSandboxProvider({
-          execdUrl: mock.execdUrl,
-          accessToken: "t",
-        }),
-      });
-      try {
-        const session = await agent.sessions.create();
-        const reply = await agent.messages.send({ sessionId: session.id, content: "run remote flow" }, { wait: 15 });
-        expect(reply.status).toBe("completed");
-        expect(reply.answer?.text).toContain("ran:check-env");
-        expect(new TextDecoder().decode(mock.files.get("/workspace/remote.txt")!.content)).toBe("in-microvm");
-        expect(existsSync(join(root, "remote.txt"))).toBe(false);
-        expect(mock.receivedCommandEnvs.at(-1)?.UNDECLARED_HOST_SECRET).toBeUndefined();
-      } finally {
-        await agent.close();
-        await mock.close();
-      }
-    },
-  );
-});
-
-// Conformance across both server harnesses over local and remote SandboxProvider test doubles.
+// Conformance across both server harnesses over remote SandboxProvider test doubles.
 agentApiConformance(
   "pi-durable over remote SandboxProvider double",
   durableSubject(undefined, { sandbox: "workspace", sandboxProvider: createRemoteSandboxDouble() }),

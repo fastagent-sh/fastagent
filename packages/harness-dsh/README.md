@@ -1,6 +1,6 @@
 # @fastagent-sh/harness-dsh (Experimental)
 
-Run any [FastAgent](https://github.com/fastagent-sh/fastagent) on [DeepSeek Harness (`@deepseek-ai/dsh`)](https://github.com/deepseek-ai/deepseek-harness) with full Agent API parity and shared `SandboxProvider` confinement (local OS `sandbox-exec` / `bwrap` or remote `@fastagent-sh/fastagent/opensandbox`)—with zero changes to your prompt, skills, portable tools, or callers.
+Run any [FastAgent](https://github.com/fastagent-sh/fastagent) on [DeepSeek Harness (`@deepseek-ai/dsh`)](https://github.com/deepseek-ai/deepseek-harness) with full Agent API parity and shared `SandboxProvider` confinement (local OS `sandbox-exec` / `bwrap` or any pluggable remote `SandboxProvider`)—with zero changes to your prompt, skills, portable tools, or callers.
 
 ## Install
 

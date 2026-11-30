@@ -113,12 +113,12 @@ export default defineAgent({
 --sandbox > FASTAGENT_SANDBOX > fastagent.config.ts 中的 sandbox > "off"（传入 sandboxProvider 时为 "workspace"）
 ```
 
-沙箱与 Harness 完全正交：`pi-durable` 与 `dsh` 通过同一份 `SandboxProvider` 契约执行完全一致的隔离（默认使用本地 OS 沙箱，也可通过 `openAgent({ sandboxProvider })` 接入 `@fastagent-sh/fastagent/opensandbox` 远端沙箱）。
+沙箱与 Harness 完全正交：`pi-durable` 与 `dsh` 通过同一份 `SandboxProvider` 契约执行完全一致的隔离（默认使用本地 OS 沙箱，也可通过 `openAgent({ sandboxProvider })` 接入任意自定义或云端远端沙箱）。
 
 | 选项 | 适用场景 |
 | --- | --- |
 | **`sandbox: "off"`（默认）** | 本地日常开发及容器/MicroVM 部署（Docker、Fly.io、Railway、AWS AgentCore、Kubernetes `agent-sandbox`），由外层容器直接充当隔离边界；仍默认清洗宿主 `process.env` 并保护 `.state` / `.fastagent`。 |
-| **`sandbox: "workspace"`** | 将文件工具限制在工作目录内（保护 `.state` 与 `.fastagent`），并通过本地 OS 沙箱（macOS `sandbox-exec`、Linux `bwrap`）或远端 OpenSandbox 约束 `bash`。启用 `bash` 且无可用沙箱时拒绝启动。 |
+| **`sandbox: "workspace"`** | 将文件工具限制在工作目录内（保护 `.state` 与 `.fastagent`），并通过本地 OS 沙箱（macOS `sandbox-exec`、Linux `bwrap`）或远端 `SandboxProvider` 约束 `bash`。启用 `bash` 且无可用沙箱时拒绝启动。 |
 | **`sandbox: "read-only"`** | 允许检查工作区文件并运行只读命令，但严禁任何文件修改（拒绝 `write`、`edit` 及 `bash` 写入）。 |
 | **`harness: "pi-durable"`（默认）对比 `"dsh"`** | 两者拥有一致的 Agent API、工具、技能与沙箱行为；生产默认用内置零额外依赖的 `pi-durable`，需要评估 DeepSeek Harness 循环时选用 `dsh`。 |
 
