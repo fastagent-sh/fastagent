@@ -9,6 +9,7 @@ import {
   type Entry,
   type InterruptResolution,
   type InvokeApi,
+  type Json,
   type Message,
   type MessageStreamEvent,
   type PendingInterrupt,
@@ -257,6 +258,7 @@ export function sseReadableStream(
   source: AsyncIterable<string>,
   options?: {
     readonly abortController?: AbortController;
+    readonly onClose?: () => void;
     readonly doneMarker?: string;
     readonly formatError?: (error: unknown) => string | undefined;
   },
@@ -264,11 +266,21 @@ export function sseReadableStream(
   const iterator = source[Symbol.asyncIterator]();
   let closed = false;
 
+  const finish = (): void => {
+    if (closed) return;
+    closed = true;
+    options?.onClose?.();
+  };
+
   const closeUpstream = async (): Promise<void> => {
     if (closed) return;
     closed = true;
     options?.abortController?.abort();
-    await iterator.return?.().catch(() => undefined);
+    try {
+      await iterator.return?.().catch(() => undefined);
+    } finally {
+      options?.onClose?.();
+    }
   };
 
   return new ReadableStream<Uint8Array>({
@@ -280,7 +292,7 @@ export function sseReadableStream(
           if (options?.doneMarker !== undefined) {
             controller.enqueue(encodeSseData(options.doneMarker));
           }
-          closed = true;
+          finish();
           controller.close();
           return;
         }
@@ -301,6 +313,29 @@ export function sseReadableStream(
       await closeUpstream();
     },
   });
+}
+
+export function jsonErrorResponse(status: number, code: string, message: string): Response {
+  return Response.json({ error: { code, message } }, { status });
+}
+
+export async function parseJsonObjectBody(
+  req: Request,
+): Promise<
+  { readonly ok: true; readonly value: Record<string, unknown> } | { readonly ok: false; readonly response: Response }
+> {
+  if (req.method !== "POST") {
+    return { ok: false, response: jsonErrorResponse(405, "invalid_request", "Method not allowed; use POST") };
+  }
+  try {
+    const parsed = await req.json();
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return { ok: false, response: jsonErrorResponse(400, "invalid_request", "Request body must be a JSON object") };
+    }
+    return { ok: true, value: parsed as Record<string, unknown> };
+  } catch {
+    return { ok: false, response: jsonErrorResponse(400, "invalid_request", "Invalid JSON body") };
+  }
 }
 
 export function linkAbortSignal(signal: AbortSignal | undefined): {
@@ -350,17 +385,7 @@ export function errorSummary(error: unknown): {
   };
 }
 
-export function pendingInterruptSummary(interrupt: PendingInterrupt): {
-  readonly id: string;
-  readonly kind: PendingInterrupt["kind"];
-  readonly sessionId: string;
-  readonly messageId: string;
-  readonly summary: string;
-  readonly toolCallId: string;
-  readonly toolName: string;
-  readonly args?: PendingInterrupt["args"];
-  readonly inputSchema?: PendingInterrupt["inputSchema"];
-} {
+export function pendingInterruptSummary(interrupt: PendingInterrupt): { readonly [key: string]: Json } {
   return {
     id: interrupt.id,
     kind: interrupt.kind,

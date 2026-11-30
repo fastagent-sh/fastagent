@@ -88,10 +88,6 @@ export async function runDev(dirArg: string, opts: DevOptions): Promise<void> {
     });
     return;
   }
-  // Flag-shape checks before spawning.
-  parsePort(opts.port, "--port", "flag");
-  parseBind(opts.bind);
-  parseProtocols(opts.protocols, "--protocols", "flag");
   if (opts.harness !== undefined || opts.sandbox !== undefined) {
     const def = await loadSourceDefinition(agentDir).catch(failStartup);
     try {

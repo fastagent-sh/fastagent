@@ -232,7 +232,7 @@ export function messageToA2aTask(message: Message, contextId?: string): A2aTask 
   if (state === "TASK_STATE_INPUT_REQUIRED" && message.interrupts !== undefined && message.interrupts.length > 0) {
     const parts: A2aPart[] = message.interrupts.flatMap((interrupt): A2aPart[] => [
       { text: interrupt.summary, mediaType: "text/plain" },
-      { data: pendingInterruptSummary(interrupt) as unknown as Json, mediaType: "application/json" },
+      { data: pendingInterruptSummary(interrupt), mediaType: "application/json" },
     ]);
     statusMessage = {
       messageId: `interrupt-${message.id}`,
@@ -371,7 +371,7 @@ function extractA2aInterruptResolution(
         return { interruptId, resolution: { action: "submit", input: obj.input as Record<string, Json> } };
       }
       if (firstPending.kind === "input") {
-        return { interruptId, resolution: { action: "submit", input: obj as unknown as Record<string, Json> } };
+        return { interruptId, resolution: { action: "submit", input: obj as Record<string, Json> } };
       }
     }
   }
@@ -676,9 +676,14 @@ export function a2aHandler(agent: ProtocolAgent, options: A2aHandlerOptions = {}
                   parkedInterrupts.set(ev.interrupt.id, ev.interrupt);
                 } else if (ev.type === "state" && parkedInterrupts.size > 0 && isAwaitingAction(ev.session)) {
                   const list = [...parkedInterrupts.values()];
+                  const first = list[0];
+                  if (first !== undefined) {
+                    if (!taskId) taskId = formatA2aTaskId(first.sessionId, first.messageId);
+                    if (!contextId) contextId = plan.contextId ?? first.sessionId;
+                  }
                   const parts: A2aPart[] = list.flatMap((interrupt): A2aPart[] => [
                     { text: interrupt.summary, mediaType: "text/plain" },
-                    { data: pendingInterruptSummary(interrupt) as unknown as Json, mediaType: "application/json" },
+                    { data: pendingInterruptSummary(interrupt), mediaType: "application/json" },
                   ]);
                   yield JSON.stringify({
                     jsonrpc: "2.0",
@@ -816,6 +821,7 @@ export function a2aHandler(agent: ProtocolAgent, options: A2aHandlerOptions = {}
 
           const stream = sseReadableStream(streamFrames(), {
             abortController: controller,
+            onClose: cleanup,
             formatError: (error) => {
               const summary = errorSummary(error);
               return JSON.stringify({

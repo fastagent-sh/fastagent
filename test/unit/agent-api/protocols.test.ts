@@ -729,4 +729,121 @@ export default defineAgent({
     expect(bad.code).toBe(2);
     expect(bad.stderr).toContain('unknown protocol "bogus"');
   });
+
+  it("propagates ReadableStream.cancel() to the upstream AbortSignal on uiMessageStreamHandler & agUiHandler and derives taskId on early A2A park", async () => {
+    const signals: AbortSignal[] = [];
+    const stubInfo = async () => ({
+      name: "stub",
+      agent: { name: "stub" },
+      commands: [],
+      tools: [],
+      models: [],
+    });
+    const hangingAgent = {
+      invokeStream: (_req: unknown, opts?: { readonly signal?: AbortSignal }) => {
+        if (opts?.signal) signals.push(opts.signal);
+        return (async function* (): AsyncIterable<MessageStreamEvent> {
+          yield {
+            type: "message",
+            message: {
+              id: MessageId.make("msg_hang"),
+              sessionId: SessionId.make("ses_hang"),
+              status: "running",
+            },
+          };
+          yield { type: "delta", channel: "text", text: "partial" };
+          await new Promise<void>((resolve) => {
+            opts?.signal?.addEventListener("abort", () => resolve(), { once: true });
+          });
+        })();
+      },
+      sessions: {} as never,
+      messages: {} as never,
+      info: stubInfo,
+      usage: async () => ({ models: {}, tools: {} }),
+      close: async () => {},
+    };
+
+    const uiRes = await uiMessageStreamHandler(hangingAgent)(
+      new Request("https://app.test/api/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ messages: [{ role: "user", content: "hi" }] }),
+      }),
+    );
+    const uiReader = uiRes.body?.getReader();
+    expect(uiReader).toBeDefined();
+    await uiReader?.read();
+    expect(signals[0]?.aborted).toBe(false);
+    await uiReader?.cancel();
+    expect(signals[0]?.aborted).toBe(true);
+
+    const agRes = await agUiHandler(hangingAgent)(
+      new Request("https://app.test/api/ag-ui", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ threadId: "t1", runId: "r1", messages: [{ role: "user", content: "hi" }] }),
+      }),
+    );
+    const agReader = agRes.body?.getReader();
+    // First frame is RUN_STARTED; second frame pulls from invokeStream and emits TEXT_MESSAGE_START.
+    await agReader?.read();
+    await agReader?.read();
+    expect(signals[1]?.aborted).toBe(false);
+    await agReader?.cancel();
+    expect(signals[1]?.aborted).toBe(true);
+
+    // Early A2A park (interrupt_requested + state before message event) still populates taskId & contextId.
+    const earlyParkAgent = {
+      invokeStream: () =>
+        fromArray<MessageStreamEvent>([
+          {
+            type: "interrupt_requested",
+            interrupt: {
+              id: InterruptId.make("int_early"),
+              sessionId: SessionId.make("ses_early"),
+              messageId: MessageId.make("msg_early"),
+              kind: "approval",
+              toolCallId: "tc_1",
+              toolName: "deploy",
+              summary: "Approve deploy?",
+              createdAt: 1,
+            },
+          },
+          {
+            type: "state",
+            session: {
+              id: SessionId.make("ses_early"),
+              status: "awaiting_approval",
+              createdAt: 1,
+              updatedAt: 1,
+              usage: { models: {}, tools: {} },
+            },
+          },
+        ]),
+      sessions: {} as never,
+      messages: {} as never,
+      info: stubInfo,
+      usage: async () => ({ models: {}, tools: {} }),
+      close: async () => {},
+    };
+
+    const a2aRes = await a2aHandler(earlyParkAgent)(
+      new Request("https://app.test/v1/a2a", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: "early-1",
+          method: "SendStreamingMessage",
+          params: { message: { messageId: "m1", role: "ROLE_USER", parts: [{ text: "deploy" }] } },
+        }),
+      }),
+    );
+    const frames = (await readSseDataLines(a2aRes)).map(
+      (raw) => JSON.parse(raw) as { result?: { statusUpdate?: { taskId?: string; contextId?: string } } },
+    );
+    expect(frames[0]?.result?.statusUpdate?.taskId).toBe("ses_early::msg_early");
+    expect(frames[0]?.result?.statusUpdate?.contextId).toBe("ses_early");
+  });
 });

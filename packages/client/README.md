@@ -32,6 +32,12 @@ const auth = connectAuth("https://agent.example.com", {
 const providers = await auth.providers();
 ```
 
-Also exports the remote Auth API (`/auth`), Agent API schemas (`/agent-api`), HTTP contract (`/http/contract`), and stream helpers (`/stream`).
+Also exports stateless zero-Node-dep protocol projections:
+
+- `@fastagent-sh/client/ui-stream` — Vercel AI SDK `UIMessageStream` v1 (`uiMessageStreamHandler`, `createUIMessageStreamResponse`, `toUIMessageStream`) for `@ai-sdk/react` `useChat()`
+- `@fastagent-sh/client/ag-ui` — AG-UI 1.0 SSE (`agUiHandler`, `createAgUiResponse`, `toAgUiEvents`)
+- `@fastagent-sh/client/a2a` — AAIF A2A 1.0 Agent Card & JSON-RPC 2.0 (`a2aHandler`, `agentCardFromInfo`, `messageToA2aTask`)
+
+Plus the remote Auth API (`/auth`), Agent API schemas (`/agent-api`), HTTP contract (`/http/contract`), and stream helpers (`/stream`).
 
 See [Agent API](https://github.com/fastagent-sh/fastagent/blob/main/docs/agent-api.md) and [Remotes & clients](https://github.com/fastagent-sh/fastagent/blob/main/docs/remotes.md).

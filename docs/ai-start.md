@@ -33,8 +33,7 @@ Let the agent decide its own steps; keep rigid multi-step pipelines in your app 
 ## 2. Create or initialize the agent
 
 ```bash
-npm install -g @fastagent-sh/fastagent
-fastagent init my-agent          # new agent directory
+npm create fastagent@latest my-agent   # or: npm i -g @fastagent-sh/fastagent && fastagent init my-agent
 cd my-agent
 ```
 
