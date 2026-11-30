@@ -1059,7 +1059,7 @@ export default defineTool({
           const openedBare = await openAgent(rebuiltBare, {
             root: bareRoot,
             harness: h,
-            ...(h === "dsh" ? { sandbox: "read-only" as const } : {}),
+            ...(h === "dsh" ? { sandbox: "off" as const } : {}),
           });
           try {
             const info = await openedBare.info();
