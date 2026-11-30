@@ -1,6 +1,6 @@
 {
   "name": "@fastagent-sh/agentcore",
-  "version": "0.38.0",
+  "version": "0.39.0",
   "description": "Amazon Bedrock AgentCore MicroVM server runtime adapter for FastAgent backed by standard PostgreSQL.",
   "keywords": [
     "agent",
@@ -51,10 +51,10 @@
     "prepack": "node ../../scripts/prepack.mjs && npm run build"
   },
   "dependencies": {
-    "@fastagent-sh/client": "0.38.0",
+    "@fastagent-sh/client": "0.39.0",
     "effect": "^4.1.5"
   },
   "peerDependencies": {
-    "@fastagent-sh/fastagent": "0.38.0"
+    "@fastagent-sh/fastagent": "0.39.0"
   }
 }
