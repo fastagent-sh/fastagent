@@ -2,7 +2,7 @@
  * Cross-harness workspace path confinement and sandbox posture validation.
  * Prevents `..` traversal, symlink escapes, and dangling symlinks outside `workdir`.
  */
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 
 function safeRealpath(target: string): string {
@@ -109,7 +109,13 @@ export function resolveReadablePath(
       throw workdirError;
     }
     for (const extraRoot of extraReadableRoots) {
-      if (!existsSync(extraRoot)) continue;
+      let rootStat: ReturnType<typeof lstatSync>;
+      try {
+        rootStat = lstatSync(extraRoot);
+      } catch {
+        continue;
+      }
+      if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) continue;
       try {
         return resolveConfinedPath(extraRoot, targetPath);
       } catch (extraError) {

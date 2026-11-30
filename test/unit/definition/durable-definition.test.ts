@@ -329,6 +329,7 @@ export default defineTool({
         "skills/bad-meta/SKILL.md": "---\nname: bad-meta\ndescription: Ok.\nmetadata:\n  count: 42\n---\nBody.\n",
         "skills/bad-allowed/SKILL.md":
           "---\nname: bad-allowed\ndescription: Ok.\nallowed-tools:\n  - Read\n---\nBody.\n",
+        "skills/bad-yaml/SKILL.md": "---\nname: bad-yaml\ndescription: Handle alert: [unterminated\n---\nBody.\n",
       });
       const inspection = inspectSkills(dir);
       expect(inspection.skills).toEqual([
@@ -351,6 +352,7 @@ export default defineTool({
           'skills/bad-compat/SKILL.md: "compatibility" must be a non-empty text of at most 500 characters',
           'skills/bad-meta/SKILL.md: "metadata.count" must be a string value',
           'skills/bad-allowed/SKILL.md: "allowed-tools" must be a space-separated string of tool names',
+          expect.stringMatching(/^skills\/bad-yaml\/SKILL\.md: /),
         ]),
       );
     });

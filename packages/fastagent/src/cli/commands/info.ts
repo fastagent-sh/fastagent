@@ -183,7 +183,9 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
   line("coding tools", codingTools.join(", ") || "(none)");
   line("tools", code ? code.tools.map(({ name }) => name).join(", ") || "(none)" : unbuilt);
   line("mcp", mcp.map((server) => `${server.name} (${server.transport})`).join(", ") || "(none)");
-  if (skills.length > 0) line("skills", skills.map(({ name: skillName }) => skillName).join(", "));
+  if (skills.length > 0 || invalidSkills.length > 0) {
+    line("skills", skills.map(({ name: skillName }) => skillName).join(", ") || "(none)");
+  }
   for (const issue of invalidSkills) cont(`⚠ ${issue}`);
   line("commands", commands.map(({ name }) => `/${name}`).join(", ") || "(none)");
   line("secrets", declared.length > 0 ? describeSecrets(declared) : "(none declared)");

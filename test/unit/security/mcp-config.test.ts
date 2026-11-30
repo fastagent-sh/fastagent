@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
+import { defineAgent } from "@fastagent-sh/fastagent";
 import {
   declareMcp,
   literalCredentials,
@@ -176,17 +177,18 @@ describe("the servers of the project, from .mcp.json / mcp.json and fastagent.co
       await rm(dirWithFolderMcp, { recursive: true, force: true });
     }
 
-    // .mcp.json accepts "type": "streamable-http" and normalizes it to canonical "http" with full secret & HTTPS checks.
-    const streamable = declareMcp(
-      {
+    // defineAgent({ mcpServers }) and .mcp.json both accept "type": "streamable-http" in static types and runtime,
+    // normalizing it to canonical "http" with full secret & HTTPS checks.
+    const typedConfig = defineAgent({
+      mcpServers: {
         remote_mcp: {
           type: "streamable-http",
           url: "https://mcp.example.com/v1",
           headers: { Authorization: "Bearer ${STREAMABLE_TOKEN}" },
         },
       },
-      "/tmp/nonexistent-agent",
-    );
+    });
+    const streamable = declareMcp(typedConfig.mcpServers, "/tmp/nonexistent-agent");
     expect(streamable[0]?.server).toEqual({
       type: "http",
       url: "https://mcp.example.com/v1",

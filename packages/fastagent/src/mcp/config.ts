@@ -39,6 +39,8 @@ const Http = Schema.Struct({
 });
 const Declaration = Schema.Union([Stdio, Http]);
 const Servers = Schema.Record(Schema.String, Declaration);
+/** Raw server input accepted in `.mcp.json` or `defineAgent({ mcpServers })`. */
+export type McpServerInput = typeof Declaration.Encoded;
 /** One server as an `mcpServers` map holds it (with `"streamable-http"` normalized to `"http"`). */
 export type McpServerDeclaration = typeof Declaration.Type;
 export type McpServer =

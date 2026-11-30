@@ -3,7 +3,7 @@
  * `harnesses/assembly.ts` validates and loads it at startup.
  */
 import type { ModelThinkingLevel, Provider } from "@earendil-works/pi-ai";
-import type { McpServerDeclaration } from "../mcp/config.ts";
+import type { McpServerInput } from "../mcp/config.ts";
 import type { Needs } from "../needs.ts";
 
 /** The built-in coding tools FastAgent ships. */
@@ -36,7 +36,7 @@ export interface AgentConfig {
   starters?: readonly string[];
   /** Model providers beyond pi-ai's built-ins (a self-hosted endpoint, a gateway); a built-in's id replaces it. */
   providers?: readonly (Provider | Needs<Provider>)[];
-  mcpServers?: Record<string, McpServerDeclaration>;
+  mcpServers?: Record<string, McpServerInput>;
 }
 
 /** @public */

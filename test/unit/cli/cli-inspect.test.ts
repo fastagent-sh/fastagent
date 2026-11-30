@@ -50,6 +50,14 @@ describe("cli: info", () => {
     ]);
     expect(info.commands.map((command: { name: string }) => command.name)).toEqual(["skill:greet"]);
     await expect(stat(join(dir, ".state"))).rejects.toMatchObject({ code: "ENOENT" }); // read-only: never creates the state root
+
+    // When all skills are invalid, human-readable info still prints skills: (none) above the indented warning.
+    const onlyBadSkills = await agentWorkspace("fa-info-only-bad-skill-", {
+      "skills/bad/SKILL.md": "---\nname: bad\n---\nno description.\n",
+    });
+    const humanBad = await runInProcess(["-C", onlyBadSkills, "info"], undefined, withoutModel());
+    expect(humanBad.code, humanBad.stderr).toBe(0);
+    expect(humanBad.stdout).toMatch(/skills:\s+\(none\)\n\s+⚠ skills\/bad\/SKILL\.md:/);
   });
 
   it("refuses a fastagent.config.ts in the old shape, saying its keys are top-level now", async () => {

@@ -4,7 +4,7 @@
  * skill is loaded as pi does it: the prompt lists each one's name, description and location, the model reads its
  * `SKILL.md` when a task matches, and `/skill:<name>` loads it into the message.
  */
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
 import type { SendRequest } from "@fastagent-sh/client/agent-api";
@@ -110,23 +110,34 @@ function parseSkillMetadata(
  * Returns valid skills and deterministic diagnostic issues without mutating module state.
  */
 export function inspectSkills(dir: string): SkillInspection {
-  const root = join(dir, "skills");
-  if (!existsSync(root)) return { skills: [], issues: [] };
+  const rawRoot = join(dir, "skills");
+  try {
+    lstatSync(rawRoot);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { skills: [], issues: [] };
+    return { skills: [], issues: [`${rawRoot}: ${error instanceof Error ? error.message : String(error)}`] };
+  }
+  let confinedRoot: string;
+  try {
+    confinedRoot = resolveConfinedPath(dir, "skills");
+  } catch (error) {
+    return { skills: [], issues: [`${rawRoot}: ${error instanceof Error ? error.message : String(error)}`] };
+  }
   let rootStat: ReturnType<typeof statSync>;
   try {
-    rootStat = statSync(root);
+    rootStat = statSync(confinedRoot);
   } catch (error) {
-    return { skills: [], issues: [`${root}: ${error instanceof Error ? error.message : String(error)}`] };
+    return { skills: [], issues: [`${rawRoot}: ${error instanceof Error ? error.message : String(error)}`] };
   }
   if (!rootStat.isDirectory()) {
-    return { skills: [], issues: [`${root} is not a directory`] };
+    return { skills: [], issues: [`${rawRoot} is not a directory`] };
   }
 
   const skills: Skill[] = [];
   const issues: string[] = [];
-  for (const entry of readdirSync(root).toSorted()) {
+  for (const entry of readdirSync(confinedRoot).toSorted()) {
     if (entry.startsWith(".")) continue;
-    const baseDir = join(root, entry);
+    const baseDir = join(rawRoot, entry);
     try {
       if (!statSync(baseDir).isDirectory()) continue;
     } catch (error) {
@@ -134,12 +145,18 @@ export function inspectSkills(dir: string): SkillInspection {
       continue;
     }
     const rawFilePath = join(baseDir, "SKILL.md");
-    if (!existsSync(rawFilePath)) continue;
+    try {
+      lstatSync(rawFilePath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      issues.push(`${rawFilePath}: ${error instanceof Error ? error.message : String(error)}`);
+      continue;
+    }
     const label = rawFilePath;
     let confinedBaseDir: string;
     let confinedFilePath: string;
     try {
-      confinedBaseDir = resolveConfinedPath(root, entry);
+      confinedBaseDir = resolveConfinedPath(confinedRoot, entry);
       confinedFilePath = resolveConfinedPath(confinedBaseDir, "SKILL.md");
     } catch (error) {
       issues.push(`${label}: ${error instanceof Error ? error.message : String(error)}`);
@@ -151,7 +168,8 @@ export function inspectSkills(dir: string): SkillInspection {
     try {
       ({ hasFrontmatter, fields } = frontmatter(readFileSync(confinedFilePath, "utf8"), label));
     } catch (error) {
-      issues.push(error instanceof Error ? error.message : `${label}: ${String(error)}`);
+      const detail = error instanceof Error ? error.message : String(error);
+      issues.push(detail.startsWith(`${label}:`) ? detail : `${label}: ${detail}`);
       continue;
     }
     if (!hasFrontmatter) {

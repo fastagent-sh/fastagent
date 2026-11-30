@@ -1221,6 +1221,129 @@ export default defineTool({
           } finally {
             await dshNoCodingAgent.close();
           }
+
+          // Source agent opened on dsh with an external workdir BEFORE skills/ exists can read a skill added after boot,
+          // while an in-place workspace with a symlinked skills -> outsideDir cannot escape confinement via read.
+          const liveSrcDir = mkdtempSync(join(tmpdir(), "fa-dsh-live-skills-"));
+          const outsideSecretDir = mkdtempSync(join(tmpdir(), "fa-dsh-outside-sec-"));
+          try {
+            writeFileSync(join(outsideSecretDir, "passwd.txt"), "root:x:0:0");
+            const lateSkillPath = join(liveSrcDir, "skills", "late-skill", "SKILL.md");
+            const lateCore = createFauxCore({ provider: "latep", api: "latep" });
+            const lateStream = (...args: Parameters<typeof lateCore.streamSimple>) => {
+              const msgs = args[1].messages;
+              const last = msgs.at(-1);
+              if (last?.role !== "toolResult") {
+                lateCore.appendResponses([
+                  fauxAssistantMessage([fauxToolCall("read", { path: lateSkillPath })], { stopReason: "toolUse" }),
+                ]);
+              } else {
+                const text = msgs
+                  .filter((m) => m.role === "toolResult")
+                  .map(
+                    (m) =>
+                      (m.isError ? "ERR:" : "OK:") + m.content.map((c) => ("text" in c ? c.text.trim() : "")).join(""),
+                  )
+                  .join("");
+                lateCore.appendResponses([fauxAssistantMessage(text)]);
+              }
+              return lateCore.streamSimple(...args);
+            };
+            const lateDef = defineDefinition({
+              ...rebuiltBare,
+              source: true,
+              dir: liveSrcDir,
+              config: {
+                model: `latep/${lateCore.getModel().id}`,
+                harness: "dsh",
+                sandbox: "read-only",
+                codingTools: ["read"],
+                providers: [
+                  createProvider({
+                    id: "latep",
+                    auth: { apiKey: { name: "LATEP_KEY", resolve: async () => ({ auth: {} }) } },
+                    models: lateCore.models,
+                    api: { stream: lateStream, streamSimple: lateStream },
+                  }),
+                ],
+              },
+            });
+            const lateAgent = await openAgent(lateDef, { root: externalWorkdir });
+            try {
+              mkdirSync(join(liveSrcDir, "skills", "late-skill"), { recursive: true });
+              writeFileSync(lateSkillPath, "---\nname: late-skill\ndescription: Added live.\n---\nLIVE_SKILL_OK\n");
+              const s = await lateAgent.sessions.create();
+              const reply = await lateAgent.messages.send({ sessionId: s.id, content: "check" }, { wait: 15 });
+              expect(reply.answer?.text).toContain("LIVE_SKILL_OK");
+            } finally {
+              await lateAgent.close();
+            }
+
+            // In-place untrusted repo with symlink skills -> outsideSecretDir: read on outsideSecretDir/passwd.txt is refused.
+            const untrustedRepo = mkdtempSync(join(tmpdir(), "fa-dsh-untrusted-"));
+            try {
+              symlinkSync(outsideSecretDir, join(untrustedRepo, "skills"));
+              const escapeCore = createFauxCore({ provider: "escp", api: "escp" });
+              const escapeStream = (...args: Parameters<typeof escapeCore.streamSimple>) => {
+                const msgs = args[1].messages;
+                const last = msgs.at(-1);
+                if (last?.role !== "toolResult") {
+                  escapeCore.appendResponses([
+                    fauxAssistantMessage([fauxToolCall("read", { path: join(outsideSecretDir, "passwd.txt") })], {
+                      stopReason: "toolUse",
+                    }),
+                  ]);
+                } else {
+                  const text = msgs
+                    .filter((m) => m.role === "toolResult")
+                    .map(
+                      (m) =>
+                        (m.isError ? "ERR:" : "OK:") +
+                        m.content.map((c) => ("text" in c ? c.text.trim() : "")).join(""),
+                    )
+                    .join("");
+                  escapeCore.appendResponses([fauxAssistantMessage(text)]);
+                }
+                return escapeCore.streamSimple(...args);
+              };
+              const escapeDef = defineDefinition({
+                ...rebuiltBare,
+                source: true,
+                dir: untrustedRepo,
+                config: {
+                  model: `escp/${escapeCore.getModel().id}`,
+                  harness: "dsh",
+                  sandbox: "read-only",
+                  codingTools: ["read"],
+                  providers: [
+                    createProvider({
+                      id: "escp",
+                      auth: { apiKey: { name: "ESCP_KEY", resolve: async () => ({ auth: {} }) } },
+                      models: escapeCore.models,
+                      api: { stream: escapeStream, streamSimple: escapeStream },
+                    }),
+                  ],
+                },
+              });
+              const escapeAgent = await openAgent(escapeDef, { root: untrustedRepo });
+              try {
+                const s = await escapeAgent.sessions.create();
+                const reply = await escapeAgent.messages.send(
+                  { sessionId: s.id, content: "read passwd" },
+                  { wait: 15 },
+                );
+                expect(reply.answer?.text).toContain("ERR:Error: Path escapes workspace:");
+                expect(reply.answer?.text).not.toContain("root:x:0:0");
+              } finally {
+                await escapeAgent.close();
+              }
+            } finally {
+              rmSync(untrustedRepo, { recursive: true, force: true });
+            }
+          } finally {
+            rmSync(liveSrcDir, { recursive: true, force: true });
+            rmSync(outsideSecretDir, { recursive: true, force: true });
+          }
         } finally {
           rmSync(externalWorkdir, { recursive: true, force: true });
         }
