@@ -9,6 +9,11 @@ import { join, posix } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { openAgent } from "@fastagent-sh/fastagent";
 import {
+  cloudflareSandboxWorkerHandler,
+  createCloudflareSandboxProvider,
+  type CloudflareSandboxTarget,
+} from "@fastagent-sh/fastagent/sandboxes/cloudflare";
+import {
   createE2bSandboxProvider,
   type E2bSandboxLike,
   type E2bSandboxProviderOptions,
@@ -757,7 +762,121 @@ function createFakeOpenSandbox(opts?: { readonly failOnWrite?: boolean }): {
   return { sandbox, getKillCount: () => killCount, getCloseCount: () => closeCount };
 }
 
-// 1. Run shared SandboxProvider conformance suite across doubles and all 4 commercial cloud adapters.
+function createFakeCloudflareTarget(opts?: { readonly failOnWrite?: boolean }): {
+  readonly target: CloudflareSandboxTarget;
+  readonly getDestroyCount: () => number;
+} {
+  const fs = new InMemoryPosixFs(["/workspace"]);
+  const encoder = new TextEncoder();
+  let destroyCount = 0;
+
+  const target: CloudflareSandboxTarget = {
+    id: "cf_do_mock_1",
+    container: {
+      async exec(argv, execOpts) {
+        const command = argv[0] === "/bin/sh" && argv[1] === "-c" ? (argv[2] ?? "") : argv;
+        const cwd = execOpts?.cwd ?? "/workspace";
+        const env = execOpts?.env ?? {};
+        const execAbort = new AbortController();
+        const forward = () => execAbort.abort();
+        execOpts?.signal?.addEventListener("abort", forward, { once: true });
+        if (execOpts?.signal?.aborted) execAbort.abort();
+
+        let outController!: ReadableStreamDefaultController<Uint8Array>;
+        let errController!: ReadableStreamDefaultController<Uint8Array>;
+        const stdout = new ReadableStream<Uint8Array>({
+          start(c) {
+            outController = c;
+          },
+        });
+        const stderr = new ReadableStream<Uint8Array>({
+          start(c) {
+            errController = c;
+          },
+        });
+
+        const exitCode = runMockShell({
+          fs,
+          command,
+          cwd,
+          env,
+          signal: execAbort.signal,
+          emit: (stream, text) => {
+            const bytes = encoder.encode(text);
+            if (stream === "stdout") outController.enqueue(bytes);
+            else errController.enqueue(bytes);
+          },
+        }).finally(() => {
+          execOpts?.signal?.removeEventListener("abort", forward);
+          try {
+            outController.close();
+          } catch {
+            // already cancelled
+          }
+          try {
+            errController.close();
+          } catch {
+            // already cancelled
+          }
+        });
+
+        return {
+          stdout,
+          stderr,
+          exitCode,
+          kill: () => execAbort.abort(),
+        };
+      },
+      async destroy() {
+        destroyCount += 1;
+      },
+    },
+    files: {
+      async lstat(path) {
+        const node = fs.get(path);
+        if (node === undefined) {
+          const err = new Error(`ENOENT: ${path}`) as NodeJS.ErrnoException;
+          err.code = "ENOENT";
+          throw err;
+        }
+        return {
+          type: node.kind === "directory" ? "directory" : "file",
+          size: BigInt(node.bytes?.byteLength ?? 0),
+          modifiedAt: new Date(node.mtimeMs),
+        };
+      },
+      async readFile(path) {
+        const bytes = fs.read(path);
+        return new Response(new Uint8Array(bytes));
+      },
+      async writeFile(path, content) {
+        if (opts?.failOnWrite) throw new Error("Simulated Cloudflare staging upload error");
+        const bytes =
+          typeof content === "string" ? content : content instanceof Uint8Array ? content : new Uint8Array(content);
+        fs.write(path, bytes);
+      },
+      async readDirectory(path) {
+        return fs.list(path).map(({ name, node }) => ({
+          name,
+          type: node.kind === "directory" ? "directory" : "file",
+        }));
+      },
+      async mkdir(path, mkdirOpts) {
+        fs.mkdir(path, mkdirOpts?.recursive ?? false);
+      },
+      async rename(source, destination) {
+        fs.rename(source, destination);
+      },
+      async remove(path, rmOpts) {
+        fs.remove(path, rmOpts?.recursive ?? false, rmOpts?.force ?? false);
+      },
+    },
+  };
+
+  return { target, getDestroyCount: () => destroyCount };
+}
+
+// 1. Run shared SandboxProvider conformance suite across doubles and all 5 cloud adapters (including Cloudflare direct + gateway).
 sandboxProviderConformance("local sandbox double", () => ({
   createProvider: () => createSandboxDouble(),
   remote: false,
@@ -857,6 +976,49 @@ sandboxProviderConformance("@fastagent-sh/fastagent/sandboxes/opensandbox", () =
   };
 });
 
+sandboxProviderConformance("@fastagent-sh/fastagent/sandboxes/cloudflare (direct container)", () => {
+  let latestDestroyCount = () => 0;
+  return {
+    createProvider: () =>
+      createCloudflareSandboxProvider({
+        createContainer: async () => {
+          const fake = createFakeCloudflareTarget();
+          latestDestroyCount = fake.getDestroyCount;
+          return fake.target;
+        },
+      }),
+    remote: true,
+    readOnlyRefusesExec: true,
+    assertCleanedUp: () => {
+      expect(latestDestroyCount()).toBe(1);
+    },
+  };
+});
+
+sandboxProviderConformance("@fastagent-sh/fastagent/sandboxes/cloudflare (Worker HTTP gateway)", () => {
+  let latestDestroyCount = () => 0;
+  return {
+    createProvider: () => {
+      const fake = createFakeCloudflareTarget();
+      latestDestroyCount = fake.getDestroyCount;
+      const handler = cloudflareSandboxWorkerHandler({
+        apiKey: "cf-gateway-secret",
+        getSandbox: () => fake.target,
+      });
+      return createCloudflareSandboxProvider({
+        url: "https://sandbox.example.workers.dev",
+        apiKey: "cf-gateway-secret",
+        fetch: (input, init) => handler(new Request(input, init)),
+      });
+    },
+    remote: true,
+    readOnlyRefusesExec: true,
+    assertCleanedUp: () => {
+      expect(latestDestroyCount()).toBe(1);
+    },
+  };
+});
+
 // 2. Adapter-specific lifecycle, rollback, missing peerDependency, and cross-harness integration tests.
 describe("commercial cloud sandbox adapters: rollback, peerDependency errors, and cross-harness openAgent()", () => {
   const tempDirs: string[] = [];
@@ -911,6 +1073,16 @@ describe("commercial cloud sandbox adapters: rollback, peerDependency errors, an
     );
     expect(fakeOpenSandbox.getKillCount()).toBe(1);
     expect(fakeOpenSandbox.getCloseCount()).toBe(1);
+
+    const fakeCloudflare = createFakeCloudflareTarget({ failOnWrite: true });
+    const cfProvider = createCloudflareSandboxProvider({ createContainer: async () => fakeCloudflare.target });
+    await expect(
+      cfProvider.open({ instanceName: "rb-cf", workdir, mode: "workspace", requiresShell: true }),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof SandboxError && err.message.includes("Simulated Cloudflare staging upload error"),
+    );
+    expect(fakeCloudflare.getDestroyCount()).toBe(1);
   });
 
   it("fails visibly with install instructions when optional peerDependencies are missing", async () => {
@@ -973,6 +1145,8 @@ describe("commercial cloud sandbox adapters: rollback, peerDependency errors, an
     { adapter: "modal", harness: "dsh" as const },
     { adapter: "opensandbox", harness: "pi-durable" as const },
     { adapter: "opensandbox", harness: "dsh" as const },
+    { adapter: "cloudflare", harness: "pi-durable" as const },
+    { adapter: "cloudflare", harness: "dsh" as const },
   ])(
     "runs $adapter end-to-end inside openAgent() on harness=$harness (read, write, bash, skills, protected paths)",
     async ({ adapter, harness }) => {
@@ -1031,7 +1205,20 @@ export default defineAgent({
             ? createVercelSandboxProvider({ createSandbox: async () => createFakeVercelSandbox().sandbox })
             : adapter === "modal"
               ? createModalSandboxProvider({ createSandbox: async () => createFakeModalSandbox().sandbox })
-              : createOpenSandboxProvider({ createSandbox: async () => createFakeOpenSandbox().sandbox });
+              : adapter === "opensandbox"
+                ? createOpenSandboxProvider({ createSandbox: async () => createFakeOpenSandbox().sandbox })
+                : (() => {
+                    const fake = createFakeCloudflareTarget();
+                    const handler = cloudflareSandboxWorkerHandler({
+                      apiKey: "cf-e2e-token",
+                      getSandbox: () => fake.target,
+                    });
+                    return createCloudflareSandboxProvider({
+                      url: "https://sandbox.example.workers.dev",
+                      apiKey: "cf-e2e-token",
+                      fetch: (input, init) => handler(new Request(input, init)),
+                    });
+                  })();
 
       const agent = await openAgent(definition, {
         root,
@@ -1368,6 +1555,113 @@ export const Sandbox = {
       });
     } finally {
       await mergedSession.close();
+    }
+  });
+
+  it("enforces Cloudflare gateway auth, reports missing CLOUDFLARE_SANDBOX_URL clearly, and lazy-loads @cloudflare/sandbox Files", async () => {
+    const workdir = freshDir("fa-cf-specific-");
+
+    // 1. Missing CLOUDFLARE_SANDBOX_URL fails visibly
+    await expect(
+      createCloudflareSandboxProvider({ syncWorkspace: false }).open({
+        instanceName: "no-cf-url",
+        workdir,
+        mode: "workspace",
+        requiresShell: false,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof SandboxError && err.code === "unavailable" && err.message.includes("CLOUDFLARE_SANDBOX_URL"),
+    );
+
+    // 2. Gateway fails closed when apiKey is missing/empty unless allowUnauthenticated: true is explicit,
+    // rejects wrong Bearer tokens, and validates malformed sessionId / path / command / env inputs.
+    const fake = createFakeCloudflareTarget();
+    expect(() => cloudflareSandboxWorkerHandler({ getSandbox: () => fake.target })).toThrow(
+      /requires a non-empty apiKey/,
+    );
+    expect(() => cloudflareSandboxWorkerHandler({ apiKey: "   ", getSandbox: () => fake.target })).toThrow(
+      /requires a non-empty apiKey/,
+    );
+    const handler = cloudflareSandboxWorkerHandler({
+      apiKey: "expected-cf-token",
+      getSandbox: () => fake.target,
+    });
+    await expect(
+      createCloudflareSandboxProvider({
+        syncWorkspace: false,
+        url: "https://sandbox.example.workers.dev",
+        apiKey: "wrong-token",
+        fetch: (input, init) => handler(new Request(input, init)),
+      }).open({ instanceName: "bad-auth", workdir, mode: "workspace", requiresShell: false }),
+    ).rejects.toSatisfy((err: unknown) => err instanceof SandboxError && err.code === "permission_denied");
+
+    const authHeaders = { authorization: "Bearer expected-cf-token", "content-type": "application/json" };
+    const badEncoding = await handler(
+      new Request("https://sandbox.example.workers.dev/v1/sessions/%ZZ/fs/stat", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ path: "/workspace/a.txt" }),
+      }),
+    );
+    expect(badEncoding.status).toBe(400);
+
+    const relativePath = await handler(
+      new Request("https://sandbox.example.workers.dev/v1/sessions/s1/fs/stat", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ path: "relative.txt" }),
+      }),
+    );
+    expect(relativePath.status).toBe(400);
+
+    const badCommand = await handler(
+      new Request("https://sandbox.example.workers.dev/v1/sessions/s1/exec", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ command: 123 }),
+      }),
+    );
+    expect(badCommand.status).toBe(400);
+
+    const badEnv = await handler(
+      new Request("https://sandbox.example.workers.dev/v1/sessions/s1/exec", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ command: "echo hi", env: { BAD: 42 } }),
+      }),
+    );
+    expect(badEnv.status).toBe(400);
+
+    // 3. Direct container without `files` resolves @cloudflare/sandbox Files from project node_modules
+    const cfProject = freshDir("fa-cf-peer-files-");
+    mkdirSync(join(cfProject, "node_modules", "@cloudflare", "sandbox"), { recursive: true });
+    writeFileSync(
+      join(cfProject, "node_modules", "@cloudflare", "sandbox", "package.json"),
+      JSON.stringify({ name: "@cloudflare/sandbox", type: "module", exports: "./index.mjs" }),
+    );
+    writeFileSync(
+      join(cfProject, "node_modules", "@cloudflare", "sandbox", "index.mjs"),
+      `export class Files {
+  constructor() {}
+  async lstat() { return { type: "directory", size: 0n, modifiedAt: new Date() }; }
+  async readFile() { return new Response("ok"); }
+  async writeFile() {}
+  async readDirectory() { return []; }
+  async mkdir() {}
+  async rename() {}
+  async remove() {}
+}
+`,
+    );
+    const cfPeerSession = await createCloudflareSandboxProvider({
+      syncWorkspace: false,
+      createContainer: async () => ({ id: "cf-peer-1", container: fake.target.container }),
+    }).open({ instanceName: "cf-peer", workdir: cfProject, mode: "workspace", requiresShell: false });
+    try {
+      expect(cfPeerSession.id).toBe("cloudflare:cf-peer-1");
+    } finally {
+      await cfPeerSession.close();
     }
   });
 });

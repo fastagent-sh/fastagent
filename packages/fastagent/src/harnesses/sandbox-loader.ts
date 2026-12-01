@@ -99,7 +99,7 @@ export async function resolveSandboxProvider(
       );
     }
     return new Error(
-      `unknown sandbox provider "${provider}": @fastagent-sh/fastagent does not export "./sandboxes/${provider}" (available: e2b, vercel, modal, opensandbox)`,
+      `unknown sandbox provider "${provider}": @fastagent-sh/fastagent does not export "./sandboxes/${provider}" (available: e2b, vercel, modal, opensandbox, cloudflare)`,
       { cause },
     );
   };
@@ -119,7 +119,7 @@ export async function resolveSandboxProvider(
     if (resolved === undefined) {
       if (firstCode === "ERR_PACKAGE_PATH_NOT_EXPORTED") {
         throw new Error(
-          `unknown sandbox provider "${provider}": @fastagent-sh/fastagent does not export "./sandboxes/${provider}" (available: e2b, vercel, modal, opensandbox)`,
+          `unknown sandbox provider "${provider}": @fastagent-sh/fastagent does not export "./sandboxes/${provider}" (available: e2b, vercel, modal, opensandbox, cloudflare)`,
           { cause: firstError },
         );
       }

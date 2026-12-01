@@ -225,7 +225,7 @@ app.register(async (scope) => {
 
 ### Offloading coding tools to cloud microVMs (`SandboxProvider`)
 
-When an embedded agent needs `read`, `write`, `edit`, or `bash` without touching the host filesystem, install only the vendor SDK you use (`e2b`, `@vercel/sandbox`, `modal`, or `@alibaba-group/opensandbox`) and pass a cloud provider to `openAgent({ sandbox })` (either an `"e2b"` / `"vercel:read-only"` / `"modal"` / `"opensandbox"` spec, `{ provider, mode, options }`, or a constructed `SandboxProvider` instance):
+When an embedded agent needs `read`, `write`, `edit`, or `bash` without touching the host filesystem, install only the vendor SDK you use (`e2b`, `@vercel/sandbox`, `modal`, `@alibaba-group/opensandbox`, or `@cloudflare/sandbox`) and pass a cloud provider to `openAgent({ sandbox })` (either an `"e2b"` / `"vercel:read-only"` / `"modal"` / `"opensandbox"` / `"cloudflare"` spec, `{ provider, mode, options }`, or a constructed `SandboxProvider` instance):
 
 ```ts
 import { baseEnv, openAgent } from "@fastagent-sh/fastagent";
@@ -233,6 +233,7 @@ import { createE2bSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/e2b"
 // or: import { createVercelSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/vercel"; // npm i @vercel/sandbox
 // or: import { createModalSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/modal"; // npm i modal
 // or: import { createOpenSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/opensandbox"; // npm i @alibaba-group/opensandbox
+// or: import { createCloudflareSandboxProvider, cloudflareSandboxWorkerHandler } from "@fastagent-sh/fastagent/sandboxes/cloudflare"; // Cloudflare Worker gateway + CLOUDFLARE_SANDBOX_URL
 import coder from "@acme/coding-agent";
 
 const agent = await openAgent(coder, {

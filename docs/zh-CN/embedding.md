@@ -225,7 +225,7 @@ app.register(async (scope) => {
 
 ### 将编码工具卸载至云端微虚拟机（`SandboxProvider`）
 
-当嵌入式 Agent 需要执行 `read`、`write`、`edit` 或 `bash` 且不能触碰宿主机文件系统时，只需安装你使用的单个厂商 SDK（`e2b`、`@vercel/sandbox`、`modal` 或 `@alibaba-group/opensandbox`），并将云沙箱传给 `openAgent({ sandbox })`（支持 `"e2b"` / `"vercel:read-only"` / `"modal"` / `"opensandbox"` 简写、`{ provider, mode, options }` 对象或已构造的 `SandboxProvider` 实例）：
+当嵌入式 Agent 需要执行 `read`、`write`、`edit` 或 `bash` 且不能触碰宿主机文件系统时，只需安装你使用的单个厂商 SDK（`e2b`、`@vercel/sandbox`、`modal`、`@alibaba-group/opensandbox` 或 `@cloudflare/sandbox`），并将云沙箱传给 `openAgent({ sandbox })`（支持 `"e2b"` / `"vercel:read-only"` / `"modal"` / `"opensandbox"` / `"cloudflare"` 简写、`{ provider, mode, options }` 对象或已构造的 `SandboxProvider` 实例）：
 
 ```ts
 import { baseEnv, openAgent } from "@fastagent-sh/fastagent";
@@ -233,6 +233,7 @@ import { createE2bSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/e2b"
 // 或: import { createVercelSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/vercel"; // npm i @vercel/sandbox
 // 或: import { createModalSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/modal"; // npm i modal
 // 或: import { createOpenSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/opensandbox"; // npm i @alibaba-group/opensandbox
+// 或: import { createCloudflareSandboxProvider, cloudflareSandboxWorkerHandler } from "@fastagent-sh/fastagent/sandboxes/cloudflare"; // Cloudflare Worker 网关 + CLOUDFLARE_SANDBOX_URL
 import coder from "@acme/coding-agent";
 
 const agent = await openAgent(coder, {
