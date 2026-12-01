@@ -1,6 +1,7 @@
 /** The portable container — Dockerfile + .dockerignore, host-neutral: what a platform adds is its {@link ContainerTarget}. */
 import { DEPLOYED_ENV, INSTANCES_DIRNAME, SECRETS_DIRNAME, STATE_DIRNAME } from "../paths.ts";
 import { INSTANCE_NAME_ENV } from "../instance-name.ts";
+import type { PackageManager } from "../runtime.ts";
 
 export interface Artifact {
   readonly path: string;
@@ -58,6 +59,8 @@ export interface ContainerInput {
   readonly name: string;
   /** Target JS runtime for the generated image (`"node"` by default). */
   readonly runtime?: "node" | "bun";
+  /** Package manager for installing dependencies (`"npm"`, `"pnpm"`, `"yarn"`, or `"bun"`). */
+  readonly packageManager?: PackageManager;
   /** For `runtime: "bun"`, the `FROM oven/bun:<tag>` version (from `packageManager: "bun@x"`), else `"1"`. */
   readonly bunVersion?: string;
   /** Whether the runtime's lockfile exists (`package-lock.json` for npm, `bun.lock`/`bun.lockb` for bun). */
@@ -97,22 +100,33 @@ function dockerfile(input: ContainerInput): string {
   // slim image lacks.
   const apt = aptLayer(input.apt);
   const { target } = input;
-  const isBun = input.runtime === "bun";
+  const isBun = input.runtime === "bun" || input.packageManager === "bun";
+  const pm: PackageManager = isBun ? "bun" : (input.packageManager ?? "npm");
   // The caches stay off the volume: they are rebuildable, and a host mount is the slow disk.
   const volume =
     target.storage === "volume"
       ? `ENV ${DEPLOYED_ENV}=1\nENV ${INSTANCE_NAME_ENV}=${input.name}\nENV FASTAGENT_ROOT=${STORAGE_DIR}\n`
       : "";
-  const cacheEnv = isBun
-    ? "ENV BUN_INSTALL_CACHE_DIR=/tmp/fastagent/bun\n"
-    : "ENV npm_config_cache=/tmp/fastagent/npm\n";
+  const cacheEnv =
+    pm === "bun"
+      ? "ENV BUN_INSTALL_CACHE_DIR=/tmp/fastagent/bun\n"
+      : pm === "pnpm"
+        ? "ENV PNPM_HOME=/tmp/fastagent/pnpm\n"
+        : pm === "yarn"
+          ? "ENV YARN_CACHE_FOLDER=/tmp/fastagent/yarn\n"
+          : "ENV npm_config_cache=/tmp/fastagent/npm\n";
   if (input.bunVersion !== undefined && !SAFE_DOCKER_TAG.test(input.bunVersion)) {
     throw new Error(`invalid Bun Docker tag: ${JSON.stringify(input.bunVersion)}`);
   }
-  const base = isBun ? `oven/bun:${input.bunVersion ?? "1"}` : NODE_IMAGE;
-  const note = isBun
-    ? "# Bun-based (packageManager: bun / bun lockfile detected). fastagent runs under Bun."
-    : "# npm-based — for pnpm/yarn, adapt the install line + the lockfile COPY (corepack enable, etc.).";
+  const base = pm === "bun" ? `oven/bun:${input.bunVersion ?? "1"}` : NODE_IMAGE;
+  const note =
+    pm === "bun"
+      ? "# Bun-based (packageManager: bun / bun lockfile detected). fastagent runs under Bun."
+      : pm === "pnpm"
+        ? "# pnpm-based (packageManager: pnpm / pnpm-lock.yaml detected)."
+        : pm === "yarn"
+          ? "# yarn-based (packageManager: yarn / yarn.lock detected)."
+          : "# npm-based.";
   const head = `${markerOf(target.writtenBy)}. ${layoutNote}
 ${note}
 FROM ${base}
@@ -124,7 +138,7 @@ ${volume}${cacheEnv}`;
   // `*.tgz` RIDES ALONG with the manifest, because the install layer runs BEFORE `COPY . .` and a
   // `"dep": "file:./something.tgz"` resolves against the directory it is installing in. Without this the file is
   // not there yet and the build fails on a dependency the author can see sitting in the agent directory.
-  if (isBun) {
+  if (pm === "bun") {
     // `--frozen-lockfile` needs bun.lock and hard-fails without it; fall back to `bun install`.
     const install = input.hasLockfile ? "bun install --frozen-lockfile" : "bun install";
     const cmd = target.command[0] === "bun" ? target.command : ["bun", ...target.command];
@@ -134,6 +148,28 @@ COPY . .
 ${BUILD_STEP_NOTE}
 RUN bun ./node_modules/.bin/fastagent build
 ${expose}CMD [${cmd.map((part) => JSON.stringify(part)).join(", ")}]
+`;
+  }
+  if (pm === "pnpm") {
+    const install = input.hasLockfile ? "pnpm install --frozen-lockfile" : "pnpm install";
+    return `${head}RUN corepack enable
+COPY package.json pnpm-lock.yaml* *.tgz ./
+RUN ${install}
+COPY . .
+${BUILD_STEP_NOTE}
+RUN ./node_modules/.bin/fastagent build
+${expose}CMD [${target.command.map((part) => JSON.stringify(part)).join(", ")}]
+`;
+  }
+  if (pm === "yarn") {
+    const install = input.hasLockfile ? "yarn install --immutable" : "yarn install";
+    return `${head}RUN corepack enable
+COPY package.json yarn.lock* .yarnrc.yml* *.tgz ./
+RUN ${install}
+COPY . .
+${BUILD_STEP_NOTE}
+RUN ./node_modules/.bin/fastagent build
+${expose}CMD [${target.command.map((part) => JSON.stringify(part)).join(", ")}]
 `;
   }
   // `npm ci` requires a lockfile and hard-fails without one (a common `init --no-install` agent); fall back to `npm

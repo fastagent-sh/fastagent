@@ -21,6 +21,7 @@ export interface StartOptions {
   model?: string;
   harness?: string;
   sandbox?: string;
+  sandboxProvider?: string;
   protocols?: string;
   input?: boolean;
   instance?: InstanceFlags;
@@ -78,6 +79,7 @@ async function openStartService(dirArg: string, opts: StartOptions): Promise<Ser
         {
           ...(opts.harness === undefined ? {} : { harness: opts.harness }),
           ...(opts.sandbox === undefined ? {} : { sandbox: opts.sandbox }),
+          ...(opts.sandboxProvider === undefined ? {} : { sandboxProvider: opts.sandboxProvider }),
         },
         instance.configEnv,
       );
@@ -89,6 +91,7 @@ async function openStartService(dirArg: string, opts: StartOptions): Promise<Ser
     model: modelSpec,
     harness: selection.harness,
     ...(selection.sandbox === undefined ? {} : { sandbox: selection.sandbox }),
+    ...(selection.sandboxProvider === undefined ? {} : { sandboxProvider: selection.sandboxProvider }),
     ...instanceInputs(agentDir, { mode: "start", instance }),
   });
   await reportAssembly(opened, modelSpec);

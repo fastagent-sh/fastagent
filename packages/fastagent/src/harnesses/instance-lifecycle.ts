@@ -68,8 +68,9 @@ import {
   trackInFlightClose,
 } from "./storage-lock-queue.ts";
 import { agentPresentation, resolveCodingTools, resolveHarnessSelection } from "./config.ts";
-import type { AgentConfig, HarnessName, SandboxMode } from "./define.ts";
+import type { AgentConfig, HarnessName, SandboxMode, SandboxProviderName } from "./define.ts";
 import { resolveHarnessProvider } from "./harness-loader.ts";
+import { resolveSandboxProvider } from "./sandbox-loader.ts";
 import { mcpTools } from "./mcp.ts";
 import { overlayCredentialStore } from "./models/credentials.ts";
 import {
@@ -136,8 +137,8 @@ export interface OpenServingOptions {
   harness?: HarnessName | HarnessProvider;
   /** Sandbox mode override (`--sandbox` / `FASTAGENT_SANDBOX` / `fastagent.config.ts`). */
   sandbox?: SandboxMode;
-  /** Optional custom or remote `SandboxProvider` overriding the local OS sandbox. */
-  sandboxProvider?: SandboxProvider;
+  /** Optional custom or remote `SandboxProvider` (instance or declarative `@fastagent-sh/sandboxes/<name>`) overriding the local OS sandbox. */
+  sandboxProvider?: SandboxProvider | SandboxProviderName;
   /**
    * Where the Agent keeps its sessions. Default `"instance"`: the instance's `agent.sqlite`, or the PostgreSQL database
    * `FASTAGENT_DATABASE_URL` names, which one process holds at a time. `{ file }` opens a caller-owned SQLite file;
@@ -237,7 +238,15 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
     directProvider !== undefined
       ? yield* fromPromise(() => resolveHarnessProvider(directProvider, projectDir))
       : undefined;
-  const defaultSandbox: SandboxMode = options.sandboxProvider !== undefined ? "workspace" : "off";
+  const directSandboxProvider =
+    options.sandboxProvider !== undefined && typeof options.sandboxProvider !== "string"
+      ? options.sandboxProvider
+      : options.sandboxProvider === undefined &&
+          config.sandboxProvider !== undefined &&
+          typeof config.sandboxProvider !== "string"
+        ? config.sandboxProvider
+        : undefined;
+  const sandboxProviderNameOverride = typeof options.sandboxProvider === "string" ? options.sandboxProvider : undefined;
   const rawSelection = yield* Effect.try({
     try: () =>
       resolveHarnessSelection(
@@ -249,7 +258,8 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
               ? { harness: options.harness }
               : {}),
           ...(options.sandbox === undefined ? {} : { sandbox: options.sandbox }),
-          defaultSandbox,
+          ...(sandboxProviderNameOverride === undefined ? {} : { sandboxProvider: sandboxProviderNameOverride }),
+          ...(directSandboxProvider !== undefined ? { defaultSandbox: "workspace" as const } : {}),
         },
         options.ownEnv,
         validatedDirectProvider === undefined
@@ -260,22 +270,13 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
   });
   const provider =
     validatedDirectProvider ?? (yield* fromPromise(() => resolveHarnessProvider(rawSelection.harness, projectDir)));
+  const requestedSandboxProvider: SandboxProvider | SandboxProviderName | undefined =
+    options.sandboxProvider ?? rawSelection.sandboxProvider ?? config.sandboxProvider;
+  const effectiveDefaultSandbox: SandboxMode = requestedSandboxProvider !== undefined ? "workspace" : "off";
   const selection = yield* Effect.try({
     try: () => {
-      if (options.sandboxProvider !== undefined) {
-        const candidate = options.sandboxProvider as Partial<SandboxProvider> | null;
-        if (
-          typeof candidate !== "object" ||
-          candidate === null ||
-          typeof candidate.name !== "string" ||
-          candidate.name.trim() === "" ||
-          typeof candidate.open !== "function"
-        ) {
-          throw new Error("sandboxProvider option must be a valid SandboxProvider");
-        }
-        if (provider.supportsSandbox !== true) {
-          throw new Error(`sandboxProvider is not supported by harness "${provider.name}"`);
-        }
+      if (requestedSandboxProvider !== undefined && provider.supportsSandbox !== true) {
+        throw new Error(`sandboxProvider is not supported by harness "${provider.name}"`);
       }
       if (rawSelection.sandbox !== undefined && provider.supportsSandbox !== true) {
         throw new Error(
@@ -283,12 +284,16 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
         );
       }
       if (rawSelection.sandbox === undefined && provider.supportsSandbox === true) {
-        return { harness: provider.name, sandbox: defaultSandbox };
+        return { ...rawSelection, harness: provider.name, sandbox: effectiveDefaultSandbox };
       }
       return rawSelection;
     },
     catch: (cause) => new PromiseFailure(cause),
   });
+  const resolvedSandboxProvider: SandboxProvider | undefined =
+    requestedSandboxProvider === undefined
+      ? undefined
+      : yield* fromPromise(() => resolveSandboxProvider(requestedSandboxProvider, projectDir));
   const name = yield* Effect.try({
     try: () => instanceName(definition.name, options.name),
     catch: (cause) => new PromiseFailure(cause),
@@ -543,12 +548,12 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
         ? undefined
         : yield* Effect.acquireRelease(
             fromPromise(() =>
-              (options.sandboxProvider ?? defaultSandboxProvider()).open({
+              (resolvedSandboxProvider ?? defaultSandboxProvider()).open({
                 instanceName: name,
                 workdir,
-                mode: selection.sandbox ?? defaultSandbox,
+                mode: selection.sandbox ?? effectiveDefaultSandbox,
                 protectedPaths: [stateRoot, join(workdir, ".fastagent")],
-                ...(options.sandboxProvider !== undefined || resolve(workdir) !== resolve(dir)
+                ...(resolvedSandboxProvider !== undefined || resolve(workdir) !== resolve(dir)
                   ? { extraReadableRoots: [join(dir, "skills")] }
                   : {}),
                 requiresShell: codingTools.includes("bash"),

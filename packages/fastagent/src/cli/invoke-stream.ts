@@ -3,6 +3,7 @@ import {
   AgentError,
   type Message,
   type MessageStreamEvent,
+  type PendingInterrupt,
   type SessionEvent,
   errorData,
   isAwaitingAction,
@@ -64,6 +65,8 @@ async function readMessage(
 export interface InvokeStreamOptions {
   /** Exit immediately (code 2) if the turn parks in `awaiting_approval` / `input_required` with no server to resolve it. */
   readonly stopOnInterrupt?: boolean;
+  /** Optional remote flags (e.g. `"--remote prod"`) appended to suggested `fastagent interrupt` commands. */
+  readonly interruptTargetFlags?: string;
 }
 
 export async function runInvokeStream(
@@ -75,6 +78,7 @@ export async function runInvokeStream(
 ): Promise<number> {
   const toolName = new Map<string, string>(); // a tool result carries the id; its name came with tool_started
   const textOf = answerText();
+  let lastInterrupt: PendingInterrupt | undefined;
   const exit = await readMessage(
     events,
     (event) => {
@@ -89,6 +93,7 @@ export async function runInvokeStream(
           err(`[tool] ${toolName.get(event.toolCallId) ?? event.toolCallId} › ${clipStatus(event.text)}`);
           return undefined;
         case "interrupt_requested":
+          lastInterrupt = event.interrupt;
           err(`[interrupt] ${event.interrupt.toolName}: ${event.interrupt.summary} (${event.interrupt.id})`);
           return undefined;
         case "interrupt_resolved":
@@ -96,9 +101,19 @@ export async function runInvokeStream(
           return undefined;
         case "state":
           if (options?.stopOnInterrupt && isAwaitingAction(event.session)) {
-            err(
-              `[fastagent] paused (${event.session.status}): run \`fastagent dev\` or \`fastagent start\` to resolve interrupts over the Agent API`,
-            );
+            const pending = event.session.interrupts?.[0] ?? lastInterrupt;
+            const targetFlags = options.interruptTargetFlags ? ` ${options.interruptTargetFlags}` : "";
+            if (pending !== undefined) {
+              const nextCmd =
+                pending.kind === "input"
+                  ? `fastagent interrupt submit ${pending.id} --session ${pending.sessionId}${targetFlags} --data '{...}'`
+                  : `fastagent interrupt approve ${pending.id} --session ${pending.sessionId}${targetFlags}`;
+              err(`[fastagent] paused (${event.session.status}): next: ${nextCmd}`);
+            } else {
+              err(
+                `[fastagent] paused (${event.session.status}): inspect with \`fastagent interrupt list${targetFlags}\``,
+              );
+            }
             return 2;
           }
           return undefined;

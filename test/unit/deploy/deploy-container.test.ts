@@ -133,4 +133,34 @@ describe("deploy init: ownership decides what --force may replace", () => {
     expect(forced.content).toBe(generated);
     expect(forced.said).toMatch(/wrote Dockerfile/);
   });
+
+  it("generates native corepack Dockerfiles for pnpm and yarn projects (with and without lockfiles)", () => {
+    const pnpmLocked = containerArtifacts({
+      target: DOCKER_TARGET,
+      name: "demo",
+      packageManager: "pnpm",
+      hasLockfile: true,
+    })[0]!.content;
+    expect(pnpmLocked).toContain("RUN corepack enable");
+    expect(pnpmLocked).toContain("COPY package.json pnpm-lock.yaml* *.tgz ./");
+    expect(pnpmLocked).toContain("RUN pnpm install --frozen-lockfile");
+
+    const pnpmUnlocked = containerArtifacts({
+      target: DOCKER_TARGET,
+      name: "demo",
+      packageManager: "pnpm",
+      hasLockfile: false,
+    })[0]!.content;
+    expect(pnpmUnlocked).toContain("RUN pnpm install\n");
+
+    const yarnLocked = containerArtifacts({
+      target: DOCKER_TARGET,
+      name: "demo",
+      packageManager: "yarn",
+      hasLockfile: true,
+    })[0]!.content;
+    expect(yarnLocked).toContain("RUN corepack enable");
+    expect(yarnLocked).toContain("COPY package.json yarn.lock* .yarnrc.yml* *.tgz ./");
+    expect(yarnLocked).toContain("RUN yarn install --immutable");
+  });
 });

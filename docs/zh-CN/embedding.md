@@ -44,7 +44,7 @@ await agent.close();
 
 `openAgent(definition, options)` 的关键选项：
 
-- **`root`（必填，绝对路径）：** Agent 工作目录；本地 SQLite 状态存放在 `<root>/.state/`。
+- **`root`（绝对路径；纯 PostgreSQL 无盘模式下可选）：** Agent 工作目录；本地 SQLite 状态存放在 `<root>/.state/`。当使用 PostgreSQL（`database` 或 `secrets.FASTAGENT_DATABASE_URL`）且配置了 `codingTools: false` 或远端 `sandboxProvider`（且未配置本地 `workspace` 钩子）时可省略。
 - **`name`：** 实例名称（单段路径名）。使用 PostgreSQL（`database` 或 `secrets.FASTAGENT_DATABASE_URL`）时必填。
 - **`secrets`：** `needs()`、MCP `${VAR}` 占位符、环境变量型模型密钥与 `OTEL_*` 追踪配置的唯一来源。`openAgent` 绝不读取 `process.env`、`.secrets/` 或 `~/.fastagent`（模型凭证也可来自实例持久化存储 `/v1/auth/*` / `service.auth` 或 `<root>/.state/auth.json`）。
 - **`env`：** Agent 派生子进程（`bash`、技能脚本、stdio MCP 服务器）的基础环境变量。默认为空；传入 `baseEnv(process.env)` 以透传标准 `PATH`、`HOME`、locale 与代理设置。请把 `OTEL_*` 放在 `secrets` 而非 `env`，防止子进程读到收集端凭证。

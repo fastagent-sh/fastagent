@@ -134,7 +134,7 @@ async function gatherFacts(
   }
 
   const pkg = await readPackageJson(agentDir);
-  const { runtime, bunVersion, hasLockfile } = detectRuntime(agentDir, pkg);
+  const { runtime, packageManager, bunVersion, hasLockfile } = detectRuntime(agentDir, pkg);
   const kept = await keptDockerfile(agentDir);
   if (runtime === "bun") {
     if (typeof pkg.packageManager === "string" && pkg.packageManager.startsWith("bun@") && bunVersion === undefined) {
@@ -149,25 +149,22 @@ async function gatherFacts(
       );
     }
   }
+  const lockfileName =
+    packageManager === "bun"
+      ? "bun.lock"
+      : packageManager === "pnpm"
+        ? "pnpm-lock.yaml"
+        : packageManager === "yarn"
+          ? "yarn.lock"
+          : "package-lock.json";
+  const installCmd = `${packageManager} install`;
+  const addCmd = packageManager === "npm" ? "npm install" : `${packageManager} add`;
   if (!hasLockfile) {
-    if (runtime === "bun") {
-      report.warn(
-        `no bun.lock — the image build resolves deps at build time (not reproducible). ` +
-          "Run `bun install` and commit the lockfile.",
-      );
-    } else {
-      const otherLock = (await exists(join(agentDir, "pnpm-lock.yaml"))) || (await exists(join(agentDir, "yarn.lock")));
-      report.warn(
-        otherLock
-          ? `the generated Dockerfile is npm-based — your pnpm/yarn lockfile is NOT used (build runs ` +
-              `\`npm install\`, not reproducible). Edit the Dockerfile for your package manager, or vendor a package-lock.json.`
-          : `no package-lock.json — the image build resolves deps at build time (not reproducible). ` +
-              "Run `npm install` and commit the lockfile.",
-      );
-    }
+    report.warn(
+      `no ${lockfileName} — the image build resolves deps at build time (not reproducible). ` +
+        `Run \`${installCmd}\` and commit the lockfile.`,
+    );
   }
-  const installCmd = runtime === "bun" ? "bun install" : "npm install";
-  const addCmd = runtime === "bun" ? "bun add" : "npm install";
   if (!listsFastagent(pkg)) {
     report.warn(
       `package.json does not list @fastagent-sh/fastagent — the image has no local fastagent to run, so the ` +
@@ -182,8 +179,16 @@ async function gatherFacts(
         `the container fails at start. Run \`${addCmd} ${requiredHarnessPkg}\` and commit the lockfile.`,
     );
   }
+  if (harnessSelection.sandboxProvider !== undefined && !listsPackage(pkg, "@fastagent-sh/sandboxes")) {
+    report.warn(
+      `fastagent.config.ts sets sandboxProvider: "${harnessSelection.sandboxProvider}", but package.json does not list @fastagent-sh/sandboxes — ` +
+        `the container fails at start. Run \`${addCmd} @fastagent-sh/sandboxes\` (plus its vendor SDK) and commit the lockfile.`,
+    );
+  }
   if (
     kept === undefined &&
+    harnessSelection.sandboxProvider === undefined &&
+    typeof config.sandboxProvider !== "object" &&
     harnessSelection.sandbox !== undefined &&
     harnessSelection.sandbox !== "off" &&
     resolveCodingTools(config.codingTools).includes("bash")
@@ -207,6 +212,7 @@ async function gatherFacts(
     target,
     name,
     runtime,
+    packageManager,
     ...(bunVersion === undefined ? {} : { bunVersion }),
     hasLockfile,
     apt: needsGit ? ["git"] : [],
@@ -259,9 +265,8 @@ function evaluateKeptDockerfile(
     !missingDeployed &&
     target.storage === "volume" &&
     !new RegExp(`^\\s*ENV\\s[^\\n]*\\b${INSTANCE_NAME_ENV}[=\\s]`, "m").test(dockerfileText);
-  const missingBuild = !/\bfastagent(?:\s+run)?\s+build\b|\b(?:npm|bun)\s+run\s+(?:--bun\s+)?build\b/.test(
-    dockerfileText,
-  );
+  const missingBuild =
+    !/\bfastagent(?:\s+run)?\s+build\b|\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+(?:--bun\s+)?)?build\b/.test(dockerfileText);
   return [
     ...(missingDeployed
       ? [

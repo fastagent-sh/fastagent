@@ -2,21 +2,25 @@
  * Public in-process embedding facade (`openAgent` / `LocalAgent`): opens an instance via `openServing` and manages
  * the `idle | serving | served | closed` state machine for `serve()` and `close()`.
  */
+import { randomUUID } from "node:crypto";
+import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import { type Agent, type InvokeApi, agentError } from "@fastagent-sh/client/agent-api";
 import type { SecretInput, SecretValuesInput } from "../declared-secrets.ts";
 import { type AgentDefinition, assertDefinition } from "../definition/definition.ts";
-import { STATE_DIRNAME } from "../paths.ts";
+import { DATABASE_URL_ENV, STATE_DIRNAME } from "../paths.ts";
 import type { PostgresDatabase } from "../postgres.ts";
 import { PromiseFailure, fromPromise, originalError } from "../promise-bridge.ts";
 import { type ServeProtocolsOptions, type Service, serveAgent } from "../service.ts";
 import { NOT_HOSTED } from "../serving-command.ts";
 import type { HarnessProvider, SandboxProvider } from "../harness.ts";
-import type { HarnessName, SandboxMode } from "./define.ts";
+import { resolveCodingTools } from "./config.ts";
+import type { HarnessName, SandboxMode, SandboxProviderName } from "./define.ts";
 import {
   type WorkspaceContext,
   type WorkspaceHooks,
@@ -64,8 +68,12 @@ export interface ServeAgentOptions {
 }
 
 export interface OpenAgentOptions {
-  /** The instance root, absolute: the agent's working directory, with its state in `<root>/.state`. */
-  root: string;
+  /**
+   * The instance root, absolute: the agent's working directory, with local SQLite state in `<root>/.state`.
+   * Optional when backed by PostgreSQL (`database` or `secrets.FASTAGENT_DATABASE_URL`) AND either
+   * `codingTools: false` or a remote `sandboxProvider` is configured (with no local `workspace` hooks).
+   */
+  root?: string;
   /** The instance's name: one path segment. Default: the definition's, as one. */
   name?: string;
   /**
@@ -86,8 +94,8 @@ export interface OpenAgentOptions {
   harness?: HarnessName | HarnessProvider;
   /** Sandbox mode override on sandbox-capable harnesses (`"workspace"`, `"read-only"`, or `"off"`). */
   sandbox?: SandboxMode;
-  /** Custom or remote `SandboxProvider` overriding the built-in local OS sandbox. */
-  sandboxProvider?: SandboxProvider;
+  /** Custom or remote `SandboxProvider` (or declarative `"e2b"` / `"vercel"` name) overriding the local OS sandbox. */
+  sandboxProvider?: SandboxProvider | SandboxProviderName;
   /**
    * PostgreSQL database for instance sessions instead of `<root>/.state/agent.sqlite`, overriding
    * `secrets.FASTAGENT_DATABASE_URL`. Requires `name` to identify the instance.
@@ -97,11 +105,39 @@ export interface OpenAgentOptions {
   workspace?: WorkspaceHooks;
 }
 
-function locationOf({ root }: { root: unknown }): { workdir: string; stateRoot: string } {
-  if (typeof root !== "string" || !isAbsolute(root)) {
-    throw new Error(`root must be an absolute path, and is ${JSON.stringify(root)}`);
+function hasDatabaseSecret(secrets: SecretValuesInput | undefined): boolean {
+  const raw = secrets?.[DATABASE_URL_ENV];
+  if (raw === undefined) return false;
+  const value = Redacted.isRedacted(raw) ? Redacted.value(raw) : raw;
+  return typeof value === "string" && value.trim() !== "";
+}
+
+function locationOf(definition: AgentDefinition, options: OpenAgentOptions): { workdir: string; stateRoot: string } {
+  const { root } = options;
+  if (root !== undefined) {
+    if (typeof root !== "string" || !isAbsolute(root)) {
+      throw new Error(`root must be an absolute path, and is ${JSON.stringify(root)}`);
+    }
+    return { workdir: root, stateRoot: join(root, STATE_DIRNAME) };
   }
-  return { workdir: root, stateRoot: join(root, STATE_DIRNAME) };
+  const hasPostgres = options.database !== undefined || hasDatabaseSecret(options.secrets);
+  if (!hasPostgres) {
+    throw new Error(
+      `root is required unless PostgreSQL storage is configured (pass database or secrets.${DATABASE_URL_ENV})`,
+    );
+  }
+  if (options.workspace !== undefined) {
+    throw new Error("root is required when workspace hydrate/flush hooks are configured");
+  }
+  const codingTools = resolveCodingTools(definition.config.codingTools);
+  const hasRemoteSandbox = options.sandboxProvider !== undefined || definition.config.sandboxProvider !== undefined;
+  if (codingTools.length > 0 && !hasRemoteSandbox) {
+    throw new Error(
+      "root is required when local codingTools are enabled (set codingTools: false or pass sandboxProvider for rootless PostgreSQL embedding)",
+    );
+  }
+  const virtualRoot = join(tmpdir(), "fastagent-rootless", randomUUID());
+  return { workdir: virtualRoot, stateRoot: join(virtualRoot, STATE_DIRNAME) };
 }
 
 /**
@@ -110,8 +146,9 @@ function locationOf({ root }: { root: unknown }): { workdir: string; stateRoot: 
  * one process holds at a time. Nothing reaches the agent until `serve`.
  */
 export async function openAgent(definition: AgentDefinition, options: OpenAgentOptions): Promise<LocalAgent> {
-  const { workdir, stateRoot } = locationOf(options);
-  const opened = await openServing(assertDefinition(definition), {
+  const checkedDefinition = assertDefinition(definition);
+  const { workdir, stateRoot } = locationOf(checkedDefinition, options);
+  const opened = await openServing(checkedDefinition, {
     workdir,
     stateRoot,
     secrets: options.secrets ?? {},

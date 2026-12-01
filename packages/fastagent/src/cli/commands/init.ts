@@ -5,7 +5,8 @@ import { readFile, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { writeFileAtomic } from "../../atomic-write.ts";
 import { INSTANCES_DIRNAME, displayPath, exists } from "../../paths.ts";
-import { detectRuntime, isBunRuntime, readPackageJson } from "../../runtime.ts";
+import { readPackageManagerUserAgent } from "../../process-env.ts";
+import { detectRuntime, isBunRuntime, type PackageManager, readPackageJson } from "../../runtime.ts";
 import { assertCompatibleDepSpec, assertSafeWriteTarget, initRepository, scaffoldAgent } from "../../scaffold/init.ts";
 import { expectedManifestDeps } from "../../scaffold/templates.ts";
 import { fastagentBuild } from "../../version.ts";
@@ -34,7 +35,8 @@ export async function runInit(dirArg = ".", opts: InitOptions = { install: true 
   // Initialize git for fresh standalone scaffolds before installing deps so a failed install still preserves the initial commit on retry.
   const repository = result.mode === "fresh" ? await initRepository(dir, { mode: "fresh" }) : undefined;
   const pkg = await readPackageJson(dir).catch(failStartup);
-  const pm: "npm" | "bun" = isBunRuntime() || detectRuntime(dir, pkg).runtime === "bun" ? "bun" : "npm";
+  const detected = detectRuntime(dir, pkg, readPackageManagerUserAgent());
+  const pm: PackageManager = detected.packageManager === "npm" && isBunRuntime() ? "bun" : detected.packageManager;
   const installCmd = `${pm} install`;
 
   let installState: "installed" | "skipped" | "satisfied" = "skipped";
@@ -88,7 +90,11 @@ export async function runInit(dirArg = ".", opts: InitOptions = { install: true 
   console.error(
     pm === "bun"
       ? "    bun run --bun dev   # serve locally and iterate"
-      : "    npm run dev   # serve locally and iterate",
+      : pm === "pnpm"
+        ? "    pnpm dev   # serve locally and iterate"
+        : pm === "yarn"
+          ? "    yarn dev   # serve locally and iterate"
+          : "    npm run dev   # serve locally and iterate",
   );
 }
 
@@ -118,7 +124,7 @@ function findEnclosingWorkspaceRoot(targetRealPath: string): string | undefined 
 async function areDependenciesInstalled(
   dir: string,
   requiredSpecs: Readonly<Record<string, string>>,
-  pm: "npm" | "bun",
+  pm: PackageManager,
 ): Promise<boolean> {
   let targetName: string | undefined;
   let targetRealPath: string;
@@ -161,8 +167,8 @@ async function areDependenciesInstalled(
   return true;
 }
 
-/** Run `npm install` or `bun install` in `cwd`, keeping progress output on stderr so stdout stays clean. */
-function runPackageInstall(cwd: string, pm: "npm" | "bun"): Promise<number> {
+/** Run `<pm> install` in `cwd`, keeping progress output on stderr so stdout stays clean. */
+function runPackageInstall(cwd: string, pm: PackageManager): Promise<number> {
   const command = pm === "bun" && isBunRuntime() ? process.execPath : pm;
   return new Promise((resolveCode) => {
     const child = spawn(command, ["install"], { cwd, stdio: ["inherit", "pipe", "pipe"] });

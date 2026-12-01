@@ -9,6 +9,7 @@ import * as Scope from "effect/Scope";
 import { a2aHandler } from "@fastagent-sh/client/a2a";
 import { agUiHandler } from "@fastagent-sh/client/ag-ui";
 import type { Agent, AuthApi, InvokeApi } from "@fastagent-sh/client/agent-api";
+import { API_PREFIX } from "@fastagent-sh/client/http/contract";
 import { uiMessageStreamHandler } from "@fastagent-sh/client/ui-stream";
 import { createCloseSignal } from "./close-signal.ts";
 import { type SecretInput, redactSecret, revealSecret } from "./declared-secrets.ts";
@@ -59,6 +60,8 @@ export interface Service {
 export interface ServedAgent extends Service {
   /** Whether the Agent API is served, under `/v1`: only with a key. */
   api: boolean;
+  /** Mounted stateless protocol projection paths (e.g. `POST /v1/ui-stream`, `POST /v1/ag-ui`, `POST /v1/a2a`). */
+  readonly protocolPaths?: readonly string[];
   /** Subscribe to the underlying agent runtime starting shutdown (fires synchronously on close start). */
   onRuntimeClose(listener: () => void): () => void;
 }
@@ -334,6 +337,12 @@ const serveAgentEffect = Effect.fn("service.serveAgent")(function* (opened: Serv
     ...(a2aMounted !== undefined ? { a2aCard: a2aMounted } : {}),
     ...(a2aMounted !== undefined && api !== undefined ? { a2aRpc: a2aMounted } : {}),
   };
+  const protocolPaths: string[] = [
+    ...(mountedProtocols.uiStream !== undefined ? [`${API_PREFIX}/ui-stream`] : []),
+    ...(mountedProtocols.agUi !== undefined ? [`${API_PREFIX}/ag-ui`] : []),
+    ...(mountedProtocols.a2aRpc !== undefined ? [`${API_PREFIX}/a2a`] : []),
+    ...(mountedProtocols.a2aCard !== undefined ? ["/.well-known/agent-card.json"] : []),
+  ];
   const protocolAbort = new AbortController();
   const runtimeClose = createCloseSignal();
   if (agent.ready?.() === false) runtimeClose.mark();
@@ -384,6 +393,7 @@ const serveAgentEffect = Effect.fn("service.serveAgent")(function* (opened: Serv
       },
       ...(auth === undefined ? {} : { auth }),
       api: api !== undefined,
+      ...(protocolPaths.length === 0 ? {} : { protocolPaths }),
       onRuntimeClose: runtimeClose.subscribe,
     } satisfies ServedAgent;
   }).pipe(

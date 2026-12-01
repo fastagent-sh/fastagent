@@ -3,7 +3,7 @@
  * is given, and its model lists.
  */
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -659,6 +659,90 @@ export default defineAgent({
       await sharedDb.close();
       await pg.close();
       await new Promise<void>((resolveClose) => mcpHttp.close(() => resolveClose()));
+    }
+  });
+
+  it("allows omitting root in openAgent() for PostgreSQL + codingTools: false or remote sandboxProvider, and refuses otherwise", async () => {
+    const pg = await servedPostgres();
+    const sharedDb = openPostgresDatabase({ url: pg.url }, { max: 4 });
+    const base = await mkdtemp(join(tmpdir(), "fa-rootless-pg-"));
+    const toolOnlyDir = join(base, "tool-only");
+    const codingDir = join(base, "coding");
+    await mkdir(toolOnlyDir, { recursive: true });
+    await mkdir(codingDir, { recursive: true });
+
+    const fauxConfig = (
+      codingTools: boolean,
+      reply: string,
+    ) => `import { fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
+import { defineAgent } from "@fastagent-sh/fastagent";
+const faux = fauxProvider({ provider: "rootless", models: [{ id: "m1" }] });
+faux.setResponses([fauxAssistantMessage(${JSON.stringify(reply)})]);
+export default defineAgent({ model: "rootless/m1", codingTools: ${String(codingTools)}, providers: [faux.provider] });
+`;
+
+    try {
+      await writeFile(
+        join(toolOnlyDir, "package.json"),
+        JSON.stringify({ name: "rootless-tool-only", type: "module" }),
+      );
+      await writeFile(join(toolOnlyDir, "fastagent.config.ts"), fauxConfig(false, "ok-rootless"));
+      await writeFile(join(codingDir, "package.json"), JSON.stringify({ name: "rootless-coding", type: "module" }));
+      await writeFile(join(codingDir, "fastagent.config.ts"), fauxConfig(true, "ok-sandbox"));
+
+      const toolOnlyDef = await loadSourceDefinition(toolOnlyDir);
+      const codingDef = await loadSourceDefinition(codingDir);
+
+      // 1. Refused without PostgreSQL
+      await expect(openAgent(toolOnlyDef, {})).rejects.toThrow(/root is required unless PostgreSQL storage/);
+
+      // 2. Refused when local codingTools are enabled without a remote sandboxProvider
+      await expect(openAgent(codingDef, { name: freshInstance(), database: sharedDb })).rejects.toThrow(
+        /root is required when local codingTools are enabled/,
+      );
+
+      // 3. Refused when workspace hooks are configured (they operate on local ctx.workdir)
+      await expect(
+        openAgent(toolOnlyDef, {
+          name: freshInstance(),
+          database: sharedDb,
+          workspace: { hydrate: async () => {} },
+        }),
+      ).rejects.toThrow(/root is required when workspace hydrate\/flush hooks/);
+
+      // 4. Succeeds with PostgreSQL + codingTools: false without root
+      const toolOnlyAgent = await openAgent(toolOnlyDef, {
+        name: freshInstance(),
+        database: sharedDb,
+      });
+      try {
+        const s = await toolOnlyAgent.sessions.create();
+        const msg = await toolOnlyAgent.messages.send({ sessionId: s.id, content: "hi" }, { wait: 15 });
+        expect(msg.status).toBe("completed");
+        expect(msg.answer?.text).toBe("ok-rootless");
+      } finally {
+        await toolOnlyAgent.close();
+      }
+
+      // 5. Succeeds with PostgreSQL + codingTools: true + remote sandboxProvider without root
+      const { createRemoteSandboxDouble } = await import("../../doubles/sandbox-double.ts");
+      const sandboxedAgent = await openAgent(codingDef, {
+        name: freshInstance(),
+        database: sharedDb,
+        sandboxProvider: createRemoteSandboxDouble(),
+      });
+      try {
+        const s = await sandboxedAgent.sessions.create();
+        const msg = await sandboxedAgent.messages.send({ sessionId: s.id, content: "hi" }, { wait: 15 });
+        expect(msg.status).toBe("completed");
+        expect(msg.answer?.text).toBe("ok-sandbox");
+      } finally {
+        await sandboxedAgent.close();
+      }
+    } finally {
+      await sharedDb.close();
+      await pg.close();
+      await rm(base, { recursive: true, force: true });
     }
   });
 });
