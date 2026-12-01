@@ -140,7 +140,6 @@ export async function runLogin(provider: string | undefined, opts: LoginOptions)
         `agents use before the global file, so this login is not used while it is set. Unset it to use this login.`,
     );
   }
-  process.exit(0); // the undici proxy agent's keep-alive sockets would otherwise hold the event loop open
 }
 
 const modelHint = (model: string, name: string) =>

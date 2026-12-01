@@ -256,8 +256,6 @@ function reportResolveResult(message: Message, opts: InterruptCommandOptions): v
   if (message.status === "failed" || message.status === "cancelled" || message.status === "incomplete") {
     process.exit(1);
   }
-  // Always exit explicitly: undici keep-alive sockets from model or remote HTTP calls can otherwise hold the loop open.
-  process.exit(0);
 }
 
 async function resolveInterrupt(

@@ -179,7 +179,7 @@ const reply = await agent.invoke(
 export const POST = uiMessageStreamHandler(agent);
 ```
 
-> **开放标准边界：** 编写层（`AGENTS.md`、`SKILL.md`、`.mcp.json`）与协议/沙箱接口（`A2A 1.0`、`OpenSandbox`）遵循 AAIF 开放标准；TypeScript 工具参数遵循 Standard JSON Schema v1；`fastagent build` 产出标准 Node.js SemVer ESM 包（`dist/`）。
+> **开放标准边界：** 编写层（`AGENTS.md`、`SKILL.md`、`.mcp.json`）与协议投影（`A2A 1.0`、`AG-UI 1.0`、`UIMessageStream` v1）遵循开放标准；TypeScript 工具参数遵循 Standard JSON Schema v1；`SandboxProvider` 将编码工具与本地 OS 沙箱或商业云端微虚拟机（`@fastagent-sh/sandboxes`）彻底解耦；`fastagent build` 产出标准 Node.js SemVer ESM 包（`dist/`）。
 
 ## 成本与规模扩展
 
@@ -253,6 +253,7 @@ Callers (CLI · openAgent · @fastagent-sh/client · Webhooks / Edge / UI Client
 | [`@fastagent-sh/harness-dsh`](./packages/harness-dsh/README.md) | 可选的 DeepSeek Harness（`@deepseek-ai/dsh`）服务端适配器，复用统一 `SandboxProvider` 契约（实验性） | Node ≥ 22.22（推荐 24/26 LTS）或 Bun ≥ 1.4.4 |
 | [`@fastagent-sh/agentcore`](./packages/agentcore/README.md) | Amazon Bedrock AgentCore MicroVM 服务端运行时适配器（`serveAgentCore`、`agentCoreHandler`），对接标准 PostgreSQL | Node ≥ 22.22（推荐 24/26 LTS）或 Bun ≥ 1.4.4 |
 | [`@fastagent-sh/client-agentcore`](./packages/client-agentcore/README.md) | 零 Node 依赖的 Amazon Bedrock AgentCore SigV4 客户端（`connectAgentCore`、`./auth`） | Node 22+、浏览器、Edge、Bun（ES2024） |
+| [`@fastagent-sh/sandboxes`](./packages/sandboxes/README.md) | 可选商业云端 `SandboxProvider` 适配器集合，按子路径导入（`./e2b`、`./vercel`；厂商 SDK 为可选 `peerDependencies`） | Node ≥ 22.22 或 Bun ≥ 1.4.4 |
 
 **完整中文文档（[docs/zh-CN/](./docs/zh-CN/README.md)）：**
 [产品概览](./docs/zh-CN/overview.md) · [快速上手](./docs/zh-CN/quickstart.md) · [打包与 CI](./docs/zh-CN/packaging-and-ci.md) · [AI 协作开发指南](./docs/zh-CN/ai-start.md) · [技术架构](./docs/zh-CN/architecture.md) · [Agent API](./docs/zh-CN/agent-api.md) · [配置指南](./docs/zh-CN/configuration.md) · [MCP 服务器](./docs/zh-CN/mcp.md) · [嵌入应用](./docs/zh-CN/embedding.md) · [部署指南](./docs/zh-CN/deploy.md) · [远程实例与客户端](./docs/zh-CN/remotes.md) · [CLI 参考](./docs/zh-CN/cli.md) · [API 参考](./docs/zh-CN/api-reference.md) · [故障排查](./docs/zh-CN/troubleshooting.md)

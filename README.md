@@ -179,7 +179,7 @@ const reply = await agent.invoke(
 export const POST = uiMessageStreamHandler(agent);
 ```
 
-> **Open standards boundary:** Authoring (`AGENTS.md`, `SKILL.md`, `.mcp.json`) and wire/sandbox seams (`A2A 1.0`, `OpenSandbox`) follow AAIF open standards; TypeScript tool parameters use Standard JSON Schema v1; `fastagent build` emits a standard Node.js SemVer ESM package (`dist/`).
+> **Open standards boundary:** Authoring (`AGENTS.md`, `SKILL.md`, `.mcp.json`) and wire projections (`A2A 1.0`, `AG-UI 1.0`, `UIMessageStream` v1) follow open standards; TypeScript tool parameters use Standard JSON Schema v1; `SandboxProvider` decouples coding tools from local OS or commercial cloud microVMs (`@fastagent-sh/sandboxes`); `fastagent build` emits a standard Node.js SemVer ESM package (`dist/`).
 
 ## Cost & scale
 
@@ -253,6 +253,7 @@ Callers (CLI · openAgent · @fastagent-sh/client · Webhooks / Edge / UI Client
 | [`@fastagent-sh/harness-dsh`](https://github.com/fastagent-sh/fastagent/blob/main/packages/harness-dsh/README.md) | Optional DeepSeek Harness (`@deepseek-ai/dsh`) server adapter over the shared `SandboxProvider` contract (experimental) | Node ≥ 22.22 (24/26 LTS recommended) or Bun ≥ 1.4.4 |
 | [`@fastagent-sh/agentcore`](https://github.com/fastagent-sh/fastagent/blob/main/packages/agentcore/README.md) | Amazon Bedrock AgentCore MicroVM server adapter (`serveAgentCore`, `agentCoreHandler`) over PostgreSQL | Node ≥ 22.22 (24/26 LTS recommended) or Bun ≥ 1.4.4 |
 | [`@fastagent-sh/client-agentcore`](https://github.com/fastagent-sh/fastagent/blob/main/packages/client-agentcore/README.md) | Zero-Node-dep Amazon Bedrock AgentCore SigV4 client (`connectAgentCore`, `./auth`) | Node 22+, Browsers, Edge, Bun (ES2024) |
+| [`@fastagent-sh/sandboxes`](https://github.com/fastagent-sh/fastagent/blob/main/packages/sandboxes/README.md) | Optional commercial cloud `SandboxProvider` adapters via subpath exports (`./e2b`, `./vercel`; optional vendor peer deps) | Node ≥ 22.22 or Bun ≥ 1.4.4 |
 
 **Documentation ([docs/](https://github.com/fastagent-sh/fastagent/blob/main/docs/README.md)):**
 [Overview](https://github.com/fastagent-sh/fastagent/blob/main/docs/overview.md) · [Quickstart](https://github.com/fastagent-sh/fastagent/blob/main/docs/quickstart.md) · [Packaging & CI](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md) · [AI Guide](https://github.com/fastagent-sh/fastagent/blob/main/docs/ai-start.md) · [Architecture](https://github.com/fastagent-sh/fastagent/blob/main/docs/architecture.md) · [Agent API](https://github.com/fastagent-sh/fastagent/blob/main/docs/agent-api.md) · [Configuration](https://github.com/fastagent-sh/fastagent/blob/main/docs/configuration.md) · [MCP](https://github.com/fastagent-sh/fastagent/blob/main/docs/mcp.md) · [Embedding](https://github.com/fastagent-sh/fastagent/blob/main/docs/embedding.md) · [Deploy](https://github.com/fastagent-sh/fastagent/blob/main/docs/deploy.md) · [Remotes](https://github.com/fastagent-sh/fastagent/blob/main/docs/remotes.md) · [CLI](https://github.com/fastagent-sh/fastagent/blob/main/docs/cli.md) · [API Reference](https://github.com/fastagent-sh/fastagent/blob/main/docs/api-reference.md) · [Troubleshooting](https://github.com/fastagent-sh/fastagent/blob/main/docs/troubleshooting.md)

@@ -8,7 +8,10 @@ import { openSource } from "../../harnesses/open-source.ts";
 import { CODEX_MODEL } from "../../doubles/codex-model.ts";
 
 // enterAgentEnv installs the proxy fetch, which swaps this process's fetch with no way back.
-vi.mock("../../../packages/fastagent/src/proxy.ts", () => ({ installProxyFetch: vi.fn() }));
+vi.mock("../../../packages/fastagent/src/proxy.ts", () => ({
+  installProxyFetch: vi.fn(),
+  closeProxyFetch: vi.fn(),
+}));
 
 afterEach(() => {
   vi.unstubAllGlobals();

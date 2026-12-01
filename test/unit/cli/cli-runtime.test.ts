@@ -607,9 +607,14 @@ describe("cli: invoke --last, declarative --sandbox-provider, and interrupt <lis
     expect(invalid.code).toBe(2);
     expect(invalid.stderr).toMatch(/invalid sandbox provider/);
 
-    const missingPkg = await runInProcess(["-C", dir, "invoke", "--sandbox-provider", "e2b", "hi"]);
-    expect(missingPkg.code).toBe(1);
-    expect(missingPkg.stderr).toMatch(/requires @fastagent-sh\/sandboxes/);
+    const unknownSubpath = await runInProcess(["-C", dir, "invoke", "--sandbox-provider", "unknown-sbx", "hi"]);
+    expect(unknownSubpath.code).toBe(1);
+    expect(unknownSubpath.stderr).toMatch(/unknown sandbox provider "unknown-sbx"/);
+
+    // Known provider resolves @fastagent-sh/sandboxes/e2b from the workspace and surfaces the optional e2b peer hint.
+    const resolvedE2b = await runInProcess(["-C", dir, "invoke", "--sandbox-provider", "e2b", "hi"]);
+    expect(resolvedE2b.code).toBe(1);
+    expect(resolvedE2b.stderr).toMatch(/npm install e2b/);
 
     // Object SandboxProvider in fastagent.config.ts surfaces its name in `info --json` and text output.
     const objDir = mkdtempSync(join(tmpdir(), "fa-sandbox-obj-info-"));

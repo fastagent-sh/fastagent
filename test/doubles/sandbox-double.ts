@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, resolve } from "node:path";
 import { agentError } from "@fastagent-sh/client/agent-api";
 import {
+  DEFAULT_WORKSPACE_STAGE_EXCLUDES,
   SandboxError,
   isPosixProtectedPath,
   isProtectedPath,
@@ -18,6 +19,7 @@ import {
   resolvePosixConfinedPath,
   resolvePosixReadablePath,
   resolveReadablePath,
+  resolveRemoteProtectedPaths,
   type SandboxErrorCode,
   type SandboxExecRequest,
   type SandboxExecResult,
@@ -313,10 +315,13 @@ export function createSandboxDouble(options: SandboxDoubleOptions = {}): Sandbox
         mkdirSync(remoteWorkspaceHost, { recursive: true });
         if (existsSync(ctx.workdir) && statSync(ctx.workdir).isDirectory()) {
           for (const name of readdirSyncSafe(ctx.workdir)) {
-            if (name === ".state" || name === ".fastagent" || name === "node_modules") continue;
+            if (DEFAULT_WORKSPACE_STAGE_EXCLUDES.has(name)) continue;
             const src = join(ctx.workdir, name);
             if (lstatSync(src).isSymbolicLink()) continue;
-            cpSync(src, join(remoteWorkspaceHost, name), { recursive: true });
+            cpSync(src, join(remoteWorkspaceHost, name), {
+              recursive: true,
+              filter: (entry) => !lstatSync(entry).isSymbolicLink(),
+            });
           }
         }
         if (ctx.extraReadableRoots !== undefined && ctx.extraReadableRoots.length > 0) {
@@ -325,7 +330,10 @@ export function createSandboxDouble(options: SandboxDoubleOptions = {}): Sandbox
           ctx.extraReadableRoots.forEach((hostExtra, idx) => {
             if (existsSync(hostExtra) && !lstatSync(hostExtra).isSymbolicLink() && statSync(hostExtra).isDirectory()) {
               const slot = join(remoteSkillsHostRoot!, `root-${idx}`);
-              cpSync(hostExtra, slot, { recursive: true });
+              cpSync(hostExtra, slot, {
+                recursive: true,
+                filter: (entry) => !lstatSync(entry).isSymbolicLink(),
+              });
               mappedExtraRoots.set(posix.resolve(hostExtra), slot);
             }
           });
@@ -335,7 +343,7 @@ export function createSandboxDouble(options: SandboxDoubleOptions = {}): Sandbox
       const sessionWorkdir = isRemote ? remoteWorkdir : ctx.workdir;
       const hostBackingWorkdir = isRemote ? join(remoteHostRoot!, "workspace") : ctx.workdir;
       const remoteProtected = isRemote
-        ? [posix.join(remoteWorkdir, ".state"), posix.join(remoteWorkdir, ".fastagent")]
+        ? resolveRemoteProtectedPaths(ctx.workdir, remoteWorkdir, ctx.protectedPaths)
         : undefined;
 
       let closed = false;

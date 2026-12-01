@@ -22,13 +22,22 @@ export { INSTANCE_NAME_ENV } from "./instance-name.ts";
 export { type Handler, serveHandler } from "./http/serve.ts";
 export { Unavailable } from "./unavailable.ts";
 export {
+  DEFAULT_WORKSPACE_STAGE_EXCLUDES,
   SandboxError,
+  collectStageableFiles,
+  createRemotePathRouter,
+  formatPosixCommand,
   isPosixProtectedPath,
   isProtectedPath,
   resolveConfinedPath,
   resolvePosixConfinedPath,
   resolvePosixReadablePath,
   resolveReadablePath,
+  resolveRemoteProtectedPaths,
+  shellQuotePosix,
+  type RemoteExtraRootMapping,
+  type RemotePathRouter,
+  type ResolvedRemotePath,
   type SandboxErrorCode,
   type SandboxExecRequest,
   type SandboxExecResult,
@@ -37,6 +46,7 @@ export {
   type SandboxOpenContext,
   type SandboxProvider,
   type SandboxSession,
+  type StagedFile,
 } from "./harnesses/sandbox.ts";
 export {
   createLocalSandboxProvider,

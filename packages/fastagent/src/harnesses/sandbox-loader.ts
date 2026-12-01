@@ -82,9 +82,23 @@ export async function resolveSandboxProvider(
     entryUrl = resolveFromSelf(specifier);
   } catch (firstError) {
     const firstCode = (firstError as { code?: unknown }).code;
-    if (firstCode !== "ERR_MODULE_NOT_FOUND" && firstCode !== "MODULE_NOT_FOUND") throw firstError;
+    if (
+      firstCode !== "ERR_MODULE_NOT_FOUND" &&
+      firstCode !== "MODULE_NOT_FOUND" &&
+      firstCode !== "ERR_PACKAGE_PATH_NOT_EXPORTED"
+    ) {
+      throw firstError;
+    }
     const resolved = resolveFromProject(projectDir, specifier);
-    if (resolved === undefined) throw missingPackageError(firstError);
+    if (resolved === undefined) {
+      if (firstCode === "ERR_PACKAGE_PATH_NOT_EXPORTED") {
+        throw new Error(
+          `unknown sandbox provider "${provider}": @fastagent-sh/sandboxes does not export "./${provider}" (check the provider name or upgrade @fastagent-sh/sandboxes)`,
+          { cause: firstError },
+        );
+      }
+      throw missingPackageError(firstError);
+    }
     entryUrl = pathToFileURL(resolved).href;
   }
   let mod: Record<string, unknown>;

@@ -217,11 +217,31 @@ app.register(async (scope) => {
 });
 ```
 
-## 4. 隔离与打开保障
+## 4. 隔离、云端沙箱与打开保障
 
 - **严格输入边界：** 除 `FASTAGENT_LOG_LEVEL` 外，`openAgent` 不读取 `process.env`、`.secrets/` 或 `~/.fastagent`，也绝不修改 `process.env` 或编译后的包（第三方云 SDK 在未覆盖时仍可能读取自身环境凭证链）。
 - **打开即快速失败：** 相对路径 `root`、缺少必填 `needs()` 密钥、存储锁已被占用、使用 PostgreSQL 但未传 `name` 或不兼容的构建格式，都会让 `openAgent()` 立即拒绝并给出可操作的错误信息。
 - **多用户隔离：** 一个实例是一个信任域。需要强隔离的用户请分配独立实例；若共享实例，请在 `fastagent.config.ts` 中设 `codingTools: false`，确保自定义工具不读写共享文件/存储，并在后端校验每个会话 ID（含 `forkFrom.sessionId`）。
+
+### 将编码工具卸载至云端微虚拟机（`SandboxProvider`）
+
+当嵌入式 Agent 需要执行 `read`、`write`、`edit` 或 `bash` 且不能触碰宿主机文件系统时，可安装 `@fastagent-sh/sandboxes` 及你使用的单个厂商 SDK，并将 `sandboxProvider` 传入 `openAgent()`（未显式指定 `sandbox` 时自动默认为 `"workspace"`）：
+
+```ts
+import { baseEnv, openAgent } from "@fastagent-sh/fastagent";
+import { createE2bSandboxProvider } from "@fastagent-sh/sandboxes/e2b"; // npm i @fastagent-sh/sandboxes e2b
+// 或: import { createVercelSandboxProvider } from "@fastagent-sh/sandboxes/vercel"; // npm i @fastagent-sh/sandboxes @vercel/sandbox
+import coder from "@acme/coding-agent";
+
+const agent = await openAgent(coder, {
+  root: "/var/lib/myapp/tenants/acme",
+  secrets: { ANTHROPIC_API_KEY: vault.read("anthropic") },
+  env: baseEnv(process.env),
+  sandboxProvider: createE2bSandboxProvider({ template: "base", timeoutMs: 300_000 }),
+});
+```
+
+所有 `@fastagent-sh/sandboxes/*` 子路径适配器在 `pi-durable` 与 `dsh` 上行为完全一致：在远端工作区内强制 POSIX 路径围栏、保护 `.state`/`.fastagent`、只读暂存 `skills/`、在 `sandbox: "read-only"` 下拒绝写盘与 `bash`，且绝不透传宿主机 `process.env`。如需接入其他沙箱厂商（如 Daytona、Modal 或自建微虚拟机池），可直接复用 `@fastagent-sh/fastagent/harness` 导出的 `createRemotePathRouter`、`collectStageableFiles` 与 `formatPosixCommand` 实现自定义 `SandboxProvider`。
 
 ## 5. 模型发现与滚动升级
 

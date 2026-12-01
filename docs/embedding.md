@@ -217,11 +217,31 @@ app.register(async (scope) => {
 });
 ```
 
-## 4. Isolation & open guarantees
+## 4. Isolation, cloud sandboxes & open guarantees
 
 - **Strict input boundary:** Apart from `FASTAGENT_LOG_LEVEL`, `openAgent` reads nothing from `process.env`, `.secrets/`, or `~/.fastagent`, and never mutates `process.env` or the built package. (Third-party cloud SDKs may still read their own ambient credential chains unless overridden.)
 - **Fail fast at open:** A relative `root`, missing required `needs()` secret, held storage lock, missing `name` with PostgreSQL, or incompatible build format rejects `openAgent()` immediately with an actionable message.
 - **Multi-user isolation:** One instance is one trust domain. Give users who must not see each other's data separate instances, or set `codingTools: false` in `fastagent.config.ts`, write custom tools that cannot access shared files/storage, and authorize every session id (including `forkFrom.sessionId`) in your backend.
+
+### Offloading coding tools to cloud microVMs (`SandboxProvider`)
+
+When an embedded agent needs `read`, `write`, `edit`, or `bash` without touching the host filesystem, install `@fastagent-sh/sandboxes` alongside only the vendor SDK you use and pass `sandboxProvider` to `openAgent()` (which auto-defaults `sandbox` to `"workspace"`):
+
+```ts
+import { baseEnv, openAgent } from "@fastagent-sh/fastagent";
+import { createE2bSandboxProvider } from "@fastagent-sh/sandboxes/e2b"; // npm i @fastagent-sh/sandboxes e2b
+// or: import { createVercelSandboxProvider } from "@fastagent-sh/sandboxes/vercel"; // npm i @fastagent-sh/sandboxes @vercel/sandbox
+import coder from "@acme/coding-agent";
+
+const agent = await openAgent(coder, {
+  root: "/var/lib/myapp/tenants/acme",
+  secrets: { ANTHROPIC_API_KEY: vault.read("anthropic") },
+  env: baseEnv(process.env),
+  sandboxProvider: createE2bSandboxProvider({ template: "base", timeoutMs: 300_000 }),
+});
+```
+
+All `@fastagent-sh/sandboxes/*` subpaths work identically across `pi-durable` and `dsh`, confine paths under the remote workspace, protect `.state` / `.fastagent`, stage `skills/` read-only, refuse mutations and `bash` in `sandbox: "read-only"`, and never forward host `process.env`. To wrap another sandbox vendor (such as Daytona, Modal, or a custom microVM pool), implement `SandboxProvider` using `createRemotePathRouter`, `collectStageableFiles`, and `formatPosixCommand` from `@fastagent-sh/fastagent/harness`.
 
 ## 5. Model discovery & rolling upgrades
 
