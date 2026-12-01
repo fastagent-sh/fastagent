@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createServer, type Server } from "node:http";
-import { installProxyFetch } from "../../../packages/fastagent/src/proxy.ts";
+import { closeProxyFetch, installProxyFetch } from "../../../packages/fastagent/src/proxy.ts";
 
 /**
  * The egress POLICY itself, in-process: which destinations the installed dispatcher sends through the proxy.
@@ -49,6 +49,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await closeProxyFetch();
   proxy.closeAllConnections();
   origin.closeAllConnections();
   await new Promise<void>((resolve) => proxy.close(() => resolve()));
@@ -70,5 +71,14 @@ describe("installProxyFetch: what the process's fetch does with a declared proxy
     expect(res.status).toBe(200);
     expect(direct).toContain("/local");
     expect(proxied.some((url) => url.includes("127.0.0.1"))).toBe(false);
+  });
+
+  it("closeProxyFetch() cleanly releases the dispatcher, is idempotent, and allows re-installing", async () => {
+    await closeProxyFetch();
+    await closeProxyFetch();
+    installProxyFetch();
+    const res = await fetch("http://external.invalid/after-reinstall");
+    expect(res.status).toBe(200);
+    expect(proxied).toContain("http://external.invalid/after-reinstall");
   });
 });
