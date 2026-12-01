@@ -258,6 +258,7 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
 
   return {
     name: "vercel-sandbox",
+    secretNames: ["VERCEL_OIDC_TOKEN", "VERCEL_TOKEN", "VERCEL_TEAM_ID", "VERCEL_PROJECT_ID"],
 
     async open(ctx: SandboxOpenContext): Promise<SandboxSession> {
       if (ctx.mode !== "off" && ctx.mode !== "workspace" && ctx.mode !== "read-only") {
@@ -277,8 +278,23 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
                   : "fastagentInstance" in baseTags || Object.keys(baseTags).length < 5
                     ? { ...baseTags, fastagentInstance: ctx.instanceName }
                     : { ...baseTags };
+              const inferredCredentials =
+                baseParams.credentials !== undefined
+                  ? baseParams.credentials
+                  : ctx.secrets?.VERCEL_TOKEN !== undefined &&
+                      ctx.secrets.VERCEL_TEAM_ID !== undefined &&
+                      ctx.secrets.VERCEL_PROJECT_ID !== undefined
+                    ? {
+                        token: ctx.secrets.VERCEL_TOKEN,
+                        teamId: ctx.secrets.VERCEL_TEAM_ID,
+                        projectId: ctx.secrets.VERCEL_PROJECT_ID,
+                      }
+                    : ctx.secrets?.VERCEL_OIDC_TOKEN !== undefined
+                      ? { token: ctx.secrets.VERCEL_OIDC_TOKEN }
+                      : undefined;
               const params: VercelSandboxCreateParams = {
                 ...baseParams,
+                ...(inferredCredentials === undefined ? {} : { credentials: inferredCredentials }),
                 ...(baseParams.env === undefined ? {} : { env: { ...baseParams.env } }),
                 tags,
               };

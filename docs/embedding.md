@@ -44,12 +44,12 @@ await agent.close();
 
 Key options on `openAgent(definition, options)`:
 
-- **`root` (absolute; optional for rootless PostgreSQL):** Agent working directory; local SQLite state lives under `<root>/.state/`. May be omitted when backed by PostgreSQL (`database` or `secrets.FASTAGENT_DATABASE_URL`) AND either `codingTools: false` or a remote `sandboxProvider` is configured (without local `workspace` hooks).
+- **`root` (absolute; optional for rootless PostgreSQL):** Agent working directory; local SQLite state lives under `<root>/.state/`. May be omitted when backed by PostgreSQL (`database` or `secrets.FASTAGENT_DATABASE_URL`) AND either `codingTools: false` or a remote `sandbox` provider is configured (without local `workspace` hooks).
 - **`name`:** Instance name (one path segment). Required when using PostgreSQL (`database` or `secrets.FASTAGENT_DATABASE_URL`).
 - **`secrets`:** The sole environment-value source for `needs()`, MCP `${VAR}` placeholders, env-based model provider keys, and `OTEL_*` tracing config. `openAgent` never reads `process.env`, `.secrets/`, or `~/.fastagent` (model provider credentials may also come from the instance's own durable credential store via `/v1/auth/*` / `service.auth`, or `<root>/.state/auth.json`).
 - **`env`:** Base environment for subprocesses the agent spawns (`bash`, skill scripts, stdio MCP servers). Defaults to empty; pass `baseEnv(process.env)` for standard `PATH`, `HOME`, locale, and proxy settings. Pass `OTEL_*` variables in `secrets` (not `env`) so agent subprocesses cannot read collector credentials.
 - **`model`:** Optional `provider/modelId` override over `fastagent.config.ts`.
-- **`harness` / `sandbox` / `sandboxProvider`:** Optional `"pi-durable"` (default) or `"dsh"` (requires `@fastagent-sh/harness-dsh`). `sandbox` defaults to `"off"` (container-native) and supports `"workspace"` or `"read-only"` identically on both harnesses. Pass `sandboxProvider` (which auto-defaults `sandbox` to `"workspace"`) to offload built-in coding tools to a remote container or cloud microVM sandbox.
+- **`harness` / `sandbox`:** Optional `"pi-durable"` (default) or `"dsh"` (requires `@fastagent-sh/harness-dsh`). `sandbox` defaults to `"off"` (container-native) and accepts `"workspace"`, `"read-only"`, cloud specs such as `"e2b"` or `"vercel:read-only"`, a `{ provider, mode, options }` object, or a `SandboxProvider` instance (auto-defaulting to `"workspace"` mode) to offload built-in coding tools to a remote container or cloud microVM sandbox.
 - **`database`:** PostgreSQL descriptor (`{ url }` or `openPostgresDatabase(...)`).
 - **`workspace`:** Optional `{ hydrate?(ctx), flush?(ctx) }` hooks for syncing `workdir` files with object storage inside the single-writer storage lock/lease boundary (`hydrate` runs right after acquiring the lease; `flush` runs after turns settle and on `close()` before releasing the lease, and is skipped if the lease was lost).
 
@@ -225,7 +225,7 @@ app.register(async (scope) => {
 
 ### Offloading coding tools to cloud microVMs (`SandboxProvider`)
 
-When an embedded agent needs `read`, `write`, `edit`, or `bash` without touching the host filesystem, install `@fastagent-sh/sandboxes` alongside only the vendor SDK you use and pass `sandboxProvider` to `openAgent()` (which auto-defaults `sandbox` to `"workspace"`):
+When an embedded agent needs `read`, `write`, `edit`, or `bash` without touching the host filesystem, install `@fastagent-sh/sandboxes` alongside only the vendor SDK you use and pass a cloud provider to `openAgent({ sandbox })` (either a `"e2b"` / `"vercel:read-only"` spec, `{ provider, mode, options }`, or a constructed `SandboxProvider` instance):
 
 ```ts
 import { baseEnv, openAgent } from "@fastagent-sh/fastagent";
@@ -237,7 +237,7 @@ const agent = await openAgent(coder, {
   root: "/var/lib/myapp/tenants/acme",
   secrets: { ANTHROPIC_API_KEY: vault.read("anthropic") },
   env: baseEnv(process.env),
-  sandboxProvider: createE2bSandboxProvider({ template: "base", timeoutMs: 300_000 }),
+  sandbox: createE2bSandboxProvider({ template: "base", timeoutMs: 300_000 }),
 });
 ```
 

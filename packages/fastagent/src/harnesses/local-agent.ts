@@ -18,9 +18,9 @@ import type { PostgresDatabase } from "../postgres.ts";
 import { PromiseFailure, fromPromise, originalError } from "../promise-bridge.ts";
 import { type ServeProtocolsOptions, type Service, serveAgent } from "../service.ts";
 import { NOT_HOSTED } from "../serving-command.ts";
-import type { HarnessProvider, SandboxProvider } from "../harness.ts";
-import { resolveCodingTools } from "./config.ts";
-import type { HarnessName, SandboxMode, SandboxProviderName } from "./define.ts";
+import type { HarnessProvider } from "../harness.ts";
+import { isRemoteSandboxSetting, resolveCodingTools } from "./config.ts";
+import type { HarnessName, SandboxSetting } from "./define.ts";
 import {
   type WorkspaceContext,
   type WorkspaceHooks,
@@ -71,7 +71,7 @@ export interface OpenAgentOptions {
   /**
    * The instance root, absolute: the agent's working directory, with local SQLite state in `<root>/.state`.
    * Optional when backed by PostgreSQL (`database` or `secrets.FASTAGENT_DATABASE_URL`) AND either
-   * `codingTools: false` or a remote `sandboxProvider` is configured (with no local `workspace` hooks).
+   * `codingTools: false` or a remote `sandbox` provider is configured (with no local `workspace` hooks).
    */
   root?: string;
   /** The instance's name: one path segment. Default: the definition's, as one. */
@@ -92,10 +92,11 @@ export interface OpenAgentOptions {
   model?: string;
   /** Runtime harness override (`"pi-durable"`, `"dsh"`, another `@fastagent-sh/harness-<name>`, or a `HarnessProvider`). */
   harness?: HarnessName | HarnessProvider;
-  /** Sandbox mode override on sandbox-capable harnesses (`"workspace"`, `"read-only"`, or `"off"`). */
-  sandbox?: SandboxMode;
-  /** Custom or remote `SandboxProvider` (or declarative `"e2b"` / `"vercel"` name) overriding the local OS sandbox. */
-  sandboxProvider?: SandboxProvider | SandboxProviderName;
+  /**
+   * Unified sandbox override (`"off"`, `"workspace"`, `"read-only"`, `"e2b"`, `"vercel:read-only"`,
+   * `{ provider, mode, options }`, or a `SandboxProvider` instance).
+   */
+  sandbox?: SandboxSetting;
   /**
    * PostgreSQL database for instance sessions instead of `<root>/.state/agent.sqlite`, overriding
    * `secrets.FASTAGENT_DATABASE_URL`. Requires `name` to identify the instance.
@@ -130,10 +131,11 @@ function locationOf(definition: AgentDefinition, options: OpenAgentOptions): { w
     throw new Error("root is required when workspace hydrate/flush hooks are configured");
   }
   const codingTools = resolveCodingTools(definition.config.codingTools);
-  const hasRemoteSandbox = options.sandboxProvider !== undefined || definition.config.sandboxProvider !== undefined;
+  const effectiveSandbox = options.sandbox ?? definition.config.sandbox;
+  const hasRemoteSandbox = isRemoteSandboxSetting(effectiveSandbox);
   if (codingTools.length > 0 && !hasRemoteSandbox) {
     throw new Error(
-      "root is required when local codingTools are enabled (set codingTools: false or pass sandboxProvider for rootless PostgreSQL embedding)",
+      "root is required when local codingTools are enabled (set codingTools: false or pass a remote sandbox for rootless PostgreSQL embedding)",
     );
   }
   const virtualRoot = join(tmpdir(), "fastagent-rootless", randomUUID());
@@ -161,7 +163,6 @@ export async function openAgent(definition: AgentDefinition, options: OpenAgentO
     ...(options.model === undefined ? {} : { model: options.model }),
     ...(options.harness === undefined ? {} : { harness: options.harness }),
     ...(options.sandbox === undefined ? {} : { sandbox: options.sandbox }),
-    ...(options.sandboxProvider === undefined ? {} : { sandboxProvider: options.sandboxProvider }),
     ...(options.database === undefined ? {} : { database: options.database }),
     ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
   });

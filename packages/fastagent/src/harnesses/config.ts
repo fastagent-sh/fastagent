@@ -5,14 +5,17 @@ import { modelRefOf } from "../model-ref.ts";
 import { decodeRuntimeCliEnv } from "../process-env.ts";
 import {
   CODING_TOOL_NAMES,
-  SANDBOX_MODES,
+  type ActiveSandboxMode,
   type AgentConfig,
   type CodingToolName,
   type CodingToolsConfig,
   type HarnessName,
+  type SandboxConfigObject,
   type SandboxMode,
   type SandboxProviderName,
+  type SandboxSetting,
 } from "./define.ts";
+import type { SandboxProvider } from "./sandbox.ts";
 import type { AgentDefinition } from "../definition/definition.ts";
 
 const THINKING_LEVELS = [
@@ -33,7 +36,6 @@ const KEYS = [
   "thinkingLevel",
   "harness",
   "sandbox",
-  "sandboxProvider",
   "codingTools",
   "maxSteps",
   "starters",
@@ -42,13 +44,15 @@ const KEYS = [
 ];
 const KEY_SET = new Set<string>(KEYS);
 const CODING_TOOL_SET = new Set<string>(CODING_TOOL_NAMES);
-const SANDBOX_SET = new Set<string>(SANDBOX_MODES);
+const ACTIVE_SANDBOX_MODES = ["workspace", "read-only"] as const satisfies readonly ActiveSandboxMode[];
+const ACTIVE_SANDBOX_MODE_SET = new Set<string>(ACTIVE_SANDBOX_MODES);
+const RESERVED_PROVIDER_NAMES = new Set<string>(["off", "workspace", "read-only"]);
+const SANDBOX_OBJECT_KEYS = new Set<string>(["provider", "mode", "options"]);
 const HARNESS_IDENTIFIER = /^[a-z][a-z0-9-]*$/;
 export const SANDBOX_PROVIDER_IDENTIFIER = /^[a-z][a-z0-9-]*$/;
 
 export const HARNESS_ENV = "FASTAGENT_HARNESS";
 export const SANDBOX_ENV = "FASTAGENT_SANDBOX";
-export const SANDBOX_PROVIDER_ENV = "FASTAGENT_SANDBOX_PROVIDER";
 
 /** External runtime package required by `harness`, or `undefined` for the built-in `pi-durable` harness. */
 export function harnessPackage(harness: HarnessName | undefined): string | undefined {
@@ -62,10 +66,138 @@ export function sandboxProviderSubpath(provider: SandboxProviderName | undefined
   return SANDBOX_PROVIDER_IDENTIFIER.test(provider) ? `@fastagent-sh/sandboxes/${provider}` : undefined;
 }
 
+/** Type guard for a concrete `SandboxProvider` object (`{ name, open }`). */
+export function isSandboxProvider(value: unknown): value is SandboxProvider {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Partial<SandboxProvider>;
+  return typeof candidate.name === "string" && candidate.name.trim() !== "" && typeof candidate.open === "function";
+}
+
+function isPlainRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Parsed representation of any `SandboxSetting` (string spec, config object, or `SandboxProvider` instance). */
+export interface ParsedSandboxSetting {
+  readonly mode: SandboxMode;
+  readonly providerName?: SandboxProviderName;
+  readonly providerInstance?: SandboxProvider;
+  readonly providerOptions?: Readonly<Record<string, unknown>>;
+}
+
+const SANDBOX_SPEC_HINT =
+  'expected "off", "workspace", "read-only", "local", or "<provider>[:workspace|read-only]" (e.g. "e2b", "vercel:read-only")';
+
+function validateProviderName(raw: string, prefix: string): SandboxProviderName {
+  if (!SANDBOX_PROVIDER_IDENTIFIER.test(raw) || RESERVED_PROVIDER_NAMES.has(raw)) {
+    throw new Error(`${prefix}invalid sandbox provider ${JSON.stringify(raw)} (${SANDBOX_SPEC_HINT})`);
+  }
+  return raw as SandboxProviderName;
+}
+
+/**
+ * Parse a compact CLI / env / config sandbox string spec:
+ * - `"off"` -> `{ mode: "off" }`
+ * - `"workspace"` | `"local"` | `"local:workspace"` -> `{ mode: "workspace" }`
+ * - `"read-only"` | `"local:read-only"` -> `{ mode: "read-only" }`
+ * - `"<provider>"` | `"<provider>:workspace"` | `"<provider>:read-only"` -> `{ mode, providerName }`
+ */
+export function parseSandboxSpec(raw: string, prefix = ""): ParsedSandboxSetting {
+  const trimmed = raw.trim();
+  if (trimmed === "") {
+    throw new Error(`${prefix}invalid sandbox ${JSON.stringify(raw)} (${SANDBOX_SPEC_HINT})`);
+  }
+  if (trimmed === "off") return { mode: "off" };
+  if (trimmed === "workspace" || trimmed === "local") return { mode: "workspace" };
+  if (trimmed === "read-only") return { mode: "read-only" };
+
+  const colonIndex = trimmed.indexOf(":");
+  if (colonIndex === -1) {
+    return { mode: "workspace", providerName: validateProviderName(trimmed, prefix) };
+  }
+  const left = trimmed.slice(0, colonIndex);
+  const right = trimmed.slice(colonIndex + 1);
+  if (!ACTIVE_SANDBOX_MODE_SET.has(right)) {
+    throw new Error(
+      `${prefix}invalid sandbox ${JSON.stringify(raw)}: mode after ":" must be "workspace" or "read-only" (${SANDBOX_SPEC_HINT})`,
+    );
+  }
+  const mode = right as ActiveSandboxMode;
+  if (left === "local") return { mode };
+  return { mode, providerName: validateProviderName(left, prefix) };
+}
+
+/** Parse and validate any unified `SandboxSetting` (string spec, `{ provider, mode, options }`, or `SandboxProvider`). */
+export function parseSandboxSetting(setting: unknown, prefix = ""): ParsedSandboxSetting {
+  if (typeof setting === "string") return parseSandboxSpec(setting, prefix);
+  if (isSandboxProvider(setting)) return { mode: "workspace", providerInstance: setting };
+  if (!isPlainRecord(setting)) {
+    throw new Error(
+      `${prefix}invalid sandbox ${JSON.stringify(setting)}: expected a sandbox spec string, { provider, mode, options }, or a SandboxProvider`,
+    );
+  }
+  const unknownKey = Object.keys(setting).find((key) => !SANDBOX_OBJECT_KEYS.has(key));
+  if (unknownKey !== undefined) {
+    throw new Error(`${prefix}sandbox: unknown key "${unknownKey}" (allowed: provider, mode, options)`);
+  }
+  const obj = setting as SandboxConfigObject;
+  let mode: ActiveSandboxMode = "workspace";
+  if (obj.mode !== undefined) {
+    if (obj.mode === ("off" as string)) {
+      throw new Error(`${prefix}sandbox: use sandbox: "off" instead of { mode: "off" }`);
+    }
+    if (typeof obj.mode !== "string" || !ACTIVE_SANDBOX_MODE_SET.has(obj.mode)) {
+      throw new Error(`${prefix}sandbox.mode must be "workspace" or "read-only" (got ${JSON.stringify(obj.mode)})`);
+    }
+    mode = obj.mode as ActiveSandboxMode;
+  }
+  let providerName: SandboxProviderName | undefined;
+  let providerInstance: SandboxProvider | undefined;
+  if (obj.provider !== undefined && obj.provider !== "local") {
+    if (typeof obj.provider === "string") {
+      providerName = validateProviderName(obj.provider, `${prefix}sandbox.provider: `);
+    } else if (isSandboxProvider(obj.provider)) {
+      providerInstance = obj.provider;
+    } else {
+      throw new Error(
+        `${prefix}sandbox.provider must be "local", a cloud provider name (e.g. "e2b", "vercel"), or a SandboxProvider`,
+      );
+    }
+  }
+  let providerOptions: Readonly<Record<string, unknown>> | undefined;
+  if (obj.options !== undefined) {
+    if (!isPlainRecord(obj.options)) {
+      throw new Error(`${prefix}sandbox.options must be an object`);
+    }
+    if (providerInstance !== undefined) {
+      throw new Error(`${prefix}sandbox.options cannot be combined with a pre-built SandboxProvider instance`);
+    }
+    if (providerName === undefined) {
+      throw new Error(`${prefix}sandbox.options requires a named cloud sandbox provider (e.g. provider: "e2b")`);
+    }
+    providerOptions = obj.options;
+  }
+  return {
+    mode,
+    ...(providerName === undefined ? {} : { providerName }),
+    ...(providerInstance === undefined ? {} : { providerInstance }),
+    ...(providerOptions === undefined ? {} : { providerOptions }),
+  };
+}
+
+/** Whether a `SandboxSetting` selects a remote/custom `SandboxProvider` (rather than `"off"` or local OS sandbox). */
+export function isRemoteSandboxSetting(setting: SandboxSetting | undefined): boolean {
+  if (setting === undefined) return false;
+  const parsed = parseSandboxSetting(setting);
+  return parsed.providerName !== undefined || parsed.providerInstance !== undefined;
+}
+
 export interface HarnessSelection {
   readonly harness: HarnessName;
   readonly sandbox?: SandboxMode;
   readonly sandboxProvider?: SandboxProviderName;
+  readonly sandboxProviderInstance?: SandboxProvider;
+  readonly sandboxProviderOptions?: Readonly<Record<string, unknown>>;
 }
 
 function validateHarnessIdentifier(raw: string, prefix = ""): void {
@@ -76,67 +208,59 @@ function validateHarnessIdentifier(raw: string, prefix = ""): void {
   }
 }
 
-function validateSandboxProviderIdentifier(raw: string, prefix = ""): void {
-  if (!SANDBOX_PROVIDER_IDENTIFIER.test(raw)) {
-    throw new Error(
-      `${prefix}invalid sandbox provider ${JSON.stringify(raw)} (expected a lowercase identifier such as "e2b" or "vercel")`,
-    );
-  }
-}
-
 /**
- * Resolve the effective harness, sandbox posture, and optional declarative sandbox provider with precedence:
- * explicit override (CLI flag / openAgent option) > environment (`FASTAGENT_HARNESS` / `FASTAGENT_SANDBOX` /
- * `FASTAGENT_SANDBOX_PROVIDER`) > `fastagent.config.ts` > defaults (`"pi-durable"`, `sandbox: "off"` or
- * `"workspace"` when a `sandboxProvider` is active).
+ * Resolve the effective harness and unified sandbox posture with precedence:
+ * explicit override (CLI flag / openAgent option) > environment (`FASTAGENT_HARNESS` / `FASTAGENT_SANDBOX`) >
+ * `fastagent.config.ts` > defaults (`"pi-durable"`, `sandbox: "off"`).
  */
 export function resolveHarnessSelection(
-  config: Pick<AgentConfig, "harness" | "sandbox" | "sandboxProvider">,
+  config: Pick<AgentConfig, "harness" | "sandbox">,
   overrides: {
     readonly harness?: string;
-    readonly sandbox?: string;
-    readonly sandboxProvider?: string;
-    readonly defaultSandbox?: SandboxMode;
+    readonly sandbox?: SandboxSetting;
   } = {},
   env?: Readonly<Record<string, string | undefined>>,
   providerCapabilities?: { readonly supportsSandbox: boolean },
 ): HarnessSelection {
   const envHarness = env === undefined ? decodeRuntimeCliEnv().harness : env[HARNESS_ENV];
   const envSandbox = env === undefined ? decodeRuntimeCliEnv().sandbox : env[SANDBOX_ENV];
-  const envSandboxProvider = env === undefined ? decodeRuntimeCliEnv().sandboxProvider : env[SANDBOX_PROVIDER_ENV];
   const rawHarness = overrides.harness ?? (envHarness || config.harness) ?? "pi-durable";
   validateHarnessIdentifier(rawHarness);
   const harness = rawHarness as HarnessName;
-  const rawSandbox = overrides.sandbox ?? (envSandbox || config.sandbox);
-  if (rawSandbox !== undefined && !SANDBOX_SET.has(rawSandbox)) {
-    throw new Error(`unknown sandbox mode ${JSON.stringify(rawSandbox)} (allowed: ${SANDBOX_MODES.join(", ")})`);
-  }
-  const configProviderName = typeof config.sandboxProvider === "string" ? config.sandboxProvider : undefined;
-  const rawSandboxProvider = overrides.sandboxProvider ?? (envSandboxProvider || configProviderName);
-  if (rawSandboxProvider !== undefined) {
-    validateSandboxProviderIdentifier(rawSandboxProvider);
-  }
-  const sandboxProvider = rawSandboxProvider as SandboxProviderName | undefined;
-  const hasAnySandboxProvider = sandboxProvider !== undefined || typeof config.sandboxProvider === "object";
-  const sandbox = rawSandbox as SandboxMode | undefined;
-  const fallbackSandbox: SandboxMode = overrides.defaultSandbox ?? (hasAnySandboxProvider ? "workspace" : "off");
-  const extra = sandboxProvider === undefined ? {} : { sandboxProvider };
+
+  const rawSandbox: SandboxSetting | undefined = overrides.sandbox ?? (envSandbox || config.sandbox);
+  const parsedSandbox = rawSandbox === undefined ? undefined : parseSandboxSetting(rawSandbox);
+
   if (providerCapabilities !== undefined) {
     if (!providerCapabilities.supportsSandbox) {
-      if (sandbox !== undefined) {
-        throw new Error(`sandbox (${JSON.stringify(sandbox)}) is not supported by harness "${harness}"`);
-      }
-      if (hasAnySandboxProvider) {
-        throw new Error(`sandboxProvider is not supported by harness "${harness}"`);
+      if (parsedSandbox !== undefined) {
+        const label = parsedSandbox.providerInstance?.name ?? parsedSandbox.providerName ?? parsedSandbox.mode;
+        throw new Error(`sandbox (${JSON.stringify(label)}) is not supported by harness "${harness}"`);
       }
       return { harness };
     }
-    return { harness, sandbox: sandbox ?? fallbackSandbox, ...extra };
+    return {
+      harness,
+      sandbox: parsedSandbox?.mode ?? "off",
+      ...(parsedSandbox?.providerName === undefined ? {} : { sandboxProvider: parsedSandbox.providerName }),
+      ...(parsedSandbox?.providerInstance === undefined
+        ? {}
+        : { sandboxProviderInstance: parsedSandbox.providerInstance }),
+      ...(parsedSandbox?.providerOptions === undefined
+        ? {}
+        : { sandboxProviderOptions: parsedSandbox.providerOptions }),
+    };
   }
-  if (harness === "pi-durable" || harness === "dsh") {
-    return { harness, sandbox: sandbox ?? fallbackSandbox, ...extra };
-  }
-  return sandbox === undefined ? { harness, ...extra } : { harness, sandbox, ...extra };
+  const sandboxMode = parsedSandbox?.mode ?? (harness === "pi-durable" || harness === "dsh" ? "off" : undefined);
+  return {
+    harness,
+    ...(sandboxMode === undefined ? {} : { sandbox: sandboxMode }),
+    ...(parsedSandbox?.providerName === undefined ? {} : { sandboxProvider: parsedSandbox.providerName }),
+    ...(parsedSandbox?.providerInstance === undefined
+      ? {}
+      : { sandboxProviderInstance: parsedSandbox.providerInstance }),
+    ...(parsedSandbox?.providerOptions === undefined ? {} : { sandboxProviderOptions: parsedSandbox.providerOptions }),
+  };
 }
 
 /** Resolve `codingTools` from config into the concrete list of built-in coding tools to install. */
@@ -214,7 +338,7 @@ export function checkProgramConfig(config: unknown, file: string): AgentConfig {
     throw new Error(`${file}: unknown key "${unknownKey}"${hint} (keys: ${KEYS.join(", ")})`);
   }
   const typed = config as AgentConfig;
-  const { model, harness, sandbox, sandboxProvider, codingTools, providers, mcpServers } = typed;
+  const { model, harness, sandbox, codingTools, providers, mcpServers } = typed;
   checkScalarConfigFields(typed, file);
   if (harness !== undefined) {
     if (typeof harness !== "string") {
@@ -222,22 +346,8 @@ export function checkProgramConfig(config: unknown, file: string): AgentConfig {
     }
     validateHarnessIdentifier(harness, `${file}: `);
   }
-  if (sandbox !== undefined && (typeof sandbox !== "string" || !SANDBOX_SET.has(sandbox))) {
-    throw new Error(`${file}: unknown sandbox mode ${JSON.stringify(sandbox)} (allowed: ${SANDBOX_MODES.join(", ")})`);
-  }
-  if (sandboxProvider !== undefined) {
-    if (typeof sandboxProvider === "string") {
-      validateSandboxProviderIdentifier(sandboxProvider, `${file}: `);
-    } else if (
-      typeof sandboxProvider !== "object" ||
-      sandboxProvider === null ||
-      typeof (sandboxProvider as { name?: unknown }).name !== "string" ||
-      typeof (sandboxProvider as { open?: unknown }).open !== "function"
-    ) {
-      throw new Error(
-        `${file}: "sandboxProvider" must be a provider name (e.g. "e2b", "vercel") or a valid SandboxProvider`,
-      );
-    }
+  if (sandbox !== undefined) {
+    parseSandboxSetting(sandbox, `${file}: `);
   }
   checkCodingTools(codingTools, file);
   if (model !== undefined) modelRefOf(model, `${file}: /model`);

@@ -25,7 +25,6 @@ export interface InvokeOptions {
   model?: string;
   harness?: string;
   sandbox?: string;
-  sandboxProvider?: string;
   /** false ⇔ `--no-input`. */
   input?: boolean;
   json?: boolean;
@@ -361,7 +360,6 @@ export async function runInvoke(given: string | undefined, dirArg: string, opts:
         {
           ...(opts.harness === undefined ? {} : { harness: opts.harness }),
           ...(opts.sandbox === undefined ? {} : { sandbox: opts.sandbox }),
-          ...(opts.sandboxProvider === undefined ? {} : { sandboxProvider: opts.sandboxProvider }),
         },
         instance.configEnv,
       );
@@ -372,8 +370,7 @@ export async function runInvoke(given: string | undefined, dirArg: string, opts:
   const { agent, invoker, models, config } = await openServing(definition, {
     model: modelSpec,
     harness: selection.harness,
-    ...(selection.sandbox === undefined ? {} : { sandbox: selection.sandbox }),
-    ...(selection.sandboxProvider === undefined ? {} : { sandboxProvider: selection.sandboxProvider }),
+    ...(opts.sandbox === undefined ? {} : { sandbox: opts.sandbox }),
     ...instanceInputs(agentDir, { instance }),
     // What an earlier serve accepted is a serve's to finish: this process would cut it off at its exit.
     unfinished: "refuse",

@@ -28,7 +28,7 @@ define scope → init → prompt, skill, tool → typecheck & unit test → live
 
 让 Agent 自主决定工具调用步骤；仅当产品明确要求固定顺序编排时，才把刚性多步流水线放在宿主应用中。
 
-**选择正确的隔离姿态：** 默认（`sandbox: "off"`）面向容器与 MicroVM 部署，以容器本身作为隔离边界。需要宿主机内限制（本地开发或只读分析）时，可在 `pi-durable` 或 `dsh` 任意 Harness 上设置 `sandbox: "workspace"` 或 `"read-only"`（macOS 使用 `sandbox-exec`，Linux 使用 `bwrap`）；多租户嵌入式后端可关闭内置编码工具（`codingTools: false`）或接入远端 `sandboxProvider`。
+**选择正确的隔离姿态：** 默认（`sandbox: "off"`）面向容器与 MicroVM 部署，以容器本身作为隔离边界。需要宿主机内限制（本地开发或只读分析）时，可在 `pi-durable` 或 `dsh` 任意 Harness 上设置 `sandbox: "workspace"` 或 `"read-only"`（macOS 使用 `sandbox-exec`，Linux 使用 `bwrap`）；多租户嵌入式后端可关闭内置编码工具（`codingTools: false`）或接入远端 `sandbox`（`sandbox: "e2b"` / `SandboxProvider`）。
 
 ## 2. 创建或初始化 Agent 项目
 

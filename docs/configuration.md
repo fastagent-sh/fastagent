@@ -40,8 +40,7 @@ All fields are optional; unknown keys fail startup immediately.
 | `model` | none | Default `provider/modelId` ([Model selection](#model-selection)) |
 | `thinkingLevel` | harness default | Reasoning effort: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
 | `harness` | `"pi-durable"` | Runtime harness: `"pi-durable"` or `"dsh"` (experimental; requires `@fastagent-sh/harness-dsh`) |
-| `sandbox` | `"off"` (or `"workspace"` when `sandboxProvider` is passed) | Sandbox mode across `pi-durable` and `dsh`: `"off"`, `"workspace"`, or `"read-only"` |
-| `sandboxProvider` | local OS sandbox | Cloud `SandboxProvider` name (`"e2b"`, `"vercel"`, resolved lazily from `@fastagent-sh/sandboxes/<name>`) or custom `SandboxProvider` instance |
+| `sandbox` | `"off"` | Unified sandbox across `pi-durable` and `dsh`: `"off"`, `"workspace"`, `"read-only"`, `"e2b"`, `"vercel:read-only"`, `{ provider, mode, options }`, or a `SandboxProvider` instance (cloud names resolve lazily from `@fastagent-sh/sandboxes/<name>`) |
 | `codingTools` | `true` | Built-in `read`, `write`, `edit`, `bash`: `true`, `false`, or an explicit subset such as `["read"]` |
 | `maxSteps` | unlimited | Maximum model steps (tool rounds) per message turn before stopping `incomplete` (positive integer; overridable per session) |
 | `starters` | none | Up to 6 example first messages exposed in `info().starters` |
@@ -111,10 +110,10 @@ Precedence (highest first):
 
 ```text
 --harness > FASTAGENT_HARNESS > harness in fastagent.config.ts > "pi-durable"
---sandbox > FASTAGENT_SANDBOX > sandbox in fastagent.config.ts > "off" ("workspace" when sandboxProvider is passed)
+--sandbox > FASTAGENT_SANDBOX > sandbox in fastagent.config.ts > "off"
 ```
 
-Sandboxing is orthogonal to the harness: both `pi-durable` and `dsh` enforce `sandbox` identically through the shared `SandboxProvider` contract (local OS sandbox by default, or any custom/cloud provider via `openAgent({ sandboxProvider })`).
+Sandboxing is orthogonal to the harness: both `pi-durable` and `dsh` enforce `sandbox` identically through the shared `SandboxProvider` contract (local OS sandbox for `"workspace"` / `"read-only"`, or any cloud/custom provider via `sandbox: "e2b"`, `"vercel:read-only"`, `{ provider, mode, options }`, or `openAgent({ sandbox: provider })`).
 
 | Choice | When to pick it |
 | --- | --- |

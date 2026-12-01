@@ -51,8 +51,7 @@ fastagent <command> --help     # 由源码生成的权威参数与示例
 | `-C <dir>` | 任意命令之前 | 切换到 `<dir>` 运行（包含项目本地 CLI 版本委托） |
 | `--model <provider/modelId>` | `dev`、`start`、`invoke`、`info` | 覆盖模型（`--model` > `FASTAGENT_MODEL` > 配置文件） |
 | `--harness <pi-durable\|dsh>` | `dev`、`start`、`invoke`、`interrupt`、`session`、`info` | 覆盖运行时 Harness（`--harness` > `FASTAGENT_HARNESS` > 配置 > `pi-durable`） |
-| `--sandbox <workspace\|read-only\|off>` | `dev`、`start`、`invoke`、`interrupt`、`session`、`info` | `pi-durable` 与 `dsh` 通用的沙箱模式（默认 `off`，指定 `sandboxProvider` 时默认 `workspace`） |
-| `--sandbox-provider <name>` | `dev`、`start`、`invoke`、`interrupt`、`session`、`info` | 声明式云端 `SandboxProvider`，从 `@fastagent-sh/sandboxes/<name>` 懒加载（如 `e2b`、`vercel`；亦支持 `FASTAGENT_SANDBOX_PROVIDER`） |
+| `--sandbox <spec>` | `dev`、`start`、`invoke`、`interrupt`、`session`、`info` | `pi-durable` 与 `dsh` 通用的统一沙箱配置：`off`（默认）、`workspace`、`read-only`、`local` 或 `<provider>[:workspace\|read-only]`（如 `e2b`、`vercel:read-only`，从 `@fastagent-sh/sandboxes/<name>` 懒加载；亦支持 `FASTAGENT_SANDBOX`） |
 | `--port <n>` | `dev`、`start` | HTTP 端口（`dev` 默认 `8787`；`start`：`--port` > `PORT` > `8787`） |
 | `--protocols <list>` | `dev`、`start` | 直接挂载无状态协议投影：`ui-stream`、`ag-ui`、`a2a` 或 `all`（亦可通过 `FASTAGENT_PROTOCOLS` 设置） |
 | `--bind <addr>` | `dev`、`start` | 绑定 IP 或 `localhost`（`dev`：`127.0.0.1`；`start`：`0.0.0.0`） |

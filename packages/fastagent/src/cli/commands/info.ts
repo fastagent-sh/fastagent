@@ -26,7 +26,6 @@ export interface InfoOptions {
   model?: string;
   harness?: string;
   sandbox?: string;
-  sandboxProvider?: string;
   instance?: InstanceFlags;
 }
 
@@ -45,7 +44,6 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
         {
           ...(opts.harness === undefined ? {} : { harness: opts.harness }),
           ...(opts.sandbox === undefined ? {} : { sandbox: opts.sandbox }),
-          ...(opts.sandboxProvider === undefined ? {} : { sandboxProvider: opts.sandboxProvider }),
         },
         configEnv,
       );
@@ -128,11 +126,7 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
     ...(server.type === "http" ? { url: server.url } : {}),
   }));
 
-  const sandboxProviderName =
-    harnessSelection.sandboxProvider ??
-    (typeof config.sandboxProvider === "object" && config.sandboxProvider !== null
-      ? config.sandboxProvider.name
-      : undefined);
+  const sandboxProviderName = harnessSelection.sandboxProvider ?? harnessSelection.sandboxProviderInstance?.name;
 
   if (opts.json) {
     console.log(

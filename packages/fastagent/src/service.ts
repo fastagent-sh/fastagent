@@ -62,6 +62,8 @@ export interface ServedAgent extends Service {
   api: boolean;
   /** Mounted stateless protocol projection paths (e.g. `POST /v1/ui-stream`, `POST /v1/ag-ui`, `POST /v1/a2a`). */
   readonly protocolPaths?: readonly string[];
+  /** Human-readable active sandbox posture (e.g. `"workspace (e2b)"`, `"read-only (local)"`), omitted when `"off"`. */
+  readonly sandboxLabel?: string;
   /** Subscribe to the underlying agent runtime starting shutdown (fires synchronously on close start). */
   onRuntimeClose(listener: () => void): () => void;
 }
@@ -227,6 +229,8 @@ interface ServableAgent {
   };
   invoker?: InvokeApi;
   auth?: AuthApi;
+  readonly sandbox?: string;
+  readonly sandboxProvider?: string;
   waitForIdle?(timeoutMs: number): Promise<boolean>;
 }
 
@@ -385,6 +389,12 @@ const serveAgentEffect = Effect.fn("service.serveAgent")(function* (opened: Serv
       },
       isReady,
     );
+    const sandboxLabel =
+      opened.sandbox !== undefined && opened.sandbox !== "off"
+        ? opened.sandboxProvider !== undefined
+          ? `${opened.sandbox} (${opened.sandboxProvider})`
+          : opened.sandbox
+        : undefined;
     return {
       ...base,
       close: () => {
@@ -394,6 +404,7 @@ const serveAgentEffect = Effect.fn("service.serveAgent")(function* (opened: Serv
       ...(auth === undefined ? {} : { auth }),
       api: api !== undefined,
       ...(protocolPaths.length === 0 ? {} : { protocolPaths }),
+      ...(sandboxLabel === undefined ? {} : { sandboxLabel }),
       onRuntimeClose: runtimeClose.subscribe,
     } satisfies ServedAgent;
   }).pipe(

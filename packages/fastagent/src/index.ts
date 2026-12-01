@@ -68,12 +68,16 @@ export { baseEnv } from "./child-env.ts";
 
 export {
   defineAgent,
+  type ActiveSandboxMode,
   type AgentConfig,
   type CodingToolName,
   type CodingToolsConfig,
   type HarnessName,
+  type SandboxConfigObject,
   type SandboxMode,
   type SandboxProviderName,
+  type SandboxSetting,
+  type SandboxSpec,
 } from "./harnesses/define.ts";
 export {
   defineTool,

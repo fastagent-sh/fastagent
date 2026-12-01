@@ -18,6 +18,12 @@ import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { openAgent } from "@fastagent-sh/fastagent";
 import {
+  parseSandboxSetting,
+  parseSandboxSpec,
+  resolveHarnessSelection,
+} from "../../../packages/fastagent/src/harnesses/config.ts";
+import { resolveSandboxProvider } from "../../../packages/fastagent/src/harnesses/sandbox-loader.ts";
+import {
   SandboxError,
   createLocalSandboxProvider,
   isProtectedPath,
@@ -252,12 +258,65 @@ export default defineAgent({
     return dir;
   };
 
-  it('bare AAIF directories default to full codingTools and sandbox: "off" (auto-"workspace" when sandboxProvider is injected)', async () => {
+  it("parses unified sandbox specs/objects, rejects contradictory combinations, and formats pnpm/yarn install hints", async () => {
+    expect(parseSandboxSpec("off")).toEqual({ mode: "off" });
+    expect(parseSandboxSpec("workspace")).toEqual({ mode: "workspace" });
+    expect(parseSandboxSpec("local")).toEqual({ mode: "workspace" });
+    expect(parseSandboxSpec("local:workspace")).toEqual({ mode: "workspace" });
+    expect(parseSandboxSpec("read-only")).toEqual({ mode: "read-only" });
+    expect(parseSandboxSpec("local:read-only")).toEqual({ mode: "read-only" });
+    expect(parseSandboxSpec("e2b")).toEqual({ mode: "workspace", providerName: "e2b" });
+    expect(parseSandboxSpec("e2b:workspace")).toEqual({ mode: "workspace", providerName: "e2b" });
+    expect(parseSandboxSpec("vercel:read-only")).toEqual({ mode: "read-only", providerName: "vercel" });
+
+    expect(() => parseSandboxSpec("off:read-only")).toThrow(/invalid sandbox provider/);
+    expect(() => parseSandboxSpec("e2b:off")).toThrow(/mode after ":" must be "workspace" or "read-only"/);
+    expect(() => parseSandboxSpec("workspace:read-only")).toThrow(/invalid sandbox provider/);
+    expect(() => parseSandboxSpec("Bad_Name")).toThrow(/invalid sandbox provider/);
+    expect(() => parseSandboxSetting({ mode: "off" })).toThrow(/use sandbox: "off"/);
+    expect(() => parseSandboxSetting({ provider: "local", options: { timeoutMs: 1000 } })).toThrow(
+      /requires a named cloud sandbox provider/,
+    );
+    expect(() => parseSandboxSetting({ provider: createSandboxDouble(), options: { timeoutMs: 1000 } })).toThrow(
+      /cannot be combined with a pre-built SandboxProvider instance/,
+    );
+
+    expect(parseSandboxSetting({ provider: "e2b", mode: "read-only", options: { template: "node-22" } })).toEqual({
+      mode: "read-only",
+      providerName: "e2b",
+      providerOptions: { template: "node-22" },
+    });
+
+    // Single-slot precedence: CLI/env override cleanly replaces config.sandbox in both directions.
+    expect(resolveHarnessSelection({ sandbox: "off" }, { sandbox: "e2b:read-only" }, {})).toMatchObject({
+      harness: "pi-durable",
+      sandbox: "read-only",
+      sandboxProvider: "e2b",
+    });
+    expect(resolveHarnessSelection({ sandbox: "e2b" }, { sandbox: "off" }, {})).toEqual({
+      harness: "pi-durable",
+      sandbox: "off",
+    });
+
+    // Package-manager-aware missing package hint (pnpm project -> `pnpm add ...`)
+    const pnpmDir = freshDir("fa-sandbox-pnpm-hint-");
+    writeFileSync(join(pnpmDir, "package.json"), JSON.stringify({ name: "pnpm-agent", type: "module" }));
+    writeFileSync(join(pnpmDir, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+    await expect(
+      resolveSandboxProvider("e2b", pnpmDir, undefined, () => {
+        const err = new Error("missing") as NodeJS.ErrnoException;
+        err.code = "ERR_MODULE_NOT_FOUND";
+        throw err;
+      }),
+    ).rejects.toThrow(/pnpm add @fastagent-sh\/sandboxes e2b/);
+  });
+
+  it('bare AAIF directories default to full codingTools and sandbox: "off" (auto-"workspace" when a SandboxProvider is passed)', async () => {
     const bareDir = makeAgentDir({ bare: true });
     const definition = await loadSourceDefinition(bareDir);
     expect(definition.config.codingTools).toBeUndefined();
 
-    // Default openAgent() (no sandbox option, no sandboxProvider) runs with sandbox: "off" so containers and
+    // Default openAgent() (no sandbox option) runs with sandbox: "off" so containers and
     // unsupported hosts start cleanly with all codingTools enabled.
     const root = freshDir("fa-bare-root-");
     const defaultAgent = await openAgent(definition, { root });
@@ -268,26 +327,31 @@ export default defineAgent({
       await defaultAgent.close();
     }
 
-    // Passing a custom/remote sandboxProvider without an explicit sandbox defaults to "workspace" and still
-    // stages skills/ even when host root === definition.dir.
+    // Passing a custom/remote SandboxProvider directly to `sandbox` defaults to "workspace", stages skills/ even
+    // when host root === definition.dir, and scopes ctx.secrets strictly to the provider's declared secretNames.
     let observedMode: string | undefined;
     let observedExtras: readonly string[] | undefined;
+    let observedSecrets: Readonly<Record<string, string>> | undefined;
     const baseDouble = createRemoteSandboxDouble();
     const spyingProvider = {
       name: "spy-provider",
+      secretNames: ["E2B_API_KEY"] as const,
       open: async (ctx: Parameters<typeof baseDouble.open>[0]) => {
         observedMode = ctx.mode;
         observedExtras = ctx.extraReadableRoots;
+        observedSecrets = ctx.secrets;
         return baseDouble.open(ctx);
       },
     };
     const remoteDefaultAgent = await openAgent(definition, {
       root: bareDir,
-      sandboxProvider: spyingProvider,
+      sandbox: spyingProvider,
+      secrets: { E2B_API_KEY: "e2b-secret-val", OPENAI_API_KEY: "must-not-leak" },
     });
     try {
       expect(observedMode).toBe("workspace");
       expect(observedExtras).toEqual([join(bareDir, "skills")]);
+      expect(observedSecrets).toEqual({ E2B_API_KEY: "e2b-secret-val" });
     } finally {
       await remoteDefaultAgent.close();
     }
@@ -354,8 +418,7 @@ export default defineAgent({
       const wsAgent = await openAgent(definition, {
         root,
         harness,
-        sandbox: "workspace",
-        sandboxProvider: createSandboxDouble(),
+        sandbox: { provider: createSandboxDouble(), mode: "workspace" },
       });
       try {
         const session = await wsAgent.sessions.create();
@@ -406,7 +469,6 @@ export default defineAgent({
         root,
         harness,
         sandbox: "off",
-        sandboxProvider: createSandboxDouble(),
       });
       try {
         const session = await offAgent.sessions.create();
@@ -428,8 +490,7 @@ export default defineAgent({
       const roAgent = await openAgent(definition, {
         root,
         harness,
-        sandbox: "read-only",
-        sandboxProvider: createSandboxDouble(),
+        sandbox: { provider: createSandboxDouble(), mode: "read-only" },
       });
       try {
         const session = await roAgent.sessions.create();
