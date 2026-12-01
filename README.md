@@ -248,7 +248,7 @@ Callers (CLI · openAgent · @fastagent-sh/client · Webhooks / Edge / UI Client
 | Package | Role | Runtime baseline |
 | --- | --- | --- |
 | [`create-fastagent`](https://github.com/fastagent-sh/fastagent/blob/main/packages/create-fastagent/README.md) | One-command project scaffolder (`npm create fastagent@latest`) | Node ≥ 22.22 or Bun ≥ 1.4.4 |
-| [`@fastagent-sh/fastagent`](https://www.npmjs.com/package/@fastagent-sh/fastagent) | Cloud runtime, `openAgent`, `defineTool`, `openPostgresDatabase`, `HarnessProvider` & `SandboxProvider` SDKs, HTTP server, CLI, plus zero-runtime-dep `./agentcore` & `./sandboxes/{e2b,vercel}` subpaths | Node ≥ 22.22 (24/26 LTS recommended) or Bun ≥ 1.4.4 |
+| [`@fastagent-sh/fastagent`](https://www.npmjs.com/package/@fastagent-sh/fastagent) | Cloud runtime, `openAgent`, `defineTool`, `openPostgresDatabase`, `HarnessProvider` & `SandboxProvider` SDKs, HTTP server, CLI, plus zero-runtime-dep `./agentcore` & `./sandboxes/{e2b,vercel,modal,opensandbox}` subpaths | Node ≥ 22.22 (24/26 LTS recommended) or Bun ≥ 1.4.4 |
 | [`@fastagent-sh/client`](https://github.com/fastagent-sh/fastagent/blob/main/packages/client/README.md) | Zero-Node-dep Agent API client (`connectAgent`, `./auth`, `./agentcore`) & stateless protocol projections (`./ui-stream`, `./ag-ui`, `./a2a`) | Node 22+, Browsers, Edge, Bun (ES2024) |
 | [`@fastagent-sh/harness-dsh`](https://github.com/fastagent-sh/fastagent/blob/main/packages/harness-dsh/README.md) | Optional DeepSeek Harness (`@deepseek-ai/dsh`) server adapter over the shared `SandboxProvider` contract (experimental) | Node ≥ 22.22 (24/26 LTS recommended) or Bun ≥ 1.4.4 |
 

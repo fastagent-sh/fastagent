@@ -14,6 +14,16 @@ import {
   type E2bSandboxProviderOptions,
 } from "@fastagent-sh/fastagent/sandboxes/e2b";
 import {
+  createModalSandboxProvider,
+  type ModalSandboxLike,
+  type ModalSandboxProviderOptions,
+} from "@fastagent-sh/fastagent/sandboxes/modal";
+import {
+  createOpenSandboxProvider,
+  type OpenSandboxLike,
+  type OpenSandboxProviderOptions,
+} from "@fastagent-sh/fastagent/sandboxes/opensandbox";
+import {
   createVercelSandboxProvider,
   type VercelSandboxLike,
   type VercelSandboxProviderOptions,
@@ -493,7 +503,261 @@ function createFakeVercelSandbox(opts?: { readonly failOnWrite?: boolean }): {
   };
 }
 
-// 1. Run shared SandboxProvider conformance suite across doubles and both P0 commercial cloud adapters.
+function createFakeModalSandbox(opts?: { readonly failOnWrite?: boolean }): {
+  readonly sandbox: ModalSandboxLike;
+  readonly getTerminateCount: () => number;
+} {
+  const fs = new InMemoryPosixFs(["/workspace"]);
+  let terminateCount = 0;
+
+  const notFound = (path: string): Error => {
+    const err = new Error(`Not found: ${path}`);
+    err.name = "SandboxFilesystemNotFoundError";
+    return err;
+  };
+
+  const textStreamOf = (chunks: readonly string[]): ReadableStream<string> =>
+    new ReadableStream<string>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(chunk);
+        controller.close();
+      },
+    });
+
+  const sandbox: ModalSandboxLike = {
+    sandboxId: "sb_modal_mock_1",
+    filesystem: {
+      async stat(remotePath) {
+        const node = fs.get(remotePath);
+        if (node === undefined) throw notFound(remotePath);
+        return {
+          name: posix.basename(remotePath),
+          path: posix.resolve(remotePath),
+          type: node.kind === "directory" ? "directory" : "file",
+          size: node.bytes?.byteLength ?? 0,
+          modifiedTime: Math.floor(node.mtimeMs / 1000),
+        };
+      },
+      async readBytes(remotePath): Promise<Uint8Array> {
+        return fs.read(remotePath);
+      },
+      async writeBytes(data, remotePath): Promise<void> {
+        if (opts?.failOnWrite) throw new Error("Simulated Modal staging upload error");
+        const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+        fs.write(remotePath, bytes);
+      },
+      async listFiles(remotePath) {
+        return fs.list(remotePath).map(({ name, path: p, node }) => ({
+          name,
+          path: p,
+          type: node.kind === "directory" ? "directory" : "file",
+          size: node.bytes?.byteLength ?? 0,
+          modifiedTime: Math.floor(node.mtimeMs / 1000),
+        }));
+      },
+      async makeDirectory(remotePath, mkdirOpts): Promise<void> {
+        fs.mkdir(remotePath, mkdirOpts?.createParents ?? true);
+      },
+      async remove(remotePath, rmOpts): Promise<void> {
+        fs.remove(remotePath, rmOpts?.recursive ?? false, false);
+      },
+    },
+    async exec(argv, execParams) {
+      if (argv[0] === "mv" && argv[1] === "--" && argv.length === 4) {
+        try {
+          fs.rename(argv[2] as string, argv[3] as string);
+          return { stdout: textStreamOf([]), stderr: textStreamOf([]), wait: async () => 0 };
+        } catch (err) {
+          return {
+            stdout: textStreamOf([]),
+            stderr: textStreamOf([err instanceof Error ? err.message : String(err)]),
+            wait: async () => 1,
+          };
+        }
+      }
+
+      const cwd = execParams?.workdir ?? "/workspace";
+      const env = execParams?.env ?? {};
+      const command = argv[0] === "/bin/sh" && argv[1] === "-c" ? (argv[2] ?? "") : argv;
+
+      let outController!: ReadableStreamDefaultController<string>;
+      let errController!: ReadableStreamDefaultController<string>;
+      const stdout = new ReadableStream<string>({
+        start(c) {
+          outController = c;
+        },
+      });
+      const stderr = new ReadableStream<string>({
+        start(c) {
+          errController = c;
+        },
+      });
+
+      let abortWait!: () => void;
+      const execAbort = new AbortController();
+      abortWait = () => execAbort.abort();
+
+      const done = runMockShell({
+        fs,
+        command,
+        cwd,
+        env,
+        signal: execAbort.signal,
+        emit: (stream, text) => {
+          if (stream === "stdout") outController.enqueue(text);
+          else errController.enqueue(text);
+        },
+      }).finally(() => {
+        try {
+          outController.close();
+        } catch {
+          // closed on cancel
+        }
+        try {
+          errController.close();
+        } catch {
+          // closed on cancel
+        }
+      });
+
+      return {
+        stdout,
+        stderr,
+        wait: () => done,
+        _wait: async (signal) => {
+          if (signal?.aborted) {
+            abortWait();
+            const err = new Error("Aborted");
+            err.name = "AbortError";
+            throw err;
+          }
+          const onAbort = () => abortWait();
+          signal?.addEventListener("abort", onAbort, { once: true });
+          try {
+            return await done;
+          } finally {
+            signal?.removeEventListener("abort", onAbort);
+          }
+        },
+      };
+    },
+    async terminate(): Promise<void> {
+      terminateCount += 1;
+    },
+  };
+
+  return { sandbox, getTerminateCount: () => terminateCount };
+}
+
+function createFakeOpenSandbox(opts?: { readonly failOnWrite?: boolean }): {
+  readonly sandbox: OpenSandboxLike;
+  readonly getKillCount: () => number;
+  readonly getCloseCount: () => number;
+} {
+  const fs = new InMemoryPosixFs(["/workspace"]);
+  let killCount = 0;
+  let closeCount = 0;
+
+  const sandbox: OpenSandboxLike = {
+    id: "osb_mock_1",
+    files: {
+      async getFileInfo(paths) {
+        const out: Record<
+          string,
+          { readonly path: string; readonly type: string; readonly size: number; readonly modifiedAt: Date }
+        > = {};
+        for (const p of paths) {
+          const node = fs.get(p);
+          if (node !== undefined) {
+            out[p] = {
+              path: posix.resolve(p),
+              type: node.kind === "directory" ? "directory" : "file",
+              size: node.bytes?.byteLength ?? 0,
+              modifiedAt: new Date(node.mtimeMs),
+            };
+          }
+        }
+        return out;
+      },
+      async listDirectory({ path }) {
+        const selfNode = fs.get(path);
+        const selfEntry =
+          selfNode !== undefined
+            ? [
+                {
+                  path: posix.resolve(path),
+                  type: "directory",
+                  size: 0,
+                  modifiedAt: new Date(selfNode.mtimeMs),
+                },
+              ]
+            : [];
+        return [
+          ...selfEntry,
+          ...fs.list(path).map(({ path: p, node }) => ({
+            path: p,
+            type: node.kind === "directory" ? "directory" : "file",
+            size: node.bytes?.byteLength ?? 0,
+            modifiedAt: new Date(node.mtimeMs),
+          })),
+        ];
+      },
+      async createDirectories(entries) {
+        for (const entry of entries) fs.mkdir(entry.path, true);
+      },
+      async deleteDirectories(paths) {
+        for (const p of paths) fs.remove(p, true, false);
+      },
+      async deleteFiles(paths) {
+        for (const p of paths) fs.remove(p, false, false);
+      },
+      async writeFiles(entries) {
+        if (opts?.failOnWrite) throw new Error("Simulated OpenSandbox staging upload error");
+        for (const entry of entries) {
+          fs.write(entry.path, entry.data ?? new Uint8Array(0));
+        }
+      },
+      async readBytes(path) {
+        return fs.read(path);
+      },
+      async moveFiles(entries) {
+        for (const entry of entries) fs.rename(entry.src, entry.dest);
+      },
+    },
+    commands: {
+      async run(command, runOpts, handlers, signal) {
+        const exitCode = await runMockShell({
+          fs,
+          command,
+          cwd: runOpts?.workingDirectory ?? "/workspace",
+          env: runOpts?.envs ?? {},
+          ...(signal === undefined ? {} : { signal }),
+          emit: (stream, text) => {
+            if (stream === "stdout") void handlers?.onStdout?.({ text });
+            else void handlers?.onStderr?.({ text });
+          },
+        });
+        if (exitCode !== 0) {
+          return {
+            exitCode,
+            error: { name: "CommandExecError", value: `exit status ${String(exitCode)}`, exitCode },
+          };
+        }
+        return { exitCode: 0 };
+      },
+    },
+    async kill(): Promise<void> {
+      killCount += 1;
+    },
+    async close(): Promise<void> {
+      closeCount += 1;
+    },
+  };
+
+  return { sandbox, getKillCount: () => killCount, getCloseCount: () => closeCount };
+}
+
+// 1. Run shared SandboxProvider conformance suite across doubles and all 4 commercial cloud adapters.
 sandboxProviderConformance("local sandbox double", () => ({
   createProvider: () => createSandboxDouble(),
   remote: false,
@@ -548,6 +812,51 @@ sandboxProviderConformance("@fastagent-sh/fastagent/sandboxes/vercel", () => {
   };
 });
 
+sandboxProviderConformance("@fastagent-sh/fastagent/sandboxes/modal", () => {
+  let latestTerminateCount = () => 0;
+  return {
+    createProvider: () => {
+      const opts: ModalSandboxProviderOptions = {
+        createSandbox: async () => {
+          const fake = createFakeModalSandbox();
+          latestTerminateCount = fake.getTerminateCount;
+          return fake.sandbox;
+        },
+      };
+      return createModalSandboxProvider(opts);
+    },
+    remote: true,
+    readOnlyRefusesExec: true,
+    assertCleanedUp: () => {
+      expect(latestTerminateCount()).toBe(1);
+    },
+  };
+});
+
+sandboxProviderConformance("@fastagent-sh/fastagent/sandboxes/opensandbox", () => {
+  let latestKillCount = () => 0;
+  let latestCloseCount = () => 0;
+  return {
+    createProvider: () => {
+      const opts: OpenSandboxProviderOptions = {
+        createSandbox: async () => {
+          const fake = createFakeOpenSandbox();
+          latestKillCount = fake.getKillCount;
+          latestCloseCount = fake.getCloseCount;
+          return fake.sandbox;
+        },
+      };
+      return createOpenSandboxProvider(opts);
+    },
+    remote: true,
+    readOnlyRefusesExec: true,
+    assertCleanedUp: () => {
+      expect(latestKillCount()).toBe(1);
+      expect(latestCloseCount()).toBe(1);
+    },
+  };
+});
+
 // 2. Adapter-specific lifecycle, rollback, missing peerDependency, and cross-harness integration tests.
 describe("commercial cloud sandbox adapters: rollback, peerDependency errors, and cross-harness openAgent()", () => {
   const tempDirs: string[] = [];
@@ -582,6 +891,26 @@ describe("commercial cloud sandbox adapters: rollback, peerDependency errors, an
       (err: unknown) => err instanceof SandboxError && err.message.includes("Simulated Vercel batch write error"),
     );
     expect(fakeVercel.getStopCount()).toBe(1);
+
+    const fakeModal = createFakeModalSandbox({ failOnWrite: true });
+    const modalProvider = createModalSandboxProvider({ createSandbox: async () => fakeModal.sandbox });
+    await expect(
+      modalProvider.open({ instanceName: "rb-modal", workdir, mode: "workspace", requiresShell: true }),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof SandboxError && err.message.includes("Simulated Modal staging upload error"),
+    );
+    expect(fakeModal.getTerminateCount()).toBe(1);
+
+    const fakeOpenSandbox = createFakeOpenSandbox({ failOnWrite: true });
+    const openSandboxProvider = createOpenSandboxProvider({ createSandbox: async () => fakeOpenSandbox.sandbox });
+    await expect(
+      openSandboxProvider.open({ instanceName: "rb-osb", workdir, mode: "workspace", requiresShell: true }),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof SandboxError && err.message.includes("Simulated OpenSandbox staging upload error"),
+    );
+    expect(fakeOpenSandbox.getKillCount()).toBe(1);
+    expect(fakeOpenSandbox.getCloseCount()).toBe(1);
   });
 
   it("fails visibly with install instructions when optional peerDependencies are missing", async () => {
@@ -607,6 +936,32 @@ describe("commercial cloud sandbox adapters: rollback, peerDependency errors, an
         err.code === "unavailable" &&
         err.message.includes("npm install @vercel/sandbox"),
     );
+
+    await expect(
+      createModalSandboxProvider().open({
+        instanceName: "no-modal",
+        workdir,
+        mode: "workspace",
+        requiresShell: true,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof SandboxError && err.code === "unavailable" && err.message.includes("npm install modal"),
+    );
+
+    await expect(
+      createOpenSandboxProvider().open({
+        instanceName: "no-osb",
+        workdir,
+        mode: "workspace",
+        requiresShell: true,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof SandboxError &&
+        err.code === "unavailable" &&
+        err.message.includes("npm install @alibaba-group/opensandbox"),
+    );
   });
 
   it.each([
@@ -614,6 +969,10 @@ describe("commercial cloud sandbox adapters: rollback, peerDependency errors, an
     { adapter: "e2b", harness: "dsh" as const },
     { adapter: "vercel-sandbox", harness: "pi-durable" as const },
     { adapter: "vercel-sandbox", harness: "dsh" as const },
+    { adapter: "modal", harness: "pi-durable" as const },
+    { adapter: "modal", harness: "dsh" as const },
+    { adapter: "opensandbox", harness: "pi-durable" as const },
+    { adapter: "opensandbox", harness: "dsh" as const },
   ])(
     "runs $adapter end-to-end inside openAgent() on harness=$harness (read, write, bash, skills, protected paths)",
     async ({ adapter, harness }) => {
@@ -668,7 +1027,11 @@ export default defineAgent({
       const sandboxProvider =
         adapter === "e2b"
           ? createE2bSandboxProvider({ createSandbox: async () => createFakeE2bSandbox().sandbox })
-          : createVercelSandboxProvider({ createSandbox: async () => createFakeVercelSandbox().sandbox });
+          : adapter === "vercel-sandbox"
+            ? createVercelSandboxProvider({ createSandbox: async () => createFakeVercelSandbox().sandbox })
+            : adapter === "modal"
+              ? createModalSandboxProvider({ createSandbox: async () => createFakeModalSandbox().sandbox })
+              : createOpenSandboxProvider({ createSandbox: async () => createFakeOpenSandbox().sandbox });
 
       const agent = await openAgent(definition, {
         root,
@@ -919,5 +1282,92 @@ export default defineAgent({
         requiresShell: false,
       }),
     ).rejects.toThrow(/pnpm add e2b/);
+  });
+
+  it("never misreports failed OpenSandbox errors as exitCode 0 and merges ctx.secrets into plain connectionConfig objects", async () => {
+    const workdir = freshDir("fa-osb-regressions-");
+
+    // 1. Legacy error.value containing "0" or unrelated port numbers must never report exitCode 0 or 8080
+    const baseOsb = createFakeOpenSandbox().sandbox;
+    const osbSession = await createOpenSandboxProvider({
+      syncWorkspace: false,
+      createSandbox: async () => ({
+        ...baseOsb,
+        commands: {
+          run: async (cmd) => {
+            if (cmd === "zero-msg") {
+              return { error: { name: "CommandExecError", value: "0 bytes written before failure" } };
+            }
+            if (cmd === "port-msg") {
+              return { error: { name: "CommandExecError", value: "failed connecting to port 8080" } };
+            }
+            return { error: { name: "CommandExecError", value: "exit status 42" } };
+          },
+        },
+      }),
+    }).open({ instanceName: "osb-exit", workdir, mode: "workspace", requiresShell: true });
+    try {
+      expect((await osbSession.exec({ command: "zero-msg" })).exitCode).toBe(1);
+      expect((await osbSession.exec({ command: "port-msg" })).exitCode).toBe(1);
+      expect((await osbSession.exec({ command: "status-42" })).exitCode).toBe(42);
+    } finally {
+      await osbSession.close();
+    }
+
+    // 2. Plain createParams.connectionConfig object merges ctx.secrets OPEN_SANDBOX_API_KEY / OPEN_SANDBOX_DOMAIN
+    const osbProject = freshDir("fa-osb-conn-merge-");
+    mkdirSync(join(osbProject, "node_modules", "@alibaba-group", "opensandbox"), { recursive: true });
+    writeFileSync(
+      join(osbProject, "node_modules", "@alibaba-group", "opensandbox", "package.json"),
+      JSON.stringify({ name: "@alibaba-group/opensandbox", type: "module", exports: "./index.mjs" }),
+    );
+    writeFileSync(
+      join(osbProject, "node_modules", "@alibaba-group", "opensandbox", "index.mjs"),
+      `export class ConnectionConfig {
+  constructor(opts) { this.opts = opts; }
+  getBaseUrl() { return this.opts?.domain ?? ""; }
+}
+export const Sandbox = {
+  async create(opts) {
+    return {
+      id: JSON.stringify(opts.connectionConfig?.opts ?? {}),
+      files: {
+        getFileInfo: async () => ({}),
+        listDirectory: async () => [],
+        createDirectories: async () => {},
+        deleteDirectories: async () => {},
+        deleteFiles: async () => {},
+        writeFiles: async () => {},
+        readBytes: async () => new Uint8Array(),
+        moveFiles: async () => {},
+      },
+      commands: { run: async () => ({ exitCode: 0 }) },
+      kill: async () => {},
+      close: async () => {},
+    };
+  },
+};
+`,
+    );
+    const mergedSession = await createOpenSandboxProvider({
+      syncWorkspace: false,
+      createParams: { connectionConfig: { protocol: "http", requestTimeoutSeconds: 60 } },
+    }).open({
+      instanceName: "osb-merge",
+      workdir: osbProject,
+      mode: "workspace",
+      requiresShell: false,
+      secrets: { OPEN_SANDBOX_API_KEY: "osb-secret-key", OPEN_SANDBOX_DOMAIN: "osb.internal:8080" },
+    });
+    try {
+      expect(JSON.parse(mergedSession.id.replace(/^opensandbox:/, ""))).toEqual({
+        domain: "osb.internal:8080",
+        apiKey: "osb-secret-key",
+        protocol: "http",
+        requestTimeoutSeconds: 60,
+      });
+    } finally {
+      await mergedSession.close();
+    }
   });
 });

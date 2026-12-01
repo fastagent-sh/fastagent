@@ -17,7 +17,7 @@ export type CodingToolsConfig = boolean | readonly CodingToolName[];
 export type HarnessName = "pi-durable" | "dsh" | (string & {});
 
 /** Built-in `@fastagent-sh/fastagent/sandboxes/<name>` cloud sandbox provider identifiers. */
-export type SandboxProviderName = "e2b" | "vercel" | (string & {});
+export type SandboxProviderName = "e2b" | "vercel" | "modal" | "opensandbox" | (string & {});
 
 /** Sandbox execution posture across `pi-durable`, `dsh`, and custom `SandboxProvider` implementations. */
 const SANDBOX_MODES = ["workspace", "read-only", "off"] as const;

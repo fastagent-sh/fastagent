@@ -64,6 +64,16 @@
       "types": "./dist/sandboxes/vercel.d.ts",
       "default": "./dist/sandboxes/vercel.js"
     },
+    "./sandboxes/modal": {
+      "@fastagent-sh/source": "./src/sandboxes/modal.ts",
+      "types": "./dist/sandboxes/modal.d.ts",
+      "default": "./dist/sandboxes/modal.js"
+    },
+    "./sandboxes/opensandbox": {
+      "@fastagent-sh/source": "./src/sandboxes/opensandbox.ts",
+      "types": "./dist/sandboxes/opensandbox.d.ts",
+      "default": "./dist/sandboxes/opensandbox.js"
+    },
     "./internal": {
       "@fastagent-sh/source": "./src/internal.ts",
       "types": "./dist/internal.d.ts",
@@ -114,14 +124,22 @@
     "yaml": "^2.9.1"
   },
   "peerDependencies": {
+    "@alibaba-group/opensandbox": "^1.3.0",
     "@vercel/sandbox": "^5.0.0",
-    "e2b": "^2.0.0"
+    "e2b": "^2.0.0",
+    "modal": "^0.12.0"
   },
   "peerDependenciesMeta": {
+    "@alibaba-group/opensandbox": {
+      "optional": true
+    },
     "@vercel/sandbox": {
       "optional": true
     },
     "e2b": {
+      "optional": true
+    },
+    "modal": {
       "optional": true
     }
   },

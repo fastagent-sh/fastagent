@@ -148,7 +148,9 @@ describe("package lines", () => {
       spec.startsWith("@vercel/sandbox/") ||
       spec.startsWith("@daytona/") ||
       spec === "modal" ||
-      spec.startsWith("modal/");
+      spec.startsWith("modal/") ||
+      spec === "@alibaba-group/opensandbox" ||
+      spec.startsWith("@alibaba-group/opensandbox/");
 
     // Client core (excluding src/agentcore/ lazy adapter)
     const clientAcDir = resolve(srcOf("client"), "agentcore");
@@ -198,19 +200,28 @@ describe("package lines", () => {
       peerDependenciesMeta?: Record<string, { optional?: boolean }>;
       exports: Record<string, unknown>;
     };
-    expect(Object.keys(manifest.peerDependencies ?? {}).toSorted()).toEqual(["@vercel/sandbox", "e2b"]);
-    expect(manifest.peerDependenciesMeta?.["@vercel/sandbox"]?.optional).toBe(true);
-    expect(manifest.peerDependenciesMeta?.e2b?.optional).toBe(true);
-    expect(manifest.exports["./sandboxes/e2b"]).toBeDefined();
-    expect(manifest.exports["./sandboxes/vercel"]).toBeDefined();
+    const expectedPeers = ["@alibaba-group/opensandbox", "@vercel/sandbox", "e2b", "modal"];
+    expect(Object.keys(manifest.peerDependencies ?? {}).toSorted()).toEqual(expectedPeers);
+    for (const peer of expectedPeers) {
+      expect(manifest.peerDependenciesMeta?.[peer]?.optional).toBe(true);
+    }
+    const adapters = ["e2b", "vercel", "modal", "opensandbox"] as const;
+    for (const name of adapters) {
+      expect(manifest.exports[`./sandboxes/${name}`]).toBeDefined();
+    }
 
     // Subpaths never statically import vendor SDKs or sibling adapters.
-    for (const sub of ["e2b.ts", "vercel.ts"] as const) {
-      const entry = resolve(srcOf("fastagent"), "sandboxes", sub);
+    const vendorSet = new Set(expectedPeers);
+    for (const name of adapters) {
+      const entry = resolve(srcOf("fastagent"), "sandboxes", `${name}.ts`);
       const reached = [...staticPackageGraph(entry)].map(packageOf);
-      expect(reached.filter((pkg) => pkg === "e2b" || pkg === "@vercel/sandbox")).toEqual([]);
-      const sibling = sub === "e2b.ts" ? "vercel.ts" : "e2b.ts";
-      expect(readFileSync(entry, "utf8")).not.toMatch(new RegExp(`\\./${sibling.replace(".", "\\.")}`));
+      expect(reached.filter((pkg) => vendorSet.has(pkg))).toEqual([]);
+      const text = readFileSync(entry, "utf8");
+      for (const other of adapters) {
+        if (other !== name) {
+          expect(text).not.toMatch(new RegExp(`\\./${other}\\.ts`));
+        }
+      }
     }
   });
 

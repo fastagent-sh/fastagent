@@ -73,6 +73,10 @@ export function sandboxVendorPackage(provider: SandboxProviderName | undefined):
       return "e2b";
     case "vercel":
       return "@vercel/sandbox";
+    case "modal":
+      return "modal";
+    case "opensandbox":
+      return "@alibaba-group/opensandbox";
     default:
       return undefined;
   }

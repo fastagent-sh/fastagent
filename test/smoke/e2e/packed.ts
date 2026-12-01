@@ -60,6 +60,8 @@ writeFileSync(
   `import { openAgent } from "@fastagent-sh/fastagent";
 import { createE2bSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/e2b";
 import { createVercelSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/vercel";
+import { createModalSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/modal";
+import { createOpenSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/opensandbox";
 import { agentCoreHandler } from "@fastagent-sh/fastagent/agentcore";
 import { connectAgentCore, connectAgentCoreAuth } from "@fastagent-sh/client/agentcore";
 import definition from ${JSON.stringify(join(agent, "dist", "index.js"))};
@@ -79,6 +81,8 @@ const dsh = await runOnce({ root: ${JSON.stringify(join(work, "instance"))}, har
 const subpaths = {
   e2b: createE2bSandboxProvider().name,
   vercel: createVercelSandboxProvider().name,
+  modal: createModalSandboxProvider().name,
+  opensandbox: createOpenSandboxProvider().name,
   agentCoreServer: typeof agentCoreHandler === "function",
   agentCoreClient: typeof connectAgentCore === "function" && typeof connectAgentCoreAuth === "function",
 };
@@ -91,7 +95,14 @@ expectEqual(
   {
     pi: { status: "completed", text: "pong" },
     dsh: { status: "completed", text: "pong" },
-    subpaths: { e2b: "e2b", vercel: "vercel-sandbox", agentCoreServer: true, agentCoreClient: true },
+    subpaths: {
+      e2b: "e2b",
+      vercel: "vercel-sandbox",
+      modal: "modal",
+      opensandbox: "opensandbox",
+      agentCoreServer: true,
+      agentCoreClient: true,
+    },
   },
 );
 

@@ -102,7 +102,7 @@ FastAgent 以 4 个版本号锁定、依赖树彼此独立的 npm 包发布，�
 | 包 | 何时安装 | 依赖体量 |
 | --- | --- | --- |
 | [`create-fastagent`](api-reference.md) | 单命令项目初始化脚手架（`npm create fastagent@latest`） | 轻量 CLI，委托给 `@fastagent-sh/fastagent/run-cli` |
-| [`@fastagent-sh/fastagent`](api-reference.md) | 编写、运行（`dev`/`start`/`invoke`）、打包（`build`）或在 Node/Bun 中嵌入 Agent（内置 `./agentcore` 与 `./sandboxes/{e2b,vercel}` 子路径） | 云运行时、`HarnessProvider` 与 `SandboxProvider` SDK、本地 OS 沙箱、CLI、HTTP 服务；仅声明可选 `e2b` / `@vercel/sandbox` peer 依赖 |
+| [`@fastagent-sh/fastagent`](api-reference.md) | 编写、运行（`dev`/`start`/`invoke`）、打包（`build`）或在 Node/Bun 中嵌入 Agent（内置 `./agentcore` 与 `./sandboxes/{e2b,vercel,modal,opensandbox}` 子路径） | 云运行时、`HarnessProvider` 与 `SandboxProvider` SDK、本地 OS 沙箱、CLI、HTTP 服务；仅声明可选 `e2b` / `@vercel/sandbox` / `modal` / `@alibaba-group/opensandbox` peer 依赖 |
 | [`@fastagent-sh/client`](api-reference.md) | 从 Node、Bun、Deno、浏览器或边缘函数调用 HTTP 或 AWS AgentCore（`./agentcore`）实例 | 仅依赖 `effect`（`./agentcore` 可选 `@aws-sdk/client-bedrock-agentcore` peer）；零 Node API |
 | [`@fastagent-sh/harness-dsh`](api-reference.md) | 选用实验性 DeepSeek Harness 执行循环（`--harness dsh`） | `@deepseek-ai/dsh` 服务端适配器；由 `@fastagent-sh/fastagent` 懒加载 |
 
