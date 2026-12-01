@@ -904,5 +904,20 @@ export default defineAgent({
     } finally {
       await vercelSession.close();
     }
+
+    // Missing peer error walks up from nested workdirs (e.g. `.fastagent/dev`) to detect the project package manager.
+    const pnpmProject = freshDir("fa-cloud-peer-pnpm-");
+    const nestedDevWorkdir = join(pnpmProject, ".fastagent", "dev");
+    mkdirSync(nestedDevWorkdir, { recursive: true });
+    writeFileSync(join(pnpmProject, "package.json"), JSON.stringify({ name: "pnpm-sbx", type: "module" }));
+    writeFileSync(join(pnpmProject, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+    await expect(
+      createE2bSandboxProvider({ syncWorkspace: false }).open({
+        instanceName: "peer-pnpm",
+        workdir: nestedDevWorkdir,
+        mode: "workspace",
+        requiresShell: false,
+      }),
+    ).rejects.toThrow(/pnpm add e2b/);
   });
 });

@@ -7,14 +7,8 @@
  */
 import { posix } from "node:path";
 import { Writable } from "node:stream";
-import { pathToFileURL } from "node:url";
-import { resolveFromProject } from "../runtime.ts";
 import {
-  DEFAULT_WORKSPACE_STAGE_EXCLUDES,
   SandboxError,
-  collectStageableFiles,
-  createRemotePathRouter,
-  type RemoteExtraRootMapping,
   type SandboxErrorCode,
   type SandboxExecRequest,
   type SandboxExecResult,
@@ -24,6 +18,13 @@ import {
   type SandboxProvider,
   type SandboxSession,
 } from "../harness.ts";
+import {
+  assertValidSandboxMode,
+  createRemoteSessionLifecycle,
+  loadOptionalSandboxPeer,
+  sliceReadBytes,
+  stageRemoteWorkspace,
+} from "./shared.ts";
 
 const DEFAULT_VERCEL_WORKDIR = "/vercel/sandbox";
 const DEFAULT_EXTRA_STAGE_ROOT = "/tmp/fastagent-extra-ro";
@@ -127,30 +128,11 @@ interface VercelSandboxModuleLike {
 async function loadVercelSandboxConstructor(searchRoots: readonly string[] = []): Promise<{
   create(params?: VercelSandboxCreateParams): Promise<VercelSandboxLike>;
 }> {
-  let mod: VercelSandboxModuleLike | undefined;
-  let lastError: unknown;
-  try {
-    mod = (await import(VERCEL_SANDBOX_PACKAGE)) as VercelSandboxModuleLike;
-  } catch (error) {
-    lastError = error;
-    for (const root of searchRoots) {
-      const resolved = resolveFromProject(root, VERCEL_SANDBOX_PACKAGE);
-      if (resolved === undefined) continue;
-      try {
-        mod = (await import(pathToFileURL(resolved).href)) as VercelSandboxModuleLike;
-        break;
-      } catch (projectError) {
-        lastError = projectError;
-      }
-    }
-  }
-  if (mod === undefined) {
-    throw new SandboxError(
-      "unavailable",
-      'Vercel SandboxProvider requires the "@vercel/sandbox" peer dependency. Install it with: npm install @vercel/sandbox',
-      { cause: lastError },
-    );
-  }
+  const mod = await loadOptionalSandboxPeer<VercelSandboxModuleLike>(
+    VERCEL_SANDBOX_PACKAGE,
+    "Vercel SandboxProvider",
+    searchRoots,
+  );
   if (typeof mod.Sandbox?.create !== "function") {
     throw new SandboxError("unavailable", 'Loaded "@vercel/sandbox" module does not export Sandbox.create()');
   }
@@ -277,9 +259,7 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
     secretNames: ["VERCEL_OIDC_TOKEN", "VERCEL_TOKEN", "VERCEL_TEAM_ID", "VERCEL_PROJECT_ID"],
 
     async open(ctx: SandboxOpenContext): Promise<SandboxSession> {
-      if (ctx.mode !== "off" && ctx.mode !== "workspace" && ctx.mode !== "read-only") {
-        throw new SandboxError("invalid", `Invalid sandbox mode: ${String(ctx.mode)}`);
-      }
+      assertValidSandboxMode(ctx.mode);
 
       const sandbox =
         options.createSandbox !== undefined
@@ -326,50 +306,17 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
         if (!posix.isAbsolute(remoteWorkdir)) {
           throw new SandboxError("invalid", `Vercel Sandbox workdir must be an absolute POSIX path: ${remoteWorkdir}`);
         }
-        await sandbox.fs.mkdir(remoteWorkdir, { recursive: true });
-
-        if (syncWorkspace) {
-          const workspaceFiles = await collectStageableFiles(ctx.workdir, remoteWorkdir, {
-            excludeNames: DEFAULT_WORKSPACE_STAGE_EXCLUDES,
-          });
-          await uploadStagedFiles(sandbox, workspaceFiles);
-        }
-
-        const extraRootMappings: RemoteExtraRootMapping[] = [];
-        for (const [index, hostExtra] of (ctx.extraReadableRoots ?? []).entries()) {
-          const remoteSlot = posix.join(extraStageRoot, `root-${index}`);
-          const staged = await collectStageableFiles(hostExtra, remoteSlot);
-          if (staged.length > 0) {
-            await sandbox.fs.mkdir(remoteSlot, { recursive: true });
-            await uploadStagedFiles(sandbox, staged);
-          }
-          extraRootMappings.push({ hostRoot: hostExtra, remoteRoot: remoteSlot });
-        }
-
-        const router = createRemotePathRouter({
-          hostWorkdir: ctx.workdir,
+        const router = await stageRemoteWorkspace({
+          ctx,
           remoteWorkdir,
-          mode: ctx.mode,
-          ...(ctx.protectedPaths === undefined ? {} : { hostProtectedPaths: ctx.protectedPaths }),
-          extraRootMappings,
+          extraStageRoot,
+          syncWorkspace,
+          makeDir: async (remotePath) => {
+            await sandbox.fs.mkdir(remotePath, { recursive: true });
+          },
+          uploadFiles: (staged) => uploadStagedFiles(sandbox, staged),
         });
-
-        let closed = false;
-        let closePromise: Promise<void> | undefined;
-        const activeAborts = new Set<AbortController>();
-
-        const ensureOpen = (signal?: AbortSignal, path?: string): void => {
-          if (signal?.aborted) {
-            throw new SandboxError("aborted", "Operation aborted", path === undefined ? undefined : { path });
-          }
-          if (closed) {
-            throw new SandboxError(
-              "unavailable",
-              "Sandbox session is closed",
-              path === undefined ? undefined : { path },
-            );
-          }
-        };
+        const lifecycle = createRemoteSessionLifecycle(stopOnClose ? () => sandbox.stop() : undefined);
 
         return {
           id: `vercel-sandbox:${sandbox.name}`,
@@ -381,7 +328,7 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
           },
 
           async stat(path: string, signal?: AbortSignal): Promise<SandboxFileInfo | undefined> {
-            ensureOpen(signal, path);
+            lifecycle.ensureOpen(signal, path);
             const { virtualPath, remotePath } = router.resolveRead(path);
             try {
               const st = await sandbox.fs.lstat(remotePath, signal === undefined ? undefined : { signal });
@@ -406,7 +353,7 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
             path: string,
             readOpts?: { readonly offset?: number; readonly length?: number; readonly signal?: AbortSignal },
           ): Promise<Uint8Array> {
-            ensureOpen(readOpts?.signal, path);
+            lifecycle.ensureOpen(readOpts?.signal, path);
             const { remotePath } = router.resolveRead(path);
             try {
               const st = await sandbox.fs
@@ -426,20 +373,14 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
                 readOpts?.signal === undefined ? undefined : { signal: readOpts.signal },
               );
               const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
-              const offset = readOpts?.offset ?? 0;
-              if (offset >= bytes.byteLength) return new Uint8Array(0);
-              const end =
-                readOpts?.length === undefined
-                  ? bytes.byteLength
-                  : Math.min(bytes.byteLength, offset + Math.max(0, readOpts.length));
-              return offset === 0 && end === bytes.byteLength ? bytes : bytes.subarray(offset, end);
+              return sliceReadBytes(bytes, readOpts?.offset, readOpts?.length);
             } catch (error) {
               throw classifyVercelError(error, path);
             }
           },
 
           async writeBytes(path: string, content: string | Uint8Array, signal?: AbortSignal): Promise<void> {
-            ensureOpen(signal, path);
+            lifecycle.ensureOpen(signal, path);
             const { remotePath } = router.resolveWrite(path, "Write");
             try {
               const parent = posix.dirname(remotePath);
@@ -456,7 +397,7 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
           },
 
           async listDir(path: string, signal?: AbortSignal): Promise<readonly SandboxFileInfo[]> {
-            ensureOpen(signal, path);
+            lifecycle.ensureOpen(signal, path);
             const { virtualPath, remotePath } = router.resolveRead(path);
             try {
               const entries = await sandbox.fs.readdir(remotePath, {
@@ -494,7 +435,7 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
             path: string,
             mkdirOpts?: { readonly recursive?: boolean; readonly signal?: AbortSignal },
           ): Promise<void> {
-            ensureOpen(mkdirOpts?.signal, path);
+            lifecycle.ensureOpen(mkdirOpts?.signal, path);
             const { remotePath } = router.resolveWrite(path, "Create directory");
             try {
               await sandbox.fs.mkdir(remotePath, {
@@ -510,7 +451,7 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
             path: string,
             rmOpts?: { readonly recursive?: boolean; readonly force?: boolean; readonly signal?: AbortSignal },
           ): Promise<void> {
-            ensureOpen(rmOpts?.signal, path);
+            lifecycle.ensureOpen(rmOpts?.signal, path);
             const { remotePath } = router.resolveWrite(path, "Remove");
             try {
               await sandbox.fs.rm(remotePath, {
@@ -524,7 +465,7 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
           },
 
           async rename(sourcePath: string, destinationPath: string, signal?: AbortSignal): Promise<void> {
-            ensureOpen(signal, sourcePath);
+            lifecycle.ensureOpen(signal, sourcePath);
             const src = router.resolveWrite(sourcePath, "Rename");
             const dest = router.resolveWrite(destinationPath, "Rename");
             try {
@@ -542,7 +483,7 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
           },
 
           async exec(request: SandboxExecRequest): Promise<SandboxExecResult> {
-            ensureOpen(request.signal);
+            lifecycle.ensureOpen(request.signal);
             if (ctx.mode === "read-only") {
               throw new SandboxError("permission_denied", "Command execution denied: sandbox is in read-only mode");
             }
@@ -560,21 +501,6 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
               args = [...request.command.slice(1)];
             }
 
-            const execController = new AbortController();
-            activeAborts.add(execController);
-            const forwardAbort = () => execController.abort();
-            request.signal?.addEventListener("abort", forwardAbort, { once: true });
-            if (request.signal?.aborted) execController.abort();
-
-            let timedOut = false;
-            const timer =
-              request.timeoutMs !== undefined && request.timeoutMs > 0
-                ? setTimeout(() => {
-                    timedOut = true;
-                    execController.abort();
-                  }, request.timeoutMs)
-                : undefined;
-
             const stdoutStream =
               request.onOutput === undefined
                 ? undefined
@@ -583,53 +509,37 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
               request.onOutput === undefined
                 ? undefined
                 : createChunkWritable((text) => request.onOutput?.({ stream: "stderr", text }));
+            const env: Record<string, string> = request.env === undefined ? {} : { ...request.env };
 
-            try {
-              const env: Record<string, string> = request.env === undefined ? {} : { ...request.env };
-              const finished = await sandbox.runCommand({
-                cmd,
-                args,
-                cwd: execCwd,
-                env,
-                signal: execController.signal,
-                ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
-                ...(stdoutStream === undefined ? {} : { stdout: stdoutStream }),
-                ...(stderrStream === undefined ? {} : { stderr: stderrStream }),
-              });
-              await Promise.all([finishWritable(stdoutStream), finishWritable(stderrStream)]);
-              return { exitCode: finished.exitCode };
-            } catch (error) {
-              stdoutStream?.destroy();
-              stderrStream?.destroy();
-              if (timedOut) {
-                throw new SandboxError("timeout", `Command timed out after ${String(request.timeoutMs)}ms`, {
-                  cause: error,
-                });
-              }
-              if (execController.signal.aborted || request.signal?.aborted) {
-                throw new SandboxError("aborted", "Command aborted", { cause: error });
-              }
-              throw classifyVercelError(error);
-            } finally {
-              if (timer !== undefined) clearTimeout(timer);
-              request.signal?.removeEventListener("abort", forwardAbort);
-              activeAborts.delete(execController);
-            }
+            return lifecycle.runExec(
+              request,
+              async (signal) => {
+                try {
+                  const finished = await sandbox.runCommand({
+                    cmd,
+                    args,
+                    cwd: execCwd,
+                    env,
+                    signal,
+                    ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
+                    ...(stdoutStream === undefined ? {} : { stdout: stdoutStream }),
+                    ...(stderrStream === undefined ? {} : { stderr: stderrStream }),
+                  });
+                  await Promise.all([finishWritable(stdoutStream), finishWritable(stderrStream)]);
+                  return { exitCode: finished.exitCode };
+                } catch (error) {
+                  stdoutStream?.destroy();
+                  stderrStream?.destroy();
+                  throw error;
+                }
+              },
+              (error) => {
+                throw classifyVercelError(error);
+              },
+            );
           },
 
-          close(): Promise<void> {
-            if (closePromise !== undefined) return closePromise;
-            closed = true;
-            for (const controller of activeAborts) controller.abort();
-            activeAborts.clear();
-            closePromise = stopOnClose
-              ? sandbox.stop().then(
-                  () => undefined,
-                  () => undefined,
-                )
-              : Promise.resolve();
-            return closePromise;
-          },
+          close: () => lifecycle.close(),
         };
       } catch (error) {
         if (stopOnClose) {
