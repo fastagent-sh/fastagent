@@ -1574,8 +1574,15 @@ export const Sandbox = {
         err instanceof SandboxError && err.code === "unavailable" && err.message.includes("CLOUDFLARE_SANDBOX_URL"),
     );
 
-    // 2. Gateway rejects missing or wrong Bearer token with permission_denied
+    // 2. Gateway fails closed when apiKey is missing/empty unless allowUnauthenticated: true is explicit,
+    // rejects wrong Bearer tokens, and validates malformed sessionId / path / command / env inputs.
     const fake = createFakeCloudflareTarget();
+    expect(() => cloudflareSandboxWorkerHandler({ getSandbox: () => fake.target })).toThrow(
+      /requires a non-empty apiKey/,
+    );
+    expect(() => cloudflareSandboxWorkerHandler({ apiKey: "   ", getSandbox: () => fake.target })).toThrow(
+      /requires a non-empty apiKey/,
+    );
     const handler = cloudflareSandboxWorkerHandler({
       apiKey: "expected-cf-token",
       getSandbox: () => fake.target,
@@ -1588,6 +1595,43 @@ export const Sandbox = {
         fetch: (input, init) => handler(new Request(input, init)),
       }).open({ instanceName: "bad-auth", workdir, mode: "workspace", requiresShell: false }),
     ).rejects.toSatisfy((err: unknown) => err instanceof SandboxError && err.code === "permission_denied");
+
+    const authHeaders = { authorization: "Bearer expected-cf-token", "content-type": "application/json" };
+    const badEncoding = await handler(
+      new Request("https://sandbox.example.workers.dev/v1/sessions/%ZZ/fs/stat", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ path: "/workspace/a.txt" }),
+      }),
+    );
+    expect(badEncoding.status).toBe(400);
+
+    const relativePath = await handler(
+      new Request("https://sandbox.example.workers.dev/v1/sessions/s1/fs/stat", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ path: "relative.txt" }),
+      }),
+    );
+    expect(relativePath.status).toBe(400);
+
+    const badCommand = await handler(
+      new Request("https://sandbox.example.workers.dev/v1/sessions/s1/exec", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ command: 123 }),
+      }),
+    );
+    expect(badCommand.status).toBe(400);
+
+    const badEnv = await handler(
+      new Request("https://sandbox.example.workers.dev/v1/sessions/s1/exec", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ command: "echo hi", env: { BAD: 42 } }),
+      }),
+    );
+    expect(badEnv.status).toBe(400);
 
     // 3. Direct container without `files` resolves @cloudflare/sandbox Files from project node_modules
     const cfProject = freshDir("fa-cf-peer-files-");

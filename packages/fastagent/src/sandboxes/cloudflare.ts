@@ -124,8 +124,10 @@ export interface CloudflareSandboxGatewayOptions {
     readonly sessionId: string;
     readonly instanceName?: string;
   }) => Promise<CloudflareSandboxTarget> | CloudflareSandboxTarget;
-  /** Optional Bearer token required in `Authorization: Bearer <token>` (recommended for all deployed Workers). */
+  /** Bearer token required in `Authorization: Bearer <token>`. Required unless `allowUnauthenticated: true`. */
   readonly apiKey?: string;
+  /** Explicitly opt out of Bearer auth (only for private Cloudflare Service Binding Workers never exposed publicly). */
+  readonly allowUnauthenticated?: boolean;
   /** Optional `Files` constructor override (defaults to lazy `@cloudflare/sandbox` `Files` when `target.files` is omitted). */
   readonly Files?: new (
     container: CloudflareContainerLike,
@@ -460,8 +462,52 @@ function gatewayErrorResponse(error: unknown, path?: string): Response {
   );
 }
 
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end -= 1;
+  return end === value.length ? value : value.slice(0, end);
+}
+
+function requireJsonRecord(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new SandboxError("invalid", "Request body must be a JSON object");
+  }
+  return value as Record<string, unknown>;
+}
+
+function requireAbsoluteRemotePath(value: unknown, field: string): string {
+  if (typeof value !== "string" || value.length === 0 || value.includes("\0") || !posix.isAbsolute(value)) {
+    throw new SandboxError("invalid", `${field} must be a non-empty absolute POSIX path`);
+  }
+  return value;
+}
+
+function requireGatewayCommand(value: unknown): string | readonly string[] {
+  if (typeof value === "string") {
+    if (value.length === 0) throw new SandboxError("invalid", "command must not be empty");
+    return value;
+  }
+  if (Array.isArray(value) && value.length > 0 && value.every((item) => typeof item === "string")) {
+    return value as readonly string[];
+  }
+  throw new SandboxError("invalid", "command must be a non-empty string or string[]");
+}
+
+function requireGatewayEnv(value: unknown): Record<string, string> {
+  if (value === undefined) return {};
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new SandboxError("invalid", "env must be a string record");
+  }
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (typeof v !== "string") throw new SandboxError("invalid", `env.${k} must be a string`);
+    out[k] = v;
+  }
+  return out;
+}
+
 function checkGatewayAuth(request: Request, apiKey: string | undefined): Response | undefined {
-  if (apiKey === undefined || apiKey === "") return undefined;
+  if (apiKey === undefined) return undefined;
   const header = request.headers.get("authorization");
   const match = header ? /^Bearer\s+(\S+)$/i.exec(header.trim()) : null;
   if (!match?.[1] || !secretEquals(match[1], apiKey)) {
@@ -481,14 +527,22 @@ function checkGatewayAuth(request: Request, apiKey: string | undefined): Respons
 export function cloudflareSandboxWorkerHandler(
   options: CloudflareSandboxGatewayOptions,
 ): (request: Request) => Promise<Response> {
+  const configuredKey = options.apiKey?.trim() ?? "";
+  if (configuredKey === "" && options.allowUnauthenticated !== true) {
+    throw new SandboxError(
+      "invalid",
+      "cloudflareSandboxWorkerHandler requires a non-empty apiKey (or set allowUnauthenticated: true explicitly for private service-binding-only Workers)",
+    );
+  }
+  const activeApiKey = configuredKey === "" ? undefined : configuredKey;
   const shell = options.shell ?? ["/bin/sh", "-c"];
 
   return async (request: Request): Promise<Response> => {
-    const authError = checkGatewayAuth(request, options.apiKey);
+    const authError = checkGatewayAuth(request, activeApiKey);
     if (authError !== undefined) return authError;
 
     const url = new URL(request.url);
-    const pathname = url.pathname.replace(/\/+$/, "") || "/";
+    const pathname = stripTrailingSlashes(url.pathname) || "/";
 
     if (request.method === "POST" && pathname === "/v1/sessions") {
       try {
@@ -514,7 +568,12 @@ export function cloudflareSandboxWorkerHandler(
     if (sessionMatch === null) {
       return Response.json({ error: { code: "not_found", message: "Not found" } }, { status: 404 });
     }
-    const sessionId = decodeURIComponent(sessionMatch[1] as string);
+    let sessionId: string;
+    try {
+      sessionId = decodeURIComponent(sessionMatch[1] as string);
+    } catch {
+      return gatewayErrorResponse(new SandboxError("invalid", "Invalid sessionId encoding"));
+    }
     const action = sessionMatch[2] ?? "";
 
     let backend: RemoteFsBackend;
@@ -541,48 +600,54 @@ export function cloudflareSandboxWorkerHandler(
 
     try {
       if (action === "fs/write") {
-        const remotePath = request.headers.get(SANDBOX_PATH_HEADER);
-        if (!remotePath) {
-          return gatewayErrorResponse(new SandboxError("invalid", `Missing ${SANDBOX_PATH_HEADER} header`));
-        }
+        const remotePath = requireAbsoluteRemotePath(request.headers.get(SANDBOX_PATH_HEADER), SANDBOX_PATH_HEADER);
         const bytes = new Uint8Array(await request.arrayBuffer());
         await backend.writeBytes(remotePath, bytes, request.signal);
         return Response.json({ ok: true });
       }
 
-      const body = (await request.json()) as Record<string, unknown>;
+      const body = requireJsonRecord(await request.json());
       switch (action) {
         case "fs/stat": {
-          const stat = await backend.stat(String(body.path ?? ""), request.signal);
+          const stat = await backend.stat(requireAbsoluteRemotePath(body.path, "path"), request.signal);
           return Response.json({ stat: stat ?? null });
         }
         case "fs/read": {
-          const bytes = await backend.readBytes(String(body.path ?? ""), request.signal);
+          const bytes = await backend.readBytes(requireAbsoluteRemotePath(body.path, "path"), request.signal);
           return new Response(new Uint8Array(bytes), {
             status: 200,
             headers: { "content-type": "application/octet-stream" },
           });
         }
         case "fs/list": {
-          const entries = await backend.listDir(String(body.path ?? ""), request.signal);
+          const entries = await backend.listDir(requireAbsoluteRemotePath(body.path, "path"), request.signal);
           return Response.json({ entries });
         }
         case "fs/mkdir": {
-          await backend.mkdir(String(body.path ?? ""), body.recursive !== false, request.signal);
+          await backend.mkdir(requireAbsoluteRemotePath(body.path, "path"), body.recursive !== false, request.signal);
           return Response.json({ ok: true });
         }
         case "fs/remove": {
-          await backend.remove(String(body.path ?? ""), body.recursive === true, body.force === true, request.signal);
+          await backend.remove(
+            requireAbsoluteRemotePath(body.path, "path"),
+            body.recursive === true,
+            body.force === true,
+            request.signal,
+          );
           return Response.json({ ok: true });
         }
         case "fs/rename": {
-          await backend.rename(String(body.source ?? ""), String(body.destination ?? ""), request.signal);
+          await backend.rename(
+            requireAbsoluteRemotePath(body.source, "source"),
+            requireAbsoluteRemotePath(body.destination, "destination"),
+            request.signal,
+          );
           return Response.json({ ok: true });
         }
         case "exec": {
-          const command = body.command as string | readonly string[];
-          const cwd = String(body.cwd ?? DEFAULT_CLOUDFLARE_WORKDIR);
-          const env = (body.env ?? {}) as Record<string, string>;
+          const command = requireGatewayCommand(body.command);
+          const cwd = body.cwd === undefined ? DEFAULT_CLOUDFLARE_WORKDIR : requireAbsoluteRemotePath(body.cwd, "cwd");
+          const env = requireGatewayEnv(body.env);
           const encoder = new TextEncoder();
           const streamAbort = new AbortController();
           const onRequestAbort = () => streamAbort.abort();
@@ -682,7 +747,7 @@ async function createHttpGatewayBackend(options: {
   readonly fetchFn: typeof fetch;
   readonly instanceName: string;
 }): Promise<RemoteFsBackend> {
-  const rootUrl = options.baseUrl.replace(/\/+$/, "");
+  const rootUrl = stripTrailingSlashes(options.baseUrl);
   const authHeaders = (): Record<string, string> =>
     options.apiKey === undefined || options.apiKey === "" ? {} : { authorization: `Bearer ${options.apiKey}` };
 
