@@ -23,6 +23,7 @@ import {
   PLACEHOLDER_PREFIX,
   type RewrittenToolResult,
   type StagedInterruptItem,
+  hashNormalizedArgs,
   normalizeApprovalDecision,
 } from "./store.ts";
 
@@ -91,6 +92,7 @@ export function wrapToolForInterrupts(
         const normalized = normalizeApprovalDecision(tool.name, rawDecision, parsedArgs);
         if (normalized.required) {
           const interruptId = InterruptId.make(`int_${randomUUID()}`);
+          const normalizedArgs = structuredClone(parsedArgs) as Json;
           stageItem(
             sessionId,
             {
@@ -100,7 +102,12 @@ export function wrapToolForInterrupts(
               toolName: tool.name,
               summary: normalized.summary,
               ...(normalized.args === undefined ? {} : { args: normalized.args }),
+              ...(normalized.ruleId === undefined ? {} : { ruleId: normalized.ruleId }),
+              ...(normalized.ruleVersion === undefined ? {} : { ruleVersion: normalized.ruleVersion }),
+              ...(normalized.requiredRole === undefined ? {} : { requiredRole: normalized.requiredRole }),
               rawArgs: structuredClone(rawArgs) as Json,
+              normalizedArgs,
+              argsHash: hashNormalizedArgs(normalizedArgs),
               createdAt: Date.now(),
             },
             callId,

@@ -2,6 +2,7 @@
  * Durable persistence & pure state projections for serving-layer human-in-the-loop interrupts
  * (`interrupts.sqlite`, PostgreSQL `fastagent_interrupts`, or in-memory), backed by `ScopedKvStore`.
  */
+import { createHash } from "node:crypto";
 import {
   type AgentErrorData,
   type ContentPart,
@@ -39,13 +40,52 @@ const INTERRUPT_KV_SPEC = {
 export interface StoredInterruptItem {
   readonly interrupt: PendingInterrupt;
   readonly rawArgs: Json;
+  /** Validated/normalized tool arguments captured when the interrupt parked, re-verified on wake. */
+  readonly normalizedArgs?: Json;
+  /** Deterministic SHA-256 hex digest of canonicalized `normalizedArgs` captured when parked. */
+  readonly argsHash?: string;
   readonly placeholderEntryId?: string;
   readonly state:
     | { readonly status: "pending" }
-    | { readonly status: "approved"; readonly key?: IdempotencyKey }
-    | { readonly status: "denied"; readonly reason?: string; readonly key?: IdempotencyKey }
-    | { readonly status: "submitted"; readonly input: Record<string, Json>; readonly key?: IdempotencyKey }
-    | { readonly status: "canceled" };
+    | {
+        readonly status: "approved";
+        readonly key?: IdempotencyKey;
+        readonly resolvedBy?: string;
+        readonly resolvedAt?: number;
+      }
+    | {
+        readonly status: "denied";
+        readonly reason?: string;
+        readonly key?: IdempotencyKey;
+        readonly resolvedBy?: string;
+        readonly resolvedAt?: number;
+      }
+    | {
+        readonly status: "submitted";
+        readonly input: Record<string, Json>;
+        readonly key?: IdempotencyKey;
+        readonly resolvedBy?: string;
+        readonly resolvedAt?: number;
+      }
+    | {
+        readonly status: "superseded";
+        readonly reason: string;
+        readonly supersededBy: InterruptId;
+        readonly key?: IdempotencyKey;
+        readonly resolvedBy?: string;
+        readonly resolvedAt?: number;
+      }
+    | { readonly status: "canceled"; readonly resolvedAt?: number };
+}
+
+export interface StoredResolvedRecord {
+  readonly key?: IdempotencyKey;
+  readonly messageId: MessageId;
+  readonly resolution?: "approved" | "denied" | "submitted" | "superseded" | "canceled";
+  readonly resolvedBy?: string;
+  readonly resolvedAt?: number;
+  readonly reason?: string;
+  readonly supersededBy?: InterruptId;
 }
 
 export interface StoredInterruptMessage {
@@ -84,7 +124,7 @@ export interface SessionInterruptState {
   readonly messages: Readonly<Record<string, StoredInterruptMessage>>;
   readonly activeMessageId?: MessageId;
   readonly queued: readonly StoredQueuedSend[];
-  readonly resolvedKeys: Readonly<Record<string, { readonly key: IdempotencyKey; readonly messageId: MessageId }>>;
+  readonly resolvedKeys: Readonly<Record<string, StoredResolvedRecord>>;
   readonly hiddenEntryIds: readonly string[];
   readonly rewrittenEntries: Readonly<Record<string, RewrittenToolResult>>;
   readonly continuationNonces?: readonly string[];
@@ -160,9 +200,34 @@ export interface StagedInterruptItem {
   readonly toolName: string;
   readonly summary: string;
   readonly args?: Json;
+  readonly ruleId?: string;
+  readonly ruleVersion?: string;
+  readonly requiredRole?: string;
+  readonly supersedes?: InterruptId;
   readonly inputSchema?: Record<string, Json>;
   readonly rawArgs: Json;
+  readonly normalizedArgs?: Json;
+  readonly argsHash?: string;
   readonly createdAt: number;
+}
+
+function canonicalizeJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((item) => canonicalizeJson(item));
+  if (typeof value === "object" && value !== null) {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>).toSorted()) {
+      const entry = (value as Record<string, unknown>)[key];
+      if (entry !== undefined) out[key] = canonicalizeJson(entry);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** Compute a deterministic SHA-256 hex digest of normalized tool arguments (object key order independent). */
+export function hashNormalizedArgs(value: unknown): string {
+  const serialized = JSON.stringify(canonicalizeJson(value)) ?? "null";
+  return createHash("sha256").update(serialized).digest("hex");
 }
 
 function pendingInterruptsOf(items: readonly StoredInterruptItem[]): PendingInterrupt[] {
@@ -193,17 +258,39 @@ export function normalizeApprovalDecision(
   toolName: string,
   decision: ToolApprovalDecision,
   parsedArgs: unknown,
-): { required: false } | { required: true; summary: string; args?: Json } {
+):
+  | { required: false }
+  | {
+      required: true;
+      summary: string;
+      args?: Json;
+      ruleId?: string;
+      ruleVersion?: string;
+      requiredRole?: string;
+    } {
   if (decision === false) return { required: false };
   if (decision === true) return { required: true, summary: `Approve tool "${toolName}"` };
   if (typeof decision === "string") {
     return { required: true, summary: decision.trim() || `Approve tool "${toolName}"` };
   }
   const summary = decision.summary?.trim() || `Approve tool "${toolName}"`;
+  const ruleId =
+    typeof decision.ruleId === "string" && decision.ruleId.trim() !== "" ? decision.ruleId.trim() : undefined;
+  const ruleVersion =
+    typeof decision.ruleVersion === "string" && decision.ruleVersion.trim() !== ""
+      ? decision.ruleVersion.trim()
+      : undefined;
+  const requiredRole =
+    typeof decision.requiredRole === "string" && decision.requiredRole.trim() !== ""
+      ? decision.requiredRole.trim()
+      : undefined;
   return {
     required: true,
     summary,
     ...(decision.includeArgs ? { args: structuredClone(parsedArgs) as Json } : {}),
+    ...(ruleId === undefined ? {} : { ruleId }),
+    ...(ruleVersion === undefined ? {} : { ruleVersion }),
+    ...(requiredRole === undefined ? {} : { requiredRole }),
   };
 }
 

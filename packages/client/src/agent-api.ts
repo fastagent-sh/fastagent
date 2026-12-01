@@ -199,6 +199,14 @@ export class PendingInterrupt extends Schema.Opaque<PendingInterrupt>()(
     summary: Schema.String,
     /** Safe argument preview when included by the tool's approval policy. */
     args: Schema.optionalKey(Schema.Json),
+    /** Stable approval rule identifier persisted and re-verified on wake when provided by the tool's policy. */
+    ruleId: Schema.optionalKey(Schema.String),
+    /** Approval rule version persisted and re-verified on wake when provided by the tool's policy. */
+    ruleVersion: Schema.optionalKey(Schema.String),
+    /** Required responder role persisted and re-verified on wake when provided by the tool's policy. */
+    requiredRole: Schema.optionalKey(Schema.String),
+    /** Prior interrupt id replaced when a parked approval was superseded due to policy/argument/authority drift. */
+    supersedes: Schema.optionalKey(InterruptId),
     /** JSON Schema (`type: "object"`) describing expected structured `input` when `kind === "input"`. */
     inputSchema: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
     createdAt: Schema.Finite,
@@ -351,7 +359,10 @@ export const SessionEvent = Schema.Union([
     type: Schema.Literal("interrupt_resolved"),
     interruptId: InterruptId,
     messageId: MessageId,
-    resolution: Schema.Literals(["approved", "denied", "submitted", "canceled"]),
+    resolution: Schema.Literals(["approved", "denied", "submitted", "canceled", "superseded"]),
+    resolvedBy: Schema.optionalKey(Schema.String),
+    reason: Schema.optionalKey(Schema.String),
+    supersededBy: Schema.optionalKey(InterruptId),
   }),
   Schema.Struct({
     type: Schema.Literal("retrying"),
@@ -458,11 +469,15 @@ export const InterruptResolution = Schema.Union([
 export type InterruptResolution = typeof InterruptResolution.Encoded;
 export type DecodedInterruptResolution = typeof InterruptResolution.Type;
 
+export const ResponderId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200));
+
 export const ResolveInterruptRequest = Schema.Struct({
   sessionId: SessionId,
   interruptId: InterruptId,
   resolution: InterruptResolution,
   idempotencyKey: Schema.optional(IdempotencyKey),
+  /** Optional caller/responder identity recorded on resolution and reported in concurrent conflict details. */
+  responder: Schema.optional(ResponderId),
 });
 export type ResolveInterruptRequest = typeof ResolveInterruptRequest.Encoded;
 

@@ -1081,4 +1081,303 @@ export default defineAgent({
       await rm(base, { recursive: true, force: true });
     }
   });
+
+  it("re-verifies normalized args, rule version, and responder authority on approval wake, supersedes drifted/revoked approvals, and reports first-write-wins conflict details across pi-durable, dsh, and HTTP", async () => {
+    const base = await mkdtemp(join(tmpdir(), "fa-approval-wake-"));
+    const dir = join(base, "agent");
+    await mkdir(join(dir, "src", "tools"), { recursive: true });
+    await writeFile(join(dir, "package.json"), JSON.stringify({ name: "approval-wake-agent", type: "module" }));
+
+    const testState = {
+      ruleVersion: "v1",
+      requiredRole: "release-manager",
+      normalizeSuffix: "",
+      execCount: 0,
+    };
+    (globalThis as Record<string, unknown>).__faApprovalWakeState = testState;
+
+    await writeFile(
+      join(dir, "src", "tools", "deploy_prod.ts"),
+      `import { defineTool } from "@fastagent-sh/fastagent";
+const paramSchema = {
+  "~standard": {
+    version: 1 as const,
+    vendor: "test",
+    jsonSchema: {
+      input: () => ({ type: "object", properties: { target: { type: "string" } }, required: ["target"] }),
+    },
+    validate: (value: unknown) => {
+      const obj = (value ?? {}) as { target?: unknown };
+      if (typeof obj.target !== "string" || obj.target.trim() === "") {
+        return { issues: [{ message: "target must be a non-empty string" }] };
+      }
+      const suffix = (globalThis as Record<string, { normalizeSuffix: string }>).__faApprovalWakeState.normalizeSuffix;
+      return { value: { target: obj.target.trim() + suffix } };
+    },
+  },
+};
+export default defineTool({
+  name: "deploy_prod",
+  description: "Deploy a release to production",
+  parameters: paramSchema,
+  requiresApproval: (args) => {
+    const st = (globalThis as Record<string, { ruleVersion: string; requiredRole: string }>).__faApprovalWakeState;
+    return {
+      summary: "Deploy " + (args as { target: string }).target,
+      includeArgs: true,
+      ruleId: "prod-deploy",
+      ruleVersion: st.ruleVersion,
+      requiredRole: st.requiredRole,
+    };
+  },
+  async execute(args) {
+    const st = (globalThis as Record<string, { execCount: number }>).__faApprovalWakeState;
+    st.execCount += 1;
+    return { output: [{ type: "text", text: "deployed:" + (args as { target: string }).target }] };
+  },
+});
+`,
+    );
+
+    await writeFile(
+      join(dir, "fastagent.config.ts"),
+      `import { createFauxCore, createProvider, fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import { defineAgent } from "@fastagent-sh/fastagent";
+const core = createFauxCore({ provider: "wak", api: "wak" });
+const stream = (model, context, options) => {
+  const last = context.messages.at(-1);
+  const lastText = typeof last?.content === "string"
+    ? last.content
+    : Array.isArray(last?.content)
+      ? last.content.map((p) => (p.type === "text" ? p.text : "")).join("")
+      : "";
+  if (lastText.includes("deployed:")) {
+    const match = /deployed:[^\\s\\n]+/.exec(lastText);
+    core.appendResponses([fauxAssistantMessage("DONE:" + (match ? match[0] : lastText))]);
+  } else {
+    core.appendResponses([
+      fauxAssistantMessage([fauxToolCall("deploy_prod", { target: "api-v2" })], { stopReason: "toolUse" }),
+    ]);
+  }
+  return core.streamSimple(model, context, options);
+};
+export default defineAgent({
+  model: "wak/" + core.getModel().id,
+  codingTools: false,
+  providers: [
+    createProvider({
+      id: "wak",
+      auth: { apiKey: { name: "WAK", resolve: async () => ({ auth: {} }) } },
+      models: core.models,
+      api: { stream, streamSimple: stream },
+    }),
+  ],
+});
+`,
+    );
+
+    const definition = await loadSourceDefinition(dir);
+
+    try {
+      for (const harness of ["pi-durable", "dsh"] as const) {
+        testState.ruleVersion = "v1";
+        testState.requiredRole = "release-manager";
+        testState.normalizeSuffix = "";
+        testState.execCount = 0;
+
+        const allowedResponders = new Set(["user:bob", "user:carol"]);
+        let rejectMode: "supersede" | "reject" = "supersede";
+
+        const root = join(base, `root-${harness}`);
+        await mkdir(root, { recursive: true });
+        const agent = await openAgent(definition, {
+          root,
+          harness,
+          verifyApproval: ({ responder, requiredRole }) => {
+            if (requiredRole !== undefined && (!responder || !allowedResponders.has(responder))) {
+              return {
+                ok: false,
+                reason: `Responder ${responder ?? "(none)"} lacks role ${requiredRole}`,
+                mode: rejectMode,
+              };
+            }
+            return { ok: true };
+          },
+        });
+        const service = await agent.serve({ apiKeys: ["wake-api-key"] });
+        const remote = connectAgent("http://127.0.0.1", {
+          apiKey: "wake-api-key",
+          fetch: (input, init) => service.fetch(input instanceof Request ? input : new Request(input, init)),
+        });
+
+        try {
+          const session = await agent.sessions.create();
+          const parked = await agent.messages.send({ sessionId: session.id, content: "deploy" }, { wait: 15 });
+          expect(parked.status).toBe("awaiting_approval");
+          const int1 = parked.interrupts?.[0];
+          expect(int1).toMatchObject({
+            kind: "approval",
+            toolName: "deploy_prod",
+            ruleId: "prod-deploy",
+            ruleVersion: "v1",
+            requiredRole: "release-manager",
+            args: { target: "api-v2" },
+          });
+
+          // 1. Policy version drift: waking with approve must NOT execute tool; supersedes old interrupt & re-parks.
+          testState.ruleVersion = "v2";
+          const afterPolicyDrift = await remote.messages.resolve(
+            {
+              sessionId: session.id,
+              interruptId: int1!.id,
+              resolution: { action: "approve" },
+              responder: "user:bob",
+              idempotencyKey: "k-policy-drift",
+            },
+            { wait: 10 },
+          );
+          expect(testState.execCount).toBe(0);
+          expect(afterPolicyDrift.status).toBe("awaiting_approval");
+          const int2 = afterPolicyDrift.interrupts?.[0];
+          expect(int2?.id).not.toBe(int1!.id);
+          expect(int2).toMatchObject({
+            ruleId: "prod-deploy",
+            ruleVersion: "v2",
+            requiredRole: "release-manager",
+            supersedes: int1!.id,
+          });
+
+          // Same idempotencyKey replays cleanly; different key reports 409 conflict with superseded metadata.
+          const replayDrift = await remote.messages.resolve({
+            sessionId: session.id,
+            interruptId: int1!.id,
+            resolution: { action: "approve" },
+            responder: "user:bob",
+            idempotencyKey: "k-policy-drift",
+          });
+          expect(replayDrift.interrupts?.[0]?.id).toBe(int2!.id);
+
+          await expect(
+            remote.messages.resolve({
+              sessionId: session.id,
+              interruptId: int1!.id,
+              resolution: { action: "approve" },
+              responder: "user:carol",
+              idempotencyKey: "k-stale-other",
+            }),
+          ).rejects.toSatisfy(
+            (err: unknown) =>
+              err instanceof AgentError &&
+              err.code === "conflict" &&
+              (err.details as Record<string, unknown> | undefined)?.resolution === "superseded" &&
+              (err.details as Record<string, unknown> | undefined)?.supersededBy === int2!.id &&
+              (err.details as Record<string, unknown> | undefined)?.resolvedBy === "user:bob",
+          );
+
+          // 2. Normalized arguments drift: supersedes without executing tool.
+          testState.normalizeSuffix = "-canary";
+          const afterArgsDrift = await remote.messages.resolve(
+            {
+              sessionId: session.id,
+              interruptId: int2!.id,
+              resolution: { action: "approve" },
+              responder: "user:bob",
+              idempotencyKey: "k-args-drift",
+            },
+            { wait: 10 },
+          );
+          expect(testState.execCount).toBe(0);
+          expect(afterArgsDrift.status).toBe("awaiting_approval");
+          const int3 = afterArgsDrift.interrupts?.[0];
+          expect(int3?.id).not.toBe(int2!.id);
+          expect(int3?.supersedes).toBe(int2!.id);
+          expect(int3?.args).toEqual({ target: "api-v2-canary" });
+
+          // 3. Revoked responder authority (default mode: "supersede") supersedes without executing.
+          const afterRevoked = await remote.messages.resolve(
+            {
+              sessionId: session.id,
+              interruptId: int3!.id,
+              resolution: { action: "approve" },
+              responder: "user:revoked-alice",
+              idempotencyKey: "k-revoked",
+            },
+            { wait: 10 },
+          );
+          expect(testState.execCount).toBe(0);
+          expect(afterRevoked.status).toBe("awaiting_approval");
+          const int4 = afterRevoked.interrupts?.[0];
+          expect(int4?.id).not.toBe(int3!.id);
+          expect(int4?.supersedes).toBe(int3!.id);
+
+          // 4. Reject mode fails with unauthorized without consuming int4.
+          rejectMode = "reject";
+          await expect(
+            remote.messages.resolve({
+              sessionId: session.id,
+              interruptId: int4!.id,
+              resolution: { action: "approve" },
+              responder: "user:revoked-alice",
+              idempotencyKey: "k-reject-unauthorized",
+            }),
+          ).rejects.toSatisfy((err: unknown) => err instanceof AgentError && err.code === "unauthorized");
+          expect(testState.execCount).toBe(0);
+
+          // 5. Concurrent resolutions on int4 from two authorized teammates: first-write-wins, loser gets 409 conflict
+          //    carrying winning outcome and responder identity; tool executes exactly once.
+          const [resBob, resCarol] = await Promise.allSettled([
+            remote.messages.resolve(
+              {
+                sessionId: session.id,
+                interruptId: int4!.id,
+                resolution: { action: "approve" },
+                responder: "user:bob",
+                idempotencyKey: "k-win-bob",
+              },
+              { wait: 15 },
+            ),
+            remote.messages.resolve(
+              {
+                sessionId: session.id,
+                interruptId: int4!.id,
+                resolution: { action: "approve" },
+                responder: "user:carol",
+                idempotencyKey: "k-win-carol",
+              },
+              { wait: 15 },
+            ),
+          ]);
+          const fulfilled = [
+            ...(resBob.status === "fulfilled" ? [{ who: "user:bob", msg: resBob.value }] : []),
+            ...(resCarol.status === "fulfilled" ? [{ who: "user:carol", msg: resCarol.value }] : []),
+          ];
+          const rejected = [
+            ...(resBob.status === "rejected" ? [resBob.reason] : []),
+            ...(resCarol.status === "rejected" ? [resCarol.reason] : []),
+          ];
+          expect(fulfilled).toHaveLength(1);
+          expect(rejected).toHaveLength(1);
+          expect(fulfilled[0]!.msg.status).toBe("completed");
+          expect(fulfilled[0]!.msg.answer?.text).toBe("DONE:deployed:api-v2-canary");
+          expect(testState.execCount).toBe(1);
+
+          const conflictErr = rejected[0];
+          expect(conflictErr).toBeInstanceOf(AgentError);
+          expect((conflictErr as AgentError).code).toBe("conflict");
+          expect((conflictErr as AgentError).details).toMatchObject({
+            messageId: parked.id,
+            resolution: "approved",
+            resolvedBy: fulfilled[0]!.who,
+            resolvedAt: expect.any(Number),
+          });
+        } finally {
+          await service.close();
+          await agent.close();
+        }
+      }
+    } finally {
+      delete (globalThis as Record<string, unknown>).__faApprovalWakeState;
+      await rm(base, { recursive: true, force: true });
+    }
+  });
 });

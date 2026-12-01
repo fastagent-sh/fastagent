@@ -108,3 +108,8 @@ export type {
   ContextLayerSkill,
   ContextLayersInput,
 } from "./harnesses/layers.ts";
+export type {
+  ApprovalVerificationContext,
+  ApprovalVerificationResult,
+  VerifyApprovalHook,
+} from "./interrupts/index.ts";

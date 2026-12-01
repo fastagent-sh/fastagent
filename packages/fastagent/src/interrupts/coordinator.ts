@@ -8,9 +8,12 @@ import { randomUUID } from "node:crypto";
 import {
   type Agent,
   IdempotencyKey,
+  InterruptId,
+  type Json,
   type Message,
   MessageId,
   MessageKey,
+  type PendingInterrupt,
   ResolveInterruptRequest,
   SendRequest,
   type SessionEvent,
@@ -34,9 +37,11 @@ import {
   applyOutcomeRewrites,
   forkSessionInterruptState,
   interruptedRecoveryOutcomes,
+  lookupInterruptForResolution,
   transitionCancelSession,
   transitionEnqueueSend,
   transitionResolveInterrupt,
+  transitionSupersedeInterrupt,
   transitionToParked,
   transitionToReparked,
   transitionToSettled,
@@ -46,9 +51,13 @@ import {
   type InterruptStore,
   type RewrittenToolResult,
   type SessionInterruptState,
+  type StagedInterruptItem,
+  type StoredInterruptItem,
   type StoredInterruptMessage,
   emptySessionState,
   formatContinuationPrompt,
+  hashNormalizedArgs,
+  normalizeApprovalDecision,
   overlaySession,
   toPublicInterruptMessage,
 } from "./store.ts";
@@ -65,6 +74,35 @@ interface MessageWaiter {
   reject(error: unknown): void;
 }
 
+export interface ApprovalVerificationContext {
+  readonly sessionId: SessionId;
+  readonly messageId: MessageId;
+  readonly interrupt: PendingInterrupt;
+  readonly responder?: string;
+  readonly normalizedArgs: Json;
+  readonly ruleId?: string;
+  readonly ruleVersion?: string;
+  readonly requiredRole?: string;
+}
+
+export type ApprovalVerificationResult =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly reason: string;
+      /**
+       * How to handle failed responder authority:
+       * - `"supersede"` (default): mark the parked interrupt superseded and raise a fresh `awaiting_approval` interrupt.
+       * - `"reject"`: reject `messages.resolve` with `unauthorized` without consuming the parked interrupt.
+       */
+      readonly mode?: "supersede" | "reject";
+    };
+
+/** Host-provided responder authority verifier executed before waking a parked `awaiting_approval` tool call. */
+export type VerifyApprovalHook = (
+  ctx: ApprovalVerificationContext,
+) => ApprovalVerificationResult | Promise<ApprovalVerificationResult>;
+
 export interface InterruptRuntimeHandle {
   wrapTools(tools: readonly PortableTool[]): PortableTool[];
   wrapAgent<T extends Agent & { busy(): boolean; close(): Promise<void> }>(inner: T): T;
@@ -74,6 +112,7 @@ export async function createInterruptCoordinator(options: {
   readonly store: InterruptStore;
   readonly work?: WorkTracker;
   readonly unfinished?: Unfinished;
+  readonly verifyApproval?: VerifyApprovalHook;
 }): Promise<InterruptRuntimeHandle> {
   const { store } = options;
   const work = options.work ?? createWorkTracker();
@@ -864,16 +903,77 @@ export async function createInterruptCoordinator(options: {
           },
           async resolve(rawRequest, resolveOptions) {
             const decoded = decodeRequest(ResolveInterruptRequest, rawRequest, "messages.resolve");
-            const { sessionId, interruptId, resolution, idempotencyKey } = decoded;
+            const { sessionId, interruptId, resolution, idempotencyKey, responder } = decoded;
             await inner.sessions.get(sessionId);
 
             const decision = await withSessionLock(sessionId, async () => {
-              const result = transitionResolveInterrupt({
+              const lookup = lookupInterruptForResolution({
                 state: states.get(sessionId),
                 sessionId,
                 interruptId,
                 resolution,
                 idempotencyKey,
+              });
+              if (lookup.kind === "replay") {
+                return { shouldExecuteRound: false, messageId: lookup.messageId };
+              }
+
+              const { state: liveState, activeMsg, itemIndex, targetItem } = lookup;
+              if (targetItem.interrupt.kind === "approval" && resolution.action === "approve") {
+                const wakeCheck = await verifyApprovalBeforeWake({
+                  sessionId,
+                  messageId: activeMsg.id,
+                  targetItem,
+                  responder,
+                  toolsByName,
+                  verifyApproval: options.verifyApproval,
+                });
+                if (wakeCheck.kind === "reject") {
+                  throw agentError("unauthorized", wakeCheck.reason, {
+                    reason: wakeCheck.reason,
+                    interruptId,
+                  });
+                }
+                if (wakeCheck.kind === "supersede") {
+                  const superseded = transitionSupersedeInterrupt({
+                    state: liveState,
+                    activeMsg,
+                    itemIndex,
+                    oldItem: targetItem,
+                    replacement: wakeCheck.replacement,
+                    reason: wakeCheck.reason,
+                    idempotencyKey,
+                    ...(responder === undefined ? {} : { responder }),
+                    now: Date.now(),
+                  });
+                  const rawSnap = await inner.sessions.get(sessionId);
+                  await saveState(superseded.nextState);
+                  emitExtra(sessionId, {
+                    type: "interrupt_resolved",
+                    interruptId,
+                    messageId: activeMsg.id,
+                    resolution: "superseded",
+                    ...(responder === undefined ? {} : { resolvedBy: responder }),
+                    reason: wakeCheck.reason,
+                    supersededBy: superseded.newInterrupt.id,
+                  });
+                  emitExtra(sessionId, {
+                    type: "interrupt_requested",
+                    interrupt: superseded.newInterrupt,
+                  });
+                  emitExtra(sessionId, { type: "state", session: overlaySession(rawSnap, superseded.nextState) });
+                  notifyWaiters(toPublicInterruptMessage(superseded.nextMsg));
+                  return { shouldExecuteRound: false, messageId: activeMsg.id };
+                }
+              }
+
+              const result = transitionResolveInterrupt({
+                state: liveState,
+                sessionId,
+                interruptId,
+                resolution,
+                idempotencyKey,
+                ...(responder === undefined ? {} : { responder }),
                 now: Date.now(),
               });
               if (result.kind === "replay") {
@@ -886,6 +986,10 @@ export async function createInterruptCoordinator(options: {
                 interruptId,
                 messageId: result.messageId,
                 resolution: result.eventResolution,
+                ...(responder === undefined ? {} : { resolvedBy: responder }),
+                ...(resolution.action === "deny" && resolution.reason !== undefined
+                  ? { reason: resolution.reason }
+                  : {}),
               });
               emitExtra(sessionId, { type: "state", session: overlaySession(rawSnap, result.nextState) });
               return { shouldExecuteRound: result.shouldExecuteRound, messageId: result.messageId };
@@ -906,4 +1010,156 @@ export async function createInterruptCoordinator(options: {
       return decorated;
     },
   };
+}
+
+type WakeVerificationOutcome =
+  | { readonly kind: "ok" }
+  | { readonly kind: "reject"; readonly reason: string }
+  | { readonly kind: "supersede"; readonly reason: string; readonly replacement: StagedInterruptItem };
+
+async function verifyApprovalBeforeWake(params: {
+  readonly sessionId: SessionId;
+  readonly messageId: MessageId;
+  readonly targetItem: StoredInterruptItem;
+  readonly responder: string | undefined;
+  readonly toolsByName: ReadonlyMap<string, PortableTool>;
+  readonly verifyApproval: VerifyApprovalHook | undefined;
+}): Promise<WakeVerificationOutcome> {
+  const { sessionId, messageId, targetItem, responder, toolsByName, verifyApproval } = params;
+  const { interrupt, rawArgs } = targetItem;
+  const tool = toolsByName.get(interrupt.toolName);
+  const now = Date.now();
+
+  const buildReplacement = (
+    overrides: {
+      readonly summary?: string;
+      readonly args?: Json | undefined;
+      readonly ruleId?: string | undefined;
+      readonly ruleVersion?: string | undefined;
+      readonly requiredRole?: string | undefined;
+      readonly normalizedArgs?: Json;
+      readonly argsHash?: string;
+    } = {},
+  ): StagedInterruptItem => {
+    const nextSummary = overrides.summary ?? interrupt.summary;
+    const nextArgs = "args" in overrides ? overrides.args : interrupt.args;
+    const nextRuleId = "ruleId" in overrides ? overrides.ruleId : interrupt.ruleId;
+    const nextRuleVersion = "ruleVersion" in overrides ? overrides.ruleVersion : interrupt.ruleVersion;
+    const nextRequiredRole = "requiredRole" in overrides ? overrides.requiredRole : interrupt.requiredRole;
+    const nextNormalized = overrides.normalizedArgs ?? targetItem.normalizedArgs ?? (structuredClone(rawArgs) as Json);
+    const nextArgsHash = overrides.argsHash ?? hashNormalizedArgs(nextNormalized);
+    return {
+      id: InterruptId.make(`int_${randomUUID()}`),
+      kind: "approval",
+      toolCallId: interrupt.toolCallId,
+      toolName: interrupt.toolName,
+      summary: nextSummary,
+      ...(nextArgs === undefined ? {} : { args: nextArgs }),
+      ...(nextRuleId === undefined ? {} : { ruleId: nextRuleId }),
+      ...(nextRuleVersion === undefined ? {} : { ruleVersion: nextRuleVersion }),
+      ...(nextRequiredRole === undefined ? {} : { requiredRole: nextRequiredRole }),
+      supersedes: interrupt.id,
+      rawArgs: structuredClone(rawArgs) as Json,
+      normalizedArgs: nextNormalized,
+      argsHash: nextArgsHash,
+      createdAt: now,
+    };
+  };
+
+  let liveNormalizedArgs: Json = targetItem.normalizedArgs ?? (structuredClone(rawArgs) as Json);
+  let liveArgsHash = hashNormalizedArgs(liveNormalizedArgs);
+
+  if (tool !== undefined) {
+    let parsedArgs: unknown = rawArgs;
+    if (tool.validateArguments !== undefined) {
+      const checked = await tool.validateArguments(rawArgs);
+      if (!checked.ok) {
+        return {
+          kind: "supersede",
+          reason: `Tool "${tool.name}" arguments failed re-validation on wake: ${checked.message}`,
+          replacement: buildReplacement(),
+        };
+      }
+      parsedArgs = checked.value;
+    }
+    liveNormalizedArgs = structuredClone(parsedArgs) as Json;
+    liveArgsHash = hashNormalizedArgs(liveNormalizedArgs);
+
+    let liveDecision:
+      | {
+          readonly required: true;
+          readonly summary: string;
+          readonly args?: Json;
+          readonly ruleId?: string;
+          readonly ruleVersion?: string;
+          readonly requiredRole?: string;
+        }
+      | { readonly required: false }
+      | undefined;
+    if (tool.requiresApproval !== undefined) {
+      const rawDecision =
+        typeof tool.requiresApproval === "function" ? await tool.requiresApproval(parsedArgs) : tool.requiresApproval;
+      liveDecision = normalizeApprovalDecision(tool.name, rawDecision, parsedArgs);
+    }
+
+    const decisionOverrides = liveDecision?.required
+      ? {
+          summary: liveDecision.summary,
+          args: liveDecision.args,
+          ruleId: liveDecision.ruleId,
+          ruleVersion: liveDecision.ruleVersion,
+          requiredRole: liveDecision.requiredRole,
+          normalizedArgs: liveNormalizedArgs,
+          argsHash: liveArgsHash,
+        }
+      : { normalizedArgs: liveNormalizedArgs, argsHash: liveArgsHash };
+
+    if (targetItem.argsHash !== undefined && liveArgsHash !== targetItem.argsHash) {
+      return {
+        kind: "supersede",
+        reason: `Tool "${tool.name}" normalized arguments drifted before approval wake`,
+        replacement: buildReplacement(decisionOverrides),
+      };
+    }
+
+    if (liveDecision?.required) {
+      if (
+        liveDecision.ruleId !== interrupt.ruleId ||
+        liveDecision.ruleVersion !== interrupt.ruleVersion ||
+        liveDecision.requiredRole !== interrupt.requiredRole
+      ) {
+        return {
+          kind: "supersede",
+          reason: `Tool "${tool.name}" approval policy changed before wake`,
+          replacement: buildReplacement(decisionOverrides),
+        };
+      }
+    }
+  }
+
+  if (verifyApproval !== undefined) {
+    const authResult = await verifyApproval({
+      sessionId,
+      messageId,
+      interrupt,
+      ...(responder === undefined ? {} : { responder }),
+      normalizedArgs: liveNormalizedArgs,
+      ...(interrupt.ruleId === undefined ? {} : { ruleId: interrupt.ruleId }),
+      ...(interrupt.ruleVersion === undefined ? {} : { ruleVersion: interrupt.ruleVersion }),
+      ...(interrupt.requiredRole === undefined ? {} : { requiredRole: interrupt.requiredRole }),
+    });
+    if (!authResult.ok) {
+      const reason = authResult.reason.trim() || "Approval authority verification failed";
+      if (authResult.mode === "reject") {
+        return { kind: "reject", reason };
+      }
+      return {
+        kind: "supersede",
+        reason,
+        replacement: buildReplacement({ normalizedArgs: liveNormalizedArgs, argsHash: liveArgsHash }),
+      };
+    }
+  }
+
+  return { kind: "ok" };
 }

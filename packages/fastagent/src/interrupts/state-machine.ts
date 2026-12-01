@@ -25,6 +25,7 @@ import {
   type StoredInterruptItem,
   type StoredInterruptMessage,
   type StoredQueuedSend,
+  type StoredResolvedRecord,
   emptySessionState,
   parkedStatusOf,
   toPublicInterruptMessage,
@@ -96,10 +97,16 @@ export function transitionToParked(params: {
         toolName: item.toolName,
         summary: item.summary,
         ...(item.args === undefined ? {} : { args: item.args }),
+        ...(item.ruleId === undefined ? {} : { ruleId: item.ruleId }),
+        ...(item.ruleVersion === undefined ? {} : { ruleVersion: item.ruleVersion }),
+        ...(item.requiredRole === undefined ? {} : { requiredRole: item.requiredRole }),
+        ...(item.supersedes === undefined ? {} : { supersedes: item.supersedes }),
         ...(item.inputSchema === undefined ? {} : { inputSchema: item.inputSchema }),
         createdAt: item.createdAt,
       },
       rawArgs: item.rawArgs,
+      ...(item.normalizedArgs === undefined ? {} : { normalizedArgs: item.normalizedArgs }),
+      ...(item.argsHash === undefined ? {} : { argsHash: item.argsHash }),
       ...(placeholderEntryId === undefined ? {} : { placeholderEntryId }),
       state: { status: "pending" },
     };
@@ -212,10 +219,16 @@ export function transitionToReparked(params: {
       toolName: parkedItem.toolName,
       summary: parkedItem.summary,
       ...(parkedItem.args === undefined ? {} : { args: parkedItem.args }),
+      ...(parkedItem.ruleId === undefined ? {} : { ruleId: parkedItem.ruleId }),
+      ...(parkedItem.ruleVersion === undefined ? {} : { ruleVersion: parkedItem.ruleVersion }),
+      ...(parkedItem.requiredRole === undefined ? {} : { requiredRole: parkedItem.requiredRole }),
+      ...(parkedItem.supersedes === undefined ? {} : { supersedes: parkedItem.supersedes }),
       ...(parkedItem.inputSchema === undefined ? {} : { inputSchema: parkedItem.inputSchema }),
       createdAt: parkedItem.createdAt,
     },
     rawArgs: parkedItem.rawArgs,
+    ...(parkedItem.normalizedArgs === undefined ? {} : { normalizedArgs: parkedItem.normalizedArgs }),
+    ...(parkedItem.argsHash === undefined ? {} : { argsHash: parkedItem.argsHash }),
     state: { status: "pending" },
   };
   const reParked: StoredInterruptMessage = {
@@ -391,25 +404,67 @@ export type ResolveInterruptDecision =
       readonly eventResolution: "approved" | "denied" | "submitted";
     };
 
-export function transitionResolveInterrupt(params: {
+export type PendingInterruptLookup =
+  | { readonly kind: "replay"; readonly messageId: MessageId }
+  | {
+      readonly kind: "pending";
+      readonly state: SessionInterruptState;
+      readonly activeMsg: StoredInterruptMessage;
+      readonly itemIndex: number;
+      readonly targetItem: StoredInterruptItem;
+    };
+
+function conflictDetailsOf(record: StoredResolvedRecord): Record<string, string | number> {
+  return {
+    messageId: record.messageId,
+    ...(record.resolution === undefined ? {} : { resolution: record.resolution }),
+    ...(record.resolvedBy === undefined ? {} : { resolvedBy: record.resolvedBy }),
+    ...(record.resolvedAt === undefined ? {} : { resolvedAt: record.resolvedAt }),
+    ...(record.reason === undefined ? {} : { reason: record.reason }),
+    ...(record.supersededBy === undefined ? {} : { supersededBy: record.supersededBy }),
+  };
+}
+
+function itemConflictDetails(messageId: MessageId, item: StoredInterruptItem): Record<string, string | number> {
+  const s = item.state;
+  return {
+    messageId,
+    resolution: s.status,
+    ...("resolvedBy" in s && s.resolvedBy !== undefined ? { resolvedBy: s.resolvedBy } : {}),
+    ...("resolvedAt" in s && s.resolvedAt !== undefined ? { resolvedAt: s.resolvedAt } : {}),
+    ...("reason" in s && s.reason !== undefined ? { reason: s.reason } : {}),
+    ...("supersededBy" in s && s.supersededBy !== undefined ? { supersededBy: s.supersededBy } : {}),
+  };
+}
+
+/**
+ * Inspect whether `interruptId` can be resolved now, replays idempotently, or conflicts with an earlier settlement.
+ * Used before running async wake verification so already-settled interrupts fail fast with first-write-wins details.
+ */
+export function lookupInterruptForResolution(params: {
   readonly state: SessionInterruptState | undefined;
   readonly sessionId: SessionId;
   readonly interruptId: InterruptId;
   readonly resolution: InterruptResolution;
   readonly idempotencyKey: IdempotencyKey | undefined;
-  readonly now: number;
-}): ResolveInterruptDecision {
-  const { state, sessionId, interruptId, resolution, idempotencyKey, now } = params;
+}): PendingInterruptLookup {
+  const { state, sessionId, interruptId, resolution, idempotencyKey } = params;
   if (state === undefined) {
     throw agentError("not_found", `Interrupt ${interruptId} not found in session ${sessionId}`);
   }
 
   const prevResolved = state.resolvedKeys[interruptId];
   if (prevResolved !== undefined) {
-    if (idempotencyKey !== undefined && prevResolved.key === idempotencyKey) {
+    if (idempotencyKey !== undefined && prevResolved.key !== undefined && prevResolved.key === idempotencyKey) {
       return { kind: "replay", messageId: prevResolved.messageId };
     }
-    throw agentError("conflict", `Interrupt ${interruptId} has already been resolved`);
+    const byNote = prevResolved.resolvedBy === undefined ? "" : ` by ${prevResolved.resolvedBy}`;
+    const outcomeNote = prevResolved.resolution === undefined ? "resolved" : prevResolved.resolution;
+    throw agentError(
+      "conflict",
+      `Interrupt ${interruptId} has already been ${outcomeNote}${byNote}`,
+      conflictDetailsOf(prevResolved),
+    );
   }
 
   const activeId = state.activeMessageId;
@@ -419,7 +474,12 @@ export function transitionResolveInterrupt(params: {
   if (activeMsg === undefined || itemIndex === -1) {
     const historical = Object.values(state.messages).find((m) => m.items.some((i) => i.interrupt.id === interruptId));
     if (historical !== undefined) {
-      throw agentError("conflict", `Interrupt ${interruptId} is no longer pending (${historical.status})`);
+      const foundItem = historical.items.find((i) => i.interrupt.id === interruptId);
+      throw agentError(
+        "conflict",
+        `Interrupt ${interruptId} is no longer pending (${historical.status})`,
+        foundItem === undefined ? { messageId: historical.id } : itemConflictDetails(historical.id, foundItem),
+      );
     }
     throw agentError("not_found", `Interrupt ${interruptId} not found in session ${sessionId}`);
   }
@@ -429,24 +489,60 @@ export function transitionResolveInterrupt(params: {
     if (idempotencyKey !== undefined && "key" in targetItem.state && targetItem.state.key === idempotencyKey) {
       return { kind: "replay", messageId: activeMsg.id };
     }
-    throw agentError("conflict", `Interrupt ${interruptId} is already ${targetItem.state.status}`);
+    const byNote =
+      "resolvedBy" in targetItem.state && targetItem.state.resolvedBy !== undefined
+        ? ` by ${targetItem.state.resolvedBy}`
+        : "";
+    throw agentError(
+      "conflict",
+      `Interrupt ${interruptId} is already ${targetItem.state.status}${byNote}`,
+      itemConflictDetails(activeMsg.id, targetItem),
+    );
   }
 
   validateResolutionPayload(targetItem, resolution);
+  return { kind: "pending", state, activeMsg, itemIndex, targetItem };
+}
+
+export function transitionResolveInterrupt(params: {
+  readonly state: SessionInterruptState | undefined;
+  readonly sessionId: SessionId;
+  readonly interruptId: InterruptId;
+  readonly resolution: InterruptResolution;
+  readonly idempotencyKey: IdempotencyKey | undefined;
+  readonly responder?: string;
+  readonly now: number;
+}): ResolveInterruptDecision {
+  const { state, sessionId, interruptId, resolution, idempotencyKey, responder, now } = params;
+  const lookup = lookupInterruptForResolution({ state, sessionId, interruptId, resolution, idempotencyKey });
+  if (lookup.kind === "replay") return lookup;
+
+  const { state: liveState, activeMsg, itemIndex, targetItem } = lookup;
+  const eventResolution: "approved" | "denied" | "submitted" =
+    resolution.action === "approve" ? "approved" : resolution.action === "deny" ? "denied" : "submitted";
 
   const nextItemState: StoredInterruptItem["state"] =
     resolution.action === "approve"
-      ? { status: "approved", ...(idempotencyKey === undefined ? {} : { key: idempotencyKey }) }
+      ? {
+          status: "approved",
+          ...(idempotencyKey === undefined ? {} : { key: idempotencyKey }),
+          ...(responder === undefined ? {} : { resolvedBy: responder }),
+          resolvedAt: now,
+        }
       : resolution.action === "deny"
         ? {
             status: "denied",
             ...(resolution.reason === undefined ? {} : { reason: resolution.reason }),
             ...(idempotencyKey === undefined ? {} : { key: idempotencyKey }),
+            ...(responder === undefined ? {} : { resolvedBy: responder }),
+            resolvedAt: now,
           }
         : {
             status: "submitted",
             input: resolution.input,
             ...(idempotencyKey === undefined ? {} : { key: idempotencyKey }),
+            ...(responder === undefined ? {} : { resolvedBy: responder }),
+            resolvedAt: now,
           };
 
   const nextItems = activeMsg.items.with(itemIndex, { ...targetItem, state: nextItemState });
@@ -458,17 +554,20 @@ export function transitionResolveInterrupt(params: {
     items: nextItems,
     updatedAt: now,
   };
-  const nextResolvedKeys =
-    idempotencyKey === undefined
-      ? state.resolvedKeys
-      : { ...state.resolvedKeys, [interruptId]: { key: idempotencyKey, messageId: activeMsg.id } };
+  const resolvedRecord: StoredResolvedRecord = {
+    ...(idempotencyKey === undefined ? {} : { key: idempotencyKey }),
+    messageId: activeMsg.id,
+    resolution: eventResolution,
+    ...(responder === undefined ? {} : { resolvedBy: responder }),
+    resolvedAt: now,
+    ...(resolution.action === "deny" && resolution.reason !== undefined ? { reason: resolution.reason } : {}),
+  };
+  const nextResolvedKeys = { ...liveState.resolvedKeys, [interruptId]: resolvedRecord };
   const nextState: SessionInterruptState = {
-    ...state,
-    messages: { ...state.messages, [activeMsg.id]: nextMsg },
+    ...liveState,
+    messages: { ...liveState.messages, [activeMsg.id]: nextMsg },
     resolvedKeys: nextResolvedKeys,
   };
-  const eventResolution =
-    resolution.action === "approve" ? "approved" : resolution.action === "deny" ? "denied" : "submitted";
 
   return {
     kind: "resolved",
@@ -477,6 +576,78 @@ export function transitionResolveInterrupt(params: {
     shouldExecuteRound: allResolved,
     eventResolution,
   };
+}
+
+/**
+ * Supersede a parked approval interrupt whose normalized arguments, approval rule/version, or responder authority
+ * drifted before execution, replacing it in place with a fresh `awaiting_approval` interrupt while recording the
+ * superseded interrupt in `resolvedKeys` for first-write-wins idempotency and conflict diagnostics.
+ */
+export function transitionSupersedeInterrupt(params: {
+  readonly state: SessionInterruptState;
+  readonly activeMsg: StoredInterruptMessage;
+  readonly itemIndex: number;
+  readonly oldItem: StoredInterruptItem;
+  readonly replacement: StagedInterruptItem;
+  readonly reason: string;
+  readonly idempotencyKey: IdempotencyKey | undefined;
+  readonly responder?: string;
+  readonly now: number;
+}): {
+  readonly nextState: SessionInterruptState;
+  readonly nextMsg: StoredInterruptMessage;
+  readonly newInterrupt: PendingInterrupt;
+} {
+  const { state, activeMsg, itemIndex, oldItem, replacement, reason, idempotencyKey, responder, now } = params;
+  const newInterrupt: PendingInterrupt = {
+    id: replacement.id,
+    sessionId: state.sessionId,
+    messageId: activeMsg.id,
+    kind: "approval",
+    toolCallId: oldItem.interrupt.toolCallId,
+    toolName: oldItem.interrupt.toolName,
+    summary: replacement.summary,
+    ...(replacement.args === undefined ? {} : { args: replacement.args }),
+    ...(replacement.ruleId === undefined ? {} : { ruleId: replacement.ruleId }),
+    ...(replacement.ruleVersion === undefined ? {} : { ruleVersion: replacement.ruleVersion }),
+    ...(replacement.requiredRole === undefined ? {} : { requiredRole: replacement.requiredRole }),
+    supersedes: oldItem.interrupt.id,
+    createdAt: replacement.createdAt,
+  };
+  const nextItem: StoredInterruptItem = {
+    interrupt: newInterrupt,
+    rawArgs: replacement.rawArgs,
+    ...(replacement.normalizedArgs === undefined ? {} : { normalizedArgs: replacement.normalizedArgs }),
+    ...(replacement.argsHash === undefined ? {} : { argsHash: replacement.argsHash }),
+    ...(oldItem.placeholderEntryId === undefined ? {} : { placeholderEntryId: oldItem.placeholderEntryId }),
+    state: { status: "pending" },
+  };
+  const nextItems = activeMsg.items.with(itemIndex, nextItem);
+  const nextMsg: StoredInterruptMessage = {
+    ...activeMsg,
+    phase: "parked",
+    status: parkedStatusOf(nextItems),
+    items: nextItems,
+    updatedAt: now,
+  };
+  const supersededRecord: StoredResolvedRecord = {
+    ...(idempotencyKey === undefined ? {} : { key: idempotencyKey }),
+    messageId: activeMsg.id,
+    resolution: "superseded",
+    ...(responder === undefined ? {} : { resolvedBy: responder }),
+    resolvedAt: now,
+    reason,
+    supersededBy: newInterrupt.id,
+  };
+  const parkedInterruptIds = [...new Set([...(state.parkedInterruptIds ?? []), newInterrupt.id])];
+  const nextState: SessionInterruptState = {
+    ...state,
+    messages: { ...state.messages, [activeMsg.id]: nextMsg },
+    activeMessageId: activeMsg.id,
+    resolvedKeys: { ...state.resolvedKeys, [oldItem.interrupt.id]: supersededRecord },
+    parkedInterruptIds,
+  };
+  return { nextState, nextMsg, newInterrupt };
 }
 
 export function forkSessionInterruptState(

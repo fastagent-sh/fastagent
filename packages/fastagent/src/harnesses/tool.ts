@@ -137,6 +137,12 @@ export type ToolApprovalDecision =
       readonly summary?: string;
       /** Include validated `args` on `PendingInterrupt.args` for UI display. Default: false (safe by default). */
       readonly includeArgs?: boolean;
+      /** Stable approval rule identifier persisted on `PendingInterrupt` and re-verified on wake. */
+      readonly ruleId?: string;
+      /** Approval rule version persisted on `PendingInterrupt` and re-verified on wake. */
+      readonly ruleVersion?: string;
+      /** Required responder role persisted on `PendingInterrupt` and passed to `verifyApproval` on wake. */
+      readonly requiredRole?: string;
     };
 
 /** Declarative or argument-dependent approval policy evaluated in the serving layer before `execute()`. */

@@ -22,6 +22,7 @@ import type { HarnessProvider } from "../harness.ts";
 import { isRemoteSandboxSetting, resolveCodingTools } from "./config.ts";
 import type { HarnessName, SandboxSetting } from "./define.ts";
 import type { ContextLayersInput } from "./layers.ts";
+import type { VerifyApprovalHook } from "../interrupts/index.ts";
 import {
   type WorkspaceContext,
   type WorkspaceHooks,
@@ -110,6 +111,12 @@ export interface OpenAgentOptions {
    * applied over the immutable agent artifact from broadest to narrowest.
    */
   layers?: ContextLayersInput;
+  /**
+   * Optional host responder authority verifier invoked before waking a parked `awaiting_approval` tool call.
+   * Return `{ ok: false, reason }` to supersede the stale interrupt and raise a fresh approval request (or set
+   * `mode: "reject"` to fail the resolve call with `unauthorized` without consuming the interrupt).
+   */
+  verifyApproval?: VerifyApprovalHook;
 }
 
 function hasDatabaseSecret(secrets: SecretValuesInput | undefined): boolean {
@@ -172,6 +179,7 @@ export async function openAgent(definition: AgentDefinition, options: OpenAgentO
     ...(options.database === undefined ? {} : { database: options.database }),
     ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
     ...(options.layers === undefined ? {} : { layers: options.layers }),
+    ...(options.verifyApproval === undefined ? {} : { verifyApproval: options.verifyApproval }),
   });
   const { agent, invoker } = opened;
   type LocalAgentState =

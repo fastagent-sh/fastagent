@@ -19,6 +19,7 @@ import {
   sqliteConversationStore,
 } from "../conversations.ts";
 import {
+  type VerifyApprovalHook,
   createInterruptCoordinator,
   memoryInterruptStore,
   postgresInterruptStore,
@@ -167,6 +168,8 @@ export interface OpenServingOptions {
   workspace?: WorkspaceHooks;
   /** Optional pre-flattened read-only runtime context layers applied over the agent artifact. */
   layers?: ContextLayersInput;
+  /** Optional host responder authority verifier executed before waking a parked `awaiting_approval` tool call. */
+  verifyApproval?: VerifyApprovalHook;
 }
 
 export { describeInstanceStorage, trackInFlightClose };
@@ -634,6 +637,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
         store: interrupts,
         work,
         ...(effectiveUnfinished === undefined ? {} : { unfinished: effectiveUnfinished }),
+        ...(options.verifyApproval === undefined ? {} : { verifyApproval: options.verifyApproval }),
       }),
     );
 

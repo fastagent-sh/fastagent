@@ -290,7 +290,7 @@ export function connectAgent(url: string, options: ConnectOptions): RemoteAgent 
   };
 
   const keyedResolve = (resolveRequest: ResolveInterruptRequest, what: string) => {
-    const { sessionId, interruptId, idempotencyKey, resolution } = checked(
+    const { sessionId, interruptId, idempotencyKey, resolution, responder } = checked(
       ResolveInterruptRequest,
       resolveRequest,
       what,
@@ -300,6 +300,7 @@ export function connectAgent(url: string, options: ConnectOptions): RemoteAgent 
       interruptId,
       key: idempotencyKey ?? IdempotencyKey.make(crypto.randomUUID()),
       resolution,
+      responder,
     };
   };
 
@@ -452,7 +453,7 @@ export function connectAgent(url: string, options: ConnectOptions): RemoteAgent 
         );
       },
       resolve: async (resolveRequest, resolveOptions) => {
-        const { sessionId, interruptId, key, resolution } = keyedResolve(resolveRequest, "messages.resolve");
+        const { sessionId, interruptId, key, resolution, responder } = keyedResolve(resolveRequest, "messages.resolve");
         const stage: SendStage = { sessionId, key };
         return waited(
           (wait) =>
@@ -460,7 +461,11 @@ export function connectAgent(url: string, options: ConnectOptions): RemoteAgent 
               client.resolveInterrupt({
                 params: { sessionId, interruptId },
                 headers: { "idempotency-key": key },
-                payload: { ...resolution, ...(wait === undefined ? {} : { wait }) },
+                payload: {
+                  ...resolution,
+                  ...(responder === undefined ? {} : { responder }),
+                  ...(wait === undefined ? {} : { wait }),
+                },
               }),
               resolveOptions?.signal,
               sent(stage),
