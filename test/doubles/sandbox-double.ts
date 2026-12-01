@@ -15,6 +15,7 @@ import {
   SandboxError,
   isPosixProtectedPath,
   isProtectedPath,
+  isSecretEnvFilename,
   resolveConfinedPath,
   resolvePosixConfinedPath,
   resolvePosixReadablePath,
@@ -315,12 +316,12 @@ export function createSandboxDouble(options: SandboxDoubleOptions = {}): Sandbox
         mkdirSync(remoteWorkspaceHost, { recursive: true });
         if (existsSync(ctx.workdir) && statSync(ctx.workdir).isDirectory()) {
           for (const name of readdirSyncSafe(ctx.workdir)) {
-            if (DEFAULT_WORKSPACE_STAGE_EXCLUDES.has(name)) continue;
+            if (DEFAULT_WORKSPACE_STAGE_EXCLUDES.has(name) || isSecretEnvFilename(name)) continue;
             const src = join(ctx.workdir, name);
             if (lstatSync(src).isSymbolicLink()) continue;
             cpSync(src, join(remoteWorkspaceHost, name), {
               recursive: true,
-              filter: (entry) => !lstatSync(entry).isSymbolicLink(),
+              filter: (entry) => !lstatSync(entry).isSymbolicLink() && !isSecretEnvFilename(basename(entry)),
             });
           }
         }

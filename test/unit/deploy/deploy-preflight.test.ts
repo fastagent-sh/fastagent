@@ -24,8 +24,8 @@ describe("deploy/preflight: what the container is checked for", () => {
     const dir = await agent({ "prod.env": "OPENAI_API_KEY=sk-x\n" });
     await writeFile(join(dir, ".dockerignore"), "**/node_modules\n");
     const leak = (await warnings(dir)).find((text) => /BAKE SECRETS INTO THE IMAGE/.test(text));
-    expect(leak).toMatch(/`\.secrets\/auth\.json`/);
-    expect(leak).toMatch(/`\.secrets\/\.env`/);
+    expect(leak).toMatch(/`\.fastagent\/auth\.json`/);
+    expect(leak).toMatch(/`\.env`/);
     expect(leak).toMatch(/`prod\.env`/);
   });
 

@@ -13,14 +13,7 @@ export function globalHome(): string {
   return join(homedir(), ".fastagent");
 }
 
-/**
- * The secrets segment inside an agent dir (or the global home). Every path fastagent resolves — `.env`,
- * `.env.example`, auth.json, the scaffold's write — derives from it, so they cannot drift apart. The scaffolded
- * ignore templates spell it out as literal text, so renaming this constant means editing them too.
- */
-export const SECRETS_DIRNAME = ".secrets";
-
-/** The state segment inside an agent dir — same rule and same template caveat as {@link SECRETS_DIRNAME}. */
+/** The state segment inside an agent dir — scaffolded ignore templates spell it out as literal text. */
 export const STATE_DIRNAME = ".state";
 
 /**
@@ -183,11 +176,6 @@ export function resolveStateRoot(
   mode: InstanceMode = "dev",
 ): string {
   return join(resolveWorkdir(dir, env, mode), STATE_DIRNAME);
-}
-
-/** The agent's secrets directory (`.secrets`), which must never leave the machine. */
-export function resolveSecretsDir(dir: string): string {
-  return join(resolve(dir), SECRETS_DIRNAME);
 }
 
 /**

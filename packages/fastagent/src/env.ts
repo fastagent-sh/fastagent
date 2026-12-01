@@ -1,15 +1,12 @@
-import { readFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
 import type { SecretInput } from "./declared-secrets.ts";
-import { log } from "./log.ts";
 import { applyProcessEnvIfUnset } from "./process-env.ts";
 import { installProxyFetch } from "./proxy.ts";
-import { loadEnvValues, parseEnvContent, valueFileOf } from "./value-file.ts";
+import { loadEnvValues, valueFileOf } from "./value-file.ts";
 
 /**
  * Write parsed values into `process.env`, matching Node's `--env-file` / `process.loadEnvFile` precedence on BOTH
  * axes: a real env var wins over the file, and within the file the last
- * occurrence wins ({@link parseEnvContent}).
+ * occurrence wins (`parseEnvContent`).
  */
 export function applyEnvValues(values: ReadonlyMap<string, SecretInput>): void {
   applyProcessEnvIfUnset(values);
@@ -38,14 +35,4 @@ function loadDotEnv(agentDir: string): void {
   const path = valueFileOf(agentDir);
   if (path === undefined) return;
   applyEnvValues(loadEnvValues(path)); // ONE definition of "a missing value file is normal" (loadEnvValues)
-  // A `.env` at the agent's root is the file habit puts there, and nothing reads it.
-  const stray = join(agentDir, ".env");
-  if (stray === path || !existsSync(stray)) return;
-  const misplaced = [...parseEnvContent(readFileSync(stray, "utf8")).keys()];
-  if (misplaced.length > 0) {
-    log.warn(
-      `[fastagent] ${stray} is NOT read — it sets ${misplaced.join(", ")}, and this agent's env lives at ` +
-        `${path}; move those values there`,
-    );
-  }
 }

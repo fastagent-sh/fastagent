@@ -117,7 +117,7 @@ export interface E2bSandboxProviderOptions {
   readonly memoryMB?: number;
   /** Custom shell argv passed to `sandbox.commands.run` (default: `["/bin/sh", "-c"]`). */
   readonly shell?: readonly string[];
-  /** Seed host `ctx.workdir` files into the remote workspace on open (excluding `.state`/`.fastagent`/`.secrets`/`node_modules`). Default: `true`. */
+  /** Seed host `ctx.workdir` files into the remote workspace on open (excluding `.state`/`.fastagent`/`.env*`/`node_modules`). Default: `true`. */
   readonly syncWorkspace?: boolean;
   /** Kill the E2B sandbox when the FastAgent session closes. Default: `true`. */
   readonly killOnClose?: boolean;

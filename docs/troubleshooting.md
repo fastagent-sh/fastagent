@@ -23,8 +23,8 @@ FASTAGENT_MODEL=provider/modelId fastagent dev   # shell or container
 
 ### `auth: (none found)`
 
-**Why:** The selected provider has no credentials for this agent. Local credentials are stored per agent in `.secrets/auth.json` (plus `~/.fastagent/.secrets/auth.json` for `fastagent login -g`).
-**Fix:** Run `fastagent login` in the agent directory, or add the provider's API key (such as `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`) to `.secrets/.env`.
+**Why:** The selected provider has no credentials for this agent. Local credentials are stored per agent in `.fastagent/auth.json` (plus `~/.fastagent/auth.json` for `fastagent login -g`).
+**Fix:** Run `fastagent login` in the agent directory, or add the provider's API key (such as `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`) to `.env`.
 
 ### A tool fails to load
 
@@ -53,7 +53,7 @@ FASTAGENT_MODEL=provider/modelId fastagent dev   # shell or container
 ### `dev` does not pick up a change
 
 - Edits to `SYSTEM.md`, `AGENTS.md`, `skills/`, and `prompts/` apply automatically on the next message.
-- Edits to `src/`, `fastagent.config.ts`, `.mcp.json`, `package.json`, and `.secrets/.env` restart the worker cleanly once active turns finish.
+- Edits to `src/`, `fastagent.config.ts`, `.mcp.json`, `package.json`, and `.env` restart the worker cleanly once active turns finish.
 - Files outside `src/` (such as `lib/`) are not watched—restart `fastagent dev` manually after editing them.
 
 ### `busy` error on send
@@ -63,7 +63,7 @@ FASTAGENT_MODEL=provider/modelId fastagent dev   # shell or container
 
 ### Proxy or corporate network errors
 
-**Fix:** Set `HTTPS_PROXY` (and `HTTP_PROXY` / `NO_PROXY`) in your shell or `.secrets/.env`. Loopback addresses bypass proxies automatically; add custom LAN addresses to `NO_PROXY`.
+**Fix:** Set `HTTPS_PROXY` (and `HTTP_PROXY` / `NO_PROXY`) in your shell or `.env`. Loopback addresses bypass proxies automatically; add custom LAN addresses to `NO_PROXY`.
 
 ## Harnesses & OS sandboxing
 
@@ -99,4 +99,4 @@ npm install @fastagent-sh/harness-dsh
 
 - **`persistent storage is not mounted at /data`:** Attach a persistent volume at `/data` (`-v <name>-data:/data`). Generated containers (`FASTAGENT_DEPLOYED=1`) always require a mounted `/data` volume for working files and the deployment lease, even when sessions are stored in PostgreSQL via `FASTAGENT_DATABASE_URL`.
 - **`FASTAGENT_NAME is required for a deployment`:** Ensure your `Dockerfile` sets `ENV FASTAGENT_NAME=<name>` (or pass it in container env).
-- **Build context leak reported:** Your `.dockerignore` is missing or does not exclude `.secrets/`, `.env*`, `.state/`, or `.fastagent/`. Update `.dockerignore` or run `fastagent deploy init <target> --force` to regenerate the FastAgent-managed file.
+- **Build context leak reported:** Your `.dockerignore` is missing or does not exclude `.env*`, `.fastagent/`, `.state/`, or `.fastagent/`. Update `.dockerignore` or run `fastagent deploy init <target> --force` to regenerate the FastAgent-managed file.

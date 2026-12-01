@@ -41,7 +41,7 @@ Every build enforces strict artifact boundaries before anything is written to `d
 
 - **Zero-ceremony or full TypeScript verification:** Bare open-standard directories (`AGENTS.md`, `skills/`, `.mcp.json`) compile directly into an ESM `dist/` package even without `package.json`; when `fastagent.config.ts` or `src/tools/` exists, `tsc` type-checks and compiles every module (pass `--no-check` only when you already ran `tsc --noEmit`).
 - **No out-of-tree imports:** Refuses source imports from outside the agent directory that `dist/` cannot carry.
-- **No machine state or secrets:** Never copies `.secrets/`, `.env*`, `.state/`, `node_modules/`, `.git/`, or anything from `~/.pi/agent`.
+- **No machine state or secrets:** Never copies `.env*`, `.fastagent/`, `.state/`, `node_modules/`, `.git/`, or anything from `~/.pi/agent`.
 - **Skill & MCP hygiene checks:** Validates `skills/<name>/SKILL.md` frontmatter against the AAIF `Agent Skills` specification, verifies relative stdio MCP commands exist inside `dist/`, and warns if `.mcp.json` / `mcpServers` contains literal credentials instead of `${VAR}` references.
 - **Shared runtime via `peerDependencies`:** `dist/package.json` moves `@fastagent-sh/fastagent`, `@fastagent-sh/harness-*`, and `@earendil-works/*` packages into `peerDependencies`. When a host application embeds several agents at once, Node installs one shared runtime instead of duplicating it per agent.
 
@@ -123,7 +123,7 @@ jobs:
 
 - `fastagent info --json` validates the agent definition and reports models, tools, MCP servers, and declared `needs()` secrets read-only.
 - `fastagent build --json` runs TypeScript checks and emits the immutable `dist/` artifact, printing `{ dist, name, version, warnings }`.
-- `fastagent deploy check --json` inspects the Docker build context and exits `1` if `.secrets/`, `.env*`, or `.state/` would leak into the container image.
+- `fastagent deploy check --json` inspects the Docker build context and exits `1` if `.env*`, `.fastagent/`, or `.state/` would leak into the container image.
 
 ## 4. Test tools & evaluate prompts in CI
 

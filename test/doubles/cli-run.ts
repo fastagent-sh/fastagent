@@ -47,10 +47,10 @@ export async function built(dir: string): Promise<string> {
 /** An agent directory, as `init` produces one; `files` land in it. */
 export async function agentWorkspace(prefix: string, files: Record<string, string> = {}): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), prefix));
-  await mkdir(join(dir, ".secrets"), { recursive: true });
+  await mkdir(join(dir, ".fastagent"), { recursive: true });
   await writeFile(join(dir, "SYSTEM.md"), "You are terse.\n");
   await writeFile(join(dir, "fastagent.config.ts"), "export default {};\n"); // THE marker
-  await writeFile(join(dir, ".secrets", "auth.json"), "{}\n"); // a real credential to leak
+  await writeFile(join(dir, ".fastagent", "auth.json"), "{}\n"); // a real credential to leak
   await buildable(dir);
   for (const [name, content] of Object.entries(files)) {
     await mkdir(join(dir, dirname(name)), { recursive: true });

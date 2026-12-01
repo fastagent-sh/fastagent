@@ -116,7 +116,7 @@ export function modelsOver(
  * Whether `env` alone satisfies a provider, by pi's own check, and with what when the provider says (its API-key
  * variable, or an ambient source such as an AWS profile); undefined when it does not. A provider in code may
  * authenticate without naming a source. Passed explicitly rather than read from `process.env`: only the environment a
- * SHELL hands down is shared by every agent on the machine, and a process that has loaded an agent's `.secrets/.env`
+ * SHELL hands down is shared by every agent on the machine, and a process that has loaded an agent's `.env`
  * holds that agent's variables too. What the shell shares outranks the global credentials file (environment.ts), so a
  * global login for such a provider is not used.
  *

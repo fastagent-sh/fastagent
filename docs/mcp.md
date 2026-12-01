@@ -57,7 +57,7 @@ export default defineAgent({
 ```
 
 - **HTTPS required** for non-loopback URLs. Redirects are refused so your declared headers can never leak to another host.
-- **Secret interpolation:** `${NAME}` placeholders in `command`, `args`, `env`, and `headers` resolve from instance secrets (`.secrets/.env`, container env, or `openAgent({ secrets })`). Missing variables fail startup immediately; never hardcode tokens in `fastagent.config.ts`.
+- **Secret interpolation:** `${NAME}` placeholders in `command`, `args`, `env`, and `headers` resolve from instance secrets (`.env`, container env, or `openAgent({ secrets })`). Missing variables fail startup immediately; never hardcode tokens in `fastagent.config.ts`.
 - **Auth errors:** HTTP `401` or `403` fails startup with `McpError("authorization_required")`.
 - **Proxies:** Standard `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` apply automatically.
 

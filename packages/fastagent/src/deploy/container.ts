@@ -1,5 +1,5 @@
 /** The portable container — Dockerfile + .dockerignore, host-neutral: what a platform adds is its {@link ContainerTarget}. */
-import { DEPLOYED_ENV, INSTANCES_DIRNAME, SECRETS_DIRNAME, STATE_DIRNAME } from "../paths.ts";
+import { DEPLOYED_ENV, INSTANCES_DIRNAME, STATE_DIRNAME } from "../paths.ts";
 import { INSTANCE_NAME_ENV } from "../instance-name.ts";
 import type { PackageManager } from "../runtime.ts";
 
@@ -202,13 +202,12 @@ const dockerignore = (input: ContainerInput): string =>
   DOCKERIGNORE_BASE +
   (input.target.ignore ?? []).map((p) => `/${p}\n`).join("") +
   (input.machineryPaths ?? [])
-    // Skip what the name-based rules above already cover: the default `.secrets` / `.state` and anything inside them.
-    .filter((p) => [SECRETS_DIRNAME, STATE_DIRNAME].every((covered) => p !== covered && !p.startsWith(`${covered}/`)))
+    // Skip what the name-based rules above already cover: the default `.fastagent` / `.state` and anything inside them.
+    .filter((p) => [INSTANCES_DIRNAME, STATE_DIRNAME].every((covered) => p !== covered && !p.startsWith(`${covered}/`)))
     .map((p) => `# resolved machinery path\n/${p}\n`)
     .join("");
 
 const DOCKERIGNORE_BASE = `**/node_modules
-**/${SECRETS_DIRNAME}/**
 **/${STATE_DIRNAME}
 /${INSTANCES_DIRNAME}
 **/.cache
@@ -216,7 +215,6 @@ const DOCKERIGNORE_BASE = `**/node_modules
 **/.env.*
 **/*.env
 !**/.env.example
-!**/${SECRETS_DIRNAME}/.gitignore
 **/*.log
 # .git is deliberately shipped with the definition (the generated image installs git when the directory ships
 # a .git). For a smaller image with no git needs, add a ".git" line here.

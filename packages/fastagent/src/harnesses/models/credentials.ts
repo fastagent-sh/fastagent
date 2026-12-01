@@ -7,18 +7,18 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { Credential, CredentialInfo, CredentialStore } from "@earendil-works/pi-ai";
 import { writeFileAtomic } from "../../atomic-write.ts";
 import { withLockedFile } from "../../locked-file.ts";
 import { log } from "../../log.ts";
-import { SECRETS_DIRNAME, globalHome, resolveOverridePath, resolveSecretsDir } from "../../paths.ts";
+import { INSTANCES_DIRNAME, globalHome, resolveOverridePath } from "../../paths.ts";
 
 /**
  * The GLOBAL fastagent credentials file (distinct from pi's `~/.pi`), under the user-global machinery home
- * `~/.fastagent/`.
+ * `~/.fastagent/auth.json`.
  */
-export const GLOBAL_AUTH_PATH = join(globalHome(), SECRETS_DIRNAME, "auth.json");
+export const GLOBAL_AUTH_PATH = join(globalHome(), "auth.json");
 
 export interface FastagentAuthOptions {
   /** Sink for non-fatal auth anomalies (unreadable/corrupt file). */
@@ -115,7 +115,7 @@ function parseForWrite(raw: string | undefined, where: string): Creds {
 
 /**
  * A read-write `CredentialStore` over the given credentials file (default {@link GLOBAL_AUTH_PATH}; the directory
- * opener passes the project-level `<root>/.secrets/auth.json`), optionally falling back to a second file. A path is
+ * opener passes the project-level `<root>/.fastagent/auth.json`), optionally falling back to a second file. A path is
  * read as an override path is (`~` is the home directory, a relative one resolves against the cwd), so every caller
  * that names a file names the same one.
  *
@@ -211,9 +211,13 @@ export function fastagentCredentialStore(
 
 // ── Which files an agent reads ───────────────────────────────────────────────
 
-/** The effective auth file for an agent: the `authPath` a caller names, else `<secrets dir>/auth.json`. */
+/** The effective auth file for an agent: the `authPath` a caller names, else `<dir>/.fastagent/auth.json` (or `GLOBAL_AUTH_PATH` for `~/.fastagent`). */
 export function resolveAuthPath(dir: string, authPath?: string): string {
-  return resolveOverridePath(authPath) ?? join(resolveSecretsDir(dir), "auth.json");
+  const override = resolveOverridePath(authPath);
+  if (override !== undefined) return override;
+  const resolved = resolve(dir);
+  if (resolved === resolve(globalHome())) return GLOBAL_AUTH_PATH;
+  return join(resolved, INSTANCES_DIRNAME, "auth.json");
 }
 
 /** Which credentials files an agent reads: `path` first, then, per provider, `fallback`. */

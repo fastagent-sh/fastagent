@@ -28,7 +28,7 @@ npm create fastagent@latest agents/support   # add an agent in a child directory
 
 > Prefer a global CLI? Install `npm i -g @fastagent-sh/fastagent` (which automatically delegates to each project's local version), or run `npx @fastagent-sh/fastagent <command>` (never `npx fastagent`, which is an unrelated package) or the project's `npm run dev` / `build` / `start` scripts.
 
-For a fresh directory, `init` creates a git repository with a starter prompt (`SYSTEM.md`), configuration (`fastagent.config.ts`), `package.json`, and `.gitignore` (keeping `.secrets/` and `.fastagent/` out of version control). For an existing agent directory (`AGENTS.md`, `SYSTEM.md`, `.mcp.json`, `skills/`, or `src/tools/`), it preserves your files, adds missing setup, and verifies dependencies—run `fastagent info --json` to confirm your skills and tools are detected.
+For a fresh directory, `init` creates a git repository with a starter prompt (`SYSTEM.md`), configuration (`fastagent.config.ts`), `package.json`, and `.gitignore` (keeping `.env*` and `.fastagent/` out of version control). For an existing agent directory (`AGENTS.md`, `SYSTEM.md`, `.mcp.json`, `skills/`, or `src/tools/`), it preserves your files, adds missing setup, and verifies dependencies—run `fastagent info --json` to confirm your skills and tools are detected.
 
 ## 2. Send your first message
 
@@ -76,10 +76,10 @@ fastagent dev
 
 `dev` serves your agent locally at `http://127.0.0.1:8787`:
 - Edits to `SYSTEM.md`, `AGENTS.md`, `skills/`, and `prompts/` apply on the next message—no restart.
-- Edits to `src/`, `fastagent.config.ts`, `package.json`, or `.secrets/.env` restart cleanly once active turns finish.
+- Edits to `src/`, `fastagent.config.ts`, `package.json`, or `.env` restart cleanly once active turns finish.
 - Conversations persist across every restart.
 
-In a second terminal, `fastagent invoke` connects automatically to the running `dev` server so both share the same sessions. Set `FASTAGENT_API_KEY` in `.secrets/.env` to also call it over HTTP (`POST /v1/invoke`, `/v1/sessions`, or `connectAgent()` from `@fastagent-sh/client`).
+In a second terminal, `fastagent invoke` connects automatically to the running `dev` server so both share the same sessions. Set `FASTAGENT_API_KEY` in `.env` to also call it over HTTP (`POST /v1/invoke`, `/v1/sessions`, or `connectAgent()` from `@fastagent-sh/client`).
 
 ## 5. Build and run for production
 

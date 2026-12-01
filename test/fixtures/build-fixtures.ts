@@ -51,7 +51,7 @@ export const FILES: Record<string, string> = {
   "src/tools/lookup/data.json": '{ "unit": "kg" }\n',
   "src/tools/lookup/note.txt": "from the note\n",
   "src/tools/lookup.test.ts": "throw new Error('a test is not a module');\n",
-  ".secrets/.env": "LOOKUP_KEY=secret\n",
+  ".env": "LOOKUP_KEY=secret\n",
   ".state/agent.sqlite": "state\n",
   "content/repo/README.md": "a clone\n",
 };

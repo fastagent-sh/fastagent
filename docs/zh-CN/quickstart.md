@@ -28,7 +28,7 @@ npm create fastagent@latest agents/support   # 在现有应用的子目录中创
 
 > 习惯全局 CLI？可安装 `npm i -g @fastagent-sh/fastagent`（在项目内会自动委托给本地安装的版本），或使用 `npx @fastagent-sh/fastagent <command>`（切勿使用 `npx fastagent`，那是另一个无关的包）及项目内的 `npm run dev` / `build` / `start` 脚本。
 
-对于全新目录，`init` 会初始化独立 Git 仓库并生成初始提示词（`SYSTEM.md`）、配置文件（`fastagent.config.ts`）、`package.json` 以及 `.gitignore`（确保 `.secrets/` 和 `.fastagent/` 不会进入版本控制）。对于已有 Agent 目录（`AGENTS.md`、`SYSTEM.md`、`.mcp.json`、`skills/` 或 `src/tools/`），它会保留你的原有文件、仅补齐缺失配置并检查依赖——可先运行 `fastagent info --json` 确认已有技能和工具已被识别。
+对于全新目录，`init` 会初始化独立 Git 仓库并生成初始提示词（`SYSTEM.md`）、配置文件（`fastagent.config.ts`）、`package.json` 以及 `.gitignore`（确保 `.env*` 和 `.fastagent/` 不会进入版本控制）。对于已有 Agent 目录（`AGENTS.md`、`SYSTEM.md`、`.mcp.json`、`skills/` 或 `src/tools/`），它会保留你的原有文件、仅补齐缺失配置并检查依赖——可先运行 `fastagent info --json` 确认已有技能和工具已被识别。
 
 ## 2. 发送第一条消息
 
@@ -76,10 +76,10 @@ fastagent dev
 
 `dev` 会在 `http://127.0.0.1:8787` 启动本地服务：
 - 修改 `SYSTEM.md`、`AGENTS.md`、`skills/` 和 `prompts/` 会在下一条消息立即生效，无需重启。
-- 修改 `src/`、`fastagent.config.ts`、`package.json` 或 `.secrets/.env` 会在当前活跃轮次结束后优雅重启。
+- 修改 `src/`、`fastagent.config.ts`、`package.json` 或 `.env` 会在当前活跃轮次结束后优雅重启。
 - 对话历史在每次重启后均完整保留。
 
-在第二个终端中执行 `fastagent invoke` 时，它会自动连接到正在运行的 `dev` 服务并共享同一份会话。如果在 `.secrets/.env` 中配置了 `FASTAGENT_API_KEY`，还可以直接通过 HTTP 调用（`POST /v1/invoke`、`/v1/sessions` 或使用 `@fastagent-sh/client` 的 `connectAgent()`）。
+在第二个终端中执行 `fastagent invoke` 时，它会自动连接到正在运行的 `dev` 服务并共享同一份会话。如果在 `.env` 中配置了 `FASTAGENT_API_KEY`，还可以直接通过 HTTP 调用（`POST /v1/invoke`、`/v1/sessions` 或使用 `@fastagent-sh/client` 的 `connectAgent()`）。
 
 ## 5. 编译并以生产模式运行
 

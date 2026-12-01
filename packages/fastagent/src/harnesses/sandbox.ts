@@ -471,16 +471,22 @@ export interface StagedFile {
  * Recursively collect regular files from a host directory for staging into a remote sandbox.
  * Skips symlinks and excluded directory/file names so host symlinks or local state cannot leak.
  */
+/** Whether `name` is a local secret environment file (`.env`, `.env.local`, `prod.env`, etc., excluding `.env.example`). */
+export function isSecretEnvFilename(name: string): boolean {
+  return (name === ".env" || name.startsWith(".env.") || name.endsWith(".env")) && name !== ".env.example";
+}
+
 export async function collectStageableFiles(
   hostRoot: string,
   remoteRoot: string,
-  options?: { readonly excludeNames?: ReadonlySet<string> },
+  options?: { readonly excludeNames?: ReadonlySet<string>; readonly excludeSecretEnvFiles?: boolean },
 ): Promise<readonly StagedFile[]> {
   if (!posix.isAbsolute(remoteRoot)) {
     throw new SandboxError("invalid", `Remote staging root must be an absolute POSIX path: ${remoteRoot}`);
   }
   const normalizedRemote = posix.resolve(remoteRoot);
   const excludes = options?.excludeNames;
+  const excludeSecretEnvFiles = options?.excludeSecretEnvFiles ?? true;
   let rootStat: Awaited<ReturnType<typeof lstat>>;
   try {
     rootStat = await lstat(hostRoot);
@@ -495,6 +501,7 @@ export async function collectStageableFiles(
     const sorted = entries.toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const entry of sorted) {
       if (excludes?.has(entry.name)) continue;
+      if (excludeSecretEnvFiles && isSecretEnvFilename(entry.name)) continue;
       const nextHost = join(currentHost, entry.name);
       const nextRemote = posix.join(currentRemote, entry.name);
       const st = await lstat(nextHost);
@@ -513,9 +520,4 @@ export async function collectStageableFiles(
 }
 
 /** Default top-level host directory names skipped when seeding a remote sandbox workspace. */
-export const DEFAULT_WORKSPACE_STAGE_EXCLUDES: ReadonlySet<string> = new Set([
-  ".state",
-  ".fastagent",
-  ".secrets",
-  "node_modules",
-]);
+export const DEFAULT_WORKSPACE_STAGE_EXCLUDES: ReadonlySet<string> = new Set([".state", ".fastagent", "node_modules"]);

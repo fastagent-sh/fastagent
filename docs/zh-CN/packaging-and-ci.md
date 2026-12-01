@@ -41,7 +41,7 @@ dist/
 
 - **零配置打包或完整 TypeScript 类型检查：** 仅含开放标准文件（`AGENTS.md`、`skills/`、`.mcp.json`）的裸目录即使没有 `package.json` 也能直接编译为标准 ESM `dist/` 包；当存在 `fastagent.config.ts` 或 `src/tools/` 时，使用项目自身的 `tsc` 完成类型检查与编译（仅当你已单独运行过 `tsc --noEmit` 时才传 `--no-check`）。
 - **禁止跨目录越界导入：** 拒绝引用 Agent 目录之外的源码文件，防止产出的 `dist/` 缺失依赖。
-- **绝不夹带本机状态或密钥：** 永不拷贝 `.secrets/`、`.env*`、`.state/`、`node_modules/`、`.git/`，也不会读取本机 `~/.pi/agent` 中的任何内容。
+- **绝不夹带本机状态或密钥：** 永不拷贝 `.env*`、`.fastagent/`、`.state/`、`node_modules/`、`.git/`，也不会读取本机 `~/.pi/agent` 中的任何内容。
 - **Skill 与 MCP 规范校验：** 按 AAIF `Agent Skills` 规范校验 `skills/<name>/SKILL.md` frontmatter，验证相对路径的本地 stdio MCP 命令确实存在于 `dist/` 中；若 `.mcp.json` 或 `mcpServers` 出现明文硬编码凭证（而非 `${VAR}` 占位符），会发出构建警告。
 - **通过 `peerDependencies` 共享运行时：** `dist/package.json` 会将 `@fastagent-sh/fastagent`、`@fastagent-sh/harness-*` 与 `@earendil-works/*` 包移入 `peerDependencies`。当宿主应用同时嵌入多个 Agent 包时，Node 只会安装一份共享运行时，不会重复膨胀。
 
@@ -125,7 +125,7 @@ jobs:
 
 - `fastagent info --json` 以只读方式校验 Agent 定义，并输出模型、工具、MCP 服务器与 `needs()` 声明的密钥清单。
 - `fastagent build --json` 执行 TypeScript 校验并产出不可变 `dist/` 制品，返回 `{ dist, name, version, warnings }`。
-- `fastagent deploy check --json` 检查 Docker 构建上下文，一旦发现 `.secrets/`、`.env*` 或 `.state/` 可能打入镜像即返回退出码 `1` 阻断发布。
+- `fastagent deploy check --json` 检查 Docker 构建上下文，一旦发现 `.env*`、`.fastagent/` 或 `.state/` 可能打入镜像即返回退出码 `1` 阻断发布。
 
 ## 4. 在 CI 中做工具单测与提示词回归评估
 

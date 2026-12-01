@@ -110,7 +110,7 @@ export default defineAgent({
 # 在 CI 中运行（非交互，确定性退出码 0 / 1 / 2）
 npm exec -- fastagent info --json
 npm exec -- fastagent build --json          # 类型检查并产出不可变 dist/ npm 包
-npm exec -- fastagent deploy check --json   # 拦截 .secrets/、.env* 或 .state/ 泄漏进镜像上下文
+npm exec -- fastagent deploy check --json   # 拦截 .env*、.fastagent/ 或 .state/ 泄漏进镜像上下文
 
 # 发布到私有 npm registry（或在 monorepo workspace 中直接消费）
 npm publish ./dist --access restricted

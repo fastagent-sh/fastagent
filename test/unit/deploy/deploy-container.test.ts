@@ -15,17 +15,12 @@ describe("deploy/container: the portable image", () => {
 
     // One ignore file serves both builders: a second one beside the Dockerfile would shadow an author's own.
     expect(artifacts.map((artifact) => artifact.path)).not.toContain("Dockerfile.dockerignore");
-    expect(rootIgnore).not.toMatch(/^\*\*\/\.secrets$/m);
 
-    // Excluding descendants rather than the directory keeps these negations meaningful in both
-    // Docker's matcher and the stricter gitignore-style matcher the pre-flight uses.
     const ignored = ignore({ ignorecase: false }).add(rootIgnore);
     const ships = (path: string): boolean => !ignored.ignores(path);
-    const tracked = ["README.md", ".secrets/.env.example", ".secrets/.gitignore"];
+    const tracked = ["README.md", ".env.example"];
     const sensitive = [
-      ".secrets/.env",
-      ".secrets/auth.json",
-      ".secrets/nested/token",
+      ".fastagent/auth.json",
       ".env",
       ".env.production",
       // A value file a person named, which no `.env` rule reaches.

@@ -46,7 +46,7 @@ Key options on `openAgent(definition, options)`:
 
 - **`root` (absolute; optional for rootless PostgreSQL):** Agent working directory; local SQLite state lives under `<root>/.state/`. May be omitted when backed by PostgreSQL (`database` or `secrets.FASTAGENT_DATABASE_URL`) AND either `codingTools: false` or a remote `sandbox` provider is configured (without local `workspace` hooks).
 - **`name`:** Instance name (one path segment). Required when using PostgreSQL (`database` or `secrets.FASTAGENT_DATABASE_URL`).
-- **`secrets`:** The sole environment-value source for `needs()`, MCP `${VAR}` placeholders, env-based model provider keys, and `OTEL_*` tracing config. `openAgent` never reads `process.env`, `.secrets/`, or `~/.fastagent` (model provider credentials may also come from the instance's own durable credential store via `/v1/auth/*` / `service.auth`, or `<root>/.state/auth.json`).
+- **`secrets`:** The sole environment-value source for `needs()`, MCP `${VAR}` placeholders, env-based model provider keys, and `OTEL_*` tracing config. `openAgent` never reads `process.env`, `.env`, `.fastagent/`, or `~/.fastagent` (model provider credentials may also come from the instance's own durable credential store via `/v1/auth/*` / `service.auth`, or `<root>/.state/auth.json`).
 - **`env`:** Base environment for subprocesses the agent spawns (`bash`, skill scripts, stdio MCP servers). Defaults to empty; pass `baseEnv(process.env)` for standard `PATH`, `HOME`, locale, and proxy settings. Pass `OTEL_*` variables in `secrets` (not `env`) so agent subprocesses cannot read collector credentials.
 - **`model`:** Optional `provider/modelId` override over `fastagent.config.ts`.
 - **`harness` / `sandbox`:** Optional `"pi-durable"` (default) or `"dsh"` (requires `@fastagent-sh/harness-dsh`). `sandbox` defaults to `"off"` (container-native) and accepts `"workspace"`, `"read-only"`, cloud specs such as `"e2b"` or `"vercel:read-only"`, a `{ provider, mode, options }` object, or a `SandboxProvider` instance (auto-defaulting to `"workspace"` mode) to offload built-in coding tools to a remote container or cloud microVM sandbox.
@@ -219,7 +219,7 @@ app.register(async (scope) => {
 
 ## 4. Isolation, cloud sandboxes & open guarantees
 
-- **Strict input boundary:** Apart from `FASTAGENT_LOG_LEVEL`, `openAgent` reads nothing from `process.env`, `.secrets/`, or `~/.fastagent`, and never mutates `process.env` or the built package. (Third-party cloud SDKs may still read their own ambient credential chains unless overridden.)
+- **Strict input boundary:** Apart from `FASTAGENT_LOG_LEVEL`, `openAgent` reads nothing from `process.env`, `.env`, `.fastagent/`, or `~/.fastagent`, and never mutates `process.env` or the built package. (Third-party cloud SDKs may still read their own ambient credential chains unless overridden.)
 - **Fail fast at open:** A relative `root`, missing required `needs()` secret, held storage lock, missing `name` with PostgreSQL, or incompatible build format rejects `openAgent()` immediately with an actionable message.
 - **Multi-user isolation:** One instance is one trust domain. Give users who must not see each other's data separate instances, or set `codingTools: false` in `fastagent.config.ts`, write custom tools that cannot access shared files/storage, and authorize every session id (including `forkFrom.sessionId`) in your backend.
 

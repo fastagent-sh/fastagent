@@ -1,11 +1,10 @@
 /**
- * `fastagent logout [provider]`: remove a stored credential for a provider locally (`.secrets/auth.json`), globally
+ * `fastagent logout [provider]`: remove a stored credential for a provider locally (`.fastagent/auth.json`), globally
  * (`-g` or outside an agent), or from a remote instance's durable storage (`--url` / `--remote`). Environment
  * variables and provider-side grants are left unchanged.
  */
 import { GLOBAL_AUTH_PATH, fastagentCredentialStore, resolveAuthPath } from "../../harnesses/models/credentials.ts";
 import { loginProviders } from "../../harnesses/models/models.ts";
-import { globalHome } from "../../paths.ts";
 import type { RemoteTargetFlags } from "../deployment.ts";
 import type { InstanceFlags } from "../instance.ts";
 import { logoutFlow } from "../login-ui.ts";
@@ -27,7 +26,7 @@ export async function runLogout(
     ...(opts.global === undefined ? {} : { global: opts.global }),
     noAgentEnv: "global",
   });
-  const authPath = opts.global ? GLOBAL_AUTH_PATH : resolveAuthPath(agentDir ?? globalHome());
+  const authPath = opts.global || agentDir === undefined ? GLOBAL_AUTH_PATH : resolveAuthPath(agentDir);
   const store = fastagentCredentialStore(authPath);
   const known = loginProviders(providers);
   const stored = (await store.list())

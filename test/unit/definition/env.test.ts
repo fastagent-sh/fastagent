@@ -9,8 +9,8 @@ import { dotEnvPath, loadEnvValues, parseEnvContent } from "../../../packages/fa
 afterEach(() => vi.unstubAllEnvs());
 
 describe("dotEnvPath", () => {
-  it("is <root>/.secrets/.env", () => {
-    expect(dotEnvPath("/w")).toBe(join("/w", ".secrets", ".env"));
+  it("is <root>/.env", () => {
+    expect(dotEnvPath("/w")).toBe(join("/w", ".env"));
   });
 });
 

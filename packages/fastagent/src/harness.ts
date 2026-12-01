@@ -29,6 +29,7 @@ export {
   formatPosixCommand,
   isPosixProtectedPath,
   isProtectedPath,
+  isSecretEnvFilename,
   resolveConfinedPath,
   resolvePosixConfinedPath,
   resolvePosixReadablePath,
