@@ -11,17 +11,14 @@ import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import { type ErrorCode, agentError, errorData } from "@fastagent-sh/client/agent-api";
+import { type EnvelopedRequest, envelopeResponse, isEventStream } from "@fastagent-sh/client/agentcore/contract";
 import { statusOf } from "@fastagent-sh/client/http/contract";
-import {
-  type AgentDefinition,
-  type LocalAgent,
-  type OpenAgentOptions,
-  type PostgresDatabase,
-  type Service,
-  openAgent,
-} from "@fastagent-sh/fastagent";
-import { Unavailable, serveHandler } from "@fastagent-sh/fastagent/harness";
-import { type EnvelopedRequest, envelopeResponse, isEventStream } from "./contract.ts";
+import type { AgentDefinition } from "../definition/definition.ts";
+import { type LocalAgent, type OpenAgentOptions, openAgent } from "../harnesses/local-agent.ts";
+import { serveHandler } from "../http/serve.ts";
+import type { PostgresDatabase } from "../postgres.ts";
+import type { Service } from "../service.ts";
+import { Unavailable } from "../unavailable.ts";
 
 /** The header AgentCore names an invocation's session in. */
 export const SESSION_HEADER = "x-amzn-bedrock-agentcore-runtime-session-id";

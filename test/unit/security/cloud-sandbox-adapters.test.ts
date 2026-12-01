@@ -1,6 +1,6 @@
 /**
- * L1 contract and conformance tests for official commercial cloud `SandboxProvider` adapters
- * (`@fastagent-sh/sandboxes/e2b` and `@fastagent-sh/sandboxes/vercel`), plus shared conformance across local and remote doubles.
+ * L1 contract and conformance tests for built-in commercial cloud `SandboxProvider` subpaths
+ * (`@fastagent-sh/fastagent/sandboxes/e2b` and `@fastagent-sh/fastagent/sandboxes/vercel`), plus shared conformance across local and remote doubles.
  * Uses deterministic in-memory SDK mocks (zero network, zero child processes) matching `e2b@2.x` and `@vercel/sandbox@5.x`.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -8,17 +8,16 @@ import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { openAgent } from "@fastagent-sh/fastagent";
-import * as sandboxesRoot from "@fastagent-sh/sandboxes";
 import {
   createE2bSandboxProvider,
   type E2bSandboxLike,
   type E2bSandboxProviderOptions,
-} from "@fastagent-sh/sandboxes/e2b";
+} from "@fastagent-sh/fastagent/sandboxes/e2b";
 import {
   createVercelSandboxProvider,
   type VercelSandboxLike,
   type VercelSandboxProviderOptions,
-} from "@fastagent-sh/sandboxes/vercel";
+} from "@fastagent-sh/fastagent/sandboxes/vercel";
 import { SandboxError } from "@fastagent-sh/fastagent/harness";
 import { loadSourceDefinition } from "../../../packages/fastagent/src/harnesses/assembly.ts";
 import { createRemoteSandboxDouble, createSandboxDouble } from "../../doubles/sandbox-double.ts";
@@ -507,7 +506,7 @@ sandboxProviderConformance("remote sandbox double", () => ({
   readOnlyRefusesExec: false,
 }));
 
-sandboxProviderConformance("@fastagent-sh/sandboxes/e2b", () => {
+sandboxProviderConformance("@fastagent-sh/fastagent/sandboxes/e2b", () => {
   let latestKillCount = () => 0;
   return {
     createProvider: () => {
@@ -528,7 +527,7 @@ sandboxProviderConformance("@fastagent-sh/sandboxes/e2b", () => {
   };
 });
 
-sandboxProviderConformance("@fastagent-sh/sandboxes/vercel", () => {
+sandboxProviderConformance("@fastagent-sh/fastagent/sandboxes/vercel", () => {
   let latestStopCount = () => 0;
   return {
     createProvider: () => {
@@ -561,19 +560,6 @@ describe("commercial cloud sandbox adapters: rollback, peerDependency errors, an
     tempDirs.push(dir);
     return dir;
   };
-
-  it("re-exports subpath factories and types identically from the @fastagent-sh/sandboxes root entry", () => {
-    const e2bOpts: sandboxesRoot.E2bSandboxProviderOptions = {};
-    const vercelOpts: sandboxesRoot.VercelSandboxProviderOptions = {};
-    const checkE2bLike = (s: sandboxesRoot.E2bSandboxLike): E2bSandboxLike => s;
-    const checkVercelLike = (s: sandboxesRoot.VercelSandboxLike): VercelSandboxLike => s;
-    expect(typeof checkE2bLike).toBe("function");
-    expect(typeof checkVercelLike).toBe("function");
-    expect(sandboxesRoot.createE2bSandboxProvider(e2bOpts).name).toBe("e2b");
-    expect(sandboxesRoot.createVercelSandboxProvider(vercelOpts).name).toBe("vercel-sandbox");
-    expect(sandboxesRoot.createE2bSandboxProvider).toBe(createE2bSandboxProvider);
-    expect(sandboxesRoot.createVercelSandboxProvider).toBe(createVercelSandboxProvider);
-  });
 
   it("rolls back (kill/stop) created cloud microVM if staging fails during open()", async () => {
     const workdir = freshDir("fa-cloud-rollback-");

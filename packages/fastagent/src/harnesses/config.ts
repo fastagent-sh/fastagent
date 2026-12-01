@@ -60,10 +60,22 @@ export function harnessPackage(harness: HarnessName | undefined): string | undef
   return HARNESS_IDENTIFIER.test(harness) ? `@fastagent-sh/harness-${harness}` : undefined;
 }
 
-/** Subpath specifier in `@fastagent-sh/sandboxes` for a declarative sandbox provider name (e.g. `"e2b"`). */
+/** Subpath specifier in `@fastagent-sh/fastagent/sandboxes/<name>` for a declarative sandbox provider name (e.g. `"e2b"`). */
 export function sandboxProviderSubpath(provider: SandboxProviderName | undefined): string | undefined {
   if (provider === undefined) return undefined;
-  return SANDBOX_PROVIDER_IDENTIFIER.test(provider) ? `@fastagent-sh/sandboxes/${provider}` : undefined;
+  return SANDBOX_PROVIDER_IDENTIFIER.test(provider) ? `@fastagent-sh/fastagent/sandboxes/${provider}` : undefined;
+}
+
+/** Optional vendor SDK package required by a built-in cloud sandbox provider name (if known). */
+export function sandboxVendorPackage(provider: SandboxProviderName | undefined): string | undefined {
+  switch (provider) {
+    case "e2b":
+      return "e2b";
+    case "vercel":
+      return "@vercel/sandbox";
+    default:
+      return undefined;
+  }
 }
 
 /** Type guard for a concrete `SandboxProvider` object (`{ name, open }`). */

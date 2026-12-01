@@ -1,14 +1,10 @@
 /**
- * Shared Amazon Bedrock AgentCore Fetch transport used by both the Agent API (`index.ts`) and Auth API (`auth.ts`).
+ * Shared Amazon Bedrock AgentCore Fetch transport used by `connectAgentCore` and `connectAgentCoreAuth`.
+ * Dynamically loads optional peer `@aws-sdk/client-bedrock-agentcore` on first request so `@fastagent-sh/client`
+ * stays zero-cloud-dependency for non-AWS callers.
  */
-import {
-  BedrockAgentCoreClient,
-  BedrockAgentCoreServiceException,
-  InvokeAgentRuntimeCommand,
-  type InvokeAgentRuntimeCommandOutput,
-} from "@aws-sdk/client-bedrock-agentcore";
-import { type ErrorCode, agentError, errorData } from "@fastagent-sh/client/agent-api";
-import { statusOf } from "@fastagent-sh/client/http/contract";
+import { type ErrorCode, agentError, errorData } from "../agent-api.ts";
+import { statusOf } from "../http/contract.ts";
 import {
   type EnvelopedResponse,
   SESSION_ID_PATTERN,
@@ -16,6 +12,35 @@ import {
   isEventStream,
   unwrapResponse,
 } from "./contract.ts";
+
+const AWS_AGENTCORE_SDK = "@aws-sdk/client-bedrock-agentcore";
+
+interface AgentCoreSdkResponseBodyLike {
+  transformToWebStream(): ReadableStream<Uint8Array>;
+  transformToString(): Promise<string>;
+}
+
+interface AgentCoreInvokeOutputLike {
+  readonly response?: AgentCoreSdkResponseBodyLike;
+  readonly contentType?: string;
+}
+
+interface AgentCoreSdkClientLike {
+  send(command: unknown, opts?: { readonly abortSignal?: AbortSignal }): Promise<AgentCoreInvokeOutputLike>;
+}
+
+interface AgentCoreSdkModuleLike {
+  readonly BedrockAgentCoreClient: new (config: { readonly region: string }) => AgentCoreSdkClientLike;
+  readonly InvokeAgentRuntimeCommand: new (input: {
+    readonly agentRuntimeArn: string;
+    readonly runtimeSessionId: string;
+    readonly qualifier?: string;
+    readonly contentType: string;
+    readonly accept: string;
+    readonly payload: Uint8Array;
+  }) => unknown;
+  readonly BedrockAgentCoreServiceException: abstract new (...args: never[]) => Error;
+}
 
 /** @public */
 export interface AgentCoreConnection {
@@ -45,15 +70,47 @@ const PLATFORM_REFUSALS: Record<string, ErrorCode> = {
   ValidationException: "internal",
 };
 
-const clients = new Map<string, BedrockAgentCoreClient>();
-const clientIn = (region: string): BedrockAgentCoreClient => {
-  let client = clients.get(region);
-  if (client === undefined) {
-    client = new BedrockAgentCoreClient({ region });
-    clients.set(region, client);
+let sdkPromise: Promise<AgentCoreSdkModuleLike> | undefined;
+const clients = new Map<string, AgentCoreSdkClientLike>();
+
+async function loadAgentCoreSdk(): Promise<AgentCoreSdkModuleLike> {
+  if (sdkPromise === undefined) {
+    sdkPromise = (async () => {
+      try {
+        const mod = (await import(AWS_AGENTCORE_SDK)) as Partial<AgentCoreSdkModuleLike>;
+        if (
+          typeof mod.BedrockAgentCoreClient !== "function" ||
+          typeof mod.InvokeAgentRuntimeCommand !== "function" ||
+          typeof mod.BedrockAgentCoreServiceException !== "function"
+        ) {
+          throw new Error(`${AWS_AGENTCORE_SDK} does not export expected BedrockAgentCoreClient symbols`);
+        }
+        return mod as AgentCoreSdkModuleLike;
+      } catch (error) {
+        sdkPromise = undefined;
+        const code = (error as { code?: unknown } | null)?.code;
+        if (code === "ERR_MODULE_NOT_FOUND" || code === "MODULE_NOT_FOUND") {
+          throw new Error(
+            `@fastagent-sh/client/agentcore requires ${AWS_AGENTCORE_SDK}. Install it: npm install ${AWS_AGENTCORE_SDK}`,
+            { cause: error },
+          );
+        }
+        throw error;
+      }
+    })();
   }
-  return client;
-};
+  return sdkPromise;
+}
+
+async function clientIn(region: string): Promise<{ sdk: AgentCoreSdkModuleLike; aws: AgentCoreSdkClientLike }> {
+  const sdk = await loadAgentCoreSdk();
+  let aws = clients.get(region);
+  if (aws === undefined) {
+    aws = new sdk.BedrockAgentCoreClient({ region });
+    clients.set(region, aws);
+  }
+  return { sdk, aws };
+}
 
 export function agentCoreTransport({ runtimeArn, sessionId, qualifier }: AgentCoreConnection): {
   url: string;
@@ -68,15 +125,15 @@ export function agentCoreTransport({ runtimeArn, sessionId, qualifier }: AgentCo
   if (!SESSION_ID_PATTERN.test(sessionId)) {
     throw new Error(`the session id "${sessionId}" must be 33 to 256 letters, digits, "-" and "_" (AgentCore's rule)`);
   }
-  const aws = clientIn(region);
 
   const agentCoreFetch: typeof fetch = async (input, init) => {
+    const { sdk, aws } = await clientIn(region);
     const request = new Request(input, init);
     const payload = JSON.stringify({ request: await envelopeRequest(request) });
-    let invoked: InvokeAgentRuntimeCommandOutput;
+    let invoked: AgentCoreInvokeOutputLike;
     try {
       invoked = await aws.send(
-        new InvokeAgentRuntimeCommand({
+        new sdk.InvokeAgentRuntimeCommand({
           agentRuntimeArn: runtimeArn,
           runtimeSessionId: sessionId,
           ...(qualifier === undefined ? {} : { qualifier }),
@@ -93,7 +150,7 @@ export function agentCoreTransport({ runtimeArn, sessionId, qualifier }: AgentCo
         );
         return Response.json({ error: refusal }, { status: statusOf(refusal) });
       }
-      if (!(error instanceof BedrockAgentCoreServiceException)) throw error;
+      if (!(error instanceof sdk.BedrockAgentCoreServiceException)) throw error;
       const code = PLATFORM_REFUSALS[error.name];
       if (code === undefined) throw error;
       const refusal = errorData(agentError(code, `AgentCore refused the request: ${error.name}: ${error.message}`));

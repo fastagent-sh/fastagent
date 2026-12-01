@@ -1,20 +1,18 @@
 /**
  * Declarative `SandboxProvider` loader: validates a directly injected `SandboxProvider` object or lazily loads
- * `@fastagent-sh/sandboxes/<name>` from the runtime or project directory so core stays strictly Cloud-Zero.
+ * `@fastagent-sh/fastagent/sandboxes/<name>` (falling back to project-local `@fastagent-sh/fastagent/sandboxes/<name>`
+ * or custom plugins) so core execution stays zero-cloud-dependency unless invoked.
  */
 import { pathToFileURL } from "node:url";
 import type { SandboxProvider } from "../harness.ts";
 import { detectRuntime, readPackageJson, resolveFromProject } from "../runtime.ts";
-import { isSandboxProvider, SANDBOX_PROVIDER_IDENTIFIER, sandboxProviderSubpath } from "./config.ts";
+import {
+  isSandboxProvider,
+  SANDBOX_PROVIDER_IDENTIFIER,
+  sandboxProviderSubpath,
+  sandboxVendorPackage,
+} from "./config.ts";
 import type { SandboxProviderName } from "./define.ts";
-
-const VENDOR_SDK_HINTS: Readonly<Record<string, string>> = {
-  e2b: "e2b",
-  vercel: "@vercel/sandbox",
-  daytona: "@daytona/sdk",
-  modal: "modal",
-  opensandbox: "@alibaba-group/opensandbox",
-};
 
 function toPascalCase(name: string): string {
   return name
@@ -62,7 +60,7 @@ async function formatInstallHint(projectDir: string, pkgArgs: string): Promise<s
   }
 }
 
-/** Resolve a direct `SandboxProvider` or lazy-load `@fastagent-sh/sandboxes/<name>`. */
+/** Resolve a direct `SandboxProvider` or lazy-load `@fastagent-sh/fastagent/sandboxes/<name>`. */
 export async function resolveSandboxProvider(
   provider: SandboxProviderName | SandboxProvider,
   projectDir: string,
@@ -85,11 +83,16 @@ export async function resolveSandboxProvider(
     throw new Error(`unknown sandbox provider ${JSON.stringify(provider)}`);
   }
   const missingPackageError = async (cause: unknown): Promise<Error> => {
-    const vendorSdk = VENDOR_SDK_HINTS[provider];
-    const pkgArgs = vendorSdk ? `@fastagent-sh/sandboxes ${vendorSdk}` : "@fastagent-sh/sandboxes";
-    const installHint = await formatInstallHint(projectDir, pkgArgs);
+    const vendorSdk = sandboxVendorPackage(provider);
+    if (vendorSdk !== undefined) {
+      const installHint = await formatInstallHint(projectDir, vendorSdk);
+      return new Error(
+        `sandbox provider "${provider}" requires ${vendorSdk}. Install it in your project: ${installHint}`,
+        { cause },
+      );
+    }
     return new Error(
-      `sandbox provider "${provider}" requires @fastagent-sh/sandboxes. Install it in your project: ${installHint}`,
+      `unknown sandbox provider "${provider}": @fastagent-sh/fastagent does not export "./sandboxes/${provider}" (available: e2b, vercel)`,
       { cause },
     );
   };
@@ -109,7 +112,7 @@ export async function resolveSandboxProvider(
     if (resolved === undefined) {
       if (firstCode === "ERR_PACKAGE_PATH_NOT_EXPORTED") {
         throw new Error(
-          `unknown sandbox provider "${provider}": @fastagent-sh/sandboxes does not export "./${provider}" (check the provider name or upgrade @fastagent-sh/sandboxes)`,
+          `unknown sandbox provider "${provider}": @fastagent-sh/fastagent does not export "./sandboxes/${provider}" (available: e2b, vercel)`,
           { cause: firstError },
         );
       }

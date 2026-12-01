@@ -308,7 +308,7 @@ export default defineAgent({
         err.code = "ERR_MODULE_NOT_FOUND";
         throw err;
       }),
-    ).rejects.toThrow(/pnpm add @fastagent-sh\/sandboxes e2b/);
+    ).rejects.toThrow(/pnpm add e2b/);
   });
 
   it('bare AAIF directories default to full codingTools and sandbox: "off" (auto-"workspace" when a SandboxProvider is passed)', async () => {

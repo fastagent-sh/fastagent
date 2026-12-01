@@ -66,6 +66,16 @@
       "types": "./dist/a2a.d.ts",
       "default": "./dist/a2a.js"
     },
+    "./agentcore": {
+      "@fastagent-sh/source": "./src/agentcore.ts",
+      "types": "./dist/agentcore.d.ts",
+      "default": "./dist/agentcore.js"
+    },
+    "./agentcore/contract": {
+      "@fastagent-sh/source": "./src/agentcore/contract.ts",
+      "types": "./dist/agentcore/contract.d.ts",
+      "default": "./dist/agentcore/contract.js"
+    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -84,5 +94,13 @@
   },
   "dependencies": {
     "effect": "^4.1.5"
+  },
+  "peerDependencies": {
+    "@aws-sdk/client-bedrock-agentcore": "^3.1175.0"
+  },
+  "peerDependenciesMeta": {
+    "@aws-sdk/client-bedrock-agentcore": {
+      "optional": true
+    }
   }
 }

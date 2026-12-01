@@ -1,5 +1,5 @@
 /**
- * E2B Firecracker MicroVM `SandboxProvider` adapter (`@fastagent-sh/sandboxes/e2b`).
+ * E2B Firecracker MicroVM `SandboxProvider` adapter (`@fastagent-sh/fastagent/sandboxes/e2b`).
  * Translates FastAgent's harness-neutral `SandboxSession` onto E2B's `Sandbox` SDK (`files` + `commands`),
  * enforcing POSIX workspace confinement, `read-only` refusal, protected `.state`/`.fastagent` paths,
  * `extraReadableRoots` staging, streamed `exec`, timeout/abort cancellation, and zero host secret leakage.
@@ -20,7 +20,7 @@ import {
   type SandboxOpenContext,
   type SandboxProvider,
   type SandboxSession,
-} from "@fastagent-sh/fastagent/harness";
+} from "../harness.ts";
 
 const DEFAULT_E2B_WORKDIR = "/home/user/workspace";
 const DEFAULT_EXTRA_STAGE_ROOT = "/tmp/fastagent-extra-ro";

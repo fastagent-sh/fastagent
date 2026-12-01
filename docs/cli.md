@@ -51,7 +51,7 @@ Global options (`-C <dir>`, `-v`/`--version`) come before the command name; comm
 | `-C <dir>` | before any command | Run as if started in `<dir>` (including project CLI version forwarding) |
 | `--model <provider/modelId>` | `dev`, `start`, `invoke`, `info` | Model override (`--model` > `FASTAGENT_MODEL` > config) |
 | `--harness <pi-durable\|dsh>` | `dev`, `start`, `invoke`, `interrupt`, `session`, `info` | Runtime harness override (`--harness` > `FASTAGENT_HARNESS` > config > `pi-durable`) |
-| `--sandbox <spec>` | `dev`, `start`, `invoke`, `interrupt`, `session`, `info` | Sandbox setting across `pi-durable` and `dsh`: `off` (default), `workspace`, `read-only`, `local`, or `<provider>[:workspace\|read-only]` (e.g. `e2b`, `vercel:read-only`, resolved lazily from `@fastagent-sh/sandboxes/<name>`; also `FASTAGENT_SANDBOX`) |
+| `--sandbox <spec>` | `dev`, `start`, `invoke`, `interrupt`, `session`, `info` | Sandbox setting across `pi-durable` and `dsh`: `off` (default), `workspace`, `read-only`, `local`, or `<provider>[:workspace\|read-only]` (e.g. `e2b`, `vercel:read-only`, resolved lazily from `@fastagent-sh/fastagent/sandboxes/<name>`; also `FASTAGENT_SANDBOX`) |
 | `--port <n>` | `dev`, `start` | HTTP port (`dev`: default `8787`; `start`: `--port` > `PORT` > `8787`) |
 | `--protocols <list>` | `dev`, `start` | Mount stateless protocol projections directly: `ui-stream`, `ag-ui`, `a2a`, or `all` (also `FASTAGENT_PROTOCOLS`) |
 | `--bind <addr>` | `dev`, `start` | Bind IP or `localhost` (`dev`: `127.0.0.1`; `start`: `0.0.0.0`) |

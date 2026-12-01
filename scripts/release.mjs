@@ -9,12 +9,9 @@ const PACKAGE_NAME = "@fastagent-sh/fastagent";
 // Every package of the workspace, in the order they build and publish; all share one version.
 const WORKSPACES = [
 	"packages/client",
-	"packages/client-agentcore",
 	"packages/fastagent",
-	"packages/agentcore",
 	"packages/harness-dsh",
 	"packages/create-fastagent",
-	"packages/sandboxes",
 ];
 const BUMP_TYPES = new Set(["major", "minor", "patch"]);
 const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
@@ -73,16 +70,20 @@ function exampleManifests(dir = "examples") {
 }
 
 /**
- * Give every workspace package `version`, pin intra-workspace references to `version`, and bump every example's
- * `@fastagent-sh/*` dependency range to `^${version}`. Returns the updated example manifest paths.
+ * Give every workspace package `version`, update intra-workspace references to `^${version}` (keeping `create-fastagent`
+ * pinned to exact `version` so scaffolding stays matched to its CLI), and bump every example's `@fastagent-sh/*`
+ * dependency range to `^${version}`. Returns the updated example manifest paths.
  */
 function setVersion(version) {
 	const names = new Set(WORKSPACES.map((dir) => readPackage(dir).name));
 	for (const dir of WORKSPACES) {
 		const pkg = readPackage(dir);
 		pkg.version = version;
+		const exactLock = pkg.name === "create-fastagent";
 		for (const field of ["dependencies", "peerDependencies"]) {
-			for (const name of Object.keys(pkg[field] ?? {})) if (names.has(name)) pkg[field][name] = version;
+			for (const name of Object.keys(pkg[field] ?? {})) {
+				if (names.has(name)) pkg[field][name] = exactLock ? version : `^${version}`;
+			}
 		}
 		writeFileSync(`${dir}/package.json`, `${JSON.stringify(pkg, null, 2)}\n`);
 	}

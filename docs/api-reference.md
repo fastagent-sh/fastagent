@@ -6,18 +6,18 @@ status: current
 
 # API Reference
 
-FastAgent publishes seven version-locked npm packages with independent dependency trees so you install only what your role needs. Every package ships full TypeScript declarations (`dist/*.d.ts`) for inline editor documentation.
+FastAgent publishes four version-locked npm packages with isolated dependency trees so you install only what your role needs. Zero-runtime-dependency cloud and sandbox adapters ship as isolated subpath exports on `@fastagent-sh/fastagent` and `@fastagent-sh/client`. Every package ships full TypeScript declarations (`dist/*.d.ts`) for inline editor documentation.
 
 ## Building or embedding an agent
 
-| Package | When to install | Key exports |
+| Package / entry | When to install | Key exports |
 | --- | --- | --- |
 | **`create-fastagent`** | One-command project scaffolding (`npm create fastagent@latest`) | CLI binary (`create-fastagent`) |
 | **`@fastagent-sh/fastagent`** | Writing an agent, packaging it, running the CLI, or embedding in Node/Bun | `defineAgent`, `defineTool`, `needs`, `sessionIdOf`, `openAgent`, `openPostgresDatabase`, `baseEnv`, `AgentError`, `LIMITS`, `hasEnded`, `McpError`, `SecretInput`, `SecretValuesInput`, `SandboxProvider`, plus all core Agent API types (`Agent`, `LocalAgent`, `RemoteAgent`, `Session`, `Message`, `Entry`, `InvokeRequest`, …) |
+| **`@fastagent-sh/fastagent/agentcore`** | Serving a compiled agent inside Amazon Bedrock AgentCore MicroVMs backed by PostgreSQL (zero AWS SDK/CDK deps) | `serveAgentCore`, `agentCoreHandler`, `SESSION_HEADER`, `AgentCoreOptions`, `AgentCoreHandler` |
+| **`@fastagent-sh/fastagent/sandboxes/e2b`** | Offloading `read`/`write`/`edit`/`bash` to E2B Firecracker MicroVMs (`e2b` optional peer dependency) | `createE2bSandboxProvider`, `E2bSandboxProviderOptions`, `E2bSandboxLike` |
+| **`@fastagent-sh/fastagent/sandboxes/vercel`** | Offloading `read`/`write`/`edit`/`bash` to Vercel Sandbox Linux MicroVMs (`@vercel/sandbox` optional peer dependency) | `createVercelSandboxProvider`, `VercelSandboxProviderOptions`, `VercelSandboxLike` |
 | **`@fastagent-sh/harness-dsh`** | Running on the alternative DeepSeek Harness (`--harness dsh`, experimental; loaded lazily by `@fastagent-sh/fastagent`) | `openDshAgent`, `MemoryDshEventStore`, `openSqliteDshStore` |
-| **`@fastagent-sh/agentcore`** | Serving a compiled agent inside Amazon Bedrock AgentCore MicroVMs backed by PostgreSQL (zero AWS SDK/CDK deps) | `serveAgentCore`, `agentCoreHandler`, `SESSION_HEADER`, `AgentCoreOptions`, `AgentCoreHandler` |
-| **`@fastagent-sh/sandboxes/e2b`** | Offloading `read`/`write`/`edit`/`bash` to E2B Firecracker MicroVMs (`e2b` optional peer dependency) | `createE2bSandboxProvider`, `E2bSandboxProviderOptions`, `E2bSandboxLike` |
-| **`@fastagent-sh/sandboxes/vercel`** | Offloading `read`/`write`/`edit`/`bash` to Vercel Sandbox Linux MicroVMs (`@vercel/sandbox` optional peer dependency) | `createVercelSandboxProvider`, `VercelSandboxProviderOptions`, `VercelSandboxLike` |
 
 ## Calling or operating a deployed agent
 
@@ -28,8 +28,7 @@ FastAgent publishes seven version-locked npm packages with independent dependenc
 | **`@fastagent-sh/client/ui-stream`** | Stateless Vercel AI SDK `UIMessageStream` v1 projection for `useChat()` (zero Node/React deps) | `uiMessageStreamHandler`, `createUIMessageStreamResponse`, `toUIMessageStream`, `UI_MESSAGE_STREAM_HEADER` |
 | **`@fastagent-sh/client/ag-ui`** | Stateless AG-UI 1.0 SSE projection for CopilotKit / AG-UI clients (zero Node deps) | `agUiHandler`, `createAgUiResponse`, `toAgUiEvents`, `AG_UI_PROTOCOL_VERSION` |
 | **`@fastagent-sh/client/a2a`** | Stateless AAIF A2A 1.0 Agent Card & JSON-RPC 2.0 projection (zero Node deps) | `a2aHandler`, `agentCardFromInfo`, `messageToA2aTask`, `A2A_PROTOCOL_VERSION` |
-| **`@fastagent-sh/client-agentcore`** | Calling an AWS AgentCore-deployed FastAgent over IAM SigV4 (zero Node/server deps) | `connectAgentCore`, `AgentCoreConnection`, plus re-exported `connectAgent`, `AgentError`, and Agent API types |
-| **`@fastagent-sh/client-agentcore/auth`** | Remote OAuth / API-key provider login over AWS AgentCore | `connectAgentCoreAuth`, `AgentCoreConnection`, plus re-exported `connectAuth` and Auth API types |
+| **`@fastagent-sh/client/agentcore`** | Calling an AWS AgentCore-deployed FastAgent over IAM SigV4 (zero Node/server deps; `@aws-sdk/client-bedrock-agentcore` optional peer) | `connectAgentCore`, `connectAgentCoreAuth`, `AgentCoreConnection` |
 
 ## Extending FastAgent (harness & protocol authors)
 

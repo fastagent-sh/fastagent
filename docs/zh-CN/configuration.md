@@ -40,7 +40,7 @@ export default defineAgent({
 | `model` | 无 | 默认 `provider/modelId`（见[模型选择](#模型选择)） |
 | `thinkingLevel` | Harness 默认 | 推理强度：`off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max` |
 | `harness` | `"pi-durable"` | 运行时 Harness：`"pi-durable"` 或 `"dsh"`（实验性；需安装 `@fastagent-sh/harness-dsh`） |
-| `sandbox` | `"off"` | `pi-durable` 与 `dsh` 通用的统一沙箱配置：`"off"`、`"workspace"`、`"read-only"`、`"e2b"`、`"vercel:read-only"`、`{ provider, mode, options }` 或 `SandboxProvider` 实例（云端名称从 `@fastagent-sh/sandboxes/<name>` 懒加载） |
+| `sandbox` | `"off"` | `pi-durable` 与 `dsh` 通用的统一沙箱配置：`"off"`、`"workspace"`、`"read-only"`、`"e2b"`、`"vercel:read-only"`、`{ provider, mode, options }` 或 `SandboxProvider` 实例（云端名称从 `@fastagent-sh/fastagent/sandboxes/<name>` 懒加载） |
 | `codingTools` | `true` | 内置 `read`、`write`、`edit`、`bash`：`true`、`false` 或显式子集如 `["read"]` |
 | `maxSteps` | 无限制 | 单条消息允许的最大模型步数（工具轮次），超限后消息以 `incomplete` 结束（正整数；可按会话覆盖） |
 | `starters` | 无 | 最多 6 条示例开场白，通过 `info().starters` 暴露给客户端 |

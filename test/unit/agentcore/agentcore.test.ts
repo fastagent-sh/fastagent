@@ -1,12 +1,10 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { SESSION_HEADER, agentCoreHandler } from "@fastagent-sh/agentcore";
-import { AgentError as RootAgentError } from "@fastagent-sh/client";
-import { AgentError, connectAgentCore } from "@fastagent-sh/client-agentcore";
-import { connectAgentCoreAuth } from "@fastagent-sh/client-agentcore/auth";
-import { envelopeResponse } from "../../../packages/agentcore/src/contract.ts";
-import { unwrapResponse } from "../../../packages/client-agentcore/src/contract.ts";
+import { AgentError } from "@fastagent-sh/client";
+import { connectAgentCore, connectAgentCoreAuth } from "@fastagent-sh/client/agentcore";
+import { envelopeResponse, unwrapResponse } from "@fastagent-sh/client/agentcore/contract";
+import { SESSION_HEADER, agentCoreHandler } from "@fastagent-sh/fastagent/agentcore";
 import { loadSourceDefinition } from "../../../packages/fastagent/src/harnesses/assembly.ts";
 import { type PostgresDatabase, openPgDatabase } from "../../../packages/fastagent/src/postgres.ts";
 import { fauxAgent } from "../../doubles/cli-run.ts";
@@ -34,7 +32,7 @@ async function runtimeOf(
 
 const agentCore = installFakeAgentCore();
 
-describe("@fastagent-sh/agentcore & @fastagent-sh/client-agentcore", () => {
+describe("@fastagent-sh/fastagent/agentcore & @fastagent-sh/client/agentcore", () => {
   it("serves the Agent API & Auth API over signed AgentCore invocations backed by PostgreSQL", async () => {
     const { dir, handler } = await runtimeOf("fa-agentcore-runtime-");
     const aws = agentCore(handler);
@@ -59,7 +57,7 @@ describe("@fastagent-sh/agentcore & @fastagent-sh/client-agentcore", () => {
       for (let next = await stream.next(); !next.done; next = await stream.next()) last = next;
       expect(last.value).toMatchObject({ type: "done" });
 
-      expect(AgentError).toBe(RootAgentError);
+      expect(typeof AgentError).toBe("function");
       const missing = await agent.sessions.get("no-such-session").catch((e: unknown) => e);
       expect(missing).toBeInstanceOf(AgentError);
       expect(missing).toMatchObject({ code: "not_found" });
