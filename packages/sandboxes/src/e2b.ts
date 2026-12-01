@@ -42,6 +42,10 @@ interface E2bEntryInfoLike {
 interface E2bFilesLike {
   read(path: string, opts: E2bRequestOpts & { readonly format: "bytes" }): Promise<Uint8Array>;
   write(path: string, data: string | Uint8Array, opts?: E2bRequestOpts): Promise<unknown>;
+  writeFiles?(
+    files: { readonly path: string; readonly data: string | Uint8Array }[],
+    opts?: E2bRequestOpts,
+  ): Promise<unknown>;
   list(path: string, opts?: E2bRequestOpts & { readonly depth?: number }): Promise<readonly E2bEntryInfoLike[]>;
   makeDir(path: string, opts?: E2bRequestOpts): Promise<boolean>;
   rename(oldPath: string, newPath: string, opts?: E2bRequestOpts): Promise<unknown>;
@@ -213,6 +217,20 @@ function toSandboxFileInfo(entry: E2bEntryInfoLike, virtualPath: string): Sandbo
   };
 }
 
+async function uploadE2bStagedFiles(
+  files: E2bFilesLike,
+  staged: readonly { readonly remotePath: string; readonly bytes: Uint8Array }[],
+): Promise<void> {
+  if (staged.length === 0) return;
+  if (typeof files.writeFiles === "function") {
+    await files.writeFiles(staged.map((file) => ({ path: file.remotePath, data: file.bytes })));
+    return;
+  }
+  for (const file of staged) {
+    await files.write(file.remotePath, file.bytes);
+  }
+}
+
 /** Create an E2B Firecracker MicroVM `SandboxProvider` compatible with both `pi-durable` and `dsh`. */
 export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}): SandboxProvider {
   const remoteWorkdir = options.workdir ?? DEFAULT_E2B_WORKDIR;
@@ -271,9 +289,7 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
           const workspaceFiles = await collectStageableFiles(ctx.workdir, remoteWorkdir, {
             excludeNames: DEFAULT_WORKSPACE_STAGE_EXCLUDES,
           });
-          for (const file of workspaceFiles) {
-            await sandbox.files.write(file.remotePath, file.bytes);
-          }
+          await uploadE2bStagedFiles(sandbox.files, workspaceFiles);
         }
 
         const extraRootMappings: RemoteExtraRootMapping[] = [];
@@ -282,9 +298,7 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
           const staged = await collectStageableFiles(hostExtra, remoteSlot);
           if (staged.length > 0) {
             await sandbox.files.makeDir(remoteSlot);
-            for (const file of staged) {
-              await sandbox.files.write(file.remotePath, file.bytes);
-            }
+            await uploadE2bStagedFiles(sandbox.files, staged);
           }
           extraRootMappings.push({ hostRoot: hostExtra, remoteRoot: remoteSlot });
         }
@@ -298,6 +312,7 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
         });
 
         let closed = false;
+        let closePromise: Promise<void> | undefined;
         const activeAborts = new Set<AbortController>();
 
         const ensureOpen = (signal?: AbortSignal, path?: string): void => {
@@ -537,14 +552,18 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
             }
           },
 
-          async close(): Promise<void> {
-            if (closed) return;
+          close(): Promise<void> {
+            if (closePromise !== undefined) return closePromise;
             closed = true;
             for (const controller of activeAborts) controller.abort();
             activeAborts.clear();
-            if (killOnClose) {
-              await sandbox.kill().catch(() => undefined);
-            }
+            closePromise = killOnClose
+              ? sandbox.kill().then(
+                  () => undefined,
+                  () => undefined,
+                )
+              : Promise.resolve();
+            return closePromise;
           },
         };
       } catch (error) {

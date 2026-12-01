@@ -711,4 +711,129 @@ export default defineAgent({
       }
     },
   );
+
+  it("shares one close promise across concurrent close() calls on both E2B and Vercel adapters", async () => {
+    const workdir = freshDir("fa-cloud-concurrent-close-");
+
+    // E2B slow kill()
+    let releaseKill!: () => void;
+    let killCalls = 0;
+    const baseE2b = createFakeE2bSandbox().sandbox;
+    const e2bSession = await createE2bSandboxProvider({
+      createSandbox: async () => ({
+        ...baseE2b,
+        kill: async () => {
+          killCalls += 1;
+          await new Promise<void>((resolve) => {
+            releaseKill = resolve;
+          });
+        },
+      }),
+    }).open({ instanceName: "cc-e2b", workdir, mode: "workspace", requiresShell: false });
+
+    let e2bSecondResolved = false;
+    const e2bFirst = e2bSession.close();
+    const e2bSecond = Promise.resolve(e2bSession.close()).then(() => {
+      e2bSecondResolved = true;
+    });
+    await Promise.resolve();
+    expect(killCalls).toBe(1);
+    expect(e2bSecondResolved).toBe(false);
+    releaseKill();
+    await Promise.all([e2bFirst, e2bSecond]);
+    expect(e2bSecondResolved).toBe(true);
+    expect(killCalls).toBe(1);
+
+    // Vercel slow stop()
+    let releaseStop!: () => void;
+    let stopCalls = 0;
+    const baseVercel = createFakeVercelSandbox().sandbox;
+    const vercelSession = await createVercelSandboxProvider({
+      createSandbox: async () => ({
+        ...baseVercel,
+        stop: async () => {
+          stopCalls += 1;
+          await new Promise<void>((resolve) => {
+            releaseStop = resolve;
+          });
+        },
+      }),
+    }).open({ instanceName: "cc-vercel", workdir, mode: "workspace", requiresShell: false });
+
+    let vercelSecondResolved = false;
+    const vercelFirst = vercelSession.close();
+    const vercelSecond = Promise.resolve(vercelSession.close()).then(() => {
+      vercelSecondResolved = true;
+    });
+    await Promise.resolve();
+    expect(stopCalls).toBe(1);
+    expect(vercelSecondResolved).toBe(false);
+    releaseStop();
+    await Promise.all([vercelFirst, vercelSecond]);
+    expect(vercelSecondResolved).toBe(true);
+    expect(stopCalls).toBe(1);
+  });
+
+  it("flushes split multi-byte UTF-8 chunks before Vercel exec() resolves and uses E2B batch writeFiles() for staging", async () => {
+    const workdir = freshDir("fa-cloud-stream-batch-");
+    writeFileSync(join(workdir, "a.txt"), "alpha");
+    writeFileSync(join(workdir, "b.txt"), "beta");
+
+    // 1. Vercel exec flushes trailing multi-byte UTF-8 before returning
+    const baseVercel = createFakeVercelSandbox().sandbox;
+    const emojiBytes = Buffer.from("ok:🚀", "utf8");
+    const vercelSession = await createVercelSandboxProvider({
+      createSandbox: async () => ({
+        ...baseVercel,
+        runCommand: async (params) => {
+          // Split the 4-byte UTF-8 rocket emoji across two writes so TextDecoder holds trailing bytes until final()
+          params.stdout?.write(emojiBytes.subarray(0, 5));
+          params.stdout?.write(emojiBytes.subarray(5));
+          return { exitCode: 0 };
+        },
+      }),
+    }).open({ instanceName: "utf8-vercel", workdir, mode: "workspace", requiresShell: true });
+    try {
+      const received: string[] = [];
+      const res = await vercelSession.exec({
+        command: "echo emoji",
+        onOutput: (chunk) => {
+          if (chunk.stream === "stdout") received.push(chunk.text);
+        },
+      });
+      expect(res.exitCode).toBe(0);
+      expect(received.join("")).toBe("ok:🚀");
+    } finally {
+      await vercelSession.close();
+    }
+
+    // 2. E2B stages multiple files via batch writeFiles() when available instead of serial write() calls
+    const baseE2b = createFakeE2bSandbox().sandbox;
+    let batchCalls = 0;
+    let singleWriteCalls = 0;
+    const e2bSession = await createE2bSandboxProvider({
+      createSandbox: async () => ({
+        ...baseE2b,
+        files: {
+          ...baseE2b.files,
+          write: async (path, data, opts) => {
+            singleWriteCalls += 1;
+            return baseE2b.files.write(path, data, opts);
+          },
+          writeFiles: async (entries) => {
+            batchCalls += 1;
+            for (const entry of entries) await baseE2b.files.write(entry.path, entry.data);
+          },
+        },
+      }),
+    }).open({ instanceName: "batch-e2b", workdir, mode: "workspace", requiresShell: false });
+    try {
+      expect(batchCalls).toBe(1);
+      expect(singleWriteCalls).toBe(0);
+      expect(new TextDecoder().decode(await e2bSession.readBytes("a.txt"))).toBe("alpha");
+      expect(new TextDecoder().decode(await e2bSession.readBytes("b.txt"))).toBe("beta");
+    } finally {
+      await e2bSession.close();
+    }
+  });
 });

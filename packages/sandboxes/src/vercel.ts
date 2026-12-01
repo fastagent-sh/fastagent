@@ -214,6 +214,14 @@ function createChunkWritable(onText: (text: string) => void): Writable {
   });
 }
 
+function finishWritable(stream: Writable | undefined): Promise<void> {
+  if (stream === undefined || stream.destroyed || stream.writableFinished) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    stream.once("error", () => resolve());
+    stream.end(() => resolve());
+  });
+}
+
 async function uploadStagedFiles(
   sandbox: VercelSandboxLike,
   files: readonly { readonly remotePath: string; readonly bytes: Uint8Array }[],
@@ -262,13 +270,17 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
           : await (async () => {
               const SandboxCtor = await loadVercelSandboxConstructor();
               const baseParams = options.createParams ?? {};
+              const baseTags = baseParams.tags;
+              const tags =
+                baseTags === undefined
+                  ? { fastagentInstance: ctx.instanceName }
+                  : "fastagentInstance" in baseTags || Object.keys(baseTags).length < 5
+                    ? { ...baseTags, fastagentInstance: ctx.instanceName }
+                    : { ...baseTags };
               const params: VercelSandboxCreateParams = {
                 ...baseParams,
                 ...(baseParams.env === undefined ? {} : { env: { ...baseParams.env } }),
-                tags: {
-                  ...baseParams.tags,
-                  fastagentInstance: ctx.instanceName,
-                },
+                tags,
               };
               try {
                 return await SandboxCtor.create(params);
@@ -311,6 +323,7 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
         });
 
         let closed = false;
+        let closePromise: Promise<void> | undefined;
         const activeAborts = new Set<AbortController>();
 
         const ensureOpen = (signal?: AbortSignal, path?: string): void => {
@@ -551,8 +564,7 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
                 ...(stdoutStream === undefined ? {} : { stdout: stdoutStream }),
                 ...(stderrStream === undefined ? {} : { stderr: stderrStream }),
               });
-              stdoutStream?.end();
-              stderrStream?.end();
+              await Promise.all([finishWritable(stdoutStream), finishWritable(stderrStream)]);
               return { exitCode: finished.exitCode };
             } catch (error) {
               stdoutStream?.destroy();
@@ -573,14 +585,18 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
             }
           },
 
-          async close(): Promise<void> {
-            if (closed) return;
+          close(): Promise<void> {
+            if (closePromise !== undefined) return closePromise;
             closed = true;
             for (const controller of activeAborts) controller.abort();
             activeAborts.clear();
-            if (stopOnClose) {
-              await sandbox.stop().catch(() => undefined);
-            }
+            closePromise = stopOnClose
+              ? sandbox.stop().then(
+                  () => undefined,
+                  () => undefined,
+                )
+              : Promise.resolve();
+            return closePromise;
           },
         };
       } catch (error) {
