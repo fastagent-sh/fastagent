@@ -632,6 +632,10 @@ describe("cli: invoke --last, unified --sandbox <spec>, and interrupt <list|appr
     expect(resolvedOpenSandbox.code).toBe(1);
     expect(resolvedOpenSandbox.stderr).toMatch(/npm install @alibaba-group\/opensandbox/);
 
+    const resolvedCloudflare = await runInProcess(["-C", dir, "invoke", "--sandbox", "cloudflare", "hi"]);
+    expect(resolvedCloudflare.code).toBe(1);
+    expect(resolvedCloudflare.stderr).toMatch(/CLOUDFLARE_SANDBOX_URL/);
+
     // Object/provider sandbox in fastagent.config.ts surfaces its name in `info --json` and text output,
     // and `--sandbox off` cleanly overrides it.
     const objDir = mkdtempSync(join(tmpdir(), "fa-sandbox-obj-info-"));

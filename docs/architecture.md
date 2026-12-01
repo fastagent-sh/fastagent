@@ -102,7 +102,7 @@ FastAgent ships as four version-locked npm packages with isolated dependency tre
 | Package | Install when you want to… | Dependency footprint |
 | --- | --- | --- |
 | [`create-fastagent`](api-reference.md) | Scaffold a new agent project (`npm create fastagent@latest`) | Thin CLI delegating to `@fastagent-sh/fastagent/run-cli` |
-| [`@fastagent-sh/fastagent`](api-reference.md) | Write, run (`dev`/`start`/`invoke`), package (`build`), or embed an agent in Node/Bun (including `./agentcore` & `./sandboxes/{e2b,vercel,modal,opensandbox}` subpaths) | Cloud runtime, `HarnessProvider` & `SandboxProvider` SDKs, local OS sandbox, CLI, HTTP server; optional `e2b` / `@vercel/sandbox` / `modal` / `@alibaba-group/opensandbox` peer deps only |
+| [`@fastagent-sh/fastagent`](api-reference.md) | Write, run (`dev`/`start`/`invoke`), package (`build`), or embed an agent in Node/Bun (including `./agentcore` & `./sandboxes/{e2b,vercel,modal,opensandbox,cloudflare}` subpaths) | Cloud runtime, `HarnessProvider` & `SandboxProvider` SDKs, local OS sandbox, CLI, HTTP server; optional `e2b` / `@vercel/sandbox` / `modal` / `@alibaba-group/opensandbox` / `@cloudflare/sandbox` peer deps only |
 | [`@fastagent-sh/client`](api-reference.md) | Call any HTTP or AWS AgentCore (`./agentcore`) FastAgent instance from Node, Bun, Deno, browsers, or edge workers | Depends only on `effect` (plus optional `@aws-sdk/client-bedrock-agentcore` peer for `./agentcore`); zero Node APIs |
 | [`@fastagent-sh/harness-dsh`](api-reference.md) | Run an agent on the alternative DeepSeek Harness loop (`--harness dsh`) | `@deepseek-ai/dsh` server adapter; lazily loaded by `@fastagent-sh/fastagent` |
 

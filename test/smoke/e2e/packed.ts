@@ -62,6 +62,7 @@ import { createE2bSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/e2b"
 import { createVercelSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/vercel";
 import { createModalSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/modal";
 import { createOpenSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/opensandbox";
+import { createCloudflareSandboxProvider, cloudflareSandboxWorkerHandler } from "@fastagent-sh/fastagent/sandboxes/cloudflare";
 import { agentCoreHandler } from "@fastagent-sh/fastagent/agentcore";
 import { connectAgentCore, connectAgentCoreAuth } from "@fastagent-sh/client/agentcore";
 import definition from ${JSON.stringify(join(agent, "dist", "index.js"))};
@@ -83,6 +84,8 @@ const subpaths = {
   vercel: createVercelSandboxProvider().name,
   modal: createModalSandboxProvider().name,
   opensandbox: createOpenSandboxProvider().name,
+  cloudflare: createCloudflareSandboxProvider().name,
+  cloudflareGateway: typeof cloudflareSandboxWorkerHandler === "function",
   agentCoreServer: typeof agentCoreHandler === "function",
   agentCoreClient: typeof connectAgentCore === "function" && typeof connectAgentCoreAuth === "function",
 };
@@ -100,6 +103,8 @@ expectEqual(
       vercel: "vercel-sandbox",
       modal: "modal",
       opensandbox: "opensandbox",
+      cloudflare: "cloudflare",
+      cloudflareGateway: true,
       agentCoreServer: true,
       agentCoreClient: true,
     },
