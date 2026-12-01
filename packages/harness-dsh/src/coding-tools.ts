@@ -1,7 +1,7 @@
 /**
  * Built-in sandboxed coding tools (`read`, `write`, `edit`, `bash`) for `@fastagent-sh/harness-dsh`.
  * Operates strictly over FastAgent's `SandboxSession` contract so local OS sandboxing, L1 test doubles,
- * and remote AAIF `OpenSandbox` containers behave identically.
+ * and remote `SandboxProvider` microVMs/containers behave identically.
  */
 import { SandboxError, type PortableTool, type SandboxSession } from "@fastagent-sh/fastagent/harness";
 import type { DshCodingToolName, FastAgentToolApi } from "./types.ts";

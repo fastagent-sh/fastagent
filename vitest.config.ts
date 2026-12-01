@@ -24,6 +24,8 @@ export default defineConfig({
       { find: /^@fastagent-sh\/agentcore$/, replacement: `${source("agentcore")}/index.ts` },
       { find: /^@fastagent-sh\/harness-dsh\/(.+)$/, replacement: `${source("harness-dsh")}/$1.ts` },
       { find: /^@fastagent-sh\/harness-dsh$/, replacement: `${source("harness-dsh")}/index.ts` },
+      { find: /^@fastagent-sh\/sandboxes\/(.+)$/, replacement: `${source("sandboxes")}/$1.ts` },
+      { find: /^@fastagent-sh\/sandboxes$/, replacement: `${source("sandboxes")}/index.ts` },
     ],
   },
   test: {

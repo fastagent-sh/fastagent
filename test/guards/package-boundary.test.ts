@@ -8,7 +8,15 @@ import { fileURLToPath } from "node:url";
  * only by name when declared in its own `package.json`, and never leaks cloud-vendor or harness SDKs into core.
  */
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const PACKAGES = ["client", "client-agentcore", "fastagent", "create-fastagent", "agentcore", "harness-dsh"] as const;
+const PACKAGES = [
+  "client",
+  "client-agentcore",
+  "fastagent",
+  "create-fastagent",
+  "agentcore",
+  "harness-dsh",
+  "sandboxes",
+] as const;
 const srcOf = (name: string) => resolve(repo, "packages", name, "src");
 const manifestOf = (name: string) =>
   JSON.parse(readFileSync(resolve(repo, "packages", name, "package.json"), "utf8")) as {
@@ -139,19 +147,62 @@ describe("package lines", () => {
     expect(manifest.peerDependenciesMeta?.["@fastagent-sh/fastagent"]?.optional).not.toBe(true);
   });
 
-  it("@fastagent-sh/client, @fastagent-sh/fastagent, and @fastagent-sh/harness-dsh never import cloud-vendor SDKs or AgentCore packages", () => {
+  it("@fastagent-sh/client, @fastagent-sh/fastagent, and @fastagent-sh/harness-dsh never import cloud-vendor SDKs, commercial sandbox SDKs, or cloud adapter packages", () => {
+    const isForbiddenCloudSpec = (spec: string): boolean =>
+      spec.startsWith("@aws-sdk/") ||
+      spec.startsWith("@fastagent-sh/agentcore") ||
+      spec.startsWith("@fastagent-sh/client-agentcore") ||
+      spec === "e2b" ||
+      spec.startsWith("e2b/") ||
+      spec.startsWith("@e2b/") ||
+      spec === "@vercel/sandbox" ||
+      spec.startsWith("@vercel/sandbox/") ||
+      spec.startsWith("@daytona/") ||
+      spec === "modal" ||
+      spec.startsWith("modal/") ||
+      spec.startsWith("@fastagent-sh/sandboxes");
+
     for (const pkg of ["client", "fastagent", "harness-dsh"] as const) {
       const offenders = filesUnder(srcOf(pkg)).flatMap((file) =>
         importsOf(file)
-          .bare.filter(
-            (spec) =>
-              spec.startsWith("@aws-sdk/") ||
-              spec.startsWith("@fastagent-sh/agentcore") ||
-              spec.startsWith("@fastagent-sh/client-agentcore"),
-          )
+          .bare.filter(isForbiddenCloudSpec)
           .map((spec) => `${relative(repo, file)} → ${spec}`),
       );
       expect(offenders).toEqual([]);
+
+      const manifest = manifestOf(pkg);
+      const manifestOffenders = [
+        ...Object.keys(manifest.dependencies ?? {}),
+        ...Object.keys(manifest.peerDependencies ?? {}),
+      ].filter(isForbiddenCloudSpec);
+      expect(manifestOffenders).toEqual([]);
+    }
+  });
+
+  it("@fastagent-sh/sandboxes keeps zero runtime deps, optional vendor peerDependencies, and isolated subpath exports", () => {
+    const manifest = JSON.parse(readFileSync(resolve(repo, "packages/sandboxes/package.json"), "utf8")) as {
+      dependencies?: Record<string, string>;
+      peerDependencies?: Record<string, string>;
+      peerDependenciesMeta?: Record<string, { optional?: boolean }>;
+      exports: Record<string, unknown>;
+    };
+    expect(Object.keys(manifest.dependencies ?? {})).toEqual([]);
+    expect(Object.keys(manifest.peerDependencies ?? {}).toSorted()).toEqual([
+      "@fastagent-sh/fastagent",
+      "@vercel/sandbox",
+      "e2b",
+    ]);
+    expect(manifest.peerDependenciesMeta?.["@vercel/sandbox"]?.optional).toBe(true);
+    expect(manifest.peerDependenciesMeta?.e2b?.optional).toBe(true);
+    expect(Object.keys(manifest.exports).toSorted()).toEqual([".", "./e2b", "./package.json", "./vercel"]);
+
+    // Subpaths never statically import vendor SDKs or sibling adapters.
+    for (const sub of ["e2b.ts", "vercel.ts"] as const) {
+      const entry = resolve(srcOf("sandboxes"), sub);
+      const reached = [...staticPackageGraph(entry)].map(packageOf);
+      expect(reached.filter((pkg) => pkg !== "@fastagent-sh/fastagent")).toEqual([]);
+      const sibling = sub === "e2b.ts" ? "vercel.ts" : "e2b.ts";
+      expect(readFileSync(entry, "utf8")).not.toMatch(new RegExp(`\\./${sibling.replace(".", "\\.")}`));
     }
   });
 
