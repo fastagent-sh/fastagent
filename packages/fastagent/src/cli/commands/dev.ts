@@ -2,13 +2,12 @@
  * `fastagent dev`: a SUPERVISOR that spawns a worker (this command with FASTAGENT_DEV_WORKER set) to assemble + serve,
  * restarting it on agent edits.
  */
-import { delimiter } from "node:path";
 import { listenForRestart, resolveDevEnvSecrets, runDevSupervisor } from "../dev-supervisor.ts";
 import { log, setLogLevel } from "../../log.ts";
 import { markDevServe } from "../../serving-command.ts";
 import { loadSourceDefinition } from "../../harnesses/assembly.ts";
 import { HARNESS_ENV, SANDBOX_ENV } from "../../harnesses/config.ts";
-import { type ContextLayer, LAYERS_ENV } from "../../harnesses/layers.ts";
+import type { ContextLayer } from "../../harnesses/layers.ts";
 import { openServing } from "../../harnesses/instance-lifecycle.ts";
 import { INSTANCE_NAME_ENV } from "../../instance-name.ts";
 import { INSTANCE_ROOT_ENV } from "../../paths.ts";
@@ -72,7 +71,7 @@ export async function runDev(dirArg: string, opts: DevOptions): Promise<void> {
     });
   }
   // The model is picked ONCE, in the parent process (a TTY; watch and --no-watch both).
-  const { agentDir, modelSpec, pickedModel, instance, layers, layerPaths } = await enterAgentCommand(dirArg, {
+  const { agentDir, modelSpec, pickedModel, instance, layers } = await enterAgentCommand(dirArg, {
     ...opts,
     ...(isWorker ? { input: false } : {}),
   });
@@ -107,7 +106,6 @@ export async function runDev(dirArg: string, opts: DevOptions): Promise<void> {
         : { [INSTANCE_NAME_ENV]: instance.name }),
       ...(opts.harness === undefined ? {} : { [HARNESS_ENV]: opts.harness }),
       ...(opts.sandbox === undefined ? {} : { [SANDBOX_ENV]: opts.sandbox }),
-      ...(layerPaths.length > 0 ? { [LAYERS_ENV]: layerPaths.join(delimiter) } : {}),
       ...(opts.protocols === undefined ? {} : { [PROTOCOLS_ENV]: opts.protocols }),
     },
     ambientShellEnv,

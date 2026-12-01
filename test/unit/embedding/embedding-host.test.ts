@@ -916,16 +916,17 @@ export default defineAgent({
         instructions: "ORG_POLICY_RULE_SECRET_TEXT",
         skills: [
           {
-            name: "deploy",
-            description: "Org deploy skill.",
-            content: "ORG_DEPLOY_BODY",
-          },
-          {
             name: "org-only",
             description: "Org helper skill.",
             content: "ORG_ONLY_BODY",
           },
+          {
+            name: "org-superseded",
+            description: "Org skill later hidden by workspace.",
+            content: "ORG_SUPERSEDED_BODY",
+          },
         ],
+        hideSkills: ["deploy"],
         defaults: { model: "lay/layer-model", thinkingLevel: "medium" as const, maxSteps: 6 },
         mcpServers: {
           duang: {
@@ -946,7 +947,7 @@ export default defineAgent({
             content: "WORKSPACE_DEPLOY_OVERRIDE_BODY",
           },
         ],
-        hideSkills: ["legacy"],
+        hideSkills: ["legacy", "org-superseded"],
         defaults: { thinkingLevel: "high" as const },
         mcpServers: {
           duang: {
@@ -1003,7 +1004,8 @@ export default defineAgent({
               id: "org:acme",
               label: "Acme Org",
               hasInstructions: true,
-              skills: ["deploy", "org-only"],
+              skills: ["org-only", "org-superseded"],
+              hiddenSkills: ["deploy"],
               mcpServers: ["duang"],
               defaults: { model: "lay/layer-model", thinkingLevel: "medium", maxSteps: 6 },
             },
@@ -1012,7 +1014,7 @@ export default defineAgent({
               label: "Engineering Workspace",
               hasInstructions: true,
               skills: ["deploy"],
-              hiddenSkills: ["legacy"],
+              hiddenSkills: ["legacy", "org-superseded"],
               mcpServers: ["duang"],
               defaults: { thinkingLevel: "high" },
             },
@@ -1023,9 +1025,11 @@ export default defineAgent({
           expect(serializedInfo).not.toContain("ORG_POLICY_RULE_SECRET_TEXT");
           expect(serializedInfo).not.toContain("WORKSPACE_DEPLOY_OVERRIDE_BODY");
 
-          // Hidden skill removed from slash commands; overridden skill carries workspace description.
+          // Hidden skills (artifact `legacy` and broader-layer `org-superseded`) removed; narrower-layer `deploy`
+          // re-enabled over broader-layer `hideSkills: ["deploy"]`.
           const cmdMap = new Map(directInfo.commands.map((c) => [c.name, c.description]));
           expect(cmdMap.has("skill:legacy")).toBe(false);
+          expect(cmdMap.has("skill:org-superseded")).toBe(false);
           expect(cmdMap.get("skill:deploy")).toBe("Workspace deploy override.");
           expect(cmdMap.get("skill:org-only")).toBe("Org helper skill.");
           expect(directInfo.defaultModel).toEqual({ provider: "lay", modelId: "layer-model" });

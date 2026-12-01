@@ -243,7 +243,7 @@ export function readSkills(dir: string): FileSkill[] {
   return [...skills];
 }
 
-/** Merge artifact skills with ordered layer skills (nearest-wins) and filter out hidden skill names. */
+/** Merge artifact skills with ordered layer skills (nearest-wins) and filter out artifact skills hidden by layers. */
 function mergeSkills(
   artifactSkills: readonly Skill[],
   layerSkills: readonly Skill[] = [],
@@ -251,9 +251,10 @@ function mergeSkills(
 ): Skill[] {
   if (layerSkills.length === 0 && hiddenSkills.size === 0) return [...artifactSkills];
   const byName = new Map<string, Skill>();
-  for (const skill of artifactSkills) byName.set(skill.name, skill);
+  for (const skill of artifactSkills) {
+    if (!hiddenSkills.has(skill.name)) byName.set(skill.name, skill);
+  }
   for (const skill of layerSkills) byName.set(skill.name, skill);
-  for (const hidden of hiddenSkills) byName.delete(hidden);
   return [...byName.values()];
 }
 

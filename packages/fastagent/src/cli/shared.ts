@@ -145,7 +145,6 @@ interface EnteredAgent {
   agentDir: string;
   instance: EnteredInstance;
   layers: readonly ContextLayer[];
-  layerPaths: readonly string[];
   modelSpec?: string;
   pickedModel?: string;
 }
@@ -175,7 +174,6 @@ async function enterAgentDirectory(
     agentDir,
     instance,
     layers: loadedLayers.layers,
-    layerPaths: loadedLayers.paths,
     ...(modelSpec === undefined ? {} : { modelSpec }),
     ...(pickedModel === undefined ? {} : { pickedModel }),
   };
@@ -208,7 +206,7 @@ function reportLine(label: string, value: string): void {
 
 /** What `dev` and `start` say about the agent they just opened, in the order they say it. */
 export async function reportAssembly(opened: OpenedServing, modelSpec: string): Promise<void> {
-  const { code, models, agentDir, workdir, stateRoot, config } = opened;
+  const { code, models, agentDir, workdir, stateRoot, thinkingLevel } = opened;
   reportLine("agent", `${opened.name} — ${workdir}`);
   if (opened.harness !== "pi-durable") {
     reportLine("harness", `${opened.harness}${opened.sandbox ? ` (sandbox: ${opened.sandbox})` : ""}`);
@@ -216,7 +214,7 @@ export async function reportAssembly(opened: OpenedServing, modelSpec: string): 
   if (opened.layers !== undefined && opened.layers.length > 0) {
     reportLine("layers", opened.layers.map((layer) => layer.id).join(" -> "));
   }
-  reportLine("model", `${modelSpec}${config.thinkingLevel ? ` (thinking: ${config.thinkingLevel})` : ""}`);
+  reportLine("model", `${modelSpec}${thinkingLevel ? ` (thinking: ${thinkingLevel})` : ""}`);
   await reportAuth(models, modelSpec, agentDir);
   const names = (list: readonly { name: string }[]) => list.map(({ name }) => name).join(", ") || "(none)";
   reportLine("tools", names(code.tools));

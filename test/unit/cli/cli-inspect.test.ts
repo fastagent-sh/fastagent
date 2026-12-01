@@ -460,5 +460,38 @@ describe("cli: session list/export", () => {
       "org:acme",
       "team:platform",
     ]);
+
+    // Forwarding invoke to a running local serve refuses --layer instead of silently ignoring it.
+    const { openServing } = await import("../../../packages/fastagent/src/harnesses/instance-lifecycle.ts");
+    const { loadSourceDefinition } = await import("../../../packages/fastagent/src/harnesses/assembly.ts");
+    const { serveAgent } = await import("../../../packages/fastagent/src/service.ts");
+    const { announceOwner } = await import("../../../packages/fastagent/src/cli/owner.ts");
+    const def = await loadSourceDefinition(dir);
+    const stateRoot = join(dir, ".fastagent", "dev", ".state");
+    const opened = await openServing(def, {
+      projectDir: dir,
+      workdir: join(dir, ".fastagent", "dev"),
+      stateRoot,
+      secrets: {},
+      env: {},
+      ownEnv: {},
+      runsAs: { dev: true, deployed: false },
+    });
+    const service = await serveAgent(opened, { apiKeys: ["owner-test-key"] });
+    const port = await service.listen(0, "127.0.0.1");
+    const releaseOwner = announceOwner(stateRoot, "127.0.0.1", port, "owner-test-key");
+    try {
+      const forwardedConflict = await runInProcess(
+        ["-C", dir, "invoke", "--layer", teamLayerJson, "hi"],
+        undefined,
+        withoutModel(),
+      );
+      expect(forwardedConflict.code).toBe(2);
+      expect(forwardedConflict.stderr).toMatch(/--layer cannot be applied when forwarding to a running local serve/);
+    } finally {
+      releaseOwner();
+      await service.close();
+      await opened.agent.close();
+    }
   });
 });

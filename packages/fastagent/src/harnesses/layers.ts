@@ -325,11 +325,15 @@ export function normalizeContextLayers(
       }
     }
     for (const skill of layerSkills) {
+      hiddenSkills.delete(skill.name);
       skillsByName.set(skill.name, skill);
     }
 
     const layerHidden = normalizeHideSkills(obj.hideSkills, layerTag);
-    for (const hiddenName of layerHidden) hiddenSkills.add(hiddenName);
+    for (const hiddenName of layerHidden) {
+      skillsByName.delete(hiddenName);
+      hiddenSkills.add(hiddenName);
+    }
 
     const layerDefaults = normalizeDefaults(obj.defaults, `${layerTag}.defaults`);
     if (layerDefaults !== undefined) {

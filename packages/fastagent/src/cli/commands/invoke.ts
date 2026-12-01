@@ -333,6 +333,11 @@ export async function runInvoke(given: string | undefined, dirArg: string, opts:
         // (owner.ts), before any model is asked for here.
         const owner = await reachOwner(resolveStateRoot(target, enteredInstance.configEnv)).catch(failStartup);
         if (owner === undefined) return;
+        if (opts.layer !== undefined && opts.layer.length > 0) {
+          failUsage(
+            "--layer cannot be applied when forwarding to a running local serve; pass --layer to `fastagent dev` or `start` instead",
+          );
+        }
         let settings: SessionSettings | undefined;
         try {
           settings = opts.model === undefined ? undefined : { model: modelRefOf(opts.model, "--model") };
@@ -358,7 +363,7 @@ export async function runInvoke(given: string | undefined, dirArg: string, opts:
   const { agentDir, modelSpec, instance, layers } = entered;
   const definition = await loadSourceDefinition(agentDir).catch(failStartup);
   const selection = selectHarnessOrExit(definition.config, opts, instance.configEnv);
-  const { agent, invoker, models, config } = await openServing(definition, {
+  const { agent, invoker, models, thinkingLevel } = await openServing(definition, {
     model: modelSpec,
     harness: selection.harness,
     ...(opts.sandbox === undefined ? {} : { sandbox: opts.sandbox }),
@@ -367,11 +372,6 @@ export async function runInvoke(given: string | undefined, dirArg: string, opts:
     // What an earlier serve accepted is a serve's to finish: this process would cut it off at its exit.
     unfinished: "refuse",
   }).catch(failStartup);
-  const layerThinking = layers.reduce<typeof config.thinkingLevel>(
-    (acc, layer) => layer.defaults?.thinkingLevel ?? acc,
-    undefined,
-  );
-  const thinkingLevel = layerThinking ?? config.thinkingLevel;
   const settings = {
     model: modelRefOf(modelSpec, "the model"),
     ...(thinkingLevel === undefined ? {} : { thinkingLevel }),

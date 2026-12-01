@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
-import type { Agent, InvokeApi, LayerInfo } from "@fastagent-sh/client/agent-api";
+import type { Agent, InvokeApi, LayerInfo, ThinkingLevel } from "@fastagent-sh/client/agent-api";
 import { createWorkTracker } from "../busy.ts";
 import { createCloseSignal } from "../close-signal.ts";
 import {
@@ -218,6 +218,10 @@ export interface OpenedServing {
   stateRoot: string;
   /** Active sanitized runtime context layers (present when `layers` were supplied). */
   readonly layers?: readonly LayerInfo[];
+  /** Effective default thinking level (after applying runtime context layers over `config.thinkingLevel`). */
+  readonly thinkingLevel?: ThinkingLevel;
+  /** Effective default max steps (after applying runtime context layers over `config.maxSteps`). */
+  readonly maxSteps?: number;
   /** Canonical in-process storage lock/lease key used to serialize close -> reopen handoffs. */
   readonly storageKey?: string;
 }
@@ -817,6 +821,8 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
       workdir,
       stateRoot,
       ...(resolvedLayers.provenance.length > 0 ? { layers: resolvedLayers.provenance } : {}),
+      ...(effectiveThinkingLevel === undefined ? {} : { thinkingLevel: effectiveThinkingLevel }),
+      ...(effectiveMaxSteps === undefined ? {} : { maxSteps: effectiveMaxSteps }),
       ...(storageKey === undefined ? {} : { storageKey }),
     };
     return servingResult;
