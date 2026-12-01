@@ -904,5 +904,18 @@ export default defineAgent({
     } finally {
       await vercelSession.close();
     }
+
+    // Missing peer error formats the install command for the project's detected package manager (pnpm -> `pnpm add`).
+    const pnpmProject = freshDir("fa-cloud-peer-pnpm-");
+    writeFileSync(join(pnpmProject, "package.json"), JSON.stringify({ name: "pnpm-sbx", type: "module" }));
+    writeFileSync(join(pnpmProject, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+    await expect(
+      createE2bSandboxProvider({ syncWorkspace: false }).open({
+        instanceName: "peer-pnpm",
+        workdir: pnpmProject,
+        mode: "workspace",
+        requiresShell: false,
+      }),
+    ).rejects.toThrow(/pnpm add e2b/);
   });
 });

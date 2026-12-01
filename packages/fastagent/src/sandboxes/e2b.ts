@@ -5,15 +5,9 @@
  * `extraReadableRoots` staging, streamed `exec`, timeout/abort cancellation, and zero host secret leakage.
  */
 import { posix } from "node:path";
-import { pathToFileURL } from "node:url";
-import { resolveFromProject } from "../runtime.ts";
 import {
-  DEFAULT_WORKSPACE_STAGE_EXCLUDES,
   SandboxError,
-  collectStageableFiles,
-  createRemotePathRouter,
   formatPosixCommand,
-  type RemoteExtraRootMapping,
   type SandboxErrorCode,
   type SandboxExecRequest,
   type SandboxExecResult,
@@ -23,6 +17,13 @@ import {
   type SandboxProvider,
   type SandboxSession,
 } from "../harness.ts";
+import {
+  assertValidSandboxMode,
+  createRemoteSessionLifecycle,
+  loadOptionalSandboxPeer,
+  sliceReadBytes,
+  stageRemoteWorkspace,
+} from "./shared.ts";
 
 const DEFAULT_E2B_WORKDIR = "/home/user/workspace";
 const DEFAULT_EXTRA_STAGE_ROOT = "/tmp/fastagent-extra-ro";
@@ -136,30 +137,7 @@ interface E2bModuleLike {
 async function loadE2bSandboxConstructor(
   searchRoots: readonly string[] = [],
 ): Promise<{ create(opts?: E2bCreateParams): Promise<E2bSandboxLike> }> {
-  let mod: E2bModuleLike | undefined;
-  let lastError: unknown;
-  try {
-    mod = (await import(E2B_PACKAGE_NAME)) as E2bModuleLike;
-  } catch (error) {
-    lastError = error;
-    for (const root of searchRoots) {
-      const resolved = resolveFromProject(root, E2B_PACKAGE_NAME);
-      if (resolved === undefined) continue;
-      try {
-        mod = (await import(pathToFileURL(resolved).href)) as E2bModuleLike;
-        break;
-      } catch (projectError) {
-        lastError = projectError;
-      }
-    }
-  }
-  if (mod === undefined) {
-    throw new SandboxError(
-      "unavailable",
-      'E2B SandboxProvider requires the "e2b" peer dependency. Install it with: npm install e2b',
-      { cause: lastError },
-    );
-  }
+  const mod = await loadOptionalSandboxPeer<E2bModuleLike>(E2B_PACKAGE_NAME, "E2B SandboxProvider", searchRoots);
   if (typeof mod.Sandbox?.create !== "function") {
     throw new SandboxError("unavailable", 'Loaded "e2b" module does not export Sandbox.create()');
   }
@@ -269,9 +247,7 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
     secretNames: ["E2B_API_KEY", "E2B_DOMAIN"],
 
     async open(ctx: SandboxOpenContext): Promise<SandboxSession> {
-      if (ctx.mode !== "off" && ctx.mode !== "workspace" && ctx.mode !== "read-only") {
-        throw new SandboxError("invalid", `Invalid sandbox mode: ${String(ctx.mode)}`);
-      }
+      assertValidSandboxMode(ctx.mode);
 
       const sandbox =
         options.createSandbox !== undefined
@@ -304,50 +280,17 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
             })();
 
       try {
-        await sandbox.files.makeDir(remoteWorkdir);
-
-        if (syncWorkspace) {
-          const workspaceFiles = await collectStageableFiles(ctx.workdir, remoteWorkdir, {
-            excludeNames: DEFAULT_WORKSPACE_STAGE_EXCLUDES,
-          });
-          await uploadE2bStagedFiles(sandbox.files, workspaceFiles);
-        }
-
-        const extraRootMappings: RemoteExtraRootMapping[] = [];
-        for (const [index, hostExtra] of (ctx.extraReadableRoots ?? []).entries()) {
-          const remoteSlot = posix.join(extraStageRoot, `root-${index}`);
-          const staged = await collectStageableFiles(hostExtra, remoteSlot);
-          if (staged.length > 0) {
-            await sandbox.files.makeDir(remoteSlot);
-            await uploadE2bStagedFiles(sandbox.files, staged);
-          }
-          extraRootMappings.push({ hostRoot: hostExtra, remoteRoot: remoteSlot });
-        }
-
-        const router = createRemotePathRouter({
-          hostWorkdir: ctx.workdir,
+        const router = await stageRemoteWorkspace({
+          ctx,
           remoteWorkdir,
-          mode: ctx.mode,
-          ...(ctx.protectedPaths === undefined ? {} : { hostProtectedPaths: ctx.protectedPaths }),
-          extraRootMappings,
+          extraStageRoot,
+          syncWorkspace,
+          makeDir: async (remotePath) => {
+            await sandbox.files.makeDir(remotePath);
+          },
+          uploadFiles: (staged) => uploadE2bStagedFiles(sandbox.files, staged),
         });
-
-        let closed = false;
-        let closePromise: Promise<void> | undefined;
-        const activeAborts = new Set<AbortController>();
-
-        const ensureOpen = (signal?: AbortSignal, path?: string): void => {
-          if (signal?.aborted) {
-            throw new SandboxError("aborted", "Operation aborted", path === undefined ? undefined : { path });
-          }
-          if (closed) {
-            throw new SandboxError(
-              "unavailable",
-              "Sandbox session is closed",
-              path === undefined ? undefined : { path },
-            );
-          }
-        };
+        const lifecycle = createRemoteSessionLifecycle(killOnClose ? () => sandbox.kill() : undefined);
 
         return {
           id: `e2b:${sandbox.sandboxId}`,
@@ -359,7 +302,7 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
           },
 
           async stat(path: string, signal?: AbortSignal): Promise<SandboxFileInfo | undefined> {
-            ensureOpen(signal, path);
+            lifecycle.ensureOpen(signal, path);
             const { virtualPath, remotePath } = router.resolveRead(path);
             try {
               const info = await sandbox.files.getInfo(remotePath, signal === undefined ? undefined : { signal });
@@ -374,7 +317,7 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
             path: string,
             readOpts?: { readonly offset?: number; readonly length?: number; readonly signal?: AbortSignal },
           ): Promise<Uint8Array> {
-            ensureOpen(readOpts?.signal, path);
+            lifecycle.ensureOpen(readOpts?.signal, path);
             const { remotePath } = router.resolveRead(path);
             try {
               const info = await sandbox.files
@@ -393,20 +336,14 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
                 format: "bytes",
                 ...(readOpts?.signal === undefined ? {} : { signal: readOpts.signal }),
               });
-              const offset = readOpts?.offset ?? 0;
-              if (offset >= bytes.byteLength) return new Uint8Array(0);
-              const end =
-                readOpts?.length === undefined
-                  ? bytes.byteLength
-                  : Math.min(bytes.byteLength, offset + Math.max(0, readOpts.length));
-              return offset === 0 && end === bytes.byteLength ? bytes : bytes.subarray(offset, end);
+              return sliceReadBytes(bytes, readOpts?.offset, readOpts?.length);
             } catch (error) {
               throw classifyE2bError(error, path);
             }
           },
 
           async writeBytes(path: string, content: string | Uint8Array, signal?: AbortSignal): Promise<void> {
-            ensureOpen(signal, path);
+            lifecycle.ensureOpen(signal, path);
             const { remotePath } = router.resolveWrite(path, "Write");
             try {
               await sandbox.files.write(remotePath, content, signal === undefined ? undefined : { signal });
@@ -416,7 +353,7 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
           },
 
           async listDir(path: string, signal?: AbortSignal): Promise<readonly SandboxFileInfo[]> {
-            ensureOpen(signal, path);
+            lifecycle.ensureOpen(signal, path);
             const { virtualPath, remotePath } = router.resolveRead(path);
             try {
               const entries = await sandbox.files.list(remotePath, {
@@ -438,7 +375,7 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
             path: string,
             mkdirOpts?: { readonly recursive?: boolean; readonly signal?: AbortSignal },
           ): Promise<void> {
-            ensureOpen(mkdirOpts?.signal, path);
+            lifecycle.ensureOpen(mkdirOpts?.signal, path);
             const { remotePath } = router.resolveWrite(path, "Create directory");
             try {
               if (mkdirOpts?.recursive === false) {
@@ -470,7 +407,7 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
             path: string,
             rmOpts?: { readonly recursive?: boolean; readonly force?: boolean; readonly signal?: AbortSignal },
           ): Promise<void> {
-            ensureOpen(rmOpts?.signal, path);
+            lifecycle.ensureOpen(rmOpts?.signal, path);
             const { remotePath } = router.resolveWrite(path, "Remove");
             try {
               const info = await sandbox.files
@@ -496,7 +433,7 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
           },
 
           async rename(sourcePath: string, destinationPath: string, signal?: AbortSignal): Promise<void> {
-            ensureOpen(signal, sourcePath);
+            lifecycle.ensureOpen(signal, sourcePath);
             const src = router.resolveWrite(sourcePath, "Rename");
             const dest = router.resolveWrite(destinationPath, "Rename");
             try {
@@ -515,77 +452,39 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
           },
 
           async exec(request: SandboxExecRequest): Promise<SandboxExecResult> {
-            ensureOpen(request.signal);
+            lifecycle.ensureOpen(request.signal);
             if (ctx.mode === "read-only") {
               throw new SandboxError("permission_denied", "Command execution denied: sandbox is in read-only mode");
             }
             const execCwd = router.resolveCwd(request.cwd);
             const commandString = formatPosixCommand(request.command);
-
-            const execController = new AbortController();
-            activeAborts.add(execController);
-            const forwardAbort = () => execController.abort();
-            request.signal?.addEventListener("abort", forwardAbort, { once: true });
-            if (request.signal?.aborted) execController.abort();
-
-            let timedOut = false;
-            const timer =
-              request.timeoutMs !== undefined && request.timeoutMs > 0
-                ? setTimeout(() => {
-                    timedOut = true;
-                    execController.abort();
-                  }, request.timeoutMs)
-                : undefined;
-
-            try {
-              const envs: Record<string, string> = request.env === undefined ? {} : { ...request.env };
-              const result = await sandbox.commands.run(commandString, {
-                cwd: execCwd,
-                envs,
-                shell,
-                signal: execController.signal,
-                ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
-                onStdout: (text) => {
-                  if (text.length > 0) request.onOutput?.({ stream: "stdout", text });
-                },
-                onStderr: (text) => {
-                  if (text.length > 0) request.onOutput?.({ stream: "stderr", text });
-                },
-              });
-              return { exitCode: result.exitCode };
-            } catch (error) {
-              if (timedOut) {
-                throw new SandboxError("timeout", `Command timed out after ${String(request.timeoutMs)}ms`, {
-                  cause: error,
+            const envs: Record<string, string> = request.env === undefined ? {} : { ...request.env };
+            return lifecycle.runExec(
+              request,
+              async (signal) => {
+                const result = await sandbox.commands.run(commandString, {
+                  cwd: execCwd,
+                  envs,
+                  shell,
+                  signal,
+                  ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
+                  onStdout: (text) => {
+                    if (text.length > 0) request.onOutput?.({ stream: "stdout", text });
+                  },
+                  onStderr: (text) => {
+                    if (text.length > 0) request.onOutput?.({ stream: "stderr", text });
+                  },
                 });
-              }
-              if (execController.signal.aborted || request.signal?.aborted) {
-                throw new SandboxError("aborted", "Command aborted", { cause: error });
-              }
-              if (isCommandExitError(error)) {
-                return { exitCode: error.exitCode };
-              }
-              throw classifyE2bError(error);
-            } finally {
-              if (timer !== undefined) clearTimeout(timer);
-              request.signal?.removeEventListener("abort", forwardAbort);
-              activeAborts.delete(execController);
-            }
+                return { exitCode: result.exitCode };
+              },
+              (error) => {
+                if (isCommandExitError(error)) return { exitCode: error.exitCode };
+                throw classifyE2bError(error);
+              },
+            );
           },
 
-          close(): Promise<void> {
-            if (closePromise !== undefined) return closePromise;
-            closed = true;
-            for (const controller of activeAborts) controller.abort();
-            activeAborts.clear();
-            closePromise = killOnClose
-              ? sandbox.kill().then(
-                  () => undefined,
-                  () => undefined,
-                )
-              : Promise.resolve();
-            return closePromise;
-          },
+          close: () => lifecycle.close(),
         };
       } catch (error) {
         if (killOnClose) {
