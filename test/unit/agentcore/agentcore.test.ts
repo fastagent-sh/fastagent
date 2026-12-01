@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AgentError } from "@fastagent-sh/client";
 import { connectAgentCore, connectAgentCoreAuth } from "@fastagent-sh/client/agentcore";
 import { envelopeResponse, unwrapResponse } from "@fastagent-sh/client/agentcore/contract";
+import { resolveAgentCoreSdk } from "../../../packages/client/src/agentcore/transport.ts";
 import { SESSION_HEADER, agentCoreHandler } from "@fastagent-sh/fastagent/agentcore";
 import { loadSourceDefinition } from "../../../packages/fastagent/src/harnesses/assembly.ts";
 import { type PostgresDatabase, openPgDatabase } from "../../../packages/fastagent/src/postgres.ts";
@@ -280,5 +281,23 @@ describe("@fastagent-sh/fastagent/agentcore & @fastagent-sh/client/agentcore", (
     gate.resolve({});
     await closePromise;
     await inFlight.catch(() => undefined);
+  });
+
+  it("reports an actionable install hint when @aws-sdk/client-bedrock-agentcore is missing on Node or Bun", async () => {
+    await expect(
+      resolveAgentCoreSdk(async () => {
+        const err = new Error("Cannot find package") as NodeJS.ErrnoException;
+        err.code = "ERR_MODULE_NOT_FOUND";
+        throw err;
+      }),
+    ).rejects.toThrow(/npm install @aws-sdk\/client-bedrock-agentcore/);
+
+    await expect(
+      resolveAgentCoreSdk(async () => {
+        const err = new Error("Cannot find module '@aws-sdk/client-bedrock-agentcore'");
+        err.name = "ResolveMessage";
+        throw err;
+      }),
+    ).rejects.toThrow(/npm install @aws-sdk\/client-bedrock-agentcore/);
   });
 });

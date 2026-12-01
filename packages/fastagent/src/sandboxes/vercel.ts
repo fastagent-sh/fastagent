@@ -7,6 +7,8 @@
  */
 import { posix } from "node:path";
 import { Writable } from "node:stream";
+import { pathToFileURL } from "node:url";
+import { resolveFromProject } from "../runtime.ts";
 import {
   DEFAULT_WORKSPACE_STAGE_EXCLUDES,
   SandboxError,
@@ -122,17 +124,31 @@ interface VercelSandboxModuleLike {
   };
 }
 
-async function loadVercelSandboxConstructor(): Promise<{
+async function loadVercelSandboxConstructor(searchRoots: readonly string[] = []): Promise<{
   create(params?: VercelSandboxCreateParams): Promise<VercelSandboxLike>;
 }> {
-  let mod: VercelSandboxModuleLike;
+  let mod: VercelSandboxModuleLike | undefined;
+  let lastError: unknown;
   try {
     mod = (await import(VERCEL_SANDBOX_PACKAGE)) as VercelSandboxModuleLike;
   } catch (error) {
+    lastError = error;
+    for (const root of searchRoots) {
+      const resolved = resolveFromProject(root, VERCEL_SANDBOX_PACKAGE);
+      if (resolved === undefined) continue;
+      try {
+        mod = (await import(pathToFileURL(resolved).href)) as VercelSandboxModuleLike;
+        break;
+      } catch (projectError) {
+        lastError = projectError;
+      }
+    }
+  }
+  if (mod === undefined) {
     throw new SandboxError(
       "unavailable",
       'Vercel SandboxProvider requires the "@vercel/sandbox" peer dependency. Install it with: npm install @vercel/sandbox',
-      { cause: error },
+      { cause: lastError },
     );
   }
   if (typeof mod.Sandbox?.create !== "function") {
@@ -269,7 +285,7 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
         options.createSandbox !== undefined
           ? await options.createSandbox(ctx)
           : await (async () => {
-              const SandboxCtor = await loadVercelSandboxConstructor();
+              const SandboxCtor = await loadVercelSandboxConstructor([ctx.workdir, ...(ctx.extraReadableRoots ?? [])]);
               const baseParams = options.createParams ?? {};
               const baseTags = baseParams.tags;
               const tags =

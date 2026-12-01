@@ -822,4 +822,87 @@ export default defineAgent({
       await e2bSession.close();
     }
   });
+
+  it("falls back to resolving optional e2b and @vercel/sandbox peers from ctx.workdir when absent from fastagent's own tree", async () => {
+    const e2bProject = freshDir("fa-cloud-peer-e2b-");
+    mkdirSync(join(e2bProject, "node_modules", "e2b"), { recursive: true });
+    writeFileSync(
+      join(e2bProject, "node_modules", "e2b", "package.json"),
+      JSON.stringify({ name: "e2b", type: "module", exports: "./index.mjs" }),
+    );
+    writeFileSync(
+      join(e2bProject, "node_modules", "e2b", "index.mjs"),
+      `export const Sandbox = {
+  async create() {
+    return {
+      sandboxId: "proj-e2b-1",
+      files: {
+        read: async () => new Uint8Array(),
+        write: async () => {},
+        list: async () => [],
+        makeDir: async () => true,
+        rename: async () => {},
+        remove: async () => {},
+        getInfo: async () => ({ name: "workspace", path: "/home/user/workspace", type: "dir", size: 0 }),
+      },
+      commands: { run: async () => ({ exitCode: 0 }) },
+      kill: async () => {},
+    };
+  },
+};
+`,
+    );
+    const e2bSession = await createE2bSandboxProvider({ syncWorkspace: false }).open({
+      instanceName: "peer-e2b",
+      workdir: e2bProject,
+      mode: "workspace",
+      requiresShell: false,
+    });
+    try {
+      expect(e2bSession.id).toBe("e2b:proj-e2b-1");
+    } finally {
+      await e2bSession.close();
+    }
+
+    const vercelProject = freshDir("fa-cloud-peer-vercel-");
+    mkdirSync(join(vercelProject, "node_modules", "@vercel", "sandbox"), { recursive: true });
+    writeFileSync(
+      join(vercelProject, "node_modules", "@vercel", "sandbox", "package.json"),
+      JSON.stringify({ name: "@vercel/sandbox", type: "module", exports: "./index.mjs" }),
+    );
+    writeFileSync(
+      join(vercelProject, "node_modules", "@vercel", "sandbox", "index.mjs"),
+      `export const Sandbox = {
+  async create() {
+    return {
+      name: "proj-vercel-1",
+      cwd: "/vercel/sandbox",
+      fs: {
+        readFile: async () => new Uint8Array(),
+        writeFile: async () => {},
+        mkdir: async () => {},
+        readdir: async () => [],
+        lstat: async () => ({ isFile: () => false, isDirectory: () => true, isSymbolicLink: () => false, size: 0, mtimeMs: 0 }),
+        rm: async () => {},
+        rename: async () => {},
+      },
+      runCommand: async () => ({ exitCode: 0 }),
+      stop: async () => {},
+    };
+  },
+};
+`,
+    );
+    const vercelSession = await createVercelSandboxProvider({ syncWorkspace: false }).open({
+      instanceName: "peer-vercel",
+      workdir: vercelProject,
+      mode: "workspace",
+      requiresShell: false,
+    });
+    try {
+      expect(vercelSession.id).toBe("vercel-sandbox:proj-vercel-1");
+    } finally {
+      await vercelSession.close();
+    }
+  });
 });

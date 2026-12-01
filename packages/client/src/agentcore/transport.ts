@@ -73,31 +73,45 @@ const PLATFORM_REFUSALS: Record<string, ErrorCode> = {
 let sdkPromise: Promise<AgentCoreSdkModuleLike> | undefined;
 const clients = new Map<string, AgentCoreSdkClientLike>();
 
+function isMissingModuleError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const candidate = error as { code?: unknown; name?: unknown; message?: unknown };
+  if (candidate.code === "ERR_MODULE_NOT_FOUND" || candidate.code === "MODULE_NOT_FOUND") return true;
+  if (candidate.name === "ResolveMessage") return true;
+  return typeof candidate.message === "string" && /Cannot find (?:package|module)\b/i.test(candidate.message);
+}
+
+/** Resolve and validate `@aws-sdk/client-bedrock-agentcore`, resetting cached failure so callers can retry. */
+export async function resolveAgentCoreSdk(
+  importer: (specifier: string) => Promise<unknown> = (specifier) => import(specifier),
+): Promise<AgentCoreSdkModuleLike> {
+  try {
+    const mod = (await importer(AWS_AGENTCORE_SDK)) as Partial<AgentCoreSdkModuleLike>;
+    if (
+      typeof mod.BedrockAgentCoreClient !== "function" ||
+      typeof mod.InvokeAgentRuntimeCommand !== "function" ||
+      typeof mod.BedrockAgentCoreServiceException !== "function"
+    ) {
+      throw new Error(`${AWS_AGENTCORE_SDK} does not export expected BedrockAgentCoreClient symbols`);
+    }
+    return mod as AgentCoreSdkModuleLike;
+  } catch (error) {
+    if (isMissingModuleError(error)) {
+      throw new Error(
+        `@fastagent-sh/client/agentcore requires ${AWS_AGENTCORE_SDK}. Install it: npm install ${AWS_AGENTCORE_SDK}`,
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+}
+
 async function loadAgentCoreSdk(): Promise<AgentCoreSdkModuleLike> {
   if (sdkPromise === undefined) {
-    sdkPromise = (async () => {
-      try {
-        const mod = (await import(AWS_AGENTCORE_SDK)) as Partial<AgentCoreSdkModuleLike>;
-        if (
-          typeof mod.BedrockAgentCoreClient !== "function" ||
-          typeof mod.InvokeAgentRuntimeCommand !== "function" ||
-          typeof mod.BedrockAgentCoreServiceException !== "function"
-        ) {
-          throw new Error(`${AWS_AGENTCORE_SDK} does not export expected BedrockAgentCoreClient symbols`);
-        }
-        return mod as AgentCoreSdkModuleLike;
-      } catch (error) {
-        sdkPromise = undefined;
-        const code = (error as { code?: unknown } | null)?.code;
-        if (code === "ERR_MODULE_NOT_FOUND" || code === "MODULE_NOT_FOUND") {
-          throw new Error(
-            `@fastagent-sh/client/agentcore requires ${AWS_AGENTCORE_SDK}. Install it: npm install ${AWS_AGENTCORE_SDK}`,
-            { cause: error },
-          );
-        }
-        throw error;
-      }
-    })();
+    sdkPromise = resolveAgentCoreSdk().catch((error) => {
+      sdkPromise = undefined;
+      throw error;
+    });
   }
   return sdkPromise;
 }
