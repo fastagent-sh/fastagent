@@ -170,6 +170,9 @@ async function invokeOverApi(
   return answer(agent.messages.stream({ sessionId, content: message }), opts.json, opts.authHint, opts.stopOnInterrupt);
 }
 
+/** Internal control-flow signal when a running local serve handled the message before local model resolution. */
+class HandledByOwner extends Error {}
+
 /** Send `message` through the Agent API of a served instance: a deployment's, or the local serve that owns this one. */
 async function invokeThrough(
   agent: Agent,
@@ -179,7 +182,7 @@ async function invokeThrough(
   settings: SessionSettings | undefined,
   authHint: string,
   continueFlags?: (sessionId: string) => string,
-): Promise<never> {
+): Promise<void> {
   const exitCode = await invokeOverApi(agent, where, message, {
     ...(opts.session === undefined ? {} : { session: opts.session }),
     ...(opts.conversation === undefined ? {} : { conversation: opts.conversation }),
@@ -188,7 +191,7 @@ async function invokeThrough(
     authHint,
     ...(continueFlags === undefined ? {} : { continueFlags }),
   }).catch(failStartup);
-  process.exit(exitCode);
+  if (exitCode !== 0) process.exit(exitCode);
 }
 
 /** The served agent's session to send into: a new one, or `sessionId`, set to `--model` when one is given. */
@@ -262,31 +265,39 @@ export async function runInvoke(given: string | undefined, dirArg: string, opts:
       import("../../harnesses/config.ts"),
       import("../shared.ts"),
     ]);
-  const { agentDir, modelSpec, instance } = await enterAgentCommand(
-    dirArg,
-    { ...opts, input: opts.input !== false && opts.json !== true },
-    async (target, entered) => {
-      // A running serve of this instance owns its storage and answers with its own model: the message goes through it
-      // (owner.ts), before any model is asked for here.
-      const owner = await reachOwner(resolveStateRoot(target, entered.configEnv)).catch(failStartup);
-      if (owner === undefined) return;
-      let settings: SessionSettings | undefined;
-      try {
-        settings = opts.model === undefined ? undefined : { model: modelRefOf(opts.model, "--model") };
-      } catch (error) {
-        failUsage(error instanceof Error ? error.message : String(error));
-      }
-      const agent = connectAgent(owner.url, { apiKey: owner.key });
-      await invokeThrough(
-        agent,
-        `${target}, through its serve at ${owner.url}`,
-        message,
-        opts,
-        settings,
-        LOCAL_AUTH_HINT,
-      );
-    },
-  );
+  let entered: Awaited<ReturnType<typeof enterAgentCommand>>;
+  try {
+    entered = await enterAgentCommand(
+      dirArg,
+      { ...opts, input: opts.input !== false && opts.json !== true },
+      async (target, enteredInstance) => {
+        // A running serve of this instance owns its storage and answers with its own model: the message goes through it
+        // (owner.ts), before any model is asked for here.
+        const owner = await reachOwner(resolveStateRoot(target, enteredInstance.configEnv)).catch(failStartup);
+        if (owner === undefined) return;
+        let settings: SessionSettings | undefined;
+        try {
+          settings = opts.model === undefined ? undefined : { model: modelRefOf(opts.model, "--model") };
+        } catch (error) {
+          failUsage(error instanceof Error ? error.message : String(error));
+        }
+        const agent = connectAgent(owner.url, { apiKey: owner.key });
+        await invokeThrough(
+          agent,
+          `${target}, through its serve at ${owner.url}`,
+          message,
+          opts,
+          settings,
+          LOCAL_AUTH_HINT,
+        );
+        throw new HandledByOwner();
+      },
+    );
+  } catch (error) {
+    if (error instanceof HandledByOwner) return;
+    throw error;
+  }
+  const { agentDir, modelSpec, instance } = entered;
   const definition = await loadSourceDefinition(agentDir).catch(failStartup);
   const selection = (() => {
     try {
