@@ -36,6 +36,7 @@ const ControlPlaneEnvConfig = Config.all({
   model: Config.option(Config.String("FASTAGENT_MODEL")),
   harness: Config.option(Config.String("FASTAGENT_HARNESS")),
   sandbox: Config.option(Config.String("FASTAGENT_SANDBOX")),
+  sandboxProvider: Config.option(Config.String("FASTAGENT_SANDBOX_PROVIDER")),
   protocols: Config.option(Config.String("FASTAGENT_PROTOCOLS")),
   deployed: Config.option(Config.String("FASTAGENT_DEPLOYED")),
   dev: Config.option(Config.String("FASTAGENT_DEV")),
@@ -49,6 +50,7 @@ export interface RuntimeCliEnv {
   readonly model: string | undefined;
   readonly harness: string | undefined;
   readonly sandbox: string | undefined;
+  readonly sandboxProvider: string | undefined;
   readonly protocols: string | undefined;
   readonly deployed: string | undefined;
   readonly dev: string | undefined;
@@ -66,6 +68,7 @@ export function decodeRuntimeCliEnv(env?: Readonly<Record<string, string | undef
           FASTAGENT_MODEL: process.env.FASTAGENT_MODEL,
           FASTAGENT_HARNESS: process.env.FASTAGENT_HARNESS,
           FASTAGENT_SANDBOX: process.env.FASTAGENT_SANDBOX,
+          FASTAGENT_SANDBOX_PROVIDER: process.env.FASTAGENT_SANDBOX_PROVIDER,
           FASTAGENT_PROTOCOLS: process.env.FASTAGENT_PROTOCOLS,
           FASTAGENT_DEPLOYED: process.env.FASTAGENT_DEPLOYED,
           FASTAGENT_DEV: process.env.FASTAGENT_DEV,
@@ -78,6 +81,7 @@ export function decodeRuntimeCliEnv(env?: Readonly<Record<string, string | undef
           FASTAGENT_MODEL: env.FASTAGENT_MODEL,
           FASTAGENT_HARNESS: env.FASTAGENT_HARNESS,
           FASTAGENT_SANDBOX: env.FASTAGENT_SANDBOX,
+          FASTAGENT_SANDBOX_PROVIDER: env.FASTAGENT_SANDBOX_PROVIDER,
           FASTAGENT_PROTOCOLS: env.FASTAGENT_PROTOCOLS,
           FASTAGENT_DEPLOYED: env.FASTAGENT_DEPLOYED,
           FASTAGENT_DEV: env.FASTAGENT_DEV,
@@ -91,10 +95,18 @@ export function decodeRuntimeCliEnv(env?: Readonly<Record<string, string | undef
     model: Option.getOrUndefined(decoded.model),
     harness: Option.getOrUndefined(decoded.harness),
     sandbox: Option.getOrUndefined(decoded.sandbox),
+    sandboxProvider: Option.getOrUndefined(decoded.sandboxProvider),
     protocols: Option.getOrUndefined(decoded.protocols),
     deployed: Option.getOrUndefined(decoded.deployed),
     dev: Option.getOrUndefined(decoded.dev),
   };
+}
+
+/** Read `npm_config_user_agent` (set by npm/pnpm/yarn/bun when invoking `create` / CLI scripts). */
+export function readPackageManagerUserAgent(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): string | undefined {
+  return env.npm_config_user_agent;
 }
 
 const ApiKeyConfig = Config.option(Config.Redacted("FASTAGENT_API_KEY"));

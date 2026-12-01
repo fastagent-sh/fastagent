@@ -41,6 +41,7 @@ All fields are optional; unknown keys fail startup immediately.
 | `thinkingLevel` | harness default | Reasoning effort: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
 | `harness` | `"pi-durable"` | Runtime harness: `"pi-durable"` or `"dsh"` (experimental; requires `@fastagent-sh/harness-dsh`) |
 | `sandbox` | `"off"` (or `"workspace"` when `sandboxProvider` is passed) | Sandbox mode across `pi-durable` and `dsh`: `"off"`, `"workspace"`, or `"read-only"` |
+| `sandboxProvider` | local OS sandbox | Cloud `SandboxProvider` name (`"e2b"`, `"vercel"`, resolved lazily from `@fastagent-sh/sandboxes/<name>`) or custom `SandboxProvider` instance |
 | `codingTools` | `true` | Built-in `read`, `write`, `edit`, `bash`: `true`, `false`, or an explicit subset such as `["read"]` |
 | `maxSteps` | unlimited | Maximum model steps (tool rounds) per message turn before stopping `incomplete` (positive integer; overridable per session) |
 | `starters` | none | Up to 6 example first messages exposed in `info().starters` |

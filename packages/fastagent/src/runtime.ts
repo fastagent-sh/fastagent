@@ -3,31 +3,93 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 
+export type PackageManager = "npm" | "pnpm" | "yarn" | "bun";
+
 /**
  * How to install and run an agent: its own `package.json` and lockfile decide.
  */
 export interface AgentRuntime {
   /** The JS runtime the agent targets — drives generated Dockerfiles and package-manager hints. */
   readonly runtime: "node" | "bun";
+  /** The package manager the agent uses (`npm`, `pnpm`, `yarn`, or `bun`). */
+  readonly packageManager: PackageManager;
   /** For `runtime: "bun"`, the version from `packageManager: "bun@x"` (undefined when detected by lockfile alone). */
   readonly bunVersion?: string;
-  /** Whether the runtime's lockfile is present (`package-lock.json` for node, `bun.lock`/`bun.lockb` for bun). */
+  /** For `packageManager: "yarn"`, true for Yarn Berry (>=2 / `.yarnrc.yml`), false for Yarn 1 Classic. */
+  readonly yarnBerry?: boolean;
+  /** Whether the selected package manager's lockfile is present. */
   readonly hasLockfile: boolean;
 }
 
+/** Parse the invoking package manager and optional major version from `npm_config_user_agent`. */
+function packageManagerFromUserAgent(
+  userAgent: string | undefined,
+): { readonly name: PackageManager; readonly major?: number } | undefined {
+  if (!userAgent) return undefined;
+  const firstToken = userAgent.trim().split(/\s+/)[0];
+  if (!firstToken) return undefined;
+  const [rawName, rawVersion] = firstToken.split("/");
+  const lead = rawName?.toLowerCase();
+  if (lead === "pnpm" || lead === "yarn" || lead === "bun" || lead === "npm") {
+    const majorMatch = /^(\d+)/.exec(rawVersion ?? "");
+    const major = majorMatch === null ? undefined : Number(majorMatch[1]);
+    return { name: lead, ...(major === undefined ? {} : { major }) };
+  }
+  return undefined;
+}
+
 /**
- * Detect which JS runtime an agent targets: `bun` when `package.json`'s `packageManager` is `bun@…` or a bun lockfile
- * (`bun.lock`/`bun.lockb`) is present, else `node`.
+ * Detect which JS runtime and package manager an agent targets from `package.json`'s `packageManager`,
+ * lockfiles (`bun.lock`, `pnpm-lock.yaml`, `yarn.lock`, `package-lock.json`), or optional `userAgent`.
  */
-export function detectRuntime(dir: string, pkg: { readonly packageManager?: unknown } = {}): AgentRuntime {
+export function detectRuntime(
+  dir: string,
+  pkg: { readonly packageManager?: unknown } = {},
+  userAgent?: string,
+): AgentRuntime {
   const pm = typeof pkg.packageManager === "string" ? pkg.packageManager : "";
   const bunLock = existsSync(join(dir, "bun.lock")) || existsSync(join(dir, "bun.lockb"));
-  if (pm.startsWith("bun@") || bunLock) {
+  const pnpmLock = existsSync(join(dir, "pnpm-lock.yaml"));
+  const yarnLock = existsSync(join(dir, "yarn.lock"));
+  const hasYarnRc = existsSync(join(dir, ".yarnrc.yml"));
+  const npmLock = existsSync(join(dir, "package-lock.json"));
+
+  if (pm.startsWith("bun@")) {
     // corepack pins as `bun@1.4.4+sha256.<hash>`; accept only a concrete semver Docker tag before `+`.
     const bunVersion = /^bun@(\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.-]+)?)(?:\+|$)/.exec(pm)?.[1];
-    return { runtime: "bun", ...(bunVersion === undefined ? {} : { bunVersion }), hasLockfile: bunLock };
+    return {
+      runtime: "bun",
+      packageManager: "bun",
+      ...(bunVersion === undefined ? {} : { bunVersion }),
+      hasLockfile: bunLock,
+    };
   }
-  return { runtime: "node", hasLockfile: existsSync(join(dir, "package-lock.json")) };
+  if (pm.startsWith("pnpm@")) {
+    return { runtime: "node", packageManager: "pnpm", hasLockfile: pnpmLock };
+  }
+  if (pm.startsWith("yarn@")) {
+    const majorMatch = /^yarn@(\d+)/.exec(pm);
+    const yarnBerry = majorMatch === null ? hasYarnRc : Number(majorMatch[1]) >= 2;
+    return { runtime: "node", packageManager: "yarn", yarnBerry, hasLockfile: yarnLock };
+  }
+  if (pm.startsWith("npm@")) {
+    return { runtime: "node", packageManager: "npm", hasLockfile: npmLock };
+  }
+
+  if (bunLock) return { runtime: "bun", packageManager: "bun", hasLockfile: true };
+  if (pnpmLock) return { runtime: "node", packageManager: "pnpm", hasLockfile: true };
+  if (yarnLock) return { runtime: "node", packageManager: "yarn", yarnBerry: hasYarnRc, hasLockfile: true };
+  if (npmLock) return { runtime: "node", packageManager: "npm", hasLockfile: true };
+
+  const ua = packageManagerFromUserAgent(userAgent);
+  if (ua?.name === "bun") return { runtime: "bun", packageManager: "bun", hasLockfile: false };
+  if (ua?.name === "pnpm") return { runtime: "node", packageManager: "pnpm", hasLockfile: false };
+  if (ua?.name === "yarn") {
+    const yarnBerry = ua.major === undefined ? hasYarnRc : ua.major >= 2;
+    return { runtime: "node", packageManager: "yarn", yarnBerry, hasLockfile: false };
+  }
+
+  return { runtime: "node", packageManager: "npm", hasLockfile: false };
 }
 
 /** Whether the current process is running under Bun (`process.versions.bun` is set only there). */

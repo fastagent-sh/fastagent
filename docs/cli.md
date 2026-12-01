@@ -28,7 +28,8 @@ fastagent <command> --help     # authoritative flags and examples generated from
 
 | Command | What it does |
 | --- | --- |
-| `invoke [message]` | Send one message (positional, `-`, or piped `stdin`), stream the answer to `stdout`, and exit (`--session`, `--conversation`, `--url`, `--remote`, `--json`) |
+| `invoke [message]` | Send one message (positional, `-`, or piped `stdin`), stream the answer to `stdout`, and exit (`--last`, `--session`, `--conversation`, `--url`, `--remote`, `--json`) |
+| `interrupt list\|approve\|deny\|submit` | List pending human-in-the-loop approvals or input requests and approve, deny, or submit JSON input (`--session`, `--data <json\|->`, `--reason`, `--wait`, `--json`) |
 | `session list\|export` | List sessions or export a credential-free `SessionSnapshot` JSON fixture locally or from `--url` / `--remote` (`-o <file>`, `--json`) |
 | `login [provider]` | Sign in to a model provider locally, globally (`-g`), or on a remote deployment (`--url` / `--remote`). With `--check`, report readiness (`ready`, `not_ready`, `invalid`) |
 | `logout [provider]` | Remove a stored provider credential locally, globally (`-g`), or on a remote deployment (`--url` / `--remote`) |
@@ -49,24 +50,27 @@ Global options (`-C <dir>`, `-v`/`--version`) come before the command name; comm
 | --- | --- | --- |
 | `-C <dir>` | before any command | Run as if started in `<dir>` (including project CLI version forwarding) |
 | `--model <provider/modelId>` | `dev`, `start`, `invoke`, `info` | Model override (`--model` > `FASTAGENT_MODEL` > config) |
-| `--harness <pi-durable\|dsh>` | `dev`, `start`, `invoke`, `session`, `info` | Runtime harness override (`--harness` > `FASTAGENT_HARNESS` > config > `pi-durable`) |
-| `--sandbox <workspace\|read-only\|off>` | `dev`, `start`, `invoke`, `session`, `info` | Sandbox mode across `pi-durable` and `dsh` (default: `off`) |
+| `--harness <pi-durable\|dsh>` | `dev`, `start`, `invoke`, `interrupt`, `session`, `info` | Runtime harness override (`--harness` > `FASTAGENT_HARNESS` > config > `pi-durable`) |
+| `--sandbox <workspace\|read-only\|off>` | `dev`, `start`, `invoke`, `interrupt`, `session`, `info` | Sandbox mode across `pi-durable` and `dsh` (default: `off`, or `workspace` when `sandboxProvider` is set) |
+| `--sandbox-provider <name>` | `dev`, `start`, `invoke`, `interrupt`, `session`, `info` | Declarative cloud `SandboxProvider` resolved from `@fastagent-sh/sandboxes/<name>` (e.g. `e2b`, `vercel`; also `FASTAGENT_SANDBOX_PROVIDER`) |
 | `--port <n>` | `dev`, `start` | HTTP port (`dev`: default `8787`; `start`: `--port` > `PORT` > `8787`) |
 | `--protocols <list>` | `dev`, `start` | Mount stateless protocol projections directly: `ui-stream`, `ag-ui`, `a2a`, or `all` (also `FASTAGENT_PROTOCOLS`) |
 | `--bind <addr>` | `dev`, `start` | Bind IP or `localhost` (`dev`: `127.0.0.1`; `start`: `0.0.0.0`) |
-| `--root <dir>` | `dev`, `start`, `invoke`, `session`, `info` | Instance root override (`--root` > `FASTAGENT_ROOT` > `.fastagent/<mode>`) |
-| `--name <name>` | `dev`, `start`, `invoke`, `session`, `info` | Instance name override (`--name` > `FASTAGENT_NAME`) |
-| `--env-file <file>` | `dev`, `start`, `invoke`, `session`, `info`, `login`, `logout` | Secret/value file override (default `.secrets/.env`; must exist) |
-| `--session <id>` | `invoke`, `remote add` | Continue an existing session id (`invoke`) or set a default session id for a saved remote (`remote add`) |
+| `--root <dir>` | `dev`, `start`, `invoke`, `interrupt`, `session`, `info` | Instance root override (`--root` > `FASTAGENT_ROOT` > `.fastagent/<mode>`) |
+| `--name <name>` | `dev`, `start`, `invoke`, `interrupt`, `session`, `info` | Instance name override (`--name` > `FASTAGENT_NAME`) |
+| `--env-file <file>` | `dev`, `start`, `invoke`, `interrupt`, `session`, `info`, `login`, `logout` | Secret/value file override (default `.secrets/.env`; must exist) |
+| `--session <id>` | `invoke`, `interrupt`, `remote add` | Continue an existing session id (`invoke`), filter/target interrupts (`interrupt`), or set a default session id for a saved remote (`remote add`) |
+| `--last` | `invoke` | Continue the most recently updated session (mutually exclusive with `--session` and `--conversation`) |
 | `--conversation <name>` | `invoke` | Reuse or create a caller-named conversation session |
-| `--url <base>`, `--remote <name>`, `--key <key>` | `invoke`, `session`, `login`, `logout`, `remote add` (`--key`) | Target a served deployment instead of the local directory (or save an API key / `$ENV_VAR` reference with `remote add`). Prefer `FASTAGENT_API_KEY` or `$ENV_VAR` in `remotes.json` over literal `--key` |
+| `--data <json\|->`, `--reason <text>`, `--wait <seconds>` | `interrupt` | JSON object input (or `-`/piped stdin for `submit`), optional denial reason (`deny`), and settle wait window (`approve`/`deny`/`submit`) |
+| `--url <base>`, `--remote <name>`, `--key <key>` | `invoke`, `interrupt`, `session`, `login`, `logout`, `remote add` (`--key`) | Target a served deployment instead of the local directory (or save an API key / `$ENV_VAR` reference with `remote add`). Prefer `FASTAGENT_API_KEY` or `$ENV_VAR` in `remotes.json` over literal `--key` |
 | `--default` | `remote add` | Make the added or updated remote the default in `remotes.json` |
 | `-g, --global` | `login`, `logout`, `models` | Target global `~/.fastagent/.secrets/auth.json` (`login`/`logout`) or built-in models only (`models`) |
 | `--check` | `login` | Report provider/model auth readiness without signing in (exit `0` ready, `1` not_ready, `2` invalid) |
 | `--method <account\|api-key>` | `login` | Select sign-in method non-interactively |
 | `--timeout <seconds>` | `login` | Interactive sign-in timeout |
 | `--no-input` | `dev`, `start`, `invoke`, `login`, `logout` | Never prompt; exit `2` when required input or interactive auth is missing |
-| `--json` | `info`, `models`, `invoke`, `session list`, `login`, `build`, `deploy check`, `remote list` | Machine-readable JSON (or NDJSON for `invoke`) on `stdout` |
+| `--json` | `info`, `models`, `invoke`, `interrupt`, `session list`, `login`, `build`, `deploy check`, `remote list` | Machine-readable JSON (or NDJSON for `invoke`) on `stdout` |
 
 ## Exit codes
 

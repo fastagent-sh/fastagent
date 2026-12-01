@@ -26,6 +26,7 @@ export interface InfoOptions {
   model?: string;
   harness?: string;
   sandbox?: string;
+  sandboxProvider?: string;
   instance?: InstanceFlags;
 }
 
@@ -44,6 +45,7 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
         {
           ...(opts.harness === undefined ? {} : { harness: opts.harness }),
           ...(opts.sandbox === undefined ? {} : { sandbox: opts.sandbox }),
+          ...(opts.sandboxProvider === undefined ? {} : { sandboxProvider: opts.sandboxProvider }),
         },
         configEnv,
       );
@@ -126,6 +128,12 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
     ...(server.type === "http" ? { url: server.url } : {}),
   }));
 
+  const sandboxProviderName =
+    harnessSelection.sandboxProvider ??
+    (typeof config.sandboxProvider === "object" && config.sandboxProvider !== null
+      ? config.sandboxProvider.name
+      : undefined);
+
   if (opts.json) {
     console.log(
       JSON.stringify(
@@ -136,6 +144,7 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
           starters: presentation.starters ?? [],
           harness: harnessSelection.harness,
           sandbox: harnessSelection.sandbox ?? null,
+          sandboxProvider: sandboxProviderName ?? null,
           model: modelSpec ?? null,
           modelError: modelError ?? null,
           thinkingLevel: config.thinkingLevel ?? null,
@@ -169,12 +178,13 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
   }
   if (presentation.starters !== undefined)
     line("starters", presentation.starters.map((starter) => JSON.stringify(starter)).join(", "));
-  line(
-    "harness",
+  const sandboxSummary =
     harnessSelection.sandbox !== undefined
-      ? `${harnessSelection.harness} (sandbox: ${harnessSelection.sandbox})`
-      : harnessSelection.harness,
-  );
+      ? sandboxProviderName !== undefined
+        ? `${harnessSelection.harness} (sandbox: ${harnessSelection.sandbox} via ${sandboxProviderName})`
+        : `${harnessSelection.harness} (sandbox: ${harnessSelection.sandbox})`
+      : harnessSelection.harness;
+  line("harness", sandboxSummary);
   line("model", modelSpec ?? "(not set — pass --model, set FASTAGENT_MODEL, or model in fastagent.config.ts)");
   if (modelError) cont(`⚠ does not resolve: ${modelError}`);
   if (config.thinkingLevel) line("thinking", config.thinkingLevel);

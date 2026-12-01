@@ -125,11 +125,14 @@ function reportServing(service: ServedAgent, host: string | undefined, boundPort
   const keyed = apiKeysFrom(readApiKeyEnv()).length > 0;
   log.info(
     keyed
-      ? `[fastagent] Agent API: ${API_PREFIX} (keys from ${API_KEY_VARIABLE})`
+      ? `[fastagent] Agent API: ${API_PREFIX} (keys from ${API_KEY_VARIABLE}; OpenAPI: ${API_PREFIX}/openapi.json)`
       : owned && service.api
         ? `[fastagent] Agent API: ${API_PREFIX}, for this machine's fastagent commands — set ${API_KEY_VARIABLE} for other callers`
         : `[fastagent] Agent API: not served — set ${API_KEY_VARIABLE} to serve it under ${API_PREFIX}`,
   );
+  if (service.protocolPaths !== undefined && service.protocolPaths.length > 0) {
+    log.info(`[fastagent] protocols: ${service.protocolPaths.join(", ")}`);
+  }
 }
 
 /** The line that names WHERE the serve is: every posture reports it. */

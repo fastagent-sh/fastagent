@@ -41,6 +41,7 @@ export default defineAgent({
 | `thinkingLevel` | Harness 默认 | 推理强度：`off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max` |
 | `harness` | `"pi-durable"` | 运行时 Harness：`"pi-durable"` 或 `"dsh"`（实验性；需安装 `@fastagent-sh/harness-dsh`） |
 | `sandbox` | `"off"`（传入 `sandboxProvider` 时默认 `"workspace"`） | `pi-durable` 与 `dsh` 通用的沙箱模式：`"off"`、`"workspace"` 或 `"read-only"` |
+| `sandboxProvider` | 本地 OS 沙箱 | 云端 `SandboxProvider` 名称（`"e2b"`、`"vercel"`，从 `@fastagent-sh/sandboxes/<name>` 懒加载）或自定义 `SandboxProvider` 实例 |
 | `codingTools` | `true` | 内置 `read`、`write`、`edit`、`bash`：`true`、`false` 或显式子集如 `["read"]` |
 | `maxSteps` | 无限制 | 单条消息允许的最大模型步数（工具轮次），超限后消息以 `incomplete` 结束（正整数；可按会话覆盖） |
 | `starters` | 无 | 最多 6 条示例开场白，通过 `info().starters` 暴露给客户端 |

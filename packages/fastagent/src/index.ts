@@ -73,6 +73,7 @@ export {
   type CodingToolsConfig,
   type HarnessName,
   type SandboxMode,
+  type SandboxProviderName,
 } from "./harnesses/define.ts";
 export {
   defineTool,

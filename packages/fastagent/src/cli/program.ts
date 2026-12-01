@@ -19,11 +19,16 @@ const HARNESS_FLAGS: FlagSpec[] = [
     flags: "--harness <name>",
     description: "runtime harness (default: pi-durable; e.g. dsh or @fastagent-sh/harness-<name>)",
   },
-  { flags: "--sandbox <mode>", description: "OS sandbox on sandbox-capable harnesses: workspace, read-only, or off" },
+  { flags: "--sandbox <mode>", description: "sandbox mode on sandbox-capable harnesses: workspace, read-only, or off" },
+  {
+    flags: "--sandbox-provider <name>",
+    description: "cloud SandboxProvider from @fastagent-sh/sandboxes/<name> (e.g. e2b, vercel)",
+  },
 ];
 const harnessOptions = (f: Record<string, unknown>) => ({
   ...(typeof f.harness === "string" ? { harness: f.harness } : {}),
   ...(typeof f.sandbox === "string" ? { sandbox: f.sandbox } : {}),
+  ...(typeof f.sandboxProvider === "string" ? { sandboxProvider: f.sandboxProvider } : {}),
 });
 const JSON_FLAG: FlagSpec = { flags: "--json", description: "machine-readable JSON output" };
 const NO_INPUT: FlagSpec = {
@@ -147,6 +152,7 @@ const invoke: CommandSpec = {
     { flags: "--json", description: "print receipt and message events as JSON lines" },
     { flags: "--session <id>", description: "continue an existing session" },
     { flags: "--conversation <name>", description: "reuse or create a session named by caller key" },
+    { flags: "--last", description: "continue the most recently updated session" },
     ...URL_FLAGS,
     ...INSTANCE_FLAGS,
     ENV_FILE_FLAG,
@@ -154,6 +160,7 @@ const invoke: CommandSpec = {
   examples: [
     { cmd: `fastagent invoke "summarize today's inbox"` },
     { cmd: `echo "summarize this" | fastagent invoke`, note: "from stdin" },
+    { cmd: `fastagent invoke --last "follow up on that"`, note: "continue latest session" },
     { cmd: `fastagent invoke --session <id> "which number?"` },
     { cmd: `fastagent invoke --conversation daily-digest "/daily-digest"`, note: "named conversation" },
     { cmd: `fastagent invoke --url https://agent.example.com "hello"`, note: "a deployment" },
@@ -166,6 +173,7 @@ const invoke: CommandSpec = {
       json: f.json === true,
       ...(typeof f.session === "string" ? { session: f.session } : {}),
       ...(typeof f.conversation === "string" ? { conversation: f.conversation } : {}),
+      ...(f.last === true ? { last: true } : {}),
       ...urlOptions(f),
       instance: instanceFlags(f),
     }),
@@ -422,12 +430,128 @@ const session: CommandSpec = {
   ],
 };
 
+const WAIT_FLAG: FlagSpec = {
+  flags: "--wait <seconds>",
+  description: "seconds to wait for the resumed turn to settle (default: 30)",
+};
+
+const interrupt: CommandSpec = {
+  name: "interrupt",
+  summary: "list and resolve pending human-in-the-loop tool approvals or input requests",
+  subcommands: [
+    {
+      name: "list",
+      summary: "list pending approvals and structured-input interrupts",
+      flags: [
+        { flags: "--session <id>", description: "filter to a single session" },
+        JSON_FLAG,
+        ...HARNESS_FLAGS,
+        ...URL_FLAGS,
+        ...INSTANCE_FLAGS,
+        ENV_FILE_FLAG,
+      ],
+      examples: [
+        { cmd: "fastagent interrupt list" },
+        { cmd: "fastagent interrupt list --remote prod --json", note: "from a deployment" },
+      ],
+      run: async (_args, f) =>
+        (await import("./commands/interrupt.ts")).runInterruptList(".", {
+          json: f.json === true,
+          ...(typeof f.session === "string" ? { session: f.session } : {}),
+          ...harnessOptions(f),
+          ...urlOptions(f),
+          instance: instanceFlags(f),
+        }),
+    },
+    {
+      name: "approve",
+      summary: "approve a parked tool call and resume the turn",
+      args: [{ name: "<interruptId>", description: "pending interrupt id" }],
+      flags: [
+        { flags: "--session <id>", description: "owning session id (required)" },
+        WAIT_FLAG,
+        JSON_FLAG,
+        ...HARNESS_FLAGS,
+        ...URL_FLAGS,
+        ...INSTANCE_FLAGS,
+        ENV_FILE_FLAG,
+      ],
+      examples: [{ cmd: "fastagent interrupt approve <interruptId> --session <sessionId>" }],
+      run: async (args, f) =>
+        (await import("./commands/interrupt.ts")).runInterruptApprove(args[0] as string | undefined, ".", {
+          json: f.json === true,
+          ...(typeof f.session === "string" ? { session: f.session } : {}),
+          ...(typeof f.wait === "string" ? { wait: f.wait } : {}),
+          ...harnessOptions(f),
+          ...urlOptions(f),
+          instance: instanceFlags(f),
+        }),
+    },
+    {
+      name: "deny",
+      summary: "deny a parked tool call and resume the turn with the denial",
+      args: [{ name: "<interruptId>", description: "pending interrupt id" }],
+      flags: [
+        { flags: "--session <id>", description: "owning session id (required)" },
+        { flags: "--reason <text>", description: "optional denial reason shown to the model" },
+        WAIT_FLAG,
+        JSON_FLAG,
+        ...HARNESS_FLAGS,
+        ...URL_FLAGS,
+        ...INSTANCE_FLAGS,
+        ENV_FILE_FLAG,
+      ],
+      examples: [{ cmd: 'fastagent interrupt deny <interruptId> --session <sessionId> --reason "staging only"' }],
+      run: async (args, f) =>
+        (await import("./commands/interrupt.ts")).runInterruptDeny(args[0] as string | undefined, ".", {
+          json: f.json === true,
+          ...(typeof f.session === "string" ? { session: f.session } : {}),
+          ...(typeof f.reason === "string" ? { reason: f.reason } : {}),
+          ...(typeof f.wait === "string" ? { wait: f.wait } : {}),
+          ...harnessOptions(f),
+          ...urlOptions(f),
+          instance: instanceFlags(f),
+        }),
+    },
+    {
+      name: "submit",
+      summary: "submit structured JSON input for a parked tool request and resume the turn",
+      args: [{ name: "<interruptId>", description: "pending interrupt id" }],
+      flags: [
+        { flags: "--session <id>", description: "owning session id (required)" },
+        { flags: "--data <json>", description: 'JSON object payload, or "-" to read from stdin' },
+        WAIT_FLAG,
+        JSON_FLAG,
+        ...HARNESS_FLAGS,
+        ...URL_FLAGS,
+        ...INSTANCE_FLAGS,
+        ENV_FILE_FLAG,
+      ],
+      examples: [
+        { cmd: `fastagent interrupt submit <interruptId> --session <sessionId> --data '{"env":"staging"}'` },
+        { cmd: `echo '{"env":"staging"}' | fastagent interrupt submit <interruptId> --session <sessionId> --data -` },
+      ],
+      run: async (args, f) =>
+        (await import("./commands/interrupt.ts")).runInterruptSubmit(args[0] as string | undefined, ".", {
+          json: f.json === true,
+          ...(typeof f.session === "string" ? { session: f.session } : {}),
+          ...(typeof f.data === "string" ? { data: f.data } : {}),
+          ...(typeof f.wait === "string" ? { wait: f.wait } : {}),
+          ...harnessOptions(f),
+          ...urlOptions(f),
+          instance: instanceFlags(f),
+        }),
+    },
+  ],
+};
+
 const specs: readonly CommandSpec[] = [
   init,
   login,
   logout,
   dev,
   invoke,
+  interrupt,
   session,
   info,
   models,

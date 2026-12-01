@@ -25,11 +25,14 @@ export interface InvokeOptions {
   model?: string;
   harness?: string;
   sandbox?: string;
+  sandboxProvider?: string;
   /** false ⇔ `--no-input`. */
   input?: boolean;
   json?: boolean;
   session?: string;
   conversation?: string;
+  /** Continue the most recently updated session. */
+  last?: boolean;
   /** A served agent's base URL: the message goes there, over its Agent API. */
   url?: string;
   /** A named remote from ~/.config/fastagent/remotes.json. */
@@ -53,9 +56,16 @@ async function answer(
   json: boolean | undefined,
   authHint: string,
   stopOnInterrupt?: boolean,
+  interruptTargetFlags?: string,
 ): Promise<number> {
   // Both renderers exit 1 unless the message completed: CI gates on it.
-  const streamOpts = stopOnInterrupt ? { stopOnInterrupt: true } : undefined;
+  const streamOpts =
+    stopOnInterrupt || interruptTargetFlags !== undefined
+      ? {
+          ...(stopOnInterrupt ? { stopOnInterrupt: true } : {}),
+          ...(interruptTargetFlags === undefined ? {} : { interruptTargetFlags }),
+        }
+      : undefined;
   let wrote = false;
   const exitCode = json
     ? await runInvokeJson(events, (line) => process.stdout.write(`${line}\n`), streamOpts)
@@ -115,7 +125,10 @@ async function runRemoteInvoke(
     failUsage(error instanceof Error ? error.message : String(error));
   }
   const effectiveOpts =
-    opts.session === undefined && opts.conversation === undefined && target.defaultSessionId !== undefined
+    opts.session === undefined &&
+    opts.conversation === undefined &&
+    opts.last !== true &&
+    target.defaultSessionId !== undefined
       ? { ...opts, session: target.defaultSessionId }
       : opts;
   await invokeThrough(
@@ -132,10 +145,12 @@ async function runRemoteInvoke(
 interface InvokeOverApiOptions {
   session?: string;
   conversation?: string;
+  last?: boolean;
   settings?: SessionSettings;
   json?: boolean;
   authHint: string;
   stopOnInterrupt?: boolean;
+  interruptTargetFlags?: string;
   /** The flags printed after `continue it with …`; defaults to `--session <sessionId>`. */
   continueFlags?: (sessionId: string) => string;
 }
@@ -151,13 +166,40 @@ async function invokeOverApi(
   opts: InvokeOverApiOptions,
 ): Promise<number> {
   console.error(`[fastagent] invoke: ${where}`);
+  if (opts.last) {
+    const page = await agent.sessions.list({ limit: 1 }).catch((error: unknown) => {
+      throw refusal(error);
+    });
+    const latest = page.data[0];
+    if (latest === undefined) {
+      failUsage(`--last: no previous session found at ${where}; omit --last to start a new session`);
+    }
+    const sessionId = await remoteSession(agent, latest.id, opts.settings, where).catch((error: unknown) => {
+      throw refusal(error);
+    });
+    const flags = opts.continueFlags ? opts.continueFlags(sessionId) : `--session ${sessionId}`;
+    console.error(`[fastagent] session ${sessionId} (continue it with ${flags})`);
+    return answer(
+      agent.messages.stream({ sessionId, content: message }),
+      opts.json,
+      opts.authHint,
+      opts.stopOnInterrupt,
+      opts.interruptTargetFlags,
+    );
+  }
   if (opts.session === undefined && hasInvokeStream(agent)) {
     const events = agent.invokeStream({
       content: message,
       ...(opts.conversation === undefined ? {} : { conversation: opts.conversation }),
       ...(opts.settings === undefined ? {} : { session: opts.settings }),
     });
-    return answer(announceSession(events, opts.continueFlags), opts.json, opts.authHint, opts.stopOnInterrupt);
+    return answer(
+      announceSession(events, opts.continueFlags),
+      opts.json,
+      opts.authHint,
+      opts.stopOnInterrupt,
+      opts.interruptTargetFlags,
+    );
   }
   if (opts.conversation !== undefined) {
     throw new Error(`--conversation is not supported by ${where}`);
@@ -167,7 +209,13 @@ async function invokeOverApi(
   });
   const flags = opts.continueFlags ? opts.continueFlags(sessionId) : `--session ${sessionId}`;
   console.error(`[fastagent] session ${sessionId} (continue it with ${flags})`);
-  return answer(agent.messages.stream({ sessionId, content: message }), opts.json, opts.authHint, opts.stopOnInterrupt);
+  return answer(
+    agent.messages.stream({ sessionId, content: message }),
+    opts.json,
+    opts.authHint,
+    opts.stopOnInterrupt,
+    opts.interruptTargetFlags,
+  );
 }
 
 /** Internal control-flow signal when a running local serve handled the message before local model resolution. */
@@ -183,12 +231,16 @@ async function invokeThrough(
   authHint: string,
   continueFlags?: (sessionId: string) => string,
 ): Promise<void> {
+  const interruptTargetFlags =
+    opts.remote !== undefined ? `--remote ${opts.remote}` : opts.url !== undefined ? `--url ${opts.url}` : undefined;
   const exitCode = await invokeOverApi(agent, where, message, {
     ...(opts.session === undefined ? {} : { session: opts.session }),
     ...(opts.conversation === undefined ? {} : { conversation: opts.conversation }),
+    ...(opts.last === true ? { last: true } : {}),
     ...(settings === undefined ? {} : { settings }),
     ...(opts.json === undefined ? {} : { json: opts.json }),
     authHint,
+    ...(interruptTargetFlags === undefined ? {} : { interruptTargetFlags }),
     ...(continueFlags === undefined ? {} : { continueFlags }),
   }).catch(failStartup);
   if (exitCode !== 0) process.exit(exitCode);
@@ -248,6 +300,9 @@ export async function runInvoke(given: string | undefined, dirArg: string, opts:
   if (opts.session !== undefined && opts.conversation !== undefined) {
     failUsage("pass either --session or --conversation, not both");
   }
+  if (opts.last === true && (opts.session !== undefined || opts.conversation !== undefined)) {
+    failUsage("--last cannot be combined with --session or --conversation");
+  }
   if (opts.conversation !== undefined && opts.conversation.trim() === "") {
     failUsage("--conversation must not be empty");
   }
@@ -306,6 +361,7 @@ export async function runInvoke(given: string | undefined, dirArg: string, opts:
         {
           ...(opts.harness === undefined ? {} : { harness: opts.harness }),
           ...(opts.sandbox === undefined ? {} : { sandbox: opts.sandbox }),
+          ...(opts.sandboxProvider === undefined ? {} : { sandboxProvider: opts.sandboxProvider }),
         },
         instance.configEnv,
       );
@@ -317,6 +373,7 @@ export async function runInvoke(given: string | undefined, dirArg: string, opts:
     model: modelSpec,
     harness: selection.harness,
     ...(selection.sandbox === undefined ? {} : { sandbox: selection.sandbox }),
+    ...(selection.sandboxProvider === undefined ? {} : { sandboxProvider: selection.sandboxProvider }),
     ...instanceInputs(agentDir, { instance }),
     // What an earlier serve accepted is a serve's to finish: this process would cut it off at its exit.
     unfinished: "refuse",
@@ -337,6 +394,7 @@ export async function runInvoke(given: string | undefined, dirArg: string, opts:
     exitCode = await invokeOverApi(invokable, `${agentDir} (${modelSpec})`, message, {
       ...(opts.session === undefined ? {} : { session: opts.session }),
       ...(opts.conversation === undefined ? {} : { conversation: opts.conversation }),
+      ...(opts.last === true ? { last: true } : {}),
       settings,
       ...(opts.json === undefined ? {} : { json: opts.json }),
       authHint: LOCAL_AUTH_HINT,

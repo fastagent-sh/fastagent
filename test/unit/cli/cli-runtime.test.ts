@@ -47,30 +47,73 @@ describe("the runtime the CLI runs on", () => {
     );
   });
 
-  it("detects Node vs Bun project runtime from lockfiles and packageManager", async () => {
+  it("detects Node/Bun runtimes and npm/pnpm/yarn/bun package managers from lockfiles, packageManager, and userAgent", async () => {
     const dir = mkdtempSync(join(tmpdir(), "fa-detect-runtime-"));
     try {
-      expect(detectRuntime(dir, {})).toEqual({ runtime: "node", hasLockfile: false });
+      expect(detectRuntime(dir, {})).toEqual({ runtime: "node", packageManager: "npm", hasLockfile: false });
+      expect(detectRuntime(dir, {}, "pnpm/10.5.0 npm/? node/v24.0.0")).toEqual({
+        runtime: "node",
+        packageManager: "pnpm",
+        hasLockfile: false,
+      });
+      expect(detectRuntime(dir, {}, "yarn/4.5.0 npm/? node/v24.0.0")).toEqual({
+        runtime: "node",
+        packageManager: "yarn",
+        yarnBerry: true,
+        hasLockfile: false,
+      });
+      expect(detectRuntime(dir, {}, "yarn/1.22.22 npm/? node/v24.0.0")).toEqual({
+        runtime: "node",
+        packageManager: "yarn",
+        yarnBerry: false,
+        hasLockfile: false,
+      });
       await writeFile(join(dir, "package-lock.json"), "{}\n");
-      expect(detectRuntime(dir, {})).toEqual({ runtime: "node", hasLockfile: true });
+      expect(detectRuntime(dir, {})).toEqual({ runtime: "node", packageManager: "npm", hasLockfile: true });
+      await writeFile(join(dir, "yarn.lock"), "# yarn lockfile\n");
+      expect(detectRuntime(dir, {})).toEqual({
+        runtime: "node",
+        packageManager: "yarn",
+        yarnBerry: false,
+        hasLockfile: true,
+      });
+      await writeFile(join(dir, ".yarnrc.yml"), "nodeLinker: node-modules\n");
+      expect(detectRuntime(dir, {})).toEqual({
+        runtime: "node",
+        packageManager: "yarn",
+        yarnBerry: true,
+        hasLockfile: true,
+      });
+      expect(detectRuntime(dir, { packageManager: "yarn@1.22.22" })).toEqual({
+        runtime: "node",
+        packageManager: "yarn",
+        yarnBerry: false,
+        hasLockfile: true,
+      });
+      await writeFile(join(dir, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+      expect(detectRuntime(dir, {})).toEqual({ runtime: "node", packageManager: "pnpm", hasLockfile: true });
       expect(detectRuntime(dir, { packageManager: "bun@1.4.4+sha256.deadbeef" })).toEqual({
         runtime: "bun",
+        packageManager: "bun",
         bunVersion: "1.4.4",
         hasLockfile: false,
       });
       await writeFile(join(dir, "bun.lock"), "{}\n");
-      expect(detectRuntime(dir, {})).toEqual({ runtime: "bun", hasLockfile: true });
+      expect(detectRuntime(dir, {})).toEqual({ runtime: "bun", packageManager: "bun", hasLockfile: true });
       expect(detectRuntime(dir, { packageManager: "bun@1.4.4" })).toEqual({
         runtime: "bun",
+        packageManager: "bun",
         bunVersion: "1.4.4",
         hasLockfile: true,
       });
       expect(detectRuntime(dir, { packageManager: "bun@^1.4.4" })).toEqual({
         runtime: "bun",
+        packageManager: "bun",
         hasLockfile: true,
       });
       expect(detectRuntime(dir, { packageManager: "bun@1.4.4\nRUN evil" })).toEqual({
         runtime: "bun",
+        packageManager: "bun",
         hasLockfile: true,
       });
     } finally {
@@ -510,5 +553,253 @@ describe("cli: dev", () => {
     const refused = await runInProcess(["-C", dir, "dev", "--no-input"], undefined, env);
     expect(refused.code).toBe(2);
     expect(refused.stderr).toMatch(/missing model/);
+  });
+
+  it("advertises mounted protocol projection paths on ServedAgent", async () => {
+    const dir = await agent("fa-cli-proto-banner-");
+    const { loadSourceDefinition } = await import("../../../packages/fastagent/src/harnesses/assembly.ts");
+    const { openAgent } = await import("@fastagent-sh/fastagent");
+    const def = await loadSourceDefinition(dir);
+    const local = await openAgent(def, { root: dir });
+    try {
+      const service = (await local.serve({
+        apiKeys: ["banner-key"],
+        protocols: { uiStream: true, agUi: true, a2a: true },
+      })) as { protocolPaths?: readonly string[] };
+      expect(service.protocolPaths).toEqual(["/v1/ui-stream", "/v1/ag-ui", "/v1/a2a", "/.well-known/agent-card.json"]);
+    } finally {
+      await local.close();
+    }
+  });
+});
+
+describe("cli: invoke --last, declarative --sandbox-provider, and interrupt <list|approve|deny|submit>", () => {
+  it("invoke --last continues the most recent session and refuses conflicts or empty storage", async () => {
+    const dir = await agent("fa-invoke-last-");
+    await whileServed(dir, async () => {
+      const empty = await runInProcess(["-C", dir, "invoke", "--last", "first"]);
+      expect(empty.code).toBe(2);
+      expect(empty.stderr).toMatch(/no previous session found/);
+
+      const first = await runInProcess(["-C", dir, "invoke", "first"]);
+      expect([first.code, first.stdout.trim()], first.stderr).toEqual([0, "seen 1"]);
+      const sid = sessionOf(first);
+
+      const second = await runInProcess(["-C", dir, "invoke", "--last", "second"]);
+      expect([second.code, second.stdout.trim()], second.stderr).toEqual([0, "seen 2"]);
+      expect(sessionOf(second)).toBe(sid);
+
+      const conflict = await runInProcess(["-C", dir, "invoke", "--last", "--session", sid, "bad"]);
+      expect(conflict.code).toBe(2);
+      expect(conflict.stderr).toMatch(/--last cannot be combined/);
+    });
+  });
+
+  it("resolves declarative --sandbox-provider in info --json and fails visibly when @fastagent-sh/sandboxes is absent", async () => {
+    const dir = await agent("fa-sandbox-provider-cli-");
+    const inspected = await runInProcess(["-C", dir, "info", "--sandbox-provider", "e2b", "--json"]);
+    expect(inspected.code, inspected.stderr).toBe(0);
+    const data = JSON.parse(inspected.stdout) as { sandbox: string | null; sandboxProvider: string | null };
+    expect(data.sandbox).toBe("workspace");
+    expect(data.sandboxProvider).toBe("e2b");
+
+    const invalid = await runInProcess(["-C", dir, "info", "--sandbox-provider", "Bad_Name", "--json"]);
+    expect(invalid.code).toBe(2);
+    expect(invalid.stderr).toMatch(/invalid sandbox provider/);
+
+    const unknownSubpath = await runInProcess(["-C", dir, "invoke", "--sandbox-provider", "unknown-sbx", "hi"]);
+    expect(unknownSubpath.code).toBe(1);
+    expect(unknownSubpath.stderr).toMatch(/unknown sandbox provider "unknown-sbx"/);
+
+    // Known provider resolves @fastagent-sh/sandboxes/e2b from the workspace and surfaces the optional e2b peer hint.
+    const resolvedE2b = await runInProcess(["-C", dir, "invoke", "--sandbox-provider", "e2b", "hi"]);
+    expect(resolvedE2b.code).toBe(1);
+    expect(resolvedE2b.stderr).toMatch(/npm install e2b/);
+
+    // Object SandboxProvider in fastagent.config.ts surfaces its name in `info --json` and text output.
+    const objDir = mkdtempSync(join(tmpdir(), "fa-sandbox-obj-info-"));
+    try {
+      await writeFile(join(objDir, "package.json"), JSON.stringify({ name: "obj-sbx-agent", type: "module" }));
+      await writeFile(
+        join(objDir, "fastagent.config.ts"),
+        `import { defineAgent } from "@fastagent-sh/fastagent";
+export default defineAgent({
+  sandboxProvider: { name: "custom-vm", open: async () => { throw new Error("unused"); } },
+});
+`,
+      );
+      const objInfo = await runInProcess(["-C", objDir, "info", "--json"]);
+      expect(objInfo.code, objInfo.stderr).toBe(0);
+      expect(JSON.parse(objInfo.stdout)).toMatchObject({ sandbox: "workspace", sandboxProvider: "custom-vm" });
+      const objText = await runInProcess(["-C", objDir, "info"]);
+      expect(objText.code, objText.stderr).toBe(0);
+      expect(objText.stdout).toContain("sandbox: workspace via custom-vm");
+    } finally {
+      rmSync(objDir, { recursive: true, force: true });
+    }
+  });
+
+  it("closes the HITL loop via interrupt list, approve, deny, and submit", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fa-cli-hitl-"));
+    await mkdir(join(dir, "src", "tools"), { recursive: true });
+    await writeFile(join(dir, "package.json"), JSON.stringify({ name: "hitl-cli-agent", type: "module" }));
+    await writeFile(
+      join(dir, "src", "tools", "deploy_release.ts"),
+      `import { defineTool } from "@fastagent-sh/fastagent";
+export default defineTool({
+  name: "deploy_release",
+  description: "Deploy release",
+  requiresApproval: true,
+  parameters: { type: "object", properties: { tag: { type: "string" } }, required: ["tag"] } as const,
+  execute: async ({ tag }) => "deployed:" + tag,
+});
+`,
+    );
+    await writeFile(
+      join(dir, "src", "tools", "ask_env.ts"),
+      `import { defineTool } from "@fastagent-sh/fastagent";
+export default defineTool({
+  name: "ask_env",
+  description: "Ask target env",
+  parameters: { type: "object", properties: {} } as const,
+  execute: async (_args, api) => {
+    const res = await api.requestInput({
+      prompt: "Target environment?",
+      schema: { type: "object", properties: { env: { type: "string" } }, required: ["env"] },
+    });
+    return "target:" + String(res.env);
+  },
+});
+`,
+    );
+    await writeFile(
+      join(dir, "fastagent.config.ts"),
+      `import { createFauxCore, createProvider, fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import { defineAgent } from "@fastagent-sh/fastagent";
+const core = createFauxCore({ provider: "hitl", api: "hitl", models: [{ id: "m1" }] });
+const stream = (...args) => {
+  const last = args[1].messages.at(-1);
+  const raw = typeof last?.content === "string"
+    ? last.content
+    : Array.isArray(last?.content)
+      ? last.content.map((p) => (p && typeof p === "object" && "text" in p ? p.text : "")).join("")
+      : "";
+  if (raw.includes("deployed:")) {
+    const match = /deployed:[^s"\\n]+/.exec(raw);
+    core.appendResponses([fauxAssistantMessage("DONE:" + (match ? match[0] : raw))]);
+  } else if (raw.includes("target:")) {
+    const match = /target:[^s"\\n]+/.exec(raw);
+    core.appendResponses([fauxAssistantMessage("DONE:" + (match ? match[0] : raw))]);
+  } else if (raw.includes("freeze window") || /denied/i.test(raw)) {
+    core.appendResponses([fauxAssistantMessage("DENIED:" + raw)]);
+  } else if (raw.includes("ask")) {
+    core.appendResponses([fauxAssistantMessage([fauxToolCall("ask_env", {})], { stopReason: "toolUse" })]);
+  } else {
+    core.appendResponses([fauxAssistantMessage([fauxToolCall("deploy_release", { tag: "v2" })], { stopReason: "toolUse" })]);
+  }
+  return core.streamSimple(...args);
+};
+export default defineAgent({
+  model: "hitl/m1",
+  codingTools: false,
+  providers: [
+    createProvider({
+      id: "hitl",
+      auth: { apiKey: { name: "HITL", resolve: async () => ({ auth: {} }) } },
+      models: core.models,
+      api: { stream, streamSimple: stream },
+    }),
+  ],
+});
+`,
+    );
+
+    // 1. Empty list before any session exists
+    const emptyList = await runInProcess(["-C", dir, "interrupt", "list", "--json"]);
+    expect(emptyList.code, emptyList.stderr).toBe(0);
+    expect(JSON.parse(emptyList.stdout)).toEqual({ data: [] });
+
+    // 2. Approval interrupt: invoke exits 2 with actionable `fastagent interrupt approve` hint, then list + approve completes
+    const pausedApprove = await runInProcess(["-C", dir, "invoke", "deploy"]);
+    expect(pausedApprove.code).toBe(2);
+    expect(pausedApprove.stderr).toMatch(/fastagent interrupt approve .+ --session /);
+    const sid1 = sessionOf(pausedApprove);
+
+    const listed1 = await runInProcess(["-C", dir, "interrupt", "list", "--session", sid1, "--json"]);
+    expect(listed1.code, listed1.stderr).toBe(0);
+    const pending1 = (JSON.parse(listed1.stdout) as { data: Array<{ id: string; kind: string; toolName: string }> })
+      .data;
+    expect(pending1).toHaveLength(1);
+    expect(pending1[0]).toMatchObject({ kind: "approval", toolName: "deploy_release" });
+
+    const approved = await runInProcess(["-C", dir, "interrupt", "approve", pending1[0]!.id, "--session", sid1]);
+    expect([approved.code, approved.stdout.trim()], approved.stderr).toEqual([0, "DONE:deployed:v2"]);
+
+    // 3. Deny interrupt
+    const pausedDeny = await runInProcess(["-C", dir, "invoke", "deploy again"]);
+    expect(pausedDeny.code).toBe(2);
+    const sid2 = sessionOf(pausedDeny);
+    const pending2 = (
+      JSON.parse((await runInProcess(["-C", dir, "interrupt", "list", "--session", sid2, "--json"])).stdout) as {
+        data: Array<{ id: string }>;
+      }
+    ).data;
+    const denied = await runInProcess([
+      "-C",
+      dir,
+      "interrupt",
+      "deny",
+      pending2[0]!.id,
+      "--session",
+      sid2,
+      "--reason",
+      "freeze window",
+    ]);
+    expect(denied.code, denied.stderr).toBe(0);
+    expect(denied.stdout).toContain("DENIED:");
+    expect(denied.stdout).toContain("freeze window");
+
+    // 4. Structured input interrupt: invoke exits 2 with submit hint -> interrupt submit --data completes
+    const pausedInput = await runInProcess(["-C", dir, "invoke", "ask env"]);
+    expect(pausedInput.code).toBe(2);
+    expect(pausedInput.stderr).toMatch(/fastagent interrupt submit .+ --session .+ --data/);
+    const sid3 = sessionOf(pausedInput);
+    const pending3 = (
+      JSON.parse((await runInProcess(["-C", dir, "interrupt", "list", "--session", sid3, "--json"])).stdout) as {
+        data: Array<{ id: string; kind: string }>;
+      }
+    ).data;
+    expect(pending3[0]?.kind).toBe("input");
+
+    const badJson = await runInProcess([
+      "-C",
+      dir,
+      "interrupt",
+      "submit",
+      pending3[0]!.id,
+      "--session",
+      sid3,
+      "--data",
+      "[]",
+    ]);
+    expect(badJson.code).toBe(2);
+    expect(badJson.stderr).toMatch(/must be a JSON object/);
+
+    const submitted = await runInProcess([
+      "-C",
+      dir,
+      "interrupt",
+      "submit",
+      pending3[0]!.id,
+      "--session",
+      sid3,
+      "--data",
+      '{"env":"staging"}',
+      "--json",
+    ]);
+    expect(submitted.code, submitted.stderr).toBe(0);
+    const resolvedMsg = JSON.parse(submitted.stdout) as { status: string; answer?: { text: string } };
+    expect(resolvedMsg.status).toBe("completed");
+    expect(resolvedMsg.answer?.text).toContain("target:staging");
   });
 });
