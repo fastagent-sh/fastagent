@@ -52,6 +52,7 @@ await agent.close();
 - **`harness` / `sandbox`：** 可选 `"pi-durable"`（默认）或 `"dsh"`（需安装 `@fastagent-sh/harness-dsh`）。`sandbox` 默认 `"off"`（容器优先），支持 `"workspace"`、`"read-only"`、云端简写（如 `"e2b"`、`"vercel:read-only"`）、`{ provider, mode, options }` 对象或自定义 `SandboxProvider` 实例（自动默认 `"workspace"` 模式），将内置编码工具卸载至远端容器或 MicroVM 沙箱。
 - **`database`：** PostgreSQL 描述符（`{ url }` 或 `openPostgresDatabase(...)`）。
 - **`workspace`：** 可选的 `{ hydrate?(ctx), flush?(ctx) }` 钩子，用于在单写者存储锁/租约边界内与对象存储同步 `workdir` 文件（`hydrate` 在获取租约后立即执行；`flush` 在轮次结束回到空闲时及 `close()` 释放租约前执行，若租约已丢失则自动跳过以防旧副本覆盖）。
+- **`layers`：** 可选的预展平只读上下文层数组（`{ id, label?, instructions?, skills?, hideSkills?, defaults?, mcpServers? }`），按从宽到窄顺序叠加在不可变构建产物之上，并在 `pi-durable` 与 `dsh` 双 Harness 中行为一致。`instructions` 按顺序追加在产物 `SYSTEM.md`/`AGENTS.md` 之后；`skills`、`defaults`（`model`、`thinkingLevel`、`maxSteps`）与 `mcpServers` 采用就近覆盖（后层覆盖前层及产物同名项）；`hideSkills` 将指定技能从模型发现、`/skill:<name>` 与 `read_skill` 中彻底隐藏。脱敏后的层来源摘要（不含任何 secret 或指令正文）通过 `info().layers`（`GET /v1/agent`）上报。
 
 ### 在单进程中通过一个 PostgreSQL 连接池托管多租户实例
 

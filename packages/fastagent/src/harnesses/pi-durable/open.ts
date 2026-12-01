@@ -3,7 +3,7 @@
  * `DurableAgent` over `pi-durable` with its coding tools, authored tools, MCP tools, and execution env.
  */
 import { resolve } from "node:path";
-import type { AgentInfo, ModelRef } from "@fastagent-sh/client/agent-api";
+import type { AgentInfo, LayerInfo, ModelRef, ThinkingLevel } from "@fastagent-sh/client/agent-api";
 import type { Models } from "@earendil-works/pi-ai";
 import {
   type Extension,
@@ -40,7 +40,7 @@ import { agentPresentation, resolveCodingTools } from "../config.ts";
 import { CODING_TOOL_NAMES, type CodingToolName } from "../define.ts";
 import type { SandboxSession } from "../../harness.ts";
 import { defaultSandboxProvider } from "../sandbox-local.ts";
-import { definitionSections, readCommands, skillToolsFor } from "../text.ts";
+import { type AgentCommand, type DefinitionSection, definitionSections, readCommands, skillToolsFor } from "../text.ts";
 import type { PortableTool } from "../tool.ts";
 import { type DurableAgent, openDurableAgent } from "./agent.ts";
 import { type ProcessEnvSource, SandboxedExecutionEnv } from "./execution-env.ts";
@@ -60,6 +60,11 @@ export interface AssembleAgentOptions {
     readonly model?: ModelRef;
     readonly unusableDefault?: NonNullable<AgentInfo["unusableDefault"]>;
   };
+  thinkingLevel?: ThinkingLevel;
+  maxSteps?: number;
+  layers?: readonly LayerInfo[];
+  commands?: () => readonly AgentCommand[];
+  promptSections?: () => readonly DefinitionSection[];
   settings?: HarnessSettings;
   unfinished?: Unfinished;
   processEnv: ProcessEnvSource;
@@ -98,13 +103,19 @@ export async function assembleAgent(definition: AgentDefinition, options: Assemb
   const builtinCoding = codingToolsExtension(selectedCodingTools);
   const registry = createRegistry();
   if (builtinCoding !== undefined) registry.install(builtinCoding);
-  const sections = definitionSections(dir, {
-    runsAs: options.runsAs,
-    workdir: options.workdir ?? dir,
-    source: definition.source === true,
-    codingTools: selectedCodingTools,
-    hasSkillTool: resolvedSkillTools.length > 0,
-  }).map((entry) => section(entry.key, () => entry.render(), entry.tag === undefined ? undefined : { tag: entry.tag }));
+  const rawSections =
+    options.promptSections !== undefined
+      ? options.promptSections()
+      : definitionSections(dir, {
+          runsAs: options.runsAs,
+          workdir: options.workdir ?? dir,
+          source: definition.source === true,
+          codingTools: selectedCodingTools,
+          hasSkillTool: resolvedSkillTools.length > 0,
+        });
+  const sections = rawSections.map((entry) =>
+    section(entry.key, () => entry.render(), entry.tag === undefined ? undefined : { tag: entry.tag }),
+  );
   registry.install(
     defineExtension({
       name: DEFINITION_EXTENSION,
@@ -126,7 +137,8 @@ export async function assembleAgent(definition: AgentDefinition, options: Assemb
   if (activeSandbox === undefined) {
     throw new Error("assembleAgent requires a SandboxSession");
   }
-  const { thinkingLevel, maxSteps } = config;
+  const thinkingLevel = options.thinkingLevel ?? config.thinkingLevel;
+  const maxSteps = options.maxSteps ?? config.maxSteps;
   let agent: DurableAgent;
   try {
     agent = await openDurableAgent({
@@ -139,6 +151,7 @@ export async function assembleAgent(definition: AgentDefinition, options: Assemb
       ...(unusableDefault === undefined ? {} : { unusableDefault }),
       ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
       ...(maxSteps === undefined ? {} : { maxSteps }),
+      ...(options.layers === undefined ? {} : { layers: options.layers }),
       ...(options.settings === undefined ? {} : { settings: options.settings }),
       ...(options.unfinished === undefined ? {} : { unfinished: options.unfinished }),
       ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
@@ -149,7 +162,7 @@ export async function assembleAgent(definition: AgentDefinition, options: Assemb
           cwd: cwd ?? options.workdir ?? activeSandbox.workdir,
           processEnv: options.processEnv,
         }),
-      commands: () => readCommands(dir, { codingTools: selectedCodingTools }),
+      commands: options.commands ?? (() => readCommands(dir, { codingTools: selectedCodingTools })),
     });
   } catch (error) {
     try {

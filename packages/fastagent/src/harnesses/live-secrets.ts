@@ -16,9 +16,9 @@ import {
   redactValues,
   revealValues,
 } from "../declared-secrets.ts";
-import { type AgentDefinition, codeSecrets, definitionSecrets } from "../definition/definition.ts";
+import { type AgentDefinition, codeSecrets } from "../definition/definition.ts";
 import { McpError } from "../mcp-api.ts";
-import { type McpServer, type declareMcp, resolveMcpServers } from "../mcp/config.ts";
+import { type McpServer, type declareMcp, mcpSecrets, resolveMcpServers } from "../mcp/config.ts";
 import { PromiseFailure, fromPromise } from "../promise-bridge.ts";
 import { type BuiltDefinition, buildDefinition, buildDefinitionShape } from "./assembly.ts";
 import type { ModelEnvironment } from "./models/environment.ts";
@@ -56,7 +56,7 @@ export function createLiveSecretsController(params: {
 }): LiveSecretsController {
   const { definition, mcpServers, baseEnv, workdir, inspectOnly } = params;
   const declaredCodeSecrets = codeSecrets(definition).map(({ name: secretName }) => secretName);
-  const allDeclaredSecrets = definitionSecrets(definition);
+  const allDeclaredSecrets = [...codeSecrets(definition), ...mcpSecrets(mcpServers)];
   const workspaceParent = dirname(workdir);
   const mcpBaseEnv = processEnvironment({ base: baseEnv, secrets: {}, declared: [], workdir }, workspaceParent);
 

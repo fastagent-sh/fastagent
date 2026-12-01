@@ -79,12 +79,12 @@ export function defineDefinition(spec: DefinitionSpec): AgentDefinition {
     ...spec,
     config,
     registry,
-    inputs: Object.freeze({ secrets: Object.freeze(byName(definitionSecrets(spec))) }),
+    inputs: Object.freeze({ secrets: Object.freeze(groupDeclaredSecrets(definitionSecrets(spec))) }),
   });
 }
 
 /** One input per name, in name order: required when any declaration requires it, and every place it is declared. */
-function byName(declared: readonly DeclaredSecret[]): DeclaredInput[] {
+export function groupDeclaredSecrets(declared: readonly DeclaredSecret[]): DeclaredInput[] {
   const groups = new Map<string, DeclaredSecret[]>();
   for (const secret of declared) groups.set(secret.name, [...(groups.get(secret.name) ?? []), secret]);
   return [...groups.entries()]

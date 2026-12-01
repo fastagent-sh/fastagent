@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
-import type { Agent, InvokeApi } from "@fastagent-sh/client/agent-api";
+import type { Agent, InvokeApi, LayerInfo } from "@fastagent-sh/client/agent-api";
 import { createWorkTracker } from "../busy.ts";
 import { createCloseSignal } from "../close-signal.ts";
 import {
@@ -38,7 +38,7 @@ import { defaultSandboxProvider } from "./sandbox-local.ts";
 import { INSTANCE_NAME_ENV, instanceName } from "../instance-name.ts";
 import { log } from "../log.ts";
 import { openMcpClients } from "../mcp/client.ts";
-import { declareMcp, resolveMcpServers } from "../mcp/config.ts";
+import { declareMcp, mergeMcpDeclarations, resolveMcpServers } from "../mcp/config.ts";
 import { resolveStateRoot } from "../paths.ts";
 import { readCredentialsKeyEnv } from "../process-env.ts";
 import {
@@ -81,7 +81,8 @@ import {
 import { type ModelEnvironment, modelEnvironment } from "./models/environment.ts";
 import { type AuthManager, createAuthManager } from "./models/remote-auth.ts";
 import { otlpTraces } from "./telemetry/otlp.ts";
-import { readCommands, renderDefinitionPrompt, skillToolsFor } from "./text.ts";
+import { type ContextLayersInput, normalizeContextLayers } from "./layers.ts";
+import { definitionSections, readCommands, renderDefinitionPrompt, skillToolsFor } from "./text.ts";
 
 export interface WorkspaceContext {
   readonly name: string;
@@ -164,6 +165,8 @@ export interface OpenServingOptions {
   database?: PostgresDatabase;
   /** Optional cloud workspace hydrate/flush lifecycle hooks executed inside the single-writer lease boundary. */
   workspace?: WorkspaceHooks;
+  /** Optional pre-flattened read-only runtime context layers applied over the agent artifact. */
+  layers?: ContextLayersInput;
 }
 
 export { describeInstanceStorage, trackInFlightClose };
@@ -213,6 +216,8 @@ export interface OpenedServing {
   workdir: string;
   /** Where the instance's state is stored. */
   stateRoot: string;
+  /** Active sanitized runtime context layers (present when `layers` were supplied). */
+  readonly layers?: readonly LayerInfo[];
   /** Canonical in-process storage lock/lease key used to serialize close -> reopen handoffs. */
   readonly storageKey?: string;
 }
@@ -290,8 +295,12 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
     try: () => instanceName(definition.name, options.name),
     catch: (cause) => new PromiseFailure(cause),
   });
+  const resolvedLayers = yield* Effect.try({
+    try: () => normalizeContextLayers(options.layers, { baseDir: workdir }),
+    catch: (cause) => new PromiseFailure(cause),
+  });
   const mcpServers = yield* Effect.try({
-    try: () => declareMcp(config.mcpServers, dir),
+    try: () => mergeMcpDeclarations(declareMcp(config.mcpServers, dir), resolvedLayers.mcpDeclarations),
     catch: (cause) => new PromiseFailure(cause),
   });
   const effectiveUnfinished: Unfinished | undefined = options.inspectOnly ? "hold" : options.unfinished;
@@ -437,7 +446,9 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
     const work = createWorkTracker();
     const codingTools = resolveCodingTools(config.codingTools);
     const presentation = agentPresentation(definition);
-    const modelSpec = options.model ?? config.model;
+    const effectiveThinkingLevel = resolvedLayers.defaults.thinkingLevel ?? config.thinkingLevel;
+    const effectiveMaxSteps = resolvedLayers.defaults.maxSteps ?? config.maxSteps;
+    const modelSpec = options.model ?? resolvedLayers.defaults.model ?? config.model;
     const { model: modelRef, unusableDefault } = yield* Effect.try({
       try: () => resolveDefaultModel(modelSpec, options.model !== undefined, models.models),
       catch: (cause) => new PromiseFailure(cause),
@@ -548,6 +559,10 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
       return Object.keys(picked).length > 0 ? picked : undefined;
     };
     const sandboxSecrets = pickSandboxSecrets(activeSandboxProvider.secretNames);
+    const extraReadableRoots = [
+      ...(resolvedSandboxProvider !== undefined || resolve(workdir) !== resolve(dir) ? [join(dir, "skills")] : []),
+      ...resolvedLayers.extraReadableRoots,
+    ];
     const sandboxSession: SandboxSession | undefined =
       options.inspectOnly || codingTools.length === 0 || provider.supportsSandbox !== true
         ? undefined
@@ -558,9 +573,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
                 workdir,
                 mode: selection.sandbox ?? "off",
                 protectedPaths: [stateRoot, join(workdir, ".fastagent"), join(workdir, ".env")],
-                ...(resolvedSandboxProvider !== undefined || resolve(workdir) !== resolve(dir)
-                  ? { extraReadableRoots: [join(dir, "skills")] }
-                  : {}),
+                ...(extraReadableRoots.length > 0 ? { extraReadableRoots } : {}),
                 requiresShell: codingTools.includes("bash"),
                 ...(sandboxSecrets === undefined ? {} : { secrets: sandboxSecrets }),
               }),
@@ -593,7 +606,13 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
           (clients) => release(() => clients.close()),
         );
     const skillTools = yield* Effect.try({
-      try: () => (options.inspectOnly ? [] : skillToolsFor(dir, codingTools)),
+      try: () =>
+        options.inspectOnly
+          ? []
+          : skillToolsFor(dir, codingTools, {
+              skills: resolvedLayers.skills,
+              hiddenSkills: resolvedLayers.hiddenSkills,
+            }),
       catch: (cause) => new PromiseFailure(cause),
     });
     const bridgedMcpTools = yield* Effect.try({
@@ -636,11 +655,24 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
           models: models.models,
           ...(modelRef === undefined ? {} : { model: modelRef }),
           ...(unusableDefault === undefined ? {} : { unusableDefault }),
+          ...(effectiveThinkingLevel === undefined ? {} : { thinkingLevel: effectiveThinkingLevel }),
+          ...(effectiveMaxSteps === undefined ? {} : { maxSteps: effectiveMaxSteps }),
+          ...(resolvedLayers.provenance.length > 0 ? { layers: resolvedLayers.provenance } : {}),
+          ...(extraReadableRoots.length > 0 ? { extraReadablePaths: extraReadableRoots } : {}),
           runsAs: options.runsAs,
           ...(effectiveUnfinished === undefined ? {} : { unfinished: effectiveUnfinished }),
           ...(traces?.context === undefined ? {} : { telemetry: traces.context as HarnessTelemetryContext }),
           work,
-          commands: () => readCommands(dir, { codingTools }),
+          commands: () => readCommands(dir, { codingTools, layers: resolvedLayers }),
+          promptSections: () =>
+            definitionSections(dir, {
+              workdir: effectiveWorkdir,
+              source: definition.source === true,
+              runsAs: options.runsAs,
+              codingTools,
+              hasSkillTool: skillTools.length > 0,
+              layers: resolvedLayers,
+            }),
           renderSystemPrompt: () =>
             renderDefinitionPrompt(dir, {
               workdir: effectiveWorkdir,
@@ -648,6 +680,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
               runsAs: options.runsAs,
               codingTools,
               hasSkillTool: skillTools.length > 0,
+              layers: resolvedLayers,
             }),
         });
         return interruptCoordinator.wrapAgent(inner);
@@ -783,6 +816,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
       agentDir: projectDir,
       workdir,
       stateRoot,
+      ...(resolvedLayers.provenance.length > 0 ? { layers: resolvedLayers.provenance } : {}),
       ...(storageKey === undefined ? {} : { storageKey }),
     };
     return servingResult;

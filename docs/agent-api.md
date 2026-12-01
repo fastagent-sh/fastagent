@@ -46,7 +46,7 @@ Full TypeScript types ship in `@fastagent-sh/client` and `@fastagent-sh/fastagen
 
 | Object | What it represents |
 | --- | --- |
-| **Agent** | One running instance (one trust domain). `info()` lists available models, tools, commands, and starters; `usage()` reports cumulative spend. |
+| **Agent** | One running instance (one trust domain). `info()` lists available models, tools, commands, starters, and sanitized runtime context `layers` provenance (`LayerInfo[]`); `usage()` reports cumulative spend. |
 | **Session** | A durable conversation with history entries, `status` (`idle` / `running` / `awaiting_approval` / `input_required`), `title`, timestamps, settings (`model`, `thinkingLevel`, `instructions`, `tools`, `maxSteps`), active `contextUsage`, cumulative `usage`, and live activity (`reply`, `activeTools`, `interrupts`, `queuedMessages`, `compacting`). |
 | **Message** | One submission into a session, tracking its `status`, `entryId`, `interrupts`, `answer`, `error`, `idempotencyKey`, and caller `metadata`. |
 | **Entry** | One immutable history record: `user`, `assistant`, `tool_result`, or `compaction`. Forked sessions share entries (with original ids) up to the fork point. |

@@ -23,10 +23,16 @@ const HARNESS_FLAGS: FlagSpec[] = [
     flags: "--sandbox <spec>",
     description: "sandbox: off, workspace, read-only, or <provider>[:workspace|read-only] (e.g. e2b, vercel:read-only)",
   },
+  {
+    flags: "--layer <path>",
+    description: "context layer directory or JSON file (repeatable; overlaid in order after FASTAGENT_LAYERS)",
+    repeatable: true,
+  },
 ];
 const harnessOptions = (f: Record<string, unknown>) => ({
   ...(typeof f.harness === "string" ? { harness: f.harness } : {}),
   ...(typeof f.sandbox === "string" ? { sandbox: f.sandbox } : {}),
+  ...(Array.isArray(f.layer) && f.layer.length > 0 ? { layer: f.layer as string[] } : {}),
 });
 const JSON_FLAG: FlagSpec = { flags: "--json", description: "machine-readable JSON output" };
 const NO_INPUT: FlagSpec = {

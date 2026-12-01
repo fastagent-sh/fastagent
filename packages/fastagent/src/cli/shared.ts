@@ -19,6 +19,13 @@ import {
   loadSourceDefinition,
   modelSpecFor,
 } from "../harnesses/assembly.ts";
+import {
+  type ContextLayer,
+  type ResolvedContextLayers,
+  loadContextLayersFromPaths,
+  normalizeContextLayers,
+  resolveCliLayerPaths,
+} from "../harnesses/layers.ts";
 import type { OpenedServing } from "../harnesses/instance-lifecycle.ts";
 import { log } from "../log.ts";
 import { globalHome, isDeployedWorkspace } from "../paths.ts";
@@ -48,6 +55,31 @@ export function selectHarnessOrExit(
     );
   } catch (error) {
     return failUsage(error instanceof Error ? error.message : String(error));
+  }
+}
+
+/** Load and validate ordered `--layer` / `FASTAGENT_LAYERS` overlays, failing with exit 2 on invalid flag input. */
+export function loadCliLayersOrExit(
+  flagPaths: readonly string[] | undefined,
+  env: Readonly<Record<string, string | undefined>>,
+  baseDir: string = process.cwd(),
+): {
+  readonly paths: readonly string[];
+  readonly layers: readonly ContextLayer[];
+  readonly resolved: ResolvedContextLayers;
+} {
+  const paths = resolveCliLayerPaths(flagPaths, env);
+  if (paths.length === 0) {
+    return { paths: [], layers: [], resolved: normalizeContextLayers(undefined, { baseDir }) };
+  }
+  try {
+    const resolvedPaths = paths.map((entry) => resolve(baseDir, entry));
+    const layers = loadContextLayersFromPaths(resolvedPaths, baseDir);
+    const resolved = normalizeContextLayers(layers, { baseDir });
+    return { paths: resolvedPaths, layers, resolved };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return flagPaths !== undefined && flagPaths.length > 0 ? failUsage(message) : failStartup(new Error(message));
   }
 }
 
@@ -112,23 +144,38 @@ type LoadDefinition = (agentDir: string) => Promise<AgentDefinition>;
 interface EnteredAgent {
   agentDir: string;
   instance: EnteredInstance;
+  layers: readonly ContextLayer[];
+  layerPaths: readonly string[];
   modelSpec?: string;
   pickedModel?: string;
 }
 
 async function enterAgentDirectory(
   dirArg: string,
-  opts: { model?: string; input?: boolean; instance?: InstanceFlags },
+  opts: { model?: string; layer?: readonly string[]; input?: boolean; instance?: InstanceFlags },
   before?: (agentDir: string, instance: EnteredInstance) => Promise<void>,
   load?: LoadDefinition,
 ): Promise<EnteredAgent> {
   const agentDir = agentDirOrExit(resolve(dirArg));
   const instance = enterInstance(agentDir, opts.instance);
   await before?.(agentDir, instance);
-  const { modelSpec, pickedModel } = await resolveFirstRunModel(agentDir, instance.configEnv, opts, load);
+  const loadedLayers = loadCliLayersOrExit(opts.layer, instance.configEnv, process.cwd());
+  const { modelSpec, pickedModel } = await resolveFirstRunModel(
+    agentDir,
+    instance.configEnv,
+    {
+      ...opts,
+      ...(loadedLayers.resolved.defaults.model === undefined
+        ? {}
+        : { layerDefaultModel: loadedLayers.resolved.defaults.model }),
+    },
+    load,
+  );
   return {
     agentDir,
     instance,
+    layers: loadedLayers.layers,
+    layerPaths: loadedLayers.paths,
     ...(modelSpec === undefined ? {} : { modelSpec }),
     ...(pickedModel === undefined ? {} : { pickedModel }),
   };
@@ -140,7 +187,7 @@ async function enterAgentDirectory(
  */
 export async function enterAgentCommand(
   dirArg: string,
-  opts: { model?: string; input?: boolean; instance?: InstanceFlags },
+  opts: { model?: string; layer?: readonly string[]; input?: boolean; instance?: InstanceFlags },
   before?: (agentDir: string, instance: EnteredInstance) => Promise<void>,
   load?: LoadDefinition,
 ): Promise<Omit<EnteredAgent, "modelSpec"> & { modelSpec: string }> {
@@ -165,6 +212,9 @@ export async function reportAssembly(opened: OpenedServing, modelSpec: string): 
   reportLine("agent", `${opened.name} — ${workdir}`);
   if (opened.harness !== "pi-durable") {
     reportLine("harness", `${opened.harness}${opened.sandbox ? ` (sandbox: ${opened.sandbox})` : ""}`);
+  }
+  if (opened.layers !== undefined && opened.layers.length > 0) {
+    reportLine("layers", opened.layers.map((layer) => layer.id).join(" -> "));
   }
   reportLine("model", `${modelSpec}${config.thinkingLevel ? ` (thinking: ${config.thinkingLevel})` : ""}`);
   await reportAuth(models, modelSpec, agentDir);
@@ -196,12 +246,16 @@ export async function reportAuth(models: ModelEnvironment, modelSpec: string, ag
 async function resolveFirstRunModel(
   agentDir: string,
   env: Readonly<Record<string, string | undefined>>,
-  options: { model?: string; input?: boolean } = {},
+  options: { model?: string; layerDefaultModel?: string; input?: boolean } = {},
   load?: LoadDefinition,
 ): Promise<{ modelSpec?: string; pickedModel?: string }> {
   const loaded = (load ?? loadSourceDefinition)(agentDir);
   const definition = await (load === undefined ? loaded.catch(failStartup) : loaded);
-  const spec = modelSpecFor(definition.config, options.model, env);
+  const effectiveConfig =
+    options.layerDefaultModel === undefined
+      ? definition.config
+      : { ...definition.config, model: options.layerDefaultModel };
+  const spec = modelSpecFor(effectiveConfig, options.model, env);
   if (spec) return { modelSpec: spec };
   if (options.input === false) return {};
   if (!isInteractive()) return {};

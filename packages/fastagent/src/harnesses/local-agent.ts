@@ -21,6 +21,7 @@ import { NOT_HOSTED } from "../serving-command.ts";
 import type { HarnessProvider } from "../harness.ts";
 import { isRemoteSandboxSetting, resolveCodingTools } from "./config.ts";
 import type { HarnessName, SandboxSetting } from "./define.ts";
+import type { ContextLayersInput } from "./layers.ts";
 import {
   type WorkspaceContext,
   type WorkspaceHooks,
@@ -104,6 +105,11 @@ export interface OpenAgentOptions {
   database?: PostgresDatabase;
   /** Optional cloud workspace hydrate/flush lifecycle hooks executed inside the single-writer lease boundary. */
   workspace?: WorkspaceHooks;
+  /**
+   * Optional ordered read-only runtime context layers (instructions, skills, hideSkills, defaults, mcpServers)
+   * applied over the immutable agent artifact from broadest to narrowest.
+   */
+  layers?: ContextLayersInput;
 }
 
 function hasDatabaseSecret(secrets: SecretValuesInput | undefined): boolean {
@@ -165,6 +171,7 @@ export async function openAgent(definition: AgentDefinition, options: OpenAgentO
     ...(options.sandbox === undefined ? {} : { sandbox: options.sandbox }),
     ...(options.database === undefined ? {} : { database: options.database }),
     ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
+    ...(options.layers === undefined ? {} : { layers: options.layers }),
   });
   const { agent, invoker } = opened;
   type LocalAgentState =

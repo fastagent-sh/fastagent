@@ -21,6 +21,7 @@ export type {
   InvokeApi,
   InvokeRequest,
   Json,
+  LayerInfo,
   ListOptions,
   Message,
   MessageId,
@@ -101,3 +102,9 @@ export { needs, type Needs, type SecretSpec, type SecretValues } from "./needs.t
 export type { SecretInput, SecretValuesInput } from "./declared-secrets.ts";
 export type { AgentDefinition } from "./definition/definition.ts";
 export type { SandboxProvider } from "./harnesses/sandbox.ts";
+export type {
+  ContextLayer,
+  ContextLayerDefaults,
+  ContextLayerSkill,
+  ContextLayersInput,
+} from "./harnesses/layers.ts";

@@ -10,23 +10,24 @@ import { enteredInstanceName, instanceName } from "../../instance-name.ts";
 import { type InstanceFlags, enterInstance } from "../instance.ts";
 import { modelEnvironment } from "../../harnesses/models/environment.ts";
 import { agentPresentation, resolveCodingTools } from "../../harnesses/config.ts";
-import { definitionSecrets } from "../../definition/definition.ts";
+import { codeSecrets, groupDeclaredSecrets } from "../../definition/definition.ts";
 import { buildDefinition, loadSourceDefinition, modelSpecFor } from "../../harnesses/assembly.ts";
 import { resolveHarnessProvider } from "../../harnesses/harness-loader.ts";
 import { describeInstanceStorage } from "../../harnesses/instance-lifecycle.ts";
-import { inspectSkills, readCommands, skillWarnings } from "../../harnesses/text.ts";
-import { declareMcp } from "../../mcp/config.ts";
+import { readCommands, resolveEffectiveSkills, skillWarnings } from "../../harnesses/text.ts";
+import { declareMcp, mcpSecrets, mergeMcpDeclarations } from "../../mcp/config.ts";
 import * as Redacted from "effect/Redacted";
 import { DATABASE_URL_ENV, resolveStateRoot, resolveWorkdir } from "../../paths.ts";
 import { readDatabaseUrlEnv, readProcessEnv } from "../../process-env.ts";
 import { agentDirOrExit, failStartup, failUsage } from "../fail.ts";
-import { selectHarnessOrExit } from "../shared.ts";
+import { loadCliLayersOrExit, selectHarnessOrExit } from "../shared.ts";
 
 export interface InfoOptions {
   json?: boolean;
   model?: string;
   harness?: string;
   sandbox?: string;
+  layer?: readonly string[];
   instance?: InstanceFlags;
 }
 
@@ -38,6 +39,7 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
   const workdir = resolveWorkdir(agentDir, configEnv);
   const definition = await loadSourceDefinition(agentDir).catch(failStartup);
   const { config } = definition;
+  const { resolved: resolvedLayers } = loadCliLayersOrExit(opts.layer, configEnv, process.cwd());
   const rawSelection = selectHarnessOrExit(config, opts, configEnv);
   const resolvedProvider =
     rawSelection.harness === "pi-durable"
@@ -62,10 +64,23 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
   const name = instanceName(definition.name, entered);
   const presentation = agentPresentation(definition);
   const program = presentation.agent;
-  const modelSpec = modelSpecFor(config, opts.model, configEnv);
+  const effectiveThinkingLevel = resolvedLayers.defaults.thinkingLevel ?? config.thinkingLevel;
+  const effectiveMaxSteps = resolvedLayers.defaults.maxSteps ?? config.maxSteps;
+  const modelSpec = modelSpecFor(
+    resolvedLayers.defaults.model === undefined ? config : { ...config, model: resolvedLayers.defaults.model },
+    opts.model,
+    configEnv,
+  );
+  const mergedMcp = (() => {
+    try {
+      return mergeMcpDeclarations(declareMcp(config.mcpServers, definition.dir), resolvedLayers.mcpDeclarations);
+    } catch (error) {
+      return failStartup(error);
+    }
+  })();
   const declared = (() => {
     try {
-      return definitionSecrets(definition);
+      return [...codeSecrets(definition), ...mcpSecrets(mergedMcp)];
     } catch (error) {
       return failStartup(error);
     }
@@ -96,8 +111,11 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
     databaseUrl === undefined ? configEnv : { ...configEnv, [DATABASE_URL_ENV]: Redacted.value(databaseUrl) };
   const storagePlace = { stateRoot, env: storageEnv, ...(entered === undefined ? {} : { name: entered }) };
   const codingTools = [...resolveCodingTools(config.codingTools)];
-  const commands = readCommands(agentDir).map(({ name, description }) => ({ name, description: description ?? null }));
-  const skills = inspectSkills(agentDir).skills.map((skill) => ({
+  const commands = readCommands(agentDir, { codingTools, layers: resolvedLayers }).map(({ name, description }) => ({
+    name,
+    description: description ?? null,
+  }));
+  const skills = resolveEffectiveSkills(agentDir, resolvedLayers.skills, resolvedLayers.hiddenSkills).map((skill) => ({
     name: skill.name,
     description: skill.description,
     license: skill.license ?? null,
@@ -108,7 +126,7 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
   }));
   const invalidSkills = skillWarnings(agentDir);
   const auth = models.auth;
-  const mcp = declareMcp(config.mcpServers, definition.dir).map(({ name, server }) => ({
+  const mcp = mergedMcp.map(({ name, server }) => ({
     name,
     transport: server.type ?? "stdio",
     ...(server.type === "http" ? { url: server.url } : {}),
@@ -127,17 +145,18 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
           harness: harnessSelection.harness,
           sandbox: harnessSelection.sandbox ?? null,
           sandboxProvider: sandboxProviderName ?? null,
+          layers: resolvedLayers.provenance,
           model: modelSpec ?? null,
           modelError: modelError ?? null,
-          thinkingLevel: config.thinkingLevel ?? null,
-          maxSteps: config.maxSteps ?? null,
+          thinkingLevel: effectiveThinkingLevel ?? null,
+          maxSteps: effectiveMaxSteps ?? null,
           codingTools,
           tools: code?.tools.map(({ name }) => name) ?? null,
           mcp,
           skills,
           skillWarnings: invalidSkills,
           commands,
-          secrets: definition.inputs.secrets,
+          secrets: groupDeclaredSecrets(declared),
           unsetSecrets: unsetSecrets.map(({ name }) => name),
           workdir,
           stateRoot,
@@ -167,10 +186,13 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
         : `${harnessSelection.harness} (sandbox: ${harnessSelection.sandbox})`
       : harnessSelection.harness;
   line("harness", sandboxSummary);
+  if (resolvedLayers.provenance.length > 0) {
+    line("layers", resolvedLayers.provenance.map((layer) => layer.id).join(" -> "));
+  }
   line("model", modelSpec ?? "(not set — pass --model, set FASTAGENT_MODEL, or model in fastagent.config.ts)");
   if (modelError) cont(`⚠ does not resolve: ${modelError}`);
-  if (config.thinkingLevel) line("thinking", config.thinkingLevel);
-  if (config.maxSteps !== undefined) line("max steps", String(config.maxSteps));
+  if (effectiveThinkingLevel) line("thinking", effectiveThinkingLevel);
+  if (effectiveMaxSteps !== undefined) line("max steps", String(effectiveMaxSteps));
   const unbuilt = "(not built: a required secret has no value)";
   line("coding tools", codingTools.join(", ") || "(none)");
   line("tools", code ? code.tools.map(({ name }) => name).join(", ") || "(none)" : unbuilt);

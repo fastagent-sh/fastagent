@@ -20,6 +20,7 @@ export interface StartOptions {
   model?: string;
   harness?: string;
   sandbox?: string;
+  layer?: readonly string[];
   protocols?: string;
   input?: boolean;
   instance?: InstanceFlags;
@@ -63,7 +64,7 @@ async function openStartService(dirArg: string, opts: StartOptions): Promise<Ser
   // The build, never the source: refused when there is none or the project has moved on.
   let built: Promise<AgentDefinition> | undefined;
   const loadBuilt = (dir: string) => (built ??= loadProjectBuild(dir, { checkSources: !isDeployedWorkspace() }));
-  const { agentDir, modelSpec, instance } = await enterAgentCommand(
+  const { agentDir, modelSpec, instance, layers } = await enterAgentCommand(
     dirArg,
     { ...opts, ...(instanceFlags === undefined ? {} : { instance: instanceFlags }) },
     undefined,
@@ -75,6 +76,7 @@ async function openStartService(dirArg: string, opts: StartOptions): Promise<Ser
     model: modelSpec,
     harness: selection.harness,
     ...(opts.sandbox === undefined ? {} : { sandbox: opts.sandbox }),
+    ...(layers.length > 0 ? { layers } : {}),
     ...instanceInputs(agentDir, { mode: "start", instance }),
   });
   await reportAssembly(opened, modelSpec);

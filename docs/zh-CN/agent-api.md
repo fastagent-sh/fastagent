@@ -50,7 +50,7 @@ console.log(reply.status, reply.answer?.text);
 
 | 对象 | 含义 |
 | --- | --- |
-| **Agent** | 一个运行中的实例（一个信任域）。`info()` 返回可用模型、工具、命令与示例开场白；`usage()` 返回累计用量。 |
+| **Agent** | 一个运行中的实例（一个信任域）。`info()` 返回可用模型、工具、命令、示例开场白以及脱敏后的运行期上下文层来源 `layers`（`LayerInfo[]`）；`usage()` 返回累计用量。 |
 | **Session** | 一段持久化对话，包含历史条目、`status`（`idle` / `running` / `awaiting_approval` / `input_required`）、`title`、时间戳、会话配置（`model`、`thinkingLevel`、`instructions`、`tools`、`maxSteps`）、当前 `contextUsage`、累计 `usage` 与实时活动状态（`reply`、`activeTools`、`interrupts`、`queuedMessages`、`compacting`）。 |
 | **Message** | 提交到会话的一条请求，追踪其 `status`、`entryId`、`interrupts`、`answer`、`error`、`idempotencyKey` 与调用方 `metadata`。 |
 | **Entry** | 会话历史中的一条不可变记录：`user`、`assistant`、`tool_result` 或 `compaction`。分叉会话共享分叉点之前的历史条目（保留原 ID）。 |

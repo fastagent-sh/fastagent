@@ -16,15 +16,11 @@ const MAX_SKILL_RESOURCES_LISTED = 50;
 const MAX_SKILL_RESOURCE_DEPTH = 4;
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
-const SKILL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+export const SKILL_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
-/** Discovered AAIF Agent Skill (`skills/<name>/SKILL.md`). */
-interface Skill {
+interface SkillBase {
   readonly name: string;
   readonly description: string;
-  /** Absolute: what the model's `read` opens when workspace file reading is enabled. */
-  readonly filePath: string;
-  readonly baseDir: string;
   readonly license?: string;
   readonly compatibility?: string;
   readonly metadata?: Readonly<Record<string, string>>;
@@ -33,8 +29,26 @@ interface Skill {
   readonly disableModelInvocation: boolean;
 }
 
+/** Disk-backed AAIF Agent Skill (`skills/<name>/SKILL.md`). */
+export interface FileSkill extends SkillBase {
+  readonly kind: "file";
+  /** Absolute: what the model's `read` opens when workspace file reading is enabled. */
+  readonly filePath: string;
+  readonly baseDir: string;
+}
+
+/** In-memory AAIF Agent Skill injected via a runtime context layer. */
+export interface InlineSkill extends SkillBase {
+  readonly kind: "inline";
+  readonly body: string;
+  readonly layerId: string;
+}
+
+/** Discovered or layer-injected AAIF Agent Skill. */
+export type Skill = FileSkill | InlineSkill;
+
 interface SkillInspection {
-  readonly skills: readonly Skill[];
+  readonly skills: readonly FileSkill[];
   readonly issues: readonly string[];
 }
 
@@ -108,7 +122,7 @@ export function inspectSkills(dir: string): SkillInspection {
     return { skills: [], issues: [`${rawRoot} is not a directory`] };
   }
 
-  const skills: Skill[] = [];
+  const skills: FileSkill[] = [];
   const issues: string[] = [];
   for (const entry of readdirSync(confinedRoot).toSorted()) {
     if (entry.startsWith(".")) continue;
@@ -201,6 +215,7 @@ export function inspectSkills(dir: string): SkillInspection {
         ? Object.freeze(rawAllowedTools.trim().split(/\s+/).filter(Boolean))
         : undefined;
     skills.push({
+      kind: "file",
       name,
       description: description.trim(),
       filePath: confinedFilePath,
@@ -222,18 +237,43 @@ export function skillWarnings(dir: string): string[] {
 }
 
 /** The skills in `<dir>/skills`: `<name>/SKILL.md`. One that breaks the specification or repeats a name is reported and skipped. */
-export function readSkills(dir: string): Skill[] {
+export function readSkills(dir: string): FileSkill[] {
   const { skills, issues } = inspectSkills(dir);
   for (const issue of issues) reportTextProblem(issue);
   return [...skills];
 }
 
+/** Merge artifact skills with ordered layer skills (nearest-wins) and filter out hidden skill names. */
+function mergeSkills(
+  artifactSkills: readonly Skill[],
+  layerSkills: readonly Skill[] = [],
+  hiddenSkills: ReadonlySet<string> = new Set(),
+): Skill[] {
+  if (layerSkills.length === 0 && hiddenSkills.size === 0) return [...artifactSkills];
+  const byName = new Map<string, Skill>();
+  for (const skill of artifactSkills) byName.set(skill.name, skill);
+  for (const skill of layerSkills) byName.set(skill.name, skill);
+  for (const hidden of hiddenSkills) byName.delete(hidden);
+  return [...byName.values()];
+}
+
+/** Effective skills for `dir` after applying optional layer overrides and hidden skill filters. */
+export function resolveEffectiveSkills(
+  dir: string,
+  layerSkills: readonly Skill[] = [],
+  hiddenSkills: ReadonlySet<string> = new Set(),
+): Skill[] {
+  return mergeSkills(readSkills(dir), layerSkills, hiddenSkills);
+}
+
 /** A skill's instructions as a message carries them when `/skill:<name>` loads it. */
 export function loadedSkill(skill: Skill, args: string, exposeLocation: boolean): string {
-  const { body } = frontmatter(readFileSync(skill.filePath, "utf8"), skill.filePath);
-  const block = exposeLocation
-    ? `<skill name="${skill.name}" location="${skill.filePath}">\nReferences are relative to ${skill.baseDir}.\n\n${body.trim()}\n</skill>`
-    : `<skill name="${skill.name}">\n${body.trim()}\n</skill>`;
+  const body =
+    skill.kind === "inline" ? skill.body : frontmatter(readFileSync(skill.filePath, "utf8"), skill.filePath).body;
+  const block =
+    skill.kind === "file" && exposeLocation
+      ? `<skill name="${skill.name}" location="${skill.filePath}">\nReferences are relative to ${skill.baseDir}.\n\n${body.trim()}\n</skill>`
+      : `<skill name="${skill.name}">\n${body.trim()}\n</skill>`;
   return args.trim() === "" ? block : `${block}\n\n${args.trim()}`;
 }
 
@@ -286,7 +326,10 @@ function listSkillResources(baseDir: string): readonly string[] {
  * Built-in read-only skill loader for agents whose `codingTools` do not include workspace `read`.
  * Confines every resource lookup to the selected skill's directory without exposing host filesystem paths.
  */
-function createReadSkillTool(agentDir: string, options: { readonly exposeBaseDir?: boolean } = {}): PortableTool {
+function createReadSkillTool(
+  listSkills: () => readonly Skill[],
+  options: { readonly exposeBaseDir?: boolean } = {},
+): PortableTool {
   return defineTool({
     name: READ_SKILL_TOOL_NAME,
     description:
@@ -308,11 +351,27 @@ function createReadSkillTool(agentDir: string, options: { readonly exposeBaseDir
     } as const,
     execute: async (args) => {
       const skillName = typeof args.name === "string" ? args.name.trim() : "";
-      const skill = readSkills(agentDir).find((entry) => !entry.disableModelInvocation && entry.name === skillName);
+      const skill = listSkills().find((entry) => !entry.disableModelInvocation && entry.name === skillName);
       if (skill === undefined) {
         return { isError: true, output: [{ type: "text", text: `Unknown skill: ${String(args.name)}` }] };
       }
       const rawRelPath = typeof args.path === "string" ? args.path.trim() : "";
+      if (skill.kind === "inline") {
+        if (rawRelPath !== "" && rawRelPath !== "SKILL.md") {
+          return {
+            isError: true,
+            output: [{ type: "text", text: `Skill resource not found: ${rawRelPath}` }],
+          };
+        }
+        return {
+          output: [
+            {
+              type: "text",
+              text: `<skill_content name="${escapeXml(skill.name)}">\n${skill.body.trim()}\n</skill_content>`,
+            },
+          ],
+        };
+      }
       if (rawRelPath === "" || rawRelPath === "SKILL.md") {
         let stat: ReturnType<typeof statSync>;
         try {
@@ -400,31 +459,48 @@ function createReadSkillTool(agentDir: string, options: { readonly exposeBaseDir
 }
 
 /**
- * Built-in skill tools required for `agentDir` given `codingTools`: empty when workspace `read` is enabled or no
- * model-invocable skills exist; `[read_skill]` otherwise so `codingTools: false` still gets progressive disclosure.
+ * Built-in skill tools required for `agentDir` given `codingTools` and optional layer overrides:
+ * registered whenever any model-invocable inline skill exists (not on disk) or when workspace `read` is disabled
+ * and model-invocable skills exist.
  */
 export function skillToolsFor(
   agentDir: string,
   codingTools: readonly CodingToolName[] = CODING_TOOL_NAMES,
+  layerOptions?: { readonly skills?: readonly Skill[]; readonly hiddenSkills?: ReadonlySet<string> },
 ): readonly PortableTool[] {
   const tools = new Set<CodingToolName>(codingTools);
-  if (tools.has("read")) return [];
-  const listed = readSkills(agentDir).filter((skill) => !skill.disableModelInvocation);
+  const listSkills = () => resolveEffectiveSkills(agentDir, layerOptions?.skills, layerOptions?.hiddenSkills);
+  const listed = listSkills().filter((skill) => !skill.disableModelInvocation);
   if (listed.length === 0) return [];
-  return [createReadSkillTool(agentDir, { exposeBaseDir: tools.has("bash") })];
+  const hasInlineSkill = listed.some((skill) => skill.kind === "inline");
+  if (tools.has("read") && !hasInlineSkill) return [];
+  return [createReadSkillTool(listSkills, { exposeBaseDir: tools.has("bash") })];
 }
 
 /** The skills the model may choose, loaded progressively via `read` (file mode) or `read_skill` (tool mode). */
 export function skillsPrompt(skills: readonly Skill[], mode: "file" | "tool"): string | undefined {
   const listed = skills.filter((skill) => !skill.disableModelInvocation);
   if (listed.length === 0) return undefined;
+  const hasInline = listed.some((skill) => skill.kind === "inline");
+  const hasFile = listed.some((skill) => skill.kind === "file");
   const header =
     mode === "file"
-      ? [
-          "The following skills provide specialized instructions for specific tasks.",
-          "Use the read tool to load a skill's file when the task matches its description.",
-          "When a skill file references a relative path, resolve it against the skill directory (parent of SKILL.md / dirname of the path) and use that absolute path in tool commands.",
-        ]
+      ? hasInline && hasFile
+        ? [
+            "The following skills provide specialized instructions for specific tasks.",
+            `Use the read tool to load a skill that lists a <location>, or call ${READ_SKILL_TOOL_NAME} with the skill's name to load any inline skill.`,
+            "When a file skill references a relative path, resolve it against the skill directory (parent of SKILL.md / dirname of the path) and use that absolute path in tool commands.",
+          ]
+        : hasInline
+          ? [
+              "The following skills provide specialized instructions for specific tasks.",
+              `When a task matches a skill's description, call the ${READ_SKILL_TOOL_NAME} tool with the skill's name to load its instructions.`,
+            ]
+          : [
+              "The following skills provide specialized instructions for specific tasks.",
+              "Use the read tool to load a skill's file when the task matches its description.",
+              "When a skill file references a relative path, resolve it against the skill directory (parent of SKILL.md / dirname of the path) and use that absolute path in tool commands.",
+            ]
       : [
           "The following skills provide specialized instructions for specific tasks.",
           `When a task matches a skill's description, call the ${READ_SKILL_TOOL_NAME} tool with the skill's name to load its instructions, and pass a relative path to ${READ_SKILL_TOOL_NAME} to read any referenced resource file.`,
@@ -440,7 +516,7 @@ export function skillsPrompt(skills: readonly Skill[], mode: "file" | "tool"): s
       ...(skill.compatibility === undefined
         ? []
         : [`    <compatibility>${escapeXml(skill.compatibility)}</compatibility>`]),
-      ...(mode === "file" ? [`    <location>${escapeXml(skill.filePath)}</location>`] : []),
+      ...(mode === "file" && skill.kind === "file" ? [`    <location>${escapeXml(skill.filePath)}</location>`] : []),
       "  </skill>",
     ]),
     "</available_skills>",

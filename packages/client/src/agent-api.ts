@@ -44,6 +44,26 @@ export function parseModelRef(spec: string): ModelRef | undefined {
 export const ThinkingLevel = Schema.Literals(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 export type ThinkingLevel = typeof ThinkingLevel.Type;
 
+const MaxSteps = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
+
+/** Sanitized provenance summary for one resolved runtime context layer reported by `info()` (`GET /v1/agent`). */
+export const LayerInfo = Schema.Struct({
+  id: Schema.String,
+  label: Schema.optionalKey(Schema.String),
+  hasInstructions: Schema.Boolean,
+  skills: Schema.optionalKey(Schema.Array(Schema.String)),
+  hiddenSkills: Schema.optionalKey(Schema.Array(Schema.String)),
+  mcpServers: Schema.optionalKey(Schema.Array(Schema.String)),
+  defaults: Schema.optionalKey(
+    Schema.Struct({
+      model: Schema.optionalKey(Schema.String),
+      thinkingLevel: Schema.optionalKey(ThinkingLevel),
+      maxSteps: Schema.optionalKey(MaxSteps),
+    }),
+  ),
+});
+export type LayerInfo = typeof LayerInfo.Type;
+
 export class Tokens extends Schema.Opaque<Tokens>()(
   Schema.Struct({
     inputTokens: Schema.Finite,
@@ -107,6 +127,8 @@ export class AgentInfo extends Schema.Opaque<AgentInfo>()(
      * no model is refused `missing_model`.
      */
     unusableDefault: Schema.optionalKey(Schema.Struct({ spec: Schema.String, reason: Schema.String })),
+    /** Active runtime context layers applied over the agent artifact (sanitized: never includes secrets or raw text). */
+    layers: Schema.optionalKey(Schema.Array(LayerInfo)),
   }),
 ) {}
 
@@ -132,8 +154,6 @@ export type AgentErrorData = typeof AgentErrorData.Type;
 export class AgentError extends Schema.Error<AgentError, { readonly brand: unique symbol }>("AgentError")(
   AgentErrorData,
 ) {}
-
-const MaxSteps = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
 /**
  * A session's settings. An object the Agent answers with leaves out what it does not name (`optionalKey`); what a Caller

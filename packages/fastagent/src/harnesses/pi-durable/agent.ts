@@ -38,6 +38,7 @@ import {
   CreateSessionOptions,
   type Entry,
   EntriesOptions,
+  type LayerInfo,
   LIMITS,
   ListOptions,
   type Page,
@@ -83,6 +84,8 @@ export interface DurableAgentOptions {
   thinkingLevel?: ModelThinkingLevel;
   /** Default maximum model steps per message turn when a session names none. */
   maxSteps?: number;
+  /** Sanitized context layer provenance reported by `info().layers`. */
+  layers?: readonly LayerInfo[];
   /** What becomes of the messages an earlier process accepted and did not end ({@link Unfinished}). */
   unfinished?: Unfinished;
   /** Where the runs' spans go (pi-durable's, and pi-ai's within them). */
@@ -332,6 +335,7 @@ function durableAgent(
             ? {}
             : { defaultModel: { provider: options.model.provider, modelId: options.model.modelId } }),
           ...(options.unusableDefault === undefined ? {} : { unusableDefault: options.unusableDefault }),
+          ...(options.layers !== undefined && options.layers.length > 0 ? { layers: [...options.layers] } : {}),
         };
       }),
     );

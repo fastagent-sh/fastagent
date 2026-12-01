@@ -5,13 +5,13 @@
  * helpers without pulling in `@earendil-works/pi-durable`, `@earendil-works/chord`, or any `@deepseek-ai/*` package.
  */
 import type { Models } from "@earendil-works/pi-ai";
-import type { Agent, AgentInfo, ModelRef } from "@fastagent-sh/client/agent-api";
+import type { Agent, AgentInfo, LayerInfo, ModelRef, ThinkingLevel } from "@fastagent-sh/client/agent-api";
 import type { WorkTracker } from "./busy.ts";
 import type { AgentDefinition } from "./definition/definition.ts";
 import type { BuiltDefinition, Unfinished } from "./harnesses/assembly.ts";
 import type { HarnessSelection } from "./harnesses/config.ts";
 import type { CodingToolName } from "./harnesses/define.ts";
-import type { AgentCommand } from "./harnesses/text.ts";
+import type { AgentCommand, DefinitionSection } from "./harnesses/text.ts";
 import type { SandboxSession } from "./harnesses/sandbox.ts";
 import type { PortableTool } from "./harnesses/tool.ts";
 import type { PostgresDatabase, SharedPostgresDatabase } from "./postgres.ts";
@@ -102,7 +102,7 @@ export {
 export type { BuiltDefinition, Unfinished } from "./harnesses/assembly.ts";
 export type { HarnessSelection } from "./harnesses/config.ts";
 export type { CodingToolName, HarnessName, SandboxMode } from "./harnesses/define.ts";
-export type { AgentCommand } from "./harnesses/text.ts";
+export type { AgentCommand, DefinitionSection } from "./harnesses/text.ts";
 
 /** Closable storage handle opened in phase 1 before MCP clients start. */
 export interface HarnessStorageHandle {
@@ -206,11 +206,20 @@ export interface HarnessAgentOpenContext<S extends HarnessStorageHandle = Harnes
   readonly models: Models;
   readonly model?: ModelRef;
   readonly unusableDefault?: NonNullable<AgentInfo["unusableDefault"]>;
+  /** Effective default thinking level (after applying runtime context layers over `definition.config`). */
+  readonly thinkingLevel?: ThinkingLevel;
+  /** Effective default max steps (after applying runtime context layers over `definition.config`). */
+  readonly maxSteps?: number;
+  /** Sanitized context layer provenance surfaced on `info().layers`. */
+  readonly layers?: readonly LayerInfo[];
+  /** Additional read-only directories granted to coding tools / sandboxes (artifact + layer `skills/`). */
+  readonly extraReadablePaths?: readonly string[];
   readonly runsAs: RunsAs;
   readonly unfinished?: Unfinished;
   readonly telemetry?: HarnessTelemetryContext;
   readonly work: WorkTracker;
   readonly commands: () => readonly AgentCommand[];
+  readonly promptSections?: () => readonly DefinitionSection[];
   readonly renderSystemPrompt: () => string | undefined;
 }
 

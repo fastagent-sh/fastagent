@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { parseSessionSnapshot } from "../../../packages/fastagent/src/cli/session-snapshot.ts";
 import { agentWorkspace, runInProcess, withRepoModules } from "../../doubles/cli-run.ts";
 import { openSource } from "../../harnesses/open-source.ts";
@@ -350,6 +350,115 @@ describe("cli: session list/export", () => {
       "node",
       "create-fastagent",
       "--version",
+    ]);
+  });
+
+  it("info --json applies ordered --layer directory and JSON overlays after FASTAGENT_LAYERS, and invoke refuses --layer with --url", async () => {
+    const dir = await agentWorkspace("fa-info-layers-", {
+      "fastagent.config.ts": 'export default { model: "openai/gpt-5.5", thinkingLevel: "low", maxSteps: 4 };\n',
+      "skills/deploy/SKILL.md": "---\nname: deploy\ndescription: Artifact deploy.\n---\nArtifact body.\n",
+      "skills/obsolete/SKILL.md": "---\nname: obsolete\ndescription: Old skill.\n---\nOld body.\n",
+    });
+
+    // Broad org layer directory passed via FASTAGENT_LAYERS
+    const orgLayerDir = join(dir, ".test-layers", "org");
+    await mkdir(join(orgLayerDir, "skills", "org-audit"), { recursive: true });
+    await writeFile(join(orgLayerDir, "AGENTS.md"), "Org policy.\n");
+    await writeFile(
+      join(orgLayerDir, "skills", "org-audit", "SKILL.md"),
+      "---\nname: org-audit\ndescription: Org audit checklist.\n---\nAudit steps.\n",
+    );
+    await writeFile(
+      join(orgLayerDir, "layer.json"),
+      JSON.stringify({
+        id: "org:acme",
+        label: "Acme Org",
+        defaults: { model: "anthropic/claude-sonnet-4-6", thinkingLevel: "medium", maxSteps: 10 },
+      }),
+    );
+
+    // Narrow team JSON layer passed via --layer (overrides org + hides artifact skill)
+    const teamLayerJson = join(dir, ".test-layers", "team.json");
+    await writeFile(
+      teamLayerJson,
+      JSON.stringify({
+        id: "team:platform",
+        label: "Platform",
+        instructions: "Platform rules.",
+        skills: [{ name: "deploy", description: "Platform deploy override.", content: "Run canary first." }],
+        hideSkills: ["obsolete"],
+        defaults: { thinkingLevel: "high" },
+        mcpServers: {
+          duang: {
+            type: "http",
+            url: "https://duang.example.com/mcp",
+            headers: { authorization: `Bearer \${DUANG_TOKEN}` },
+          },
+        },
+      }),
+    );
+
+    const env = { ...withoutModel(), FASTAGENT_LAYERS: orgLayerDir };
+    const { code, stdout, stderr } = await runInProcess(
+      ["-C", dir, "info", "--json", "--layer", teamLayerJson],
+      undefined,
+      env,
+    );
+    expect(code, stderr).toBe(0);
+    const parsed = JSON.parse(stdout);
+    expect(parsed.model).toBe("anthropic/claude-sonnet-4-6");
+    expect(parsed.thinkingLevel).toBe("high");
+    expect(parsed.maxSteps).toBe(10);
+    expect(parsed.layers).toEqual([
+      {
+        id: "org:acme",
+        label: "Acme Org",
+        hasInstructions: true,
+        skills: ["org-audit"],
+        defaults: { model: "anthropic/claude-sonnet-4-6", thinkingLevel: "medium", maxSteps: 10 },
+      },
+      {
+        id: "team:platform",
+        label: "Platform",
+        hasInstructions: true,
+        skills: ["deploy"],
+        hiddenSkills: ["obsolete"],
+        mcpServers: ["duang"],
+        defaults: { thinkingLevel: "high" },
+      },
+    ]);
+    expect(parsed.skills.map((s: { name: string; description: string }) => [s.name, s.description])).toEqual([
+      ["deploy", "Platform deploy override."],
+      ["org-audit", "Org audit checklist."],
+    ]);
+    expect(parsed.commands.map((c: { name: string }) => c.name)).toEqual(["skill:deploy", "skill:org-audit"]);
+    expect(parsed.mcp).toEqual([{ name: "duang", transport: "http", url: "https://duang.example.com/mcp" }]);
+    expect(parsed.unsetSecrets).toEqual(["DUANG_TOKEN"]);
+
+    // Missing --layer path exits 2 (usage refusal); --layer with --url exits 2.
+    const missing = await runInProcess(
+      ["-C", dir, "info", "--layer", "./does-not-exist.json"],
+      undefined,
+      withoutModel(),
+    );
+    expect(missing.code).toBe(2);
+    expect(missing.stderr).toMatch(/context layer not found/);
+
+    const remoteConflict = await runInProcess(
+      ["-C", dir, "invoke", "--url", "http://127.0.0.1:9999", "--layer", teamLayerJson, "hi"],
+      undefined,
+      withoutModel(),
+    );
+    expect(remoteConflict.code).toBe(2);
+    expect(remoteConflict.stderr).toMatch(/--layer configures a local run/);
+
+    // Multiple FASTAGENT_LAYERS entries separated by path.delimiter work cleanly.
+    const multiEnv = { ...withoutModel(), FASTAGENT_LAYERS: `${orgLayerDir}${delimiter}${teamLayerJson}` };
+    const fromEnvOnly = await runInProcess(["-C", dir, "info", "--json"], undefined, multiEnv);
+    expect(fromEnvOnly.code, fromEnvOnly.stderr).toBe(0);
+    expect(JSON.parse(fromEnvOnly.stdout).layers.map((l: { id: string }) => l.id)).toEqual([
+      "org:acme",
+      "team:platform",
     ]);
   });
 });
