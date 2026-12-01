@@ -30,9 +30,16 @@ function extractSandboxProvider(
 ): SandboxProvider {
   const hasOptions = options !== undefined && Object.keys(options).length > 0;
   if (!hasOptions && isSandboxProvider(mod.sandboxProvider)) return mod.sandboxProvider;
+  const normalizedName = name.replaceAll("-", "").toLowerCase();
+  const namedFactory = Object.entries(mod).find(([key, value]) => {
+    if (typeof value !== "function") return false;
+    const lower = key.toLowerCase();
+    return lower === `create${normalizedName}sandboxprovider` || lower === `create${normalizedName}provider`;
+  })?.[1];
   const candidateFactories = [
     mod.createSandboxProvider,
     mod[`create${toPascalCase(name)}SandboxProvider`],
+    namedFactory,
     mod.default,
   ];
   for (const candidate of candidateFactories) {
@@ -92,7 +99,7 @@ export async function resolveSandboxProvider(
       );
     }
     return new Error(
-      `unknown sandbox provider "${provider}": @fastagent-sh/fastagent does not export "./sandboxes/${provider}" (available: e2b, vercel)`,
+      `unknown sandbox provider "${provider}": @fastagent-sh/fastagent does not export "./sandboxes/${provider}" (available: e2b, vercel, modal, opensandbox)`,
       { cause },
     );
   };
@@ -112,7 +119,7 @@ export async function resolveSandboxProvider(
     if (resolved === undefined) {
       if (firstCode === "ERR_PACKAGE_PATH_NOT_EXPORTED") {
         throw new Error(
-          `unknown sandbox provider "${provider}": @fastagent-sh/fastagent does not export "./sandboxes/${provider}" (available: e2b, vercel)`,
+          `unknown sandbox provider "${provider}": @fastagent-sh/fastagent does not export "./sandboxes/${provider}" (available: e2b, vercel, modal, opensandbox)`,
           { cause: firstError },
         );
       }

@@ -28,7 +28,7 @@ We aim to acknowledge a report within 5 business days and provide a remediation 
 
 In scope:
 
-- `@fastagent-sh/fastagent`, `@fastagent-sh/client`, `@fastagent-sh/harness-dsh`, and `create-fastagent` (including the built-in `./agentcore` and `./sandboxes/{e2b,vercel}` subpaths),
+- `@fastagent-sh/fastagent`, `@fastagent-sh/client`, `@fastagent-sh/harness-dsh`, and `create-fastagent` (including the built-in `./agentcore` and `./sandboxes/{e2b,vercel,modal,opensandbox}` subpaths),
 - credential handling across `<agentDir>/.env`, `<agentDir>/.fastagent/auth.json`, `~/.fastagent/auth.json`, `<root>/.state/auth.json`, durable instance credentials (`<root>/.state/credentials.sqlite` and PostgreSQL `fastagent_credentials`), saved remote configs (`~/.config/fastagent/remotes.json`), and OAuth/env resolution paths,
 - HTTP Agent API authentication (`FASTAGENT_API_KEY`), build-context secret leak checks (`fastagent deploy check`), subprocess environment sanitization, and local/remote `SandboxProvider` confinement across both `pi-durable` and `dsh`.
 

@@ -619,10 +619,18 @@ describe("cli: invoke --last, unified --sandbox <spec>, and interrupt <list|appr
     expect(unknownSubpath.code).toBe(1);
     expect(unknownSubpath.stderr).toMatch(/unknown sandbox provider "unknown-sbx"/);
 
-    // Known provider resolves @fastagent-sh/fastagent/sandboxes/e2b and surfaces the optional e2b peer hint.
+    // Known providers resolve @fastagent-sh/fastagent/sandboxes/* and surface optional vendor peer hints.
     const resolvedE2b = await runInProcess(["-C", dir, "invoke", "--sandbox", "e2b", "hi"]);
     expect(resolvedE2b.code).toBe(1);
     expect(resolvedE2b.stderr).toMatch(/npm install e2b/);
+
+    const resolvedModal = await runInProcess(["-C", dir, "invoke", "--sandbox", "modal", "hi"]);
+    expect(resolvedModal.code).toBe(1);
+    expect(resolvedModal.stderr).toMatch(/npm install modal/);
+
+    const resolvedOpenSandbox = await runInProcess(["-C", dir, "invoke", "--sandbox", "opensandbox", "hi"]);
+    expect(resolvedOpenSandbox.code).toBe(1);
+    expect(resolvedOpenSandbox.stderr).toMatch(/npm install @alibaba-group\/opensandbox/);
 
     // Object/provider sandbox in fastagent.config.ts surfaces its name in `info --json` and text output,
     // and `--sandbox off` cleanly overrides it.

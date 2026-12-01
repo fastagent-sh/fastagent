@@ -17,6 +17,8 @@ FastAgent 发布 4 个版本号同步锁定、依赖树彼此独立的 npm 包�
 | **`@fastagent-sh/fastagent/agentcore`** | 在 Amazon Bedrock AgentCore MicroVM 中运行编译后的 Agent 并对接 PostgreSQL（零 AWS SDK/CDK 依赖） | `serveAgentCore`、`agentCoreHandler`、`SESSION_HEADER`、`AgentCoreOptions`、`AgentCoreHandler` |
 | **`@fastagent-sh/fastagent/sandboxes/e2b`** | 将 `read`/`write`/`edit`/`bash` 卸载至 E2B Firecracker MicroVM（`e2b` 为可选 `peerDependency`） | `createE2bSandboxProvider`、`E2bSandboxProviderOptions`、`E2bSandboxLike` |
 | **`@fastagent-sh/fastagent/sandboxes/vercel`** | 将 `read`/`write`/`edit`/`bash` 卸载至 Vercel Sandbox Linux MicroVM（`@vercel/sandbox` 为可选 `peerDependency`） | `createVercelSandboxProvider`、`VercelSandboxProviderOptions`、`VercelSandboxLike` |
+| **`@fastagent-sh/fastagent/sandboxes/modal`** | 将 `read`/`write`/`edit`/`bash` 卸载至 Modal Sandbox（`modal` 为可选 `peerDependency`） | `createModalSandboxProvider`、`ModalSandboxProviderOptions`、`ModalSandboxLike` |
+| **`@fastagent-sh/fastagent/sandboxes/opensandbox`** | 将 `read`/`write`/`edit`/`bash` 卸载至 OpenSandbox 容器（`@alibaba-group/opensandbox` 为可选 `peerDependency`） | `createOpenSandboxProvider`、`OpenSandboxProviderOptions`、`OpenSandboxLike` |
 | **`@fastagent-sh/harness-dsh`** | 选用实验性 DeepSeek Harness（`--harness dsh`；由 `@fastagent-sh/fastagent` 懒加载） | `openDshAgent`、`MemoryDshEventStore`、`openSqliteDshStore` |
 
 ## 调用或运维已部署的 Agent

@@ -248,7 +248,7 @@ Callers (CLI · openAgent · @fastagent-sh/client · Webhooks / Edge / UI Client
 | npm 包 | 职责 | 运行时要求 |
 | --- | --- | --- |
 | [`create-fastagent`](./packages/create-fastagent/README.md) | 单命令项目初始化脚手架（`npm create fastagent@latest`） | Node ≥ 22.22 或 Bun ≥ 1.4.4 |
-| [`@fastagent-sh/fastagent`](https://www.npmjs.com/package/@fastagent-sh/fastagent) | 云运行时、`openAgent`、`defineTool`、`openPostgresDatabase`、`HarnessProvider` 与 `SandboxProvider` SDK、HTTP 服务、CLI，内置零运行时依赖的 `./agentcore` 与 `./sandboxes/{e2b,vercel}` 子路径 | Node ≥ 22.22（推荐 24/26 LTS）或 Bun ≥ 1.4.4 |
+| [`@fastagent-sh/fastagent`](https://www.npmjs.com/package/@fastagent-sh/fastagent) | 云运行时、`openAgent`、`defineTool`、`openPostgresDatabase`、`HarnessProvider` 与 `SandboxProvider` SDK、HTTP 服务、CLI，内置零运行时依赖的 `./agentcore` 与 `./sandboxes/{e2b,vercel,modal,opensandbox}` 子路径 | Node ≥ 22.22（推荐 24/26 LTS）或 Bun ≥ 1.4.4 |
 | [`@fastagent-sh/client`](./packages/client/README.md) | 零 Node 依赖的 Agent API 客户端（`connectAgent`、`./auth`、`./agentcore`）与无状态协议投影（`./ui-stream`、`./ag-ui`、`./a2a`） | Node 22+、浏览器、Edge、Bun（ES2024） |
 | [`@fastagent-sh/harness-dsh`](./packages/harness-dsh/README.md) | 可选的 DeepSeek Harness（`@deepseek-ai/dsh`）服务端适配器，复用统一 `SandboxProvider` 契约（实验性） | Node ≥ 22.22（推荐 24/26 LTS）或 Bun ≥ 1.4.4 |
 

@@ -87,6 +87,8 @@ await Promise.all([
   import("@fastagent-sh/fastagent/agentcore"),
   import("@fastagent-sh/fastagent/sandboxes/e2b"),
   import("@fastagent-sh/fastagent/sandboxes/vercel"),
+  import("@fastagent-sh/fastagent/sandboxes/modal"),
+  import("@fastagent-sh/fastagent/sandboxes/opensandbox"),
   import("@fastagent-sh/harness-dsh"),
   import("@fastagent-sh/harness-dsh/provider"),
 ]);

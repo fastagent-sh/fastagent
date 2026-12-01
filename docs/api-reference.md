@@ -17,6 +17,8 @@ FastAgent publishes four version-locked npm packages with isolated dependency tr
 | **`@fastagent-sh/fastagent/agentcore`** | Serving a compiled agent inside Amazon Bedrock AgentCore MicroVMs backed by PostgreSQL (zero AWS SDK/CDK deps) | `serveAgentCore`, `agentCoreHandler`, `SESSION_HEADER`, `AgentCoreOptions`, `AgentCoreHandler` |
 | **`@fastagent-sh/fastagent/sandboxes/e2b`** | Offloading `read`/`write`/`edit`/`bash` to E2B Firecracker MicroVMs (`e2b` optional peer dependency) | `createE2bSandboxProvider`, `E2bSandboxProviderOptions`, `E2bSandboxLike` |
 | **`@fastagent-sh/fastagent/sandboxes/vercel`** | Offloading `read`/`write`/`edit`/`bash` to Vercel Sandbox Linux MicroVMs (`@vercel/sandbox` optional peer dependency) | `createVercelSandboxProvider`, `VercelSandboxProviderOptions`, `VercelSandboxLike` |
+| **`@fastagent-sh/fastagent/sandboxes/modal`** | Offloading `read`/`write`/`edit`/`bash` to Modal Sandboxes (`modal` optional peer dependency) | `createModalSandboxProvider`, `ModalSandboxProviderOptions`, `ModalSandboxLike` |
+| **`@fastagent-sh/fastagent/sandboxes/opensandbox`** | Offloading `read`/`write`/`edit`/`bash` to OpenSandbox containers (`@alibaba-group/opensandbox` optional peer dependency) | `createOpenSandboxProvider`, `OpenSandboxProviderOptions`, `OpenSandboxLike` |
 | **`@fastagent-sh/harness-dsh`** | Running on the alternative DeepSeek Harness (`--harness dsh`, experimental; loaded lazily by `@fastagent-sh/fastagent`) | `openDshAgent`, `MemoryDshEventStore`, `openSqliteDshStore` |
 
 ## Calling or operating a deployed agent
