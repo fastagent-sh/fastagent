@@ -21,7 +21,7 @@ fastagent <command> --help     # authoritative flags and examples generated from
 | `dev` | Serve the agent locally with live reload (`--no-watch` disables file watching) |
 | `build` | Type-check and compile the agent into `dist/` (`--no-check`, `--json`) |
 | `start` | Serve the compiled `dist/` build in production posture; refuses missing or stale builds |
-| `info` | Inspect resolved harness, sandbox, model, tools, MCP servers, commands, secrets, and storage read-only (`--json`) |
+| `info` | Inspect resolved harness, sandbox (`sandbox` mode + `sandboxProvider` backend in `--json`), model, tools, MCP servers, commands, secrets, and storage read-only (`--json`) |
 | `models [search]` | List available `provider/modelId` specs (`-g` built-ins only; `--json`) |
 
 ### Invoke, authenticate & manage remotes

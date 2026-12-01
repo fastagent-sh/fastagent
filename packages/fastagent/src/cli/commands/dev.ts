@@ -6,18 +6,18 @@ import { listenForRestart, resolveDevEnvSecrets, runDevSupervisor } from "../dev
 import { log, setLogLevel } from "../../log.ts";
 import { markDevServe } from "../../serving-command.ts";
 import { loadSourceDefinition } from "../../harnesses/assembly.ts";
-import { HARNESS_ENV, SANDBOX_ENV, resolveHarnessSelection } from "../../harnesses/config.ts";
+import { HARNESS_ENV, SANDBOX_ENV } from "../../harnesses/config.ts";
 import { openServing } from "../../harnesses/instance-lifecycle.ts";
 import { INSTANCE_NAME_ENV } from "../../instance-name.ts";
 import { INSTANCE_ROOT_ENV } from "../../paths.ts";
 import { decodeRuntimeCliEnv, readProcessEnv } from "../../process-env.ts";
 import { DEFAULT_HTTP_PORT, serveAgent } from "../../service.ts";
 import { valueFileOf } from "../../value-file.ts";
-import { failStartup, failUsage } from "../fail.ts";
+import { failStartup } from "../fail.ts";
 import { ownerKey } from "../owner.ts";
 import { PROTOCOLS_ENV, cliMountOptions, parseBind, parsePort, parseProtocols, serveService } from "../serve.ts";
 import { type EnteredInstance, type InstanceFlags, instanceInputs } from "../instance.ts";
-import { enterAgentCommand, reportAssembly } from "../shared.ts";
+import { enterAgentCommand, reportAssembly, selectHarnessOrExit } from "../shared.ts";
 
 /**
  * `dev` binds loopback unless `--bind` says otherwise: a dev serve carries the agent's full tool authority and lands on
@@ -90,18 +90,7 @@ export async function runDev(dirArg: string, opts: DevOptions): Promise<void> {
   }
   if (opts.harness !== undefined || opts.sandbox !== undefined) {
     const def = await loadSourceDefinition(agentDir).catch(failStartup);
-    try {
-      resolveHarnessSelection(
-        def.config,
-        {
-          ...(opts.harness === undefined ? {} : { harness: opts.harness }),
-          ...(opts.sandbox === undefined ? {} : { sandbox: opts.sandbox }),
-        },
-        instance.configEnv,
-      );
-    } catch (error) {
-      failUsage(error instanceof Error ? error.message : String(error));
-    }
+    selectHarnessOrExit(def.config, opts, instance.configEnv);
   }
   await runDevSupervisor(
     agentDir,
@@ -137,14 +126,7 @@ async function serveOnce(
   const host = parseBind(opts.bind) ?? DEV_BIND;
   const opened = await loadSourceDefinition(agentDir)
     .then((definition) => {
-      const selection = resolveHarnessSelection(
-        definition.config,
-        {
-          ...(opts.harness === undefined ? {} : { harness: opts.harness }),
-          ...(opts.sandbox === undefined ? {} : { sandbox: opts.sandbox }),
-        },
-        instance.configEnv,
-      );
+      const selection = selectHarnessOrExit(definition.config, opts, instance.configEnv);
       return openServing(definition, {
         model: modelSpec,
         harness: selection.harness,

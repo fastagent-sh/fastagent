@@ -9,7 +9,7 @@ import { describeSecrets, missingSecrets } from "../../declared-secrets.ts";
 import { enteredInstanceName, instanceName } from "../../instance-name.ts";
 import { type InstanceFlags, enterInstance } from "../instance.ts";
 import { modelEnvironment } from "../../harnesses/models/environment.ts";
-import { agentPresentation, resolveCodingTools, resolveHarnessSelection } from "../../harnesses/config.ts";
+import { agentPresentation, resolveCodingTools } from "../../harnesses/config.ts";
 import { definitionSecrets } from "../../definition/definition.ts";
 import { buildDefinition, loadSourceDefinition, modelSpecFor } from "../../harnesses/assembly.ts";
 import { resolveHarnessProvider } from "../../harnesses/harness-loader.ts";
@@ -20,6 +20,7 @@ import * as Redacted from "effect/Redacted";
 import { DATABASE_URL_ENV, resolveStateRoot, resolveWorkdir } from "../../paths.ts";
 import { readDatabaseUrlEnv, readProcessEnv } from "../../process-env.ts";
 import { agentDirOrExit, failStartup, failUsage } from "../fail.ts";
+import { selectHarnessOrExit } from "../shared.ts";
 
 export interface InfoOptions {
   json?: boolean;
@@ -37,20 +38,7 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
   const workdir = resolveWorkdir(agentDir, configEnv);
   const definition = await loadSourceDefinition(agentDir).catch(failStartup);
   const { config } = definition;
-  const rawSelection = (() => {
-    try {
-      return resolveHarnessSelection(
-        config,
-        {
-          ...(opts.harness === undefined ? {} : { harness: opts.harness }),
-          ...(opts.sandbox === undefined ? {} : { sandbox: opts.sandbox }),
-        },
-        configEnv,
-      );
-    } catch (error) {
-      return failUsage(error instanceof Error ? error.message : String(error));
-    }
-  })();
+  const rawSelection = selectHarnessOrExit(config, opts, configEnv);
   const resolvedProvider =
     rawSelection.harness === "pi-durable"
       ? undefined
