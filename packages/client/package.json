@@ -1,6 +1,6 @@
 {
   "name": "@fastagent-sh/client",
-  "version": "0.39.0",
+  "version": "0.40.0",
   "description": "The FastAgent Agent API and its zero-Node-dependency HTTP/SSE client.",
   "keywords": [
     "ai-agent",
