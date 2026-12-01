@@ -16,7 +16,7 @@ export type CodingToolsConfig = boolean | readonly CodingToolName[];
 /** First-party runtime harnesses; third-party `@fastagent-sh/harness-<name>` plugins are also accepted. */
 export type HarnessName = "pi-durable" | "dsh" | (string & {});
 
-/** Official `@fastagent-sh/sandboxes/<name>` cloud sandbox provider identifiers. */
+/** Built-in `@fastagent-sh/fastagent/sandboxes/<name>` cloud sandbox provider identifiers. */
 export type SandboxProviderName = "e2b" | "vercel" | (string & {});
 
 /** Sandbox execution posture across `pi-durable`, `dsh`, and custom `SandboxProvider` implementations. */

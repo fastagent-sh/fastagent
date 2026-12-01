@@ -23,17 +23,12 @@ const expectEqual = (what: string, actual: unknown, expected: unknown) => {
   }
 };
 
-const isOptionalSandboxAdapter = (t: string): boolean => t.includes("fastagent-sh-sandboxes-");
-const coreTarballs = tarballs.filter((t) => !isOptionalSandboxAdapter(t));
-
 const tools = join(work, "tools");
 sh("mkdir", ["-p", tools], work);
 sh("npm", ["init", "-y"], tools);
-sh("npm", ["install", "--no-audit", "--no-fund", ...coreTarballs], tools);
+sh("npm", ["install", "--no-audit", "--no-fund", ...tarballs], tools);
 
-const serverTarballs = coreTarballs.filter(
-  (t) => !t.includes("fastagent-sh-client-agentcore-") && !t.includes("create-fastagent-"),
-);
+const serverTarballs = tarballs.filter((t) => !t.includes("create-fastagent-"));
 const agent = join(work, "agent");
 sh(join(tools, "node_modules", ".bin", "create-fastagent"), [agent, "--no-install"], work);
 sh("npm", ["install", "--no-audit", "--no-fund", ...serverTarballs], agent);
@@ -63,6 +58,10 @@ const app = join(agent, "app.mjs");
 writeFileSync(
   app,
   `import { openAgent } from "@fastagent-sh/fastagent";
+import { createE2bSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/e2b";
+import { createVercelSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/vercel";
+import { agentCoreHandler } from "@fastagent-sh/fastagent/agentcore";
+import { connectAgentCore, connectAgentCoreAuth } from "@fastagent-sh/client/agentcore";
 import definition from ${JSON.stringify(join(agent, "dist", "index.js"))};
 
 const runOnce = async (opts) => {
@@ -77,48 +76,23 @@ const runOnce = async (opts) => {
 };
 const pi = await runOnce({ root: ${JSON.stringify(join(work, "instance"))} });
 const dsh = await runOnce({ root: ${JSON.stringify(join(work, "instance"))}, harness: "dsh", sandbox: "off" });
-console.log(JSON.stringify({ pi, dsh }));
+const subpaths = {
+  e2b: createE2bSandboxProvider().name,
+  vercel: createVercelSandboxProvider().name,
+  agentCoreServer: typeof agentCoreHandler === "function",
+  agentCoreClient: typeof connectAgentCore === "function" && typeof connectAgentCoreAuth === "function",
+};
+console.log(JSON.stringify({ pi, dsh, subpaths }));
 `,
 );
-expectEqual("the build, opened by an app on both harnesses", JSON.parse(sh(process.execPath, [app], agent)), {
-  pi: { status: "completed", text: "pong" },
-  dsh: { status: "completed", text: "pong" },
-});
-
-const adapterTarballs = tarballs.filter(isOptionalSandboxAdapter);
-if (adapterTarballs.length > 0) {
-  const adaptersDir = join(work, "adapters");
-  sh("mkdir", ["-p", adaptersDir], work);
-  sh("npm", ["init", "-y"], adaptersDir);
-  const fastagentTarball = coreTarballs.filter(
-    (t) =>
-      (t.includes("fastagent-sh-client-") && !t.includes("client-agentcore-")) || t.includes("fastagent-sh-fastagent-"),
-  );
-  sh(
-    "npm",
-    ["install", "--no-audit", "--no-fund", "--legacy-peer-deps", ...fastagentTarball, ...adapterTarballs],
-    adaptersDir,
-  );
-  const checkAdapters = join(adaptersDir, "check.mjs");
-  writeFileSync(
-    checkAdapters,
-    `import { createE2bSandboxProvider } from "@fastagent-sh/sandboxes/e2b";
-import { createVercelSandboxProvider } from "@fastagent-sh/sandboxes/vercel";
-import * as root from "@fastagent-sh/sandboxes";
-const e2b = createE2bSandboxProvider();
-const vercel = createVercelSandboxProvider();
-console.log(JSON.stringify({
-  e2b: e2b.name,
-  vercel: vercel.name,
-  rootMatch: root.createE2bSandboxProvider === createE2bSandboxProvider && root.createVercelSandboxProvider === createVercelSandboxProvider,
-}));
-`,
-  );
-  expectEqual(
-    "packed cloud sandbox adapters load cleanly",
-    JSON.parse(sh(process.execPath, [checkAdapters], adaptersDir)),
-    { e2b: "e2b", vercel: "vercel-sandbox", rootMatch: true },
-  );
-}
+expectEqual(
+  "the build, opened by an app on both harnesses with cloud subpaths",
+  JSON.parse(sh(process.execPath, [app], agent)),
+  {
+    pi: { status: "completed", text: "pong" },
+    dsh: { status: "completed", text: "pong" },
+    subpaths: { e2b: "e2b", vercel: "vercel-sandbox", agentCoreServer: true, agentCoreClient: true },
+  },
+);
 
 console.error("end to end: the packed package installs, answers, builds, and its build answers in an app");

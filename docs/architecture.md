@@ -97,21 +97,18 @@ When `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is co
 
 ## 6. Package map
 
-FastAgent ships as seven version-locked npm packages with isolated dependency trees so you install only what your role needs:
+FastAgent ships as four version-locked npm packages with isolated dependency trees so you install only what your role needs. Zero-runtime-dependency cloud and sandbox adapters ship as isolated subpath exports with optional vendor `peerDependencies`:
 
 | Package | Install when you want to… | Dependency footprint |
 | --- | --- | --- |
 | [`create-fastagent`](api-reference.md) | Scaffold a new agent project (`npm create fastagent@latest`) | Thin CLI delegating to `@fastagent-sh/fastagent/run-cli` |
-| [`@fastagent-sh/fastagent`](api-reference.md) | Write, run (`dev`/`start`/`invoke`), package (`build`), or embed an agent in Node/Bun | Cloud runtime, `HarnessProvider` & `SandboxProvider` SDKs, local OS sandbox, CLI, HTTP server; zero `@deepseek-ai/*` or cloud SDKs |
-| [`@fastagent-sh/client`](api-reference.md) | Call any HTTP FastAgent instance from Node, Bun, Deno, browsers, or edge workers | Depends only on `effect`; zero Node APIs, zero runtime or cloud deps |
+| [`@fastagent-sh/fastagent`](api-reference.md) | Write, run (`dev`/`start`/`invoke`), package (`build`), or embed an agent in Node/Bun (including `./agentcore` & `./sandboxes/{e2b,vercel}` subpaths) | Cloud runtime, `HarnessProvider` & `SandboxProvider` SDKs, local OS sandbox, CLI, HTTP server; optional `e2b` / `@vercel/sandbox` peer deps only |
+| [`@fastagent-sh/client`](api-reference.md) | Call any HTTP or AWS AgentCore (`./agentcore`) FastAgent instance from Node, Bun, Deno, browsers, or edge workers | Depends only on `effect` (plus optional `@aws-sdk/client-bedrock-agentcore` peer for `./agentcore`); zero Node APIs |
 | [`@fastagent-sh/harness-dsh`](api-reference.md) | Run an agent on the alternative DeepSeek Harness loop (`--harness dsh`) | `@deepseek-ai/dsh` server adapter; lazily loaded by `@fastagent-sh/fastagent` |
-| [`@fastagent-sh/agentcore`](api-reference.md) | Serve a compiled agent inside AWS Bedrock AgentCore MicroVMs over PostgreSQL | `@fastagent-sh/client` + `effect`; zero AWS SDK or CDK deps |
-| [`@fastagent-sh/client-agentcore`](api-reference.md) | Call an AgentCore-deployed FastAgent over AWS IAM SigV4 | `@fastagent-sh/client` + `@aws-sdk/client-bedrock-agentcore`; zero Node/server deps |
-| [`@fastagent-sh/sandboxes`](api-reference.md) | Offload coding tools to commercial cloud microVMs (`./e2b`, `./vercel`) | Zero runtime deps; `@fastagent-sh/fastagent` + optional vendor SDKs as `peerDependencies` |
 
 ### Runtime compatibility
 
 | Package tier | Packages | Build target | Runtime baseline | Notes |
 | --- | --- | --- | --- | --- |
-| **Client SDKs** | `@fastagent-sh/client`, `@fastagent-sh/client-agentcore` | ES2024 ESM | Node 22+, Web Baseline browsers, Cloudflare Workers, Vercel Edge, Bun | No `engines` lock, zero Node APIs; public entrypoints return standard `Promise` / `AsyncIterable`. |
-| **Server runtime, CLI & adapters** | `create-fastagent`, `@fastagent-sh/fastagent`, `@fastagent-sh/harness-dsh`, `@fastagent-sh/agentcore`, `@fastagent-sh/sandboxes` | ES2024 ESM | Node ≥ 22.22.0 (Node 24/26 LTS recommended) or Bun ≥ 1.4.4 | `node:sqlite` is loaded lazily only when SQLite storage is opened; PostgreSQL deployments run without loading `node:sqlite`. |
+| **Client SDK** | `@fastagent-sh/client` | ES2024 ESM | Node 22+, Web Baseline browsers, Cloudflare Workers, Vercel Edge, Bun | No `engines` lock, zero Node APIs; public entrypoints return standard `Promise` / `AsyncIterable`. |
+| **Server runtime, CLI & harness** | `create-fastagent`, `@fastagent-sh/fastagent`, `@fastagent-sh/harness-dsh` | ES2024 ESM | Node ≥ 22.22.0 (Node 24/26 LTS recommended) or Bun ≥ 1.4.4 | `node:sqlite` is loaded lazily only when SQLite storage is opened; PostgreSQL deployments run without loading `node:sqlite`. |

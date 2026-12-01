@@ -1,6 +1,6 @@
 /**
- * L1 contract and conformance tests for official commercial cloud `SandboxProvider` adapters
- * (`@fastagent-sh/sandboxes/e2b` and `@fastagent-sh/sandboxes/vercel`), plus shared conformance across local and remote doubles.
+ * L1 contract and conformance tests for built-in commercial cloud `SandboxProvider` subpaths
+ * (`@fastagent-sh/fastagent/sandboxes/e2b` and `@fastagent-sh/fastagent/sandboxes/vercel`), plus shared conformance across local and remote doubles.
  * Uses deterministic in-memory SDK mocks (zero network, zero child processes) matching `e2b@2.x` and `@vercel/sandbox@5.x`.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -8,17 +8,16 @@ import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { openAgent } from "@fastagent-sh/fastagent";
-import * as sandboxesRoot from "@fastagent-sh/sandboxes";
 import {
   createE2bSandboxProvider,
   type E2bSandboxLike,
   type E2bSandboxProviderOptions,
-} from "@fastagent-sh/sandboxes/e2b";
+} from "@fastagent-sh/fastagent/sandboxes/e2b";
 import {
   createVercelSandboxProvider,
   type VercelSandboxLike,
   type VercelSandboxProviderOptions,
-} from "@fastagent-sh/sandboxes/vercel";
+} from "@fastagent-sh/fastagent/sandboxes/vercel";
 import { SandboxError } from "@fastagent-sh/fastagent/harness";
 import { loadSourceDefinition } from "../../../packages/fastagent/src/harnesses/assembly.ts";
 import { createRemoteSandboxDouble, createSandboxDouble } from "../../doubles/sandbox-double.ts";
@@ -507,7 +506,7 @@ sandboxProviderConformance("remote sandbox double", () => ({
   readOnlyRefusesExec: false,
 }));
 
-sandboxProviderConformance("@fastagent-sh/sandboxes/e2b", () => {
+sandboxProviderConformance("@fastagent-sh/fastagent/sandboxes/e2b", () => {
   let latestKillCount = () => 0;
   return {
     createProvider: () => {
@@ -528,7 +527,7 @@ sandboxProviderConformance("@fastagent-sh/sandboxes/e2b", () => {
   };
 });
 
-sandboxProviderConformance("@fastagent-sh/sandboxes/vercel", () => {
+sandboxProviderConformance("@fastagent-sh/fastagent/sandboxes/vercel", () => {
   let latestStopCount = () => 0;
   return {
     createProvider: () => {
@@ -561,19 +560,6 @@ describe("commercial cloud sandbox adapters: rollback, peerDependency errors, an
     tempDirs.push(dir);
     return dir;
   };
-
-  it("re-exports subpath factories and types identically from the @fastagent-sh/sandboxes root entry", () => {
-    const e2bOpts: sandboxesRoot.E2bSandboxProviderOptions = {};
-    const vercelOpts: sandboxesRoot.VercelSandboxProviderOptions = {};
-    const checkE2bLike = (s: sandboxesRoot.E2bSandboxLike): E2bSandboxLike => s;
-    const checkVercelLike = (s: sandboxesRoot.VercelSandboxLike): VercelSandboxLike => s;
-    expect(typeof checkE2bLike).toBe("function");
-    expect(typeof checkVercelLike).toBe("function");
-    expect(sandboxesRoot.createE2bSandboxProvider(e2bOpts).name).toBe("e2b");
-    expect(sandboxesRoot.createVercelSandboxProvider(vercelOpts).name).toBe("vercel-sandbox");
-    expect(sandboxesRoot.createE2bSandboxProvider).toBe(createE2bSandboxProvider);
-    expect(sandboxesRoot.createVercelSandboxProvider).toBe(createVercelSandboxProvider);
-  });
 
   it("rolls back (kill/stop) created cloud microVM if staging fails during open()", async () => {
     const workdir = freshDir("fa-cloud-rollback-");
@@ -834,6 +820,89 @@ export default defineAgent({
       expect(new TextDecoder().decode(await e2bSession.readBytes("b.txt"))).toBe("beta");
     } finally {
       await e2bSession.close();
+    }
+  });
+
+  it("falls back to resolving optional e2b and @vercel/sandbox peers from ctx.workdir when absent from fastagent's own tree", async () => {
+    const e2bProject = freshDir("fa-cloud-peer-e2b-");
+    mkdirSync(join(e2bProject, "node_modules", "e2b"), { recursive: true });
+    writeFileSync(
+      join(e2bProject, "node_modules", "e2b", "package.json"),
+      JSON.stringify({ name: "e2b", type: "module", exports: "./index.mjs" }),
+    );
+    writeFileSync(
+      join(e2bProject, "node_modules", "e2b", "index.mjs"),
+      `export const Sandbox = {
+  async create() {
+    return {
+      sandboxId: "proj-e2b-1",
+      files: {
+        read: async () => new Uint8Array(),
+        write: async () => {},
+        list: async () => [],
+        makeDir: async () => true,
+        rename: async () => {},
+        remove: async () => {},
+        getInfo: async () => ({ name: "workspace", path: "/home/user/workspace", type: "dir", size: 0 }),
+      },
+      commands: { run: async () => ({ exitCode: 0 }) },
+      kill: async () => {},
+    };
+  },
+};
+`,
+    );
+    const e2bSession = await createE2bSandboxProvider({ syncWorkspace: false }).open({
+      instanceName: "peer-e2b",
+      workdir: e2bProject,
+      mode: "workspace",
+      requiresShell: false,
+    });
+    try {
+      expect(e2bSession.id).toBe("e2b:proj-e2b-1");
+    } finally {
+      await e2bSession.close();
+    }
+
+    const vercelProject = freshDir("fa-cloud-peer-vercel-");
+    mkdirSync(join(vercelProject, "node_modules", "@vercel", "sandbox"), { recursive: true });
+    writeFileSync(
+      join(vercelProject, "node_modules", "@vercel", "sandbox", "package.json"),
+      JSON.stringify({ name: "@vercel/sandbox", type: "module", exports: "./index.mjs" }),
+    );
+    writeFileSync(
+      join(vercelProject, "node_modules", "@vercel", "sandbox", "index.mjs"),
+      `export const Sandbox = {
+  async create() {
+    return {
+      name: "proj-vercel-1",
+      cwd: "/vercel/sandbox",
+      fs: {
+        readFile: async () => new Uint8Array(),
+        writeFile: async () => {},
+        mkdir: async () => {},
+        readdir: async () => [],
+        lstat: async () => ({ isFile: () => false, isDirectory: () => true, isSymbolicLink: () => false, size: 0, mtimeMs: 0 }),
+        rm: async () => {},
+        rename: async () => {},
+      },
+      runCommand: async () => ({ exitCode: 0 }),
+      stop: async () => {},
+    };
+  },
+};
+`,
+    );
+    const vercelSession = await createVercelSandboxProvider({ syncWorkspace: false }).open({
+      instanceName: "peer-vercel",
+      workdir: vercelProject,
+      mode: "workspace",
+      requiresShell: false,
+    });
+    try {
+      expect(vercelSession.id).toBe("vercel-sandbox:proj-vercel-1");
+    } finally {
+      await vercelSession.close();
     }
   });
 });

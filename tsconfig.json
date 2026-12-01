@@ -55,16 +55,10 @@
     "paths": {
       "@fastagent-sh/client": ["./packages/client/src/index.ts"],
       "@fastagent-sh/client/*": ["./packages/client/src/*.ts"],
-      "@fastagent-sh/client-agentcore": ["./packages/client-agentcore/src/index.ts"],
-      "@fastagent-sh/client-agentcore/*": ["./packages/client-agentcore/src/*.ts"],
       "@fastagent-sh/fastagent": ["./packages/fastagent/src/index.ts"],
       "@fastagent-sh/fastagent/*": ["./packages/fastagent/src/*.ts"],
-      "@fastagent-sh/agentcore": ["./packages/agentcore/src/index.ts"],
-      "@fastagent-sh/agentcore/*": ["./packages/agentcore/src/*.ts"],
       "@fastagent-sh/harness-dsh": ["./packages/harness-dsh/src/index.ts"],
-      "@fastagent-sh/harness-dsh/*": ["./packages/harness-dsh/src/*.ts"],
-      "@fastagent-sh/sandboxes": ["./packages/sandboxes/src/index.ts"],
-      "@fastagent-sh/sandboxes/*": ["./packages/sandboxes/src/*.ts"]
+      "@fastagent-sh/harness-dsh/*": ["./packages/harness-dsh/src/*.ts"]
     }
   },
   "include": ["packages/*/src", "test"],

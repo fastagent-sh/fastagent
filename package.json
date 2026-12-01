@@ -4,12 +4,9 @@
   "type": "module",
   "workspaces": [
     "packages/client",
-    "packages/client-agentcore",
     "packages/fastagent",
-    "packages/agentcore",
     "packages/harness-dsh",
-    "packages/create-fastagent",
-    "packages/sandboxes"
+    "packages/create-fastagent"
   ],
   "engines": {
     "node": ">=22.22.0",

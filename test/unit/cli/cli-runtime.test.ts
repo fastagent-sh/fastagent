@@ -619,7 +619,7 @@ describe("cli: invoke --last, unified --sandbox <spec>, and interrupt <list|appr
     expect(unknownSubpath.code).toBe(1);
     expect(unknownSubpath.stderr).toMatch(/unknown sandbox provider "unknown-sbx"/);
 
-    // Known provider resolves @fastagent-sh/sandboxes/e2b from the workspace and surfaces the optional e2b peer hint.
+    // Known provider resolves @fastagent-sh/fastagent/sandboxes/e2b and surfaces the optional e2b peer hint.
     const resolvedE2b = await runInProcess(["-C", dir, "invoke", "--sandbox", "e2b", "hi"]);
     expect(resolvedE2b.code).toBe(1);
     expect(resolvedE2b.stderr).toMatch(/npm install e2b/);

@@ -1,10 +1,12 @@
 /**
- * E2B Firecracker MicroVM `SandboxProvider` adapter (`@fastagent-sh/sandboxes/e2b`).
+ * E2B Firecracker MicroVM `SandboxProvider` adapter (`@fastagent-sh/fastagent/sandboxes/e2b`).
  * Translates FastAgent's harness-neutral `SandboxSession` onto E2B's `Sandbox` SDK (`files` + `commands`),
  * enforcing POSIX workspace confinement, `read-only` refusal, protected `.state`/`.fastagent` paths,
  * `extraReadableRoots` staging, streamed `exec`, timeout/abort cancellation, and zero host secret leakage.
  */
 import { posix } from "node:path";
+import { pathToFileURL } from "node:url";
+import { resolveFromProject } from "../runtime.ts";
 import {
   DEFAULT_WORKSPACE_STAGE_EXCLUDES,
   SandboxError,
@@ -20,7 +22,7 @@ import {
   type SandboxOpenContext,
   type SandboxProvider,
   type SandboxSession,
-} from "@fastagent-sh/fastagent/harness";
+} from "../harness.ts";
 
 const DEFAULT_E2B_WORKDIR = "/home/user/workspace";
 const DEFAULT_EXTRA_STAGE_ROOT = "/tmp/fastagent-extra-ro";
@@ -131,15 +133,31 @@ interface E2bModuleLike {
   };
 }
 
-async function loadE2bSandboxConstructor(): Promise<{ create(opts?: E2bCreateParams): Promise<E2bSandboxLike> }> {
-  let mod: E2bModuleLike;
+async function loadE2bSandboxConstructor(
+  searchRoots: readonly string[] = [],
+): Promise<{ create(opts?: E2bCreateParams): Promise<E2bSandboxLike> }> {
+  let mod: E2bModuleLike | undefined;
+  let lastError: unknown;
   try {
     mod = (await import(E2B_PACKAGE_NAME)) as E2bModuleLike;
   } catch (error) {
+    lastError = error;
+    for (const root of searchRoots) {
+      const resolved = resolveFromProject(root, E2B_PACKAGE_NAME);
+      if (resolved === undefined) continue;
+      try {
+        mod = (await import(pathToFileURL(resolved).href)) as E2bModuleLike;
+        break;
+      } catch (projectError) {
+        lastError = projectError;
+      }
+    }
+  }
+  if (mod === undefined) {
     throw new SandboxError(
       "unavailable",
       'E2B SandboxProvider requires the "e2b" peer dependency. Install it with: npm install e2b',
-      { cause: error },
+      { cause: lastError },
     );
   }
   if (typeof mod.Sandbox?.create !== "function") {
@@ -259,7 +277,7 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
         options.createSandbox !== undefined
           ? await options.createSandbox(ctx)
           : await (async () => {
-              const SandboxCtor = await loadE2bSandboxConstructor();
+              const SandboxCtor = await loadE2bSandboxConstructor([ctx.workdir, ...(ctx.extraReadableRoots ?? [])]);
               const resolvedApiKey = options.apiKey ?? ctx.secrets?.E2B_API_KEY;
               const resolvedDomain = options.domain ?? ctx.secrets?.E2B_DOMAIN;
               const createParams: E2bCreateParams = {

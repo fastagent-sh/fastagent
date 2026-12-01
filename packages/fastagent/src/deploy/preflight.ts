@@ -10,7 +10,12 @@ import { definitionSecrets } from "../definition/definition.ts";
 import { resolveAuthPath } from "../harnesses/models/credentials.ts";
 import { loadSourceDefinition } from "../harnesses/assembly.ts";
 import { skillWarnings } from "../harnesses/text.ts";
-import { harnessPackage, resolveCodingTools, resolveHarnessSelection } from "../harnesses/config.ts";
+import {
+  harnessPackage,
+  resolveCodingTools,
+  resolveHarnessSelection,
+  sandboxVendorPackage,
+} from "../harnesses/config.ts";
 import { INSTANCE_NAME_ENV, instanceName } from "../instance-name.ts";
 import { type McpDeclaration, declareMcp, literalCredentialAdvice, literalCredentials } from "../mcp/config.ts";
 import { DEPLOYED_ENV, exists } from "../paths.ts";
@@ -179,10 +184,11 @@ async function gatherFacts(
         `the container fails at start. Run \`${addCmd} ${requiredHarnessPkg}\` and commit the lockfile.`,
     );
   }
-  if (harnessSelection.sandboxProvider !== undefined && !listsPackage(pkg, "@fastagent-sh/sandboxes")) {
+  const requiredSandboxVendor = sandboxVendorPackage(harnessSelection.sandboxProvider);
+  if (requiredSandboxVendor !== undefined && !listsPackage(pkg, requiredSandboxVendor)) {
     report.warn(
-      `fastagent.config.ts selects cloud sandbox "${harnessSelection.sandboxProvider}", but package.json does not list @fastagent-sh/sandboxes — ` +
-        `the container fails at start. Run \`${addCmd} @fastagent-sh/sandboxes\` (plus its vendor SDK) and commit the lockfile.`,
+      `fastagent.config.ts selects cloud sandbox "${harnessSelection.sandboxProvider}", but package.json does not list ${requiredSandboxVendor} — ` +
+        `the container fails at start. Run \`${addCmd} ${requiredSandboxVendor}\` and commit the lockfile.`,
     );
   }
   if (

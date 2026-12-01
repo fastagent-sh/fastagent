@@ -49,6 +49,21 @@
       "types": "./dist/harness.d.ts",
       "default": "./dist/harness.js"
     },
+    "./agentcore": {
+      "@fastagent-sh/source": "./src/agentcore.ts",
+      "types": "./dist/agentcore.d.ts",
+      "default": "./dist/agentcore.js"
+    },
+    "./sandboxes/e2b": {
+      "@fastagent-sh/source": "./src/sandboxes/e2b.ts",
+      "types": "./dist/sandboxes/e2b.d.ts",
+      "default": "./dist/sandboxes/e2b.js"
+    },
+    "./sandboxes/vercel": {
+      "@fastagent-sh/source": "./src/sandboxes/vercel.ts",
+      "types": "./dist/sandboxes/vercel.d.ts",
+      "default": "./dist/sandboxes/vercel.js"
+    },
     "./internal": {
       "@fastagent-sh/source": "./src/internal.ts",
       "types": "./dist/internal.d.ts",
@@ -86,7 +101,7 @@
     "@earendil-works/pi-durable": "1.7.0",
     "@earendil-works/pi-telemetry": "1.7.0",
     "@effect/platform-node": "^4.1.5",
-    "@fastagent-sh/client": "0.39.0",
+    "@fastagent-sh/client": "^0.39.0",
     "@modelcontextprotocol/client": "2.4.0",
     "chokidar": "^6.0.0",
     "commander": "^15.0.0",
@@ -97,6 +112,18 @@
     "proper-lockfile": "^4.1.2",
     "undici": "^8.6.0",
     "yaml": "^2.9.1"
+  },
+  "peerDependencies": {
+    "@vercel/sandbox": "^5.0.0",
+    "e2b": "^2.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@vercel/sandbox": {
+      "optional": true
+    },
+    "e2b": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "typescript": "^7.0.2"

@@ -15,10 +15,6 @@
       "project": ["src/**/*.ts"],
       "includeEntryExports": true
     },
-    "packages/client-agentcore": {
-      "project": ["src/**/*.ts"],
-      "includeEntryExports": true
-    },
     "packages/fastagent": {
       "entry": ["src/cli.ts"],
       "project": ["src/**/*.ts"],
@@ -28,18 +24,10 @@
       "entry": ["src/cli.ts"],
       "project": ["src/**/*.ts"]
     },
-    "packages/agentcore": {
-      "project": ["src/**/*.ts"],
-      "includeEntryExports": true
-    },
     "packages/harness-dsh": {
       "project": ["src/**/*.ts"],
       "includeEntryExports": true,
       "ignoreDependencies": ["@fastagent-sh/fastagent"]
-    },
-    "packages/sandboxes": {
-      "project": ["src/**/*.ts"],
-      "includeEntryExports": true
     }
   },
   "ignoreBinaries": ["create-fastagent", "fastagent", "flock", "tsc"]

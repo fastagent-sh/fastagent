@@ -726,11 +726,15 @@ export default defineAgent({ model: "rootless/m1", codingTools: ${String(codingT
 
       // 5. Succeeds with PostgreSQL + codingTools: true + remote sandbox without root,
       // resolves declarative sandbox from definition.dir (not the non-existent virtual root), and passes options.
-      const fakePkgDir = join(codingDir, "node_modules", "@fastagent-sh", "sandboxes");
+      const fakePkgDir = join(codingDir, "node_modules", "@fastagent-sh", "fastagent");
       await mkdir(fakePkgDir, { recursive: true });
       await writeFile(
         join(fakePkgDir, "package.json"),
-        JSON.stringify({ name: "@fastagent-sh/sandboxes", type: "module", exports: { "./stub": "./stub.mjs" } }),
+        JSON.stringify({
+          name: "@fastagent-sh/fastagent",
+          type: "module",
+          exports: { "./sandboxes/stub": "./stub.mjs" },
+        }),
       );
       await writeFile(
         join(fakePkgDir, "stub.mjs"),

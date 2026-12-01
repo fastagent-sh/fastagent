@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, vi } from "vitest";
-import { SESSION_HEADER } from "@fastagent-sh/agentcore";
+import { SESSION_HEADER } from "@fastagent-sh/fastagent/agentcore";
 
 type Refused = { error: { code: string; message: string; retryable: boolean } };
 

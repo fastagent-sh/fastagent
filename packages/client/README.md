@@ -37,6 +37,7 @@ Also exports stateless zero-Node-dep protocol projections:
 - `@fastagent-sh/client/ui-stream` — Vercel AI SDK `UIMessageStream` v1 (`uiMessageStreamHandler`, `createUIMessageStreamResponse`, `toUIMessageStream`) for `@ai-sdk/react` `useChat()`
 - `@fastagent-sh/client/ag-ui` — AG-UI 1.0 SSE (`agUiHandler`, `createAgUiResponse`, `toAgUiEvents`)
 - `@fastagent-sh/client/a2a` — AAIF A2A 1.0 Agent Card & JSON-RPC 2.0 (`a2aHandler`, `agentCardFromInfo`, `messageToA2aTask`)
+- `@fastagent-sh/client/agentcore` — Amazon Bedrock AgentCore SigV4 client (`connectAgentCore`, `connectAgentCoreAuth`; optional `@aws-sdk/client-bedrock-agentcore` peer dependency)
 
 Plus the remote Auth API (`/auth`), Agent API schemas (`/agent-api`), HTTP contract (`/http/contract`), and stream helpers (`/stream`).
 

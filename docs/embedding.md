@@ -225,12 +225,12 @@ app.register(async (scope) => {
 
 ### Offloading coding tools to cloud microVMs (`SandboxProvider`)
 
-When an embedded agent needs `read`, `write`, `edit`, or `bash` without touching the host filesystem, install `@fastagent-sh/sandboxes` alongside only the vendor SDK you use and pass a cloud provider to `openAgent({ sandbox })` (either a `"e2b"` / `"vercel:read-only"` spec, `{ provider, mode, options }`, or a constructed `SandboxProvider` instance):
+When an embedded agent needs `read`, `write`, `edit`, or `bash` without touching the host filesystem, install only the vendor SDK you use (`e2b` or `@vercel/sandbox`) and pass a cloud provider to `openAgent({ sandbox })` (either an `"e2b"` / `"vercel:read-only"` spec, `{ provider, mode, options }`, or a constructed `SandboxProvider` instance):
 
 ```ts
 import { baseEnv, openAgent } from "@fastagent-sh/fastagent";
-import { createE2bSandboxProvider } from "@fastagent-sh/sandboxes/e2b"; // npm i @fastagent-sh/sandboxes e2b
-// or: import { createVercelSandboxProvider } from "@fastagent-sh/sandboxes/vercel"; // npm i @fastagent-sh/sandboxes @vercel/sandbox
+import { createE2bSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/e2b"; // npm i e2b
+// or: import { createVercelSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/vercel"; // npm i @vercel/sandbox
 import coder from "@acme/coding-agent";
 
 const agent = await openAgent(coder, {
@@ -241,7 +241,7 @@ const agent = await openAgent(coder, {
 });
 ```
 
-All `@fastagent-sh/sandboxes/*` subpaths work identically across `pi-durable` and `dsh`, confine paths under the remote workspace, protect `.state` / `.fastagent`, stage `skills/` read-only, refuse mutations and `bash` in `sandbox: "read-only"`, and never forward host `process.env`. To wrap another sandbox vendor (such as Daytona, Modal, or a custom microVM pool), implement `SandboxProvider` using `createRemotePathRouter`, `collectStageableFiles`, and `formatPosixCommand` from `@fastagent-sh/fastagent/harness`.
+All `@fastagent-sh/fastagent/sandboxes/*` subpaths work identically across `pi-durable` and `dsh`, confine paths under the remote workspace, protect `.state` / `.fastagent`, stage `skills/` read-only, refuse mutations and `bash` in `sandbox: "read-only"`, and never forward host `process.env`. To wrap another sandbox vendor (such as Daytona, Modal, or a custom microVM pool), implement `SandboxProvider` using `createRemotePathRouter`, `collectStageableFiles`, and `formatPosixCommand` from `@fastagent-sh/fastagent/harness`.
 
 ## 5. Model discovery & rolling upgrades
 

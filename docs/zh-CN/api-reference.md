@@ -6,18 +6,18 @@ status: current
 
 # API 参考
 
-FastAgent 发布 7 个版本号同步锁定、依赖树彼此独立的 npm 包，你可以按角色只安装所需部分。每个包均包含完整 TypeScript 类型声明（`dist/*.d.ts`）以支持编辑器内联文档提示。
+FastAgent 发布 4 个版本号同步锁定、依赖树彼此独立的 npm 包，你可以按角色只安装所需部分。零运行时依赖的云端与沙盒适配器以隔离的子路径入口随 `@fastagent-sh/fastagent` 与 `@fastagent-sh/client` 分发。每个包均包含完整 TypeScript 类型声明（`dist/*.d.ts`）以支持编辑器内联文档提示。
 
 ## 编写、打包或嵌入 Agent
 
-| 包名 | 何时安装 | 核心导出 |
+| 包名 / 子入口 | 何时安装 | 核心导出 |
 | --- | --- | --- |
 | **`create-fastagent`** | 单命令项目初始化脚手架（`npm create fastagent@latest`） | CLI 可执行文件（`create-fastagent`） |
 | **`@fastagent-sh/fastagent`** | 编写 Agent、打包制品、运行 CLI 或在 Node/Bun 后端中嵌入 | `defineAgent`、`defineTool`、`needs`、`sessionIdOf`、`openAgent`、`openPostgresDatabase`、`baseEnv`、`AgentError`、`LIMITS`、`hasEnded`、`McpError`、`SecretInput`、`SecretValuesInput`、`SandboxProvider`，以及全部核心 Agent API 类型（`Agent`、`LocalAgent`、`RemoteAgent`、`Session`、`Message`、`Entry`、`InvokeRequest` 等） |
+| **`@fastagent-sh/fastagent/agentcore`** | 在 Amazon Bedrock AgentCore MicroVM 中运行编译后的 Agent 并对接 PostgreSQL（零 AWS SDK/CDK 依赖） | `serveAgentCore`、`agentCoreHandler`、`SESSION_HEADER`、`AgentCoreOptions`、`AgentCoreHandler` |
+| **`@fastagent-sh/fastagent/sandboxes/e2b`** | 将 `read`/`write`/`edit`/`bash` 卸载至 E2B Firecracker MicroVM（`e2b` 为可选 `peerDependency`） | `createE2bSandboxProvider`、`E2bSandboxProviderOptions`、`E2bSandboxLike` |
+| **`@fastagent-sh/fastagent/sandboxes/vercel`** | 将 `read`/`write`/`edit`/`bash` 卸载至 Vercel Sandbox Linux MicroVM（`@vercel/sandbox` 为可选 `peerDependency`） | `createVercelSandboxProvider`、`VercelSandboxProviderOptions`、`VercelSandboxLike` |
 | **`@fastagent-sh/harness-dsh`** | 选用实验性 DeepSeek Harness（`--harness dsh`；由 `@fastagent-sh/fastagent` 懒加载） | `openDshAgent`、`MemoryDshEventStore`、`openSqliteDshStore` |
-| **`@fastagent-sh/agentcore`** | 在 Amazon Bedrock AgentCore MicroVM 中运行编译后的 Agent 并对接 PostgreSQL（零 AWS SDK/CDK 依赖） | `serveAgentCore`、`agentCoreHandler`、`SESSION_HEADER`、`AgentCoreOptions`、`AgentCoreHandler` |
-| **`@fastagent-sh/sandboxes/e2b`** | 将 `read`/`write`/`edit`/`bash` 卸载至 E2B Firecracker MicroVM（`e2b` 为可选 `peerDependency`） | `createE2bSandboxProvider`、`E2bSandboxProviderOptions`、`E2bSandboxLike` |
-| **`@fastagent-sh/sandboxes/vercel`** | 将 `read`/`write`/`edit`/`bash` 卸载至 Vercel Sandbox Linux MicroVM（`@vercel/sandbox` 为可选 `peerDependency`） | `createVercelSandboxProvider`、`VercelSandboxProviderOptions`、`VercelSandboxLike` |
 
 ## 调用或运维已部署的 Agent
 
@@ -28,8 +28,7 @@ FastAgent 发布 7 个版本号同步锁定、依赖树彼此独立的 npm 包�
 | **`@fastagent-sh/client/ui-stream`** | 无状态 Vercel AI SDK `UIMessageStream` v1 投影，直连 `useChat()`（零 Node/React 依赖） | `uiMessageStreamHandler`、`createUIMessageStreamResponse`、`toUIMessageStream`、`UI_MESSAGE_STREAM_HEADER` |
 | **`@fastagent-sh/client/ag-ui`** | 无状态 AG-UI 1.0 SSE 投影，对接 CopilotKit / AG-UI 客户端（零 Node 依赖） | `agUiHandler`、`createAgUiResponse`、`toAgUiEvents`、`AG_UI_PROTOCOL_VERSION` |
 | **`@fastagent-sh/client/a2a`** | 无状态 AAIF A2A 1.0 Agent Card 与 JSON-RPC 2.0 投影（零 Node 依赖） | `a2aHandler`、`agentCardFromInfo`、`messageToA2aTask`、`A2A_PROTOCOL_VERSION` |
-| **`@fastagent-sh/client-agentcore`** | 通过 AWS IAM SigV4 调用 AgentCore 实例（零 Node/服务端依赖） | `connectAgentCore`、`AgentCoreConnection`，并重新导出 `connectAgent`、`AgentError` 及核心 Agent API 类型 |
-| **`@fastagent-sh/client-agentcore/auth`** | 通过 AWS AgentCore 驱动远端 OAuth / API Key 登录 | `connectAgentCoreAuth`、`AgentCoreConnection`，并重新导出 `connectAuth` 及 Auth API 类型 |
+| **`@fastagent-sh/client/agentcore`** | 通过 AWS IAM SigV4 调用 AgentCore 实例与远端登录（零 Node/服务端依赖；`@aws-sdk/client-bedrock-agentcore` 为可选 peer） | `connectAgentCore`、`connectAgentCoreAuth`、`AgentCoreConnection` |
 
 ## 扩展 FastAgent（Harness 与协议作者）
 

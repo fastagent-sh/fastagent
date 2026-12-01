@@ -8,15 +8,7 @@ import { fileURLToPath } from "node:url";
  * only by name when declared in its own `package.json`, and never leaks cloud-vendor or harness SDKs into core.
  */
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const PACKAGES = [
-  "client",
-  "client-agentcore",
-  "fastagent",
-  "create-fastagent",
-  "agentcore",
-  "harness-dsh",
-  "sandboxes",
-] as const;
+const PACKAGES = ["client", "fastagent", "create-fastagent", "harness-dsh"] as const;
 const srcOf = (name: string) => resolve(repo, "packages", name, "src");
 const manifestOf = (name: string) =>
   JSON.parse(readFileSync(resolve(repo, "packages", name, "package.json"), "utf8")) as {
@@ -111,47 +103,44 @@ describe("package lines", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("@fastagent-sh/client-agentcore reaches no Node API and no server package", () => {
-    const entry = resolve(srcOf("client-agentcore"), "index.ts");
+  it("@fastagent-sh/client/agentcore reaches no Node API, no server package, and never statically imports @aws-sdk/*", () => {
+    const entry = resolve(srcOf("client"), "agentcore.ts");
     const packages = [...staticPackageGraph(entry)].map(packageOf);
-    expect(
-      packages.filter(
-        (p) => p !== "effect" && p !== "@fastagent-sh/client" && p !== "@aws-sdk/client-bedrock-agentcore",
-      ),
-    ).toEqual([]);
+    expect(packages.filter((p) => p !== "effect")).toEqual([]);
     expect([...staticPackageGraph(entry, true)]).toEqual([]);
-    const manifest = manifestOf("client-agentcore");
-    expect(Object.keys(manifest.dependencies ?? {}).sort()).toEqual([
-      "@aws-sdk/client-bedrock-agentcore",
-      "@fastagent-sh/client",
-    ]);
-  });
-
-  it("@fastagent-sh/agentcore carries zero AWS SDK/CDK deps and declares @fastagent-sh/fastagent as a required peerDependency", () => {
-    const manifest = JSON.parse(readFileSync(resolve(repo, "packages/agentcore/package.json"), "utf8")) as {
+    const manifest = JSON.parse(readFileSync(resolve(repo, "packages/client/package.json"), "utf8")) as {
       dependencies?: Record<string, string>;
       peerDependencies?: Record<string, string>;
       peerDependenciesMeta?: Record<string, { optional?: boolean }>;
     };
-    const allDeps = [...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.peerDependencies ?? {})];
-    expect(
-      allDeps.filter(
-        (dep) =>
-          dep.startsWith("@aws-sdk/") ||
-          dep === "aws-cdk-lib" ||
-          dep === "constructs" ||
-          dep === "@fastagent-sh/client-agentcore",
-      ),
-    ).toEqual([]);
-    expect(manifest.peerDependencies?.["@fastagent-sh/fastagent"]).toBeDefined();
-    expect(manifest.peerDependenciesMeta?.["@fastagent-sh/fastagent"]?.optional).not.toBe(true);
+    expect(Object.keys(manifest.dependencies ?? {})).toEqual(["effect"]);
+    expect(manifest.peerDependencies?.["@aws-sdk/client-bedrock-agentcore"]).toBeDefined();
+    expect(manifest.peerDependenciesMeta?.["@aws-sdk/client-bedrock-agentcore"]?.optional).toBe(true);
   });
 
-  it("@fastagent-sh/client, @fastagent-sh/fastagent, and @fastagent-sh/harness-dsh never import cloud-vendor SDKs, commercial sandbox SDKs, or cloud adapter packages", () => {
+  it("@fastagent-sh/fastagent/agentcore carries zero AWS SDK/CDK deps and is not imported by core", () => {
+    const acEntry = resolve(srcOf("fastagent"), "agentcore.ts");
+    const acDir = resolve(srcOf("fastagent"), "agentcore");
+    const acFiles = [acEntry, ...filesUnder(acDir)];
+    const awsOffenders = acFiles.flatMap((file) =>
+      importsOf(file)
+        .bare.filter((spec) => spec.startsWith("@aws-sdk/") || spec === "aws-cdk-lib" || spec === "constructs")
+        .map((spec) => `${relative(repo, file)} → ${spec}`),
+    );
+    expect(awsOffenders).toEqual([]);
+    const coreOffenders = filesUnder(srcOf("fastagent"))
+      .filter((file) => file !== acEntry && !file.startsWith(`${acDir}/`))
+      .flatMap((file) =>
+        importsOf(file)
+          .relatives.filter((target) => target === acEntry || target.startsWith(`${acDir}/`))
+          .map((target) => `${relative(repo, file)} → ${relative(repo, target)}`),
+      );
+    expect(coreOffenders).toEqual([]);
+  });
+
+  it("core modules across client, fastagent, and harness-dsh never import cloud-vendor or commercial sandbox SDKs", () => {
     const isForbiddenCloudSpec = (spec: string): boolean =>
       spec.startsWith("@aws-sdk/") ||
-      spec.startsWith("@fastagent-sh/agentcore") ||
-      spec.startsWith("@fastagent-sh/client-agentcore") ||
       spec === "e2b" ||
       spec.startsWith("e2b/") ||
       spec.startsWith("@e2b/") ||
@@ -159,48 +148,67 @@ describe("package lines", () => {
       spec.startsWith("@vercel/sandbox/") ||
       spec.startsWith("@daytona/") ||
       spec === "modal" ||
-      spec.startsWith("modal/") ||
-      spec.startsWith("@fastagent-sh/sandboxes");
+      spec.startsWith("modal/");
 
-    for (const pkg of ["client", "fastagent", "harness-dsh"] as const) {
-      const offenders = filesUnder(srcOf(pkg)).flatMap((file) =>
+    // Client core (excluding src/agentcore/ lazy adapter)
+    const clientAcDir = resolve(srcOf("client"), "agentcore");
+    const clientCoreOffenders = filesUnder(srcOf("client"))
+      .filter((file) => !file.startsWith(`${clientAcDir}/`))
+      .flatMap((file) =>
         importsOf(file)
           .bare.filter(isForbiddenCloudSpec)
           .map((spec) => `${relative(repo, file)} → ${spec}`),
       );
-      expect(offenders).toEqual([]);
+    expect(clientCoreOffenders).toEqual([]);
 
+    // Fastagent core (excluding src/sandboxes/ lazy adapters) never statically or dynamically imports cloud SDKs or src/sandboxes/*
+    const sandboxesDir = resolve(srcOf("fastagent"), "sandboxes");
+    const fastagentCoreOffenders = filesUnder(srcOf("fastagent"))
+      .filter((file) => !file.startsWith(`${sandboxesDir}/`))
+      .flatMap((file) => [
+        ...importsOf(file)
+          .bare.filter(isForbiddenCloudSpec)
+          .map((spec) => `${relative(repo, file)} → ${spec}`),
+        ...importsOf(file)
+          .relatives.filter((target) => target.startsWith(`${sandboxesDir}/`))
+          .map((target) => `${relative(repo, file)} → ${relative(repo, target)}`),
+      ]);
+    expect(fastagentCoreOffenders).toEqual([]);
+
+    // Runtime dependencies of core packages never include cloud/sandbox vendor SDKs (optional peers only)
+    for (const pkg of ["client", "fastagent", "harness-dsh"] as const) {
       const manifest = manifestOf(pkg);
-      const manifestOffenders = [
-        ...Object.keys(manifest.dependencies ?? {}),
-        ...Object.keys(manifest.peerDependencies ?? {}),
-      ].filter(isForbiddenCloudSpec);
-      expect(manifestOffenders).toEqual([]);
+      expect(Object.keys(manifest.dependencies ?? {}).filter(isForbiddenCloudSpec)).toEqual([]);
     }
+
+    // harness-dsh declares neither runtime nor peer cloud/sandbox vendor SDKs
+    const dshManifest = manifestOf("harness-dsh");
+    expect(Object.keys(dshManifest.peerDependencies ?? {}).filter(isForbiddenCloudSpec)).toEqual([]);
+    const dshOffenders = filesUnder(srcOf("harness-dsh")).flatMap((file) =>
+      importsOf(file)
+        .bare.filter(isForbiddenCloudSpec)
+        .map((spec) => `${relative(repo, file)} → ${spec}`),
+    );
+    expect(dshOffenders).toEqual([]);
   });
 
-  it("@fastagent-sh/sandboxes keeps zero runtime deps, optional vendor peerDependencies, and isolated subpath exports", () => {
-    const manifest = JSON.parse(readFileSync(resolve(repo, "packages/sandboxes/package.json"), "utf8")) as {
-      dependencies?: Record<string, string>;
+  it("@fastagent-sh/fastagent cloud sandbox subpaths keep optional vendor peerDependencies and isolated static graphs", () => {
+    const manifest = JSON.parse(readFileSync(resolve(repo, "packages/fastagent/package.json"), "utf8")) as {
       peerDependencies?: Record<string, string>;
       peerDependenciesMeta?: Record<string, { optional?: boolean }>;
       exports: Record<string, unknown>;
     };
-    expect(Object.keys(manifest.dependencies ?? {})).toEqual([]);
-    expect(Object.keys(manifest.peerDependencies ?? {}).toSorted()).toEqual([
-      "@fastagent-sh/fastagent",
-      "@vercel/sandbox",
-      "e2b",
-    ]);
+    expect(Object.keys(manifest.peerDependencies ?? {}).toSorted()).toEqual(["@vercel/sandbox", "e2b"]);
     expect(manifest.peerDependenciesMeta?.["@vercel/sandbox"]?.optional).toBe(true);
     expect(manifest.peerDependenciesMeta?.e2b?.optional).toBe(true);
-    expect(Object.keys(manifest.exports).toSorted()).toEqual([".", "./e2b", "./package.json", "./vercel"]);
+    expect(manifest.exports["./sandboxes/e2b"]).toBeDefined();
+    expect(manifest.exports["./sandboxes/vercel"]).toBeDefined();
 
     // Subpaths never statically import vendor SDKs or sibling adapters.
     for (const sub of ["e2b.ts", "vercel.ts"] as const) {
-      const entry = resolve(srcOf("sandboxes"), sub);
+      const entry = resolve(srcOf("fastagent"), "sandboxes", sub);
       const reached = [...staticPackageGraph(entry)].map(packageOf);
-      expect(reached.filter((pkg) => pkg !== "@fastagent-sh/fastagent")).toEqual([]);
+      expect(reached.filter((pkg) => pkg === "e2b" || pkg === "@vercel/sandbox")).toEqual([]);
       const sibling = sub === "e2b.ts" ? "vercel.ts" : "e2b.ts";
       expect(readFileSync(entry, "utf8")).not.toMatch(new RegExp(`\\./${sibling.replace(".", "\\.")}`));
     }
@@ -216,11 +224,7 @@ describe("package lines", () => {
       ).toEqual([]);
     }
     const rootText = readFileSync(resolve(srcOf("client"), "index.ts"), "utf8");
-    expect(rootText).not.toMatch(/\bconnectAuth\b|\bAuthApi\b/);
-    const acRootText = readFileSync(resolve(srcOf("client-agentcore"), "index.ts"), "utf8");
-    expect(acRootText).not.toMatch(/export\s+(?:type\s+)?\{[^}]*\b(?:connectAuth|connectAgentCoreAuth|AuthApi)\b/);
-    const acAuthEntry = resolve(srcOf("client-agentcore"), "auth.ts");
-    expect([...staticPackageGraph(acAuthEntry, true)]).toEqual([]);
+    expect(rootText).not.toMatch(/\bconnectAuth\b|\bAuthApi\b|\bconnectAgentCore\b/);
   });
 
   it("@fastagent-sh/harness-dsh stays decoupled from pi-durable, and @fastagent-sh/fastagent never imports @deepseek-ai/*", () => {
@@ -378,8 +382,8 @@ describe("public entries", () => {
     }
   });
 
-  it("client, client-agentcore, and fastagent re-export the exact same Agent API type set", () => {
-    const extractAgentApiTypes = (pkg: "client" | "client-agentcore" | "fastagent"): string[] => {
+  it("client and fastagent re-export the exact same Agent API type set", () => {
+    const extractAgentApiTypes = (pkg: "client" | "fastagent"): string[] => {
       const text = readFileSync(resolve(srcOf(pkg), "index.ts"), "utf8");
       const match =
         /export\s+type\s*\{([^}]+)\}\s*from\s*["'](?:\.\/agent-api\.ts|@fastagent-sh\/client\/agent-api)["']/.exec(
@@ -392,13 +396,10 @@ describe("public entries", () => {
         .filter(Boolean)
         .toSorted();
     };
-    const clientTypes = extractAgentApiTypes("client");
-    expect(extractAgentApiTypes("client-agentcore")).toEqual(clientTypes);
-    expect(extractAgentApiTypes("fastagent")).toEqual(clientTypes);
+    expect(extractAgentApiTypes("fastagent")).toEqual(extractAgentApiTypes("client"));
   });
 
-  it("agentcore and harness-dsh root entries stay minimal without leaking internal adapter symbols", () => {
-    expect(Object.keys(manifestOf("agentcore").exports).toSorted()).toEqual([".", "./package.json"]);
+  it("harness-dsh root entry stays minimal without leaking internal adapter symbols", () => {
     const dshRoot = readFileSync(resolve(srcOf("harness-dsh"), "index.ts"), "utf8");
     expect(dshRoot).not.toMatch(/\bDshPg\w+\b/);
     expect(dshRoot).not.toMatch(/\bFastAgentTool\w+\b/);
@@ -409,10 +410,8 @@ describe("public entries", () => {
 describe("the contracts depend on nothing", () => {
   it("each of them pulls no package but the Agent API's Schema", () => {
     expect([...staticPackageGraph(resolve(srcOf("client"), "agent-api.ts"))]).toEqual(["effect/Schema"]);
-    expect([...staticPackageGraph(resolve(srcOf("agentcore"), "contract.ts"))]).toEqual([]);
-    expect([...staticPackageGraph(resolve(srcOf("agentcore"), "contract.ts"), true)]).toEqual([]);
-    expect([...staticPackageGraph(resolve(srcOf("client-agentcore"), "contract.ts"))]).toEqual([]);
-    expect([...staticPackageGraph(resolve(srcOf("client-agentcore"), "contract.ts"), true)]).toEqual([]);
+    expect([...staticPackageGraph(resolve(srcOf("client"), "agentcore/contract.ts"))]).toEqual([]);
+    expect([...staticPackageGraph(resolve(srcOf("client"), "agentcore/contract.ts"), true)]).toEqual([]);
     expect([...staticPackageGraph(resolve(srcOf("fastagent"), "mcp-api.ts"))]).toEqual([]);
   });
 });
