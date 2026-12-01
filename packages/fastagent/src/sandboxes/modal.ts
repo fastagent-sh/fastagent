@@ -232,7 +232,7 @@ function toSandboxFileInfo(entry: ModalFileInfoLike, virtualPath: string): Sandb
 
 async function drainModalStream(
   stream: ModalReadStreamLike<string> | undefined,
-  signal: AbortSignal,
+  signal: AbortSignal | undefined,
   onText: ((text: string) => void) | undefined,
 ): Promise<string> {
   if (stream === undefined) return "";
@@ -241,8 +241,8 @@ async function drainModalStream(
   const onAbort = () => {
     void reader.cancel().catch(() => undefined);
   };
-  signal.addEventListener("abort", onAbort, { once: true });
-  if (signal.aborted) onAbort();
+  signal?.addEventListener("abort", onAbort, { once: true });
+  if (signal?.aborted) onAbort();
   try {
     while (true) {
       const { done, value } = await reader.read();
@@ -254,14 +254,17 @@ async function drainModalStream(
     }
     return chunks.join("");
   } finally {
-    signal.removeEventListener("abort", onAbort);
+    signal?.removeEventListener("abort", onAbort);
     reader.releaseLock();
   }
 }
 
-async function waitForProcess(proc: ModalContainerProcessLike, signal: AbortSignal): Promise<number> {
+async function waitForProcess(proc: ModalContainerProcessLike, signal: AbortSignal | undefined): Promise<number> {
   if (typeof proc._wait === "function") {
     return proc._wait(signal);
+  }
+  if (signal === undefined) {
+    return proc.wait();
   }
   if (signal.aborted) {
     throw new SandboxError("aborted", "Command aborted");
@@ -492,15 +495,10 @@ export function createModalSandboxProvider(options: ModalSandboxProviderOptions 
                 await sandbox.filesystem.makeDirectory(destParent, { createParents: true });
               }
               const proc = await sandbox.exec(["mv", "--", src.remotePath, dest.remotePath], { mode: "text" });
-              const ctrl = new AbortController();
-              if (signal !== undefined) {
-                if (signal.aborted) ctrl.abort();
-                else signal.addEventListener("abort", () => ctrl.abort(), { once: true });
-              }
               const [, errText, exitCode] = await Promise.all([
-                drainModalStream(proc.stdout, ctrl.signal, undefined),
-                drainModalStream(proc.stderr, ctrl.signal, undefined),
-                waitForProcess(proc, ctrl.signal),
+                drainModalStream(proc.stdout, signal, undefined),
+                drainModalStream(proc.stderr, signal, undefined),
+                waitForProcess(proc, signal),
               ]);
               if (exitCode !== 0) {
                 throw classifyModalError(

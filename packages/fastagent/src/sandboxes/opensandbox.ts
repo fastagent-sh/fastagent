@@ -248,16 +248,20 @@ function toSandboxFileInfo(entry: OpenSandboxFileInfoLike, virtualPath: string):
 
 function parseNonZeroExitCode(execution: OpenSandboxExecutionLike): number {
   if (typeof execution.exitCode === "number" && Number.isInteger(execution.exitCode)) {
-    return execution.exitCode;
+    return execution.exitCode === 0 && execution.error !== undefined ? 1 : execution.exitCode;
   }
-  if (typeof execution.error?.exitCode === "number" && Number.isInteger(execution.error.exitCode)) {
+  if (
+    typeof execution.error?.exitCode === "number" &&
+    Number.isInteger(execution.error.exitCode) &&
+    execution.error.exitCode !== 0
+  ) {
     return execution.error.exitCode;
   }
   if (execution.error !== undefined) {
-    const match = /\b(\d+)\b/.exec(execution.error.value);
+    const match = /(?:exit(?:\s+(?:code|status))?|code)\s*[:=]?\s*(-?\d+)/i.exec(execution.error.value);
     if (match?.[1] !== undefined) {
       const parsed = Number(match[1]);
-      if (Number.isInteger(parsed)) return parsed;
+      if (Number.isInteger(parsed) && parsed !== 0) return parsed;
     }
     return 1;
   }
@@ -315,12 +319,21 @@ export function createOpenSandboxProvider(options: OpenSandboxProviderOptions = 
               const domain = options.domain ?? ctx.secrets?.OPEN_SANDBOX_DOMAIN;
               const apiKey = options.apiKey ?? ctx.secrets?.OPEN_SANDBOX_API_KEY;
               let connectionConfig = baseParams.connectionConfig;
-              if (connectionConfig === undefined && (domain !== undefined || apiKey !== undefined)) {
-                const rawConn: OpenSandboxConnectionConfigLike = {
+              const isConstructedConfig =
+                typeof connectionConfig === "object" &&
+                connectionConfig !== null &&
+                typeof (connectionConfig as { getBaseUrl?: unknown }).getBaseUrl === "function";
+              if (!isConstructedConfig && (domain !== undefined || apiKey !== undefined)) {
+                const existing =
+                  typeof connectionConfig === "object" && connectionConfig !== null
+                    ? (connectionConfig as OpenSandboxConnectionConfigLike)
+                    : {};
+                const mergedConn: OpenSandboxConnectionConfigLike = {
                   ...(domain === undefined ? {} : { domain }),
                   ...(apiKey === undefined ? {} : { apiKey }),
+                  ...existing,
                 };
-                connectionConfig = ConnectionConfig !== undefined ? new ConnectionConfig(rawConn) : rawConn;
+                connectionConfig = ConnectionConfig !== undefined ? new ConnectionConfig(mergedConn) : mergedConn;
               }
               const createOpts: OpenSandboxCreateOptionsLike = {
                 ...baseParams,

@@ -1283,4 +1283,91 @@ export default defineAgent({
       }),
     ).rejects.toThrow(/pnpm add e2b/);
   });
+
+  it("never misreports failed OpenSandbox errors as exitCode 0 and merges ctx.secrets into plain connectionConfig objects", async () => {
+    const workdir = freshDir("fa-osb-regressions-");
+
+    // 1. Legacy error.value containing "0" or unrelated port numbers must never report exitCode 0 or 8080
+    const baseOsb = createFakeOpenSandbox().sandbox;
+    const osbSession = await createOpenSandboxProvider({
+      syncWorkspace: false,
+      createSandbox: async () => ({
+        ...baseOsb,
+        commands: {
+          run: async (cmd) => {
+            if (cmd === "zero-msg") {
+              return { error: { name: "CommandExecError", value: "0 bytes written before failure" } };
+            }
+            if (cmd === "port-msg") {
+              return { error: { name: "CommandExecError", value: "failed connecting to port 8080" } };
+            }
+            return { error: { name: "CommandExecError", value: "exit status 42" } };
+          },
+        },
+      }),
+    }).open({ instanceName: "osb-exit", workdir, mode: "workspace", requiresShell: true });
+    try {
+      expect((await osbSession.exec({ command: "zero-msg" })).exitCode).toBe(1);
+      expect((await osbSession.exec({ command: "port-msg" })).exitCode).toBe(1);
+      expect((await osbSession.exec({ command: "status-42" })).exitCode).toBe(42);
+    } finally {
+      await osbSession.close();
+    }
+
+    // 2. Plain createParams.connectionConfig object merges ctx.secrets OPEN_SANDBOX_API_KEY / OPEN_SANDBOX_DOMAIN
+    const osbProject = freshDir("fa-osb-conn-merge-");
+    mkdirSync(join(osbProject, "node_modules", "@alibaba-group", "opensandbox"), { recursive: true });
+    writeFileSync(
+      join(osbProject, "node_modules", "@alibaba-group", "opensandbox", "package.json"),
+      JSON.stringify({ name: "@alibaba-group/opensandbox", type: "module", exports: "./index.mjs" }),
+    );
+    writeFileSync(
+      join(osbProject, "node_modules", "@alibaba-group", "opensandbox", "index.mjs"),
+      `export class ConnectionConfig {
+  constructor(opts) { this.opts = opts; }
+  getBaseUrl() { return this.opts?.domain ?? ""; }
+}
+export const Sandbox = {
+  async create(opts) {
+    return {
+      id: JSON.stringify(opts.connectionConfig?.opts ?? {}),
+      files: {
+        getFileInfo: async () => ({}),
+        listDirectory: async () => [],
+        createDirectories: async () => {},
+        deleteDirectories: async () => {},
+        deleteFiles: async () => {},
+        writeFiles: async () => {},
+        readBytes: async () => new Uint8Array(),
+        moveFiles: async () => {},
+      },
+      commands: { run: async () => ({ exitCode: 0 }) },
+      kill: async () => {},
+      close: async () => {},
+    };
+  },
+};
+`,
+    );
+    const mergedSession = await createOpenSandboxProvider({
+      syncWorkspace: false,
+      createParams: { connectionConfig: { protocol: "http", requestTimeoutSeconds: 60 } },
+    }).open({
+      instanceName: "osb-merge",
+      workdir: osbProject,
+      mode: "workspace",
+      requiresShell: false,
+      secrets: { OPEN_SANDBOX_API_KEY: "osb-secret-key", OPEN_SANDBOX_DOMAIN: "osb.internal:8080" },
+    });
+    try {
+      expect(JSON.parse(mergedSession.id.replace(/^opensandbox:/, ""))).toEqual({
+        domain: "osb.internal:8080",
+        apiKey: "osb-secret-key",
+        protocol: "http",
+        requestTimeoutSeconds: 60,
+      });
+    } finally {
+      await mergedSession.close();
+    }
+  });
 });
