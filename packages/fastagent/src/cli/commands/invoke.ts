@@ -338,7 +338,5 @@ export async function runInvoke(given: string | undefined, dirArg: string, opts:
     failStartup(error);
   }
   await agent.close();
-  // Always exit explicitly: the undici proxy agent's keep-alive sockets would otherwise hold the event loop open
-  // after a successful one-shot message.
-  process.exit(exitCode);
+  if (exitCode !== 0) process.exit(exitCode);
 }

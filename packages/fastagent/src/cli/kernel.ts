@@ -38,6 +38,8 @@ export interface CommandSpec {
   notes?: string;
   /** A group command (e.g. `deploy`) declares subcommands instead of `run`. */
   subcommands?: CommandSpec[];
+  /** True for long-running server commands (`dev`, `start`) whose resources stay open after `run()` resolves. */
+  keepAlive?: boolean;
   /**
    * The implementation: positional args in declaration order (an optional arg without a default is `undefined`), then
    * the parsed flags.
@@ -59,6 +61,8 @@ export interface ProgramOptions {
   out?: (chunk: string) => void;
   err?: (chunk: string) => void;
   exit?: (code: number) => never;
+  /** Cleanup hook executed after a command's `run()` settles (e.g. closing idle HTTP keep-alive sockets). */
+  afterRun?: (spec: CommandSpec) => Promise<void> | void;
 }
 
 // Help styling (clig: formatting with intention): section headings are BOLD, nothing in help is colored — the only
@@ -108,11 +112,11 @@ export function buildProgram(specs: readonly CommandSpec[], options: ProgramOpti
     });
   }
   // Subcommands inherit exitOverride/output/suggestion settings at .command() time — register last.
-  for (const spec of specs) register(program, spec);
+  for (const spec of specs) register(program, spec, options.afterRun);
   return program;
 }
 
-function register(parent: Command, spec: CommandSpec): void {
+function register(parent: Command, spec: CommandSpec, afterRun?: (spec: CommandSpec) => Promise<void> | void): void {
   const cmd = parent.command(spec.name);
   specOf.set(cmd, spec);
   cmd.summary(spec.summary);
@@ -140,13 +144,17 @@ function register(parent: Command, spec: CommandSpec): void {
     }
     cmd.addOption(opt);
   }
-  for (const sub of spec.subcommands ?? []) register(cmd, sub);
+  for (const sub of spec.subcommands ?? []) register(cmd, sub, afterRun);
   const run = spec.run;
   if (run) {
     cmd.action(async (...invocation: unknown[]) => {
       invocation.pop(); // the Command instance
       const flags = invocation.pop() as Record<string, unknown>;
-      await run(invocation as (string | string[] | undefined)[], flags);
+      try {
+        await run(invocation as (string | string[] | undefined)[], flags);
+      } finally {
+        await afterRun?.(spec);
+      }
     });
   }
 }

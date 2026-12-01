@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { buildProgram } from "../../../packages/fastagent/src/cli/kernel.ts";
 import { buildCliProgram } from "../../../packages/fastagent/src/cli/program.ts";
 import { runInProcess } from "../../doubles/cli-run.ts";
 
@@ -121,5 +122,42 @@ describe("cli: global -C <dir> and unknown commands", () => {
     const help = await parse(["--help"]);
     expect(help.code).toBe(0);
     expect(help.out).toContain("-C <dir>");
+  });
+
+  it("runs afterRun cleanup in finally for one-shot commands (success and failure) and marks keepAlive specs", async () => {
+    const cleaned: Array<{ name: string; keepAlive?: boolean }> = [];
+    const program = buildProgram(
+      [
+        {
+          name: "oneshot",
+          summary: "one-shot command",
+          run: async () => {},
+        },
+        {
+          name: "failing",
+          summary: "failing command",
+          run: async () => {
+            throw new Error("boom");
+          },
+        },
+        {
+          name: "daemon",
+          summary: "long-running command",
+          keepAlive: true,
+          run: async () => {},
+        },
+      ],
+      {
+        afterRun: (spec) => {
+          cleaned.push({ name: spec.name, ...(spec.keepAlive === undefined ? {} : { keepAlive: spec.keepAlive }) });
+        },
+      },
+    );
+
+    await program.parseAsync(["node", "fastagent", "oneshot"]);
+    await expect(program.parseAsync(["node", "fastagent", "failing"])).rejects.toThrow("boom");
+    await program.parseAsync(["node", "fastagent", "daemon"]);
+
+    expect(cleaned).toEqual([{ name: "oneshot" }, { name: "failing" }, { name: "daemon", keepAlive: true }]);
   });
 });

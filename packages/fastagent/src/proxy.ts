@@ -35,6 +35,10 @@ function noProxyList(env: Readonly<Record<string, string | undefined>> = readPro
 /** The install is process-global and once is enough; a second call would only leak the first dispatcher (nothing
  *  closes it) and re-read the same environment. */
 let installed = false;
+let installedDispatcher: undici.Dispatcher | undefined;
+let previousDispatcher: undici.Dispatcher | undefined;
+
+const CLOSE_GRACE_MS = 200;
 
 /** Whoever owned `fetch` before this module loaded. A caller that replaced it since (a test's mock, an embedder's
  *  instrumentation) meant it, so the swap below leaves it alone — the dispatcher still routes everything that runs
@@ -63,8 +67,43 @@ export function installProxyFetch(): void {
     installed = true;
     return;
   }
-  undici.setGlobalDispatcher(new undici.EnvHttpProxyAgent({ noProxy }));
+  const previous = undici.getGlobalDispatcher();
+  const dispatcher = new undici.EnvHttpProxyAgent({ noProxy });
+  undici.setGlobalDispatcher(dispatcher);
   // Skipping `install` leaves the caller's fetch in place, and with it Node 26's missing gzip decompression above.
   if (globalThis.fetch === originalFetch) undici.install();
+  previousDispatcher = previous;
+  installedDispatcher = dispatcher;
   installed = true; // last: a throw above must leave the latch open, or the process runs un-proxied forever
+}
+
+/**
+ * Close the process-global proxy dispatcher installed by {@link installProxyFetch} so idle keep-alive sockets do not
+ * hold the event loop open after one-shot CLI commands complete. Safe and idempotent when never installed or on Bun.
+ */
+export async function closeProxyFetch(): Promise<void> {
+  const dispatcher = installedDispatcher;
+  const previous = previousDispatcher;
+  installedDispatcher = undefined;
+  previousDispatcher = undefined;
+  installed = false;
+  if (previous !== undefined) {
+    undici.setGlobalDispatcher(previous);
+  }
+  if (dispatcher === undefined) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      dispatcher.close().catch(() => undefined),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          void dispatcher.destroy().catch(() => undefined);
+          resolve();
+        }, CLOSE_GRACE_MS);
+        timer.unref();
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }

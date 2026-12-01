@@ -3,6 +3,7 @@
  * `fastagent <cmd>` pays only for the module graph that command actually uses.
  */
 import { fastagentVersion } from "../version.ts";
+import { closeProxyFetch } from "../proxy.ts";
 import { applyChdir } from "./chdir.ts";
 import { buildProgram, type CommandSpec, type FlagSpec, type ProgramOptions } from "./kernel.ts";
 import { unsupportedRuntime } from "../runtime.ts";
@@ -76,6 +77,7 @@ const dev: CommandSpec = {
   name: "dev",
   summary: "serve the agent locally, restarting on code edits",
   description: "Open the agent and serve its Agent API; restarts worker on src/ or config edits.",
+  keepAlive: true,
   flags: [
     PORT,
     BIND,
@@ -190,6 +192,7 @@ const start: CommandSpec = {
   name: "start",
   summary: "serve the built dist/ in production posture (no watching)",
   description: "Serve the compiled dist/ build; refuses a missing or stale build (`fastagent build`).",
+  keepAlive: true,
   flags: [PORT, BIND, MODEL, ...HARNESS_FLAGS, PROTOCOLS, NO_INPUT, ...INSTANCE_FLAGS, ENV_FILE_FLAG],
   examples: [{ cmd: "fastagent start", note: "after fastagent build" }],
   run: async (_args, f) =>
@@ -443,6 +446,9 @@ export function buildCliProgram(overrides: ProgramOptions = {}) {
       { cmd: "fastagent deploy init docker", note: "prepare a container for any host" },
     ],
     notes: "Docs: https://github.com/fastagent-sh/fastagent",
+    afterRun: async (spec) => {
+      if (spec.keepAlive !== true) await closeProxyFetch();
+    },
     ...overrides,
   });
 }
