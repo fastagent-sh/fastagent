@@ -15,15 +15,26 @@ export interface AgentRuntime {
   readonly packageManager: PackageManager;
   /** For `runtime: "bun"`, the version from `packageManager: "bun@x"` (undefined when detected by lockfile alone). */
   readonly bunVersion?: string;
+  /** For `packageManager: "yarn"`, true for Yarn Berry (>=2 / `.yarnrc.yml`), false for Yarn 1 Classic. */
+  readonly yarnBerry?: boolean;
   /** Whether the selected package manager's lockfile is present. */
   readonly hasLockfile: boolean;
 }
 
-/** Parse the invoking package manager from `npm_config_user_agent` (e.g. `pnpm/10.0.0 node/v24.0.0`). */
-function packageManagerFromUserAgent(userAgent: string | undefined): PackageManager | undefined {
+/** Parse the invoking package manager and optional major version from `npm_config_user_agent`. */
+function packageManagerFromUserAgent(
+  userAgent: string | undefined,
+): { readonly name: PackageManager; readonly major?: number } | undefined {
   if (!userAgent) return undefined;
-  const lead = userAgent.trim().split("/")[0]?.toLowerCase();
-  if (lead === "pnpm" || lead === "yarn" || lead === "bun" || lead === "npm") return lead;
+  const firstToken = userAgent.trim().split(/\s+/)[0];
+  if (!firstToken) return undefined;
+  const [rawName, rawVersion] = firstToken.split("/");
+  const lead = rawName?.toLowerCase();
+  if (lead === "pnpm" || lead === "yarn" || lead === "bun" || lead === "npm") {
+    const majorMatch = /^(\d+)/.exec(rawVersion ?? "");
+    const major = majorMatch === null ? undefined : Number(majorMatch[1]);
+    return { name: lead, ...(major === undefined ? {} : { major }) };
+  }
   return undefined;
 }
 
@@ -40,6 +51,7 @@ export function detectRuntime(
   const bunLock = existsSync(join(dir, "bun.lock")) || existsSync(join(dir, "bun.lockb"));
   const pnpmLock = existsSync(join(dir, "pnpm-lock.yaml"));
   const yarnLock = existsSync(join(dir, "yarn.lock"));
+  const hasYarnRc = existsSync(join(dir, ".yarnrc.yml"));
   const npmLock = existsSync(join(dir, "package-lock.json"));
 
   if (pm.startsWith("bun@")) {
@@ -56,7 +68,9 @@ export function detectRuntime(
     return { runtime: "node", packageManager: "pnpm", hasLockfile: pnpmLock };
   }
   if (pm.startsWith("yarn@")) {
-    return { runtime: "node", packageManager: "yarn", hasLockfile: yarnLock };
+    const majorMatch = /^yarn@(\d+)/.exec(pm);
+    const yarnBerry = majorMatch === null ? hasYarnRc : Number(majorMatch[1]) >= 2;
+    return { runtime: "node", packageManager: "yarn", yarnBerry, hasLockfile: yarnLock };
   }
   if (pm.startsWith("npm@")) {
     return { runtime: "node", packageManager: "npm", hasLockfile: npmLock };
@@ -64,13 +78,16 @@ export function detectRuntime(
 
   if (bunLock) return { runtime: "bun", packageManager: "bun", hasLockfile: true };
   if (pnpmLock) return { runtime: "node", packageManager: "pnpm", hasLockfile: true };
-  if (yarnLock) return { runtime: "node", packageManager: "yarn", hasLockfile: true };
+  if (yarnLock) return { runtime: "node", packageManager: "yarn", yarnBerry: hasYarnRc, hasLockfile: true };
   if (npmLock) return { runtime: "node", packageManager: "npm", hasLockfile: true };
 
-  const uaPm = packageManagerFromUserAgent(userAgent);
-  if (uaPm === "bun") return { runtime: "bun", packageManager: "bun", hasLockfile: false };
-  if (uaPm === "pnpm") return { runtime: "node", packageManager: "pnpm", hasLockfile: false };
-  if (uaPm === "yarn") return { runtime: "node", packageManager: "yarn", hasLockfile: false };
+  const ua = packageManagerFromUserAgent(userAgent);
+  if (ua?.name === "bun") return { runtime: "bun", packageManager: "bun", hasLockfile: false };
+  if (ua?.name === "pnpm") return { runtime: "node", packageManager: "pnpm", hasLockfile: false };
+  if (ua?.name === "yarn") {
+    const yarnBerry = ua.major === undefined ? hasYarnRc : ua.major >= 2;
+    return { runtime: "node", packageManager: "yarn", yarnBerry, hasLockfile: false };
+  }
 
   return { runtime: "node", packageManager: "npm", hasLockfile: false };
 }

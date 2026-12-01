@@ -128,6 +128,12 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
     ...(server.type === "http" ? { url: server.url } : {}),
   }));
 
+  const sandboxProviderName =
+    harnessSelection.sandboxProvider ??
+    (typeof config.sandboxProvider === "object" && config.sandboxProvider !== null
+      ? config.sandboxProvider.name
+      : undefined);
+
   if (opts.json) {
     console.log(
       JSON.stringify(
@@ -138,7 +144,7 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
           starters: presentation.starters ?? [],
           harness: harnessSelection.harness,
           sandbox: harnessSelection.sandbox ?? null,
-          sandboxProvider: harnessSelection.sandboxProvider ?? null,
+          sandboxProvider: sandboxProviderName ?? null,
           model: modelSpec ?? null,
           modelError: modelError ?? null,
           thinkingLevel: config.thinkingLevel ?? null,
@@ -174,8 +180,8 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
     line("starters", presentation.starters.map((starter) => JSON.stringify(starter)).join(", "));
   const sandboxSummary =
     harnessSelection.sandbox !== undefined
-      ? harnessSelection.sandboxProvider !== undefined
-        ? `${harnessSelection.harness} (sandbox: ${harnessSelection.sandbox} via ${harnessSelection.sandboxProvider})`
+      ? sandboxProviderName !== undefined
+        ? `${harnessSelection.harness} (sandbox: ${harnessSelection.sandbox} via ${sandboxProviderName})`
         : `${harnessSelection.harness} (sandbox: ${harnessSelection.sandbox})`
       : harnessSelection.harness;
   line("harness", sandboxSummary);

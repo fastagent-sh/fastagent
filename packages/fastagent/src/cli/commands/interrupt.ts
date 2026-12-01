@@ -193,11 +193,18 @@ export async function runInterruptList(dirArg: string, opts: InterruptCommandOpt
         const session = await agent.sessions.get(filterSession).catch((err: unknown) => failStartup(refusal(err)));
         if (session.interrupts !== undefined) interrupts.push(...session.interrupts);
       } else {
-        const page = await agent.sessions.list({ limit: 100 }).catch((err: unknown) => failStartup(refusal(err)));
-        for (const session of page.data) {
-          if (session.interrupts !== undefined && session.interrupts.length > 0) {
-            interrupts.push(...session.interrupts);
+        let cursor: string | undefined;
+        for (;;) {
+          const page = await agent.sessions
+            .list(cursor === undefined ? { limit: 100 } : { limit: 100, after: cursor })
+            .catch((err: unknown) => failStartup(refusal(err)));
+          for (const session of page.data) {
+            if (session.interrupts !== undefined && session.interrupts.length > 0) {
+              interrupts.push(...session.interrupts);
+            }
           }
+          if (page.next === undefined || page.next === cursor) break;
+          cursor = page.next;
         }
       }
 
@@ -249,6 +256,8 @@ function reportResolveResult(message: Message, opts: InterruptCommandOptions): v
   if (message.status === "failed" || message.status === "cancelled" || message.status === "incomplete") {
     process.exit(1);
   }
+  // Always exit explicitly: undici keep-alive sockets from model or remote HTTP calls can otherwise hold the loop open.
+  process.exit(0);
 }
 
 async function resolveInterrupt(

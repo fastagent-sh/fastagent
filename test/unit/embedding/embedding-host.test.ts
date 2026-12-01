@@ -724,12 +724,42 @@ export default defineAgent({ model: "rootless/m1", codingTools: ${String(codingT
         await toolOnlyAgent.close();
       }
 
-      // 5. Succeeds with PostgreSQL + codingTools: true + remote sandboxProvider without root
-      const { createRemoteSandboxDouble } = await import("../../doubles/sandbox-double.ts");
+      // 5. Succeeds with PostgreSQL + codingTools: true + remote sandboxProvider without root,
+      // and resolves declarative sandboxProvider from definition.dir (not the non-existent virtual root).
+      const fakePkgDir = join(codingDir, "node_modules", "@fastagent-sh", "sandboxes");
+      await mkdir(fakePkgDir, { recursive: true });
+      await writeFile(
+        join(fakePkgDir, "package.json"),
+        JSON.stringify({ name: "@fastagent-sh/sandboxes", type: "module", exports: { "./stub": "./stub.mjs" } }),
+      );
+      await writeFile(
+        join(fakePkgDir, "stub.mjs"),
+        `export function createStubSandboxProvider() {
+  return {
+    name: "stub",
+    open: async (ctx) => ({
+      id: "stub:1",
+      workdir: "/workspace",
+      mode: ctx.mode,
+      resolvePath: (p) => p,
+      stat: async () => undefined,
+      readBytes: async () => new Uint8Array(0),
+      writeBytes: async () => {},
+      listDir: async () => [],
+      mkdir: async () => {},
+      remove: async () => {},
+      rename: async () => {},
+      exec: async () => ({ exitCode: 0 }),
+      close: async () => {},
+    }),
+  };
+}
+`,
+      );
       const sandboxedAgent = await openAgent(codingDef, {
         name: freshInstance(),
         database: sharedDb,
-        sandboxProvider: createRemoteSandboxDouble(),
+        sandboxProvider: "stub",
       });
       try {
         const s = await sandboxedAgent.sessions.create();

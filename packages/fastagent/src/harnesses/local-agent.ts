@@ -150,6 +150,7 @@ export async function openAgent(definition: AgentDefinition, options: OpenAgentO
   const { workdir, stateRoot } = locationOf(checkedDefinition, options);
   const opened = await openServing(checkedDefinition, {
     workdir,
+    ...(options.root === undefined ? { projectDir: checkedDefinition.dir } : {}),
     stateRoot,
     secrets: options.secrets ?? {},
     env: options.env ?? {},

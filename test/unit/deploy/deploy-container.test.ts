@@ -153,14 +153,28 @@ describe("deploy init: ownership decides what --force may replace", () => {
     })[0]!.content;
     expect(pnpmUnlocked).toContain("RUN pnpm install\n");
 
-    const yarnLocked = containerArtifacts({
+    const yarnClassicLocked = containerArtifacts({
       target: DOCKER_TARGET,
       name: "demo",
       packageManager: "yarn",
+      yarnBerry: false,
       hasLockfile: true,
     })[0]!.content;
-    expect(yarnLocked).toContain("RUN corepack enable");
-    expect(yarnLocked).toContain("COPY package.json yarn.lock* .yarnrc.yml* *.tgz ./");
-    expect(yarnLocked).toContain("RUN yarn install --immutable");
+    expect(yarnClassicLocked).toContain("RUN corepack enable");
+    expect(yarnClassicLocked).toContain("COPY package.json yarn.lock* .yarnrc.yml* *.tgz ./");
+    expect(yarnClassicLocked).toContain("RUN yarn install --frozen-lockfile");
+    expect(yarnClassicLocked).toContain("RUN ./node_modules/.bin/fastagent build");
+
+    const yarnBerryLocked = containerArtifacts({
+      target: DOCKER_TARGET,
+      name: "demo",
+      packageManager: "yarn",
+      yarnBerry: true,
+      hasLockfile: true,
+    })[0]!.content;
+    expect(yarnBerryLocked).toContain("RUN corepack enable");
+    expect(yarnBerryLocked).toContain("RUN yarn install --immutable");
+    expect(yarnBerryLocked).toContain("RUN yarn fastagent build");
+    expect(yarnBerryLocked).toContain('CMD ["yarn", "fastagent", "start"]');
   });
 });

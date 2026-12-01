@@ -61,6 +61,8 @@ export interface ContainerInput {
   readonly runtime?: "node" | "bun";
   /** Package manager for installing dependencies (`"npm"`, `"pnpm"`, `"yarn"`, or `"bun"`). */
   readonly packageManager?: PackageManager;
+  /** For `packageManager: "yarn"`, true for Yarn Berry (>=2 / `.yarnrc.yml`), false for Yarn 1 Classic. */
+  readonly yarnBerry?: boolean;
   /** For `runtime: "bun"`, the `FROM oven/bun:<tag>` version (from `packageManager: "bun@x"`), else `"1"`. */
   readonly bunVersion?: string;
   /** Whether the runtime's lockfile exists (`package-lock.json` for npm, `bun.lock`/`bun.lockb` for bun). */
@@ -162,14 +164,24 @@ ${expose}CMD [${target.command.map((part) => JSON.stringify(part)).join(", ")}]
 `;
   }
   if (pm === "yarn") {
-    const install = input.hasLockfile ? "yarn install --immutable" : "yarn install";
+    const isBerry = input.yarnBerry === true;
+    const install = input.hasLockfile
+      ? isBerry
+        ? "yarn install --immutable"
+        : "yarn install --frozen-lockfile"
+      : "yarn install";
+    const buildCmd = isBerry ? "yarn fastagent build" : "./node_modules/.bin/fastagent build";
+    const startCmd =
+      isBerry && target.command[0] === "./node_modules/.bin/fastagent"
+        ? ["yarn", "fastagent", ...target.command.slice(1)]
+        : target.command;
     return `${head}RUN corepack enable
 COPY package.json yarn.lock* .yarnrc.yml* *.tgz ./
 RUN ${install}
 COPY . .
 ${BUILD_STEP_NOTE}
-RUN ./node_modules/.bin/fastagent build
-${expose}CMD [${target.command.map((part) => JSON.stringify(part)).join(", ")}]
+RUN ${buildCmd}
+${expose}CMD [${startCmd.map((part) => JSON.stringify(part)).join(", ")}]
 `;
   }
   // `npm ci` requires a lockfile and hard-fails without one (a common `init --no-install` agent); fall back to `npm

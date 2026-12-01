@@ -56,9 +56,9 @@ Global options (`-C <dir>`, `-v`/`--version`) come before the command name; comm
 | `--port <n>` | `dev`, `start` | HTTP port (`dev`: default `8787`; `start`: `--port` > `PORT` > `8787`) |
 | `--protocols <list>` | `dev`, `start` | Mount stateless protocol projections directly: `ui-stream`, `ag-ui`, `a2a`, or `all` (also `FASTAGENT_PROTOCOLS`) |
 | `--bind <addr>` | `dev`, `start` | Bind IP or `localhost` (`dev`: `127.0.0.1`; `start`: `0.0.0.0`) |
-| `--root <dir>` | `dev`, `start`, `invoke`, `session`, `info` | Instance root override (`--root` > `FASTAGENT_ROOT` > `.fastagent/<mode>`) |
-| `--name <name>` | `dev`, `start`, `invoke`, `session`, `info` | Instance name override (`--name` > `FASTAGENT_NAME`) |
-| `--env-file <file>` | `dev`, `start`, `invoke`, `session`, `info`, `login`, `logout` | Secret/value file override (default `.secrets/.env`; must exist) |
+| `--root <dir>` | `dev`, `start`, `invoke`, `interrupt`, `session`, `info` | Instance root override (`--root` > `FASTAGENT_ROOT` > `.fastagent/<mode>`) |
+| `--name <name>` | `dev`, `start`, `invoke`, `interrupt`, `session`, `info` | Instance name override (`--name` > `FASTAGENT_NAME`) |
+| `--env-file <file>` | `dev`, `start`, `invoke`, `interrupt`, `session`, `info`, `login`, `logout` | Secret/value file override (default `.secrets/.env`; must exist) |
 | `--session <id>` | `invoke`, `interrupt`, `remote add` | Continue an existing session id (`invoke`), filter/target interrupts (`interrupt`), or set a default session id for a saved remote (`remote add`) |
 | `--last` | `invoke` | Continue the most recently updated session (mutually exclusive with `--session` and `--conversation`) |
 | `--conversation <name>` | `invoke` | Reuse or create a caller-named conversation session |

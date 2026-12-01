@@ -59,12 +59,37 @@ describe("the runtime the CLI runs on", () => {
       expect(detectRuntime(dir, {}, "yarn/4.5.0 npm/? node/v24.0.0")).toEqual({
         runtime: "node",
         packageManager: "yarn",
+        yarnBerry: true,
+        hasLockfile: false,
+      });
+      expect(detectRuntime(dir, {}, "yarn/1.22.22 npm/? node/v24.0.0")).toEqual({
+        runtime: "node",
+        packageManager: "yarn",
+        yarnBerry: false,
         hasLockfile: false,
       });
       await writeFile(join(dir, "package-lock.json"), "{}\n");
       expect(detectRuntime(dir, {})).toEqual({ runtime: "node", packageManager: "npm", hasLockfile: true });
       await writeFile(join(dir, "yarn.lock"), "# yarn lockfile\n");
-      expect(detectRuntime(dir, {})).toEqual({ runtime: "node", packageManager: "yarn", hasLockfile: true });
+      expect(detectRuntime(dir, {})).toEqual({
+        runtime: "node",
+        packageManager: "yarn",
+        yarnBerry: false,
+        hasLockfile: true,
+      });
+      await writeFile(join(dir, ".yarnrc.yml"), "nodeLinker: node-modules\n");
+      expect(detectRuntime(dir, {})).toEqual({
+        runtime: "node",
+        packageManager: "yarn",
+        yarnBerry: true,
+        hasLockfile: true,
+      });
+      expect(detectRuntime(dir, { packageManager: "yarn@1.22.22" })).toEqual({
+        runtime: "node",
+        packageManager: "yarn",
+        yarnBerry: false,
+        hasLockfile: true,
+      });
       await writeFile(join(dir, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
       expect(detectRuntime(dir, {})).toEqual({ runtime: "node", packageManager: "pnpm", hasLockfile: true });
       expect(detectRuntime(dir, { packageManager: "bun@1.4.4+sha256.deadbeef" })).toEqual({
@@ -585,6 +610,28 @@ describe("cli: invoke --last, declarative --sandbox-provider, and interrupt <lis
     const missingPkg = await runInProcess(["-C", dir, "invoke", "--sandbox-provider", "e2b", "hi"]);
     expect(missingPkg.code).toBe(1);
     expect(missingPkg.stderr).toMatch(/requires @fastagent-sh\/sandboxes/);
+
+    // Object SandboxProvider in fastagent.config.ts surfaces its name in `info --json` and text output.
+    const objDir = mkdtempSync(join(tmpdir(), "fa-sandbox-obj-info-"));
+    try {
+      await writeFile(join(objDir, "package.json"), JSON.stringify({ name: "obj-sbx-agent", type: "module" }));
+      await writeFile(
+        join(objDir, "fastagent.config.ts"),
+        `import { defineAgent } from "@fastagent-sh/fastagent";
+export default defineAgent({
+  sandboxProvider: { name: "custom-vm", open: async () => { throw new Error("unused"); } },
+});
+`,
+      );
+      const objInfo = await runInProcess(["-C", objDir, "info", "--json"]);
+      expect(objInfo.code, objInfo.stderr).toBe(0);
+      expect(JSON.parse(objInfo.stdout)).toMatchObject({ sandbox: "workspace", sandboxProvider: "custom-vm" });
+      const objText = await runInProcess(["-C", objDir, "info"]);
+      expect(objText.code, objText.stderr).toBe(0);
+      expect(objText.stdout).toContain("sandbox: workspace via custom-vm");
+    } finally {
+      rmSync(objDir, { recursive: true, force: true });
+    }
   });
 
   it("closes the HITL loop via interrupt list, approve, deny, and submit", async () => {

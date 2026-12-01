@@ -56,9 +56,9 @@ fastagent <command> --help     # 由源码生成的权威参数与示例
 | `--port <n>` | `dev`、`start` | HTTP 端口（`dev` 默认 `8787`；`start`：`--port` > `PORT` > `8787`） |
 | `--protocols <list>` | `dev`、`start` | 直接挂载无状态协议投影：`ui-stream`、`ag-ui`、`a2a` 或 `all`（亦可通过 `FASTAGENT_PROTOCOLS` 设置） |
 | `--bind <addr>` | `dev`、`start` | 绑定 IP 或 `localhost`（`dev`：`127.0.0.1`；`start`：`0.0.0.0`） |
-| `--root <dir>` | `dev`、`start`、`invoke`、`session`、`info` | 覆盖实例根目录（`--root` > `FASTAGENT_ROOT` > `.fastagent/<mode>`） |
-| `--name <name>` | `dev`、`start`、`invoke`、`session`、`info` | 覆盖实例名称（`--name` > `FASTAGENT_NAME`） |
-| `--env-file <file>` | `dev`、`start`、`invoke`、`session`、`info`、`login`、`logout` | 覆盖环境密钥文件（默认 `.secrets/.env`；文件必须存在） |
+| `--root <dir>` | `dev`、`start`、`invoke`、`interrupt`、`session`、`info` | 覆盖实例根目录（`--root` > `FASTAGENT_ROOT` > `.fastagent/<mode>`） |
+| `--name <name>` | `dev`、`start`、`invoke`、`interrupt`、`session`、`info` | 覆盖实例名称（`--name` > `FASTAGENT_NAME`） |
+| `--env-file <file>` | `dev`、`start`、`invoke`、`interrupt`、`session`、`info`、`login`、`logout` | 覆盖环境密钥文件（默认 `.secrets/.env`；文件必须存在） |
 | `--session <id>` | `invoke`、`interrupt`、`remote add` | 续接指定会话 ID（`invoke`）、筛选/定位中断所属会话（`interrupt`）或设置远程默认会话 ID（`remote add`） |
 | `--last` | `invoke` | 续接最近更新的一条会话（不可与 `--session` 或 `--conversation` 同用） |
 | `--conversation <name>` | `invoke` | 复用或创建调用方命名对话会话 |

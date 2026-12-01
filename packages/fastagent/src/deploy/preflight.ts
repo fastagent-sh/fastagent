@@ -134,7 +134,7 @@ async function gatherFacts(
   }
 
   const pkg = await readPackageJson(agentDir);
-  const { runtime, packageManager, bunVersion, hasLockfile } = detectRuntime(agentDir, pkg);
+  const { runtime, packageManager, bunVersion, yarnBerry, hasLockfile } = detectRuntime(agentDir, pkg);
   const kept = await keptDockerfile(agentDir);
   if (runtime === "bun") {
     if (typeof pkg.packageManager === "string" && pkg.packageManager.startsWith("bun@") && bunVersion === undefined) {
@@ -214,6 +214,7 @@ async function gatherFacts(
     runtime,
     packageManager,
     ...(bunVersion === undefined ? {} : { bunVersion }),
+    ...(yarnBerry === undefined ? {} : { yarnBerry }),
     hasLockfile,
     apt: needsGit ? ["git"] : [],
     machineryPaths: paths.machineryPaths,
