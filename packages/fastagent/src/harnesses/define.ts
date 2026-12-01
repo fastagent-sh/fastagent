@@ -20,8 +20,34 @@ export type HarnessName = "pi-durable" | "dsh" | (string & {});
 export type SandboxProviderName = "e2b" | "vercel" | (string & {});
 
 /** Sandbox execution posture across `pi-durable`, `dsh`, and custom `SandboxProvider` implementations. */
-export const SANDBOX_MODES = ["workspace", "read-only", "off"] as const;
+const SANDBOX_MODES = ["workspace", "read-only", "off"] as const;
 export type SandboxMode = (typeof SANDBOX_MODES)[number];
+/** Active sandbox confinement posture (excludes `"off"`). */
+export type ActiveSandboxMode = Exclude<SandboxMode, "off">;
+
+/**
+ * Compact UNIX sandbox specifier for CLI (`--sandbox`), `FASTAGENT_SANDBOX`, and `fastagent.config.ts`:
+ * - `"off"` — disable sandboxing (host/container boundary)
+ * - `"workspace"` | `"local"` | `"local:workspace"` — local OS sandbox (writable workspace)
+ * - `"read-only"` | `"local:read-only"` — local OS sandbox (read-only)
+ * - `"<provider>"` | `"<provider>:workspace"` | `"<provider>:read-only"` — cloud `SandboxProvider` (e.g. `"e2b"`, `"vercel:read-only"`)
+ */
+export type SandboxSpec =
+  | SandboxMode
+  | "local"
+  | `local:${ActiveSandboxMode}`
+  | SandboxProviderName
+  | `${SandboxProviderName}:${ActiveSandboxMode}`;
+
+/** Structured sandbox configuration combining a provider (or `"local"`), active mode, and provider factory options. */
+export interface SandboxConfigObject {
+  readonly provider?: "local" | SandboxProviderName | SandboxProvider;
+  readonly mode?: ActiveSandboxMode;
+  readonly options?: Readonly<Record<string, unknown>>;
+}
+
+/** Unified sandbox setting accepted in `fastagent.config.ts` and `openAgent({ sandbox })`. */
+export type SandboxSetting = SandboxSpec | SandboxConfigObject | SandboxProvider;
 
 /** What `fastagent.config.ts` default-exports: the agent's own settings, the same for every place it runs. */
 export interface AgentConfig {
@@ -30,13 +56,11 @@ export interface AgentConfig {
   thinkingLevel?: ModelThinkingLevel;
   /** Runtime harness. Default `"pi-durable"`; pass `"dsh"` or another `@fastagent-sh/harness-<name>` plugin name. */
   harness?: HarnessName;
-  /** Sandbox mode across `pi-durable` and `dsh` (`"off"` default, `"workspace"`, or `"read-only"`). */
-  sandbox?: SandboxMode;
   /**
-   * Remote cloud `SandboxProvider` name (e.g. `"e2b"`, `"vercel"`, resolved lazily from `@fastagent-sh/sandboxes/<name>`)
-   * or a custom `SandboxProvider` instance. Defaults `sandbox` to `"workspace"` when set.
+   * Unified sandbox setting across `pi-durable` and `dsh`.
+   * Default `"off"`; accepts `"workspace"`, `"read-only"`, `"e2b"`, `"vercel:read-only"`, a `{ provider, mode, options }` object, or a `SandboxProvider` instance.
    */
-  sandboxProvider?: SandboxProviderName | SandboxProvider;
+  sandbox?: SandboxSetting;
   /** Built-in coding tools (`read`, `write`, `edit`, `bash`). Default `true`; pass `false` or a subset to restrict. */
   codingTools?: CodingToolsConfig;
   /** Maximum model steps (tool rounds) per message turn before stopping `incomplete`. Positive integer; unset means unlimited. */

@@ -6,7 +6,7 @@ import { listenForRestart, resolveDevEnvSecrets, runDevSupervisor } from "../dev
 import { log, setLogLevel } from "../../log.ts";
 import { markDevServe } from "../../serving-command.ts";
 import { loadSourceDefinition } from "../../harnesses/assembly.ts";
-import { HARNESS_ENV, SANDBOX_ENV, SANDBOX_PROVIDER_ENV, resolveHarnessSelection } from "../../harnesses/config.ts";
+import { HARNESS_ENV, SANDBOX_ENV, resolveHarnessSelection } from "../../harnesses/config.ts";
 import { openServing } from "../../harnesses/instance-lifecycle.ts";
 import { INSTANCE_NAME_ENV } from "../../instance-name.ts";
 import { INSTANCE_ROOT_ENV } from "../../paths.ts";
@@ -31,7 +31,6 @@ export interface DevOptions {
   model?: string;
   harness?: string;
   sandbox?: string;
-  sandboxProvider?: string;
   protocols?: string;
   /** false ⇔ `--no-watch`. */
   watch?: boolean;
@@ -89,7 +88,7 @@ export async function runDev(dirArg: string, opts: DevOptions): Promise<void> {
     });
     return;
   }
-  if (opts.harness !== undefined || opts.sandbox !== undefined || opts.sandboxProvider !== undefined) {
+  if (opts.harness !== undefined || opts.sandbox !== undefined) {
     const def = await loadSourceDefinition(agentDir).catch(failStartup);
     try {
       resolveHarnessSelection(
@@ -97,7 +96,6 @@ export async function runDev(dirArg: string, opts: DevOptions): Promise<void> {
         {
           ...(opts.harness === undefined ? {} : { harness: opts.harness }),
           ...(opts.sandbox === undefined ? {} : { sandbox: opts.sandbox }),
-          ...(opts.sandboxProvider === undefined ? {} : { sandboxProvider: opts.sandboxProvider }),
         },
         instance.configEnv,
       );
@@ -117,7 +115,6 @@ export async function runDev(dirArg: string, opts: DevOptions): Promise<void> {
         : { [INSTANCE_NAME_ENV]: instance.name }),
       ...(opts.harness === undefined ? {} : { [HARNESS_ENV]: opts.harness }),
       ...(opts.sandbox === undefined ? {} : { [SANDBOX_ENV]: opts.sandbox }),
-      ...(opts.sandboxProvider === undefined ? {} : { [SANDBOX_PROVIDER_ENV]: opts.sandboxProvider }),
       ...(opts.protocols === undefined ? {} : { [PROTOCOLS_ENV]: opts.protocols }),
     },
     ambientShellEnv,
@@ -145,15 +142,13 @@ async function serveOnce(
         {
           ...(opts.harness === undefined ? {} : { harness: opts.harness }),
           ...(opts.sandbox === undefined ? {} : { sandbox: opts.sandbox }),
-          ...(opts.sandboxProvider === undefined ? {} : { sandboxProvider: opts.sandboxProvider }),
         },
         instance.configEnv,
       );
       return openServing(definition, {
         model: modelSpec,
         harness: selection.harness,
-        ...(selection.sandbox === undefined ? {} : { sandbox: selection.sandbox }),
-        ...(selection.sandboxProvider === undefined ? {} : { sandboxProvider: selection.sandboxProvider }),
+        ...(opts.sandbox === undefined ? {} : { sandbox: opts.sandbox }),
         ...instanceInputs(agentDir, { instance }),
       });
     })

@@ -44,12 +44,12 @@ await agent.close();
 
 `openAgent(definition, options)` 的关键选项：
 
-- **`root`（绝对路径；纯 PostgreSQL 无盘模式下可选）：** Agent 工作目录；本地 SQLite 状态存放在 `<root>/.state/`。当使用 PostgreSQL（`database` 或 `secrets.FASTAGENT_DATABASE_URL`）且配置了 `codingTools: false` 或远端 `sandboxProvider`（且未配置本地 `workspace` 钩子）时可省略。
+- **`root`（绝对路径；纯 PostgreSQL 无盘模式下可选）：** Agent 工作目录；本地 SQLite 状态存放在 `<root>/.state/`。当使用 PostgreSQL（`database` 或 `secrets.FASTAGENT_DATABASE_URL`）且配置了 `codingTools: false` 或远端 `sandbox` 提供方（且未配置本地 `workspace` 钩子）时可省略。
 - **`name`：** 实例名称（单段路径名）。使用 PostgreSQL（`database` 或 `secrets.FASTAGENT_DATABASE_URL`）时必填。
 - **`secrets`：** `needs()`、MCP `${VAR}` 占位符、环境变量型模型密钥与 `OTEL_*` 追踪配置的唯一来源。`openAgent` 绝不读取 `process.env`、`.secrets/` 或 `~/.fastagent`（模型凭证也可来自实例持久化存储 `/v1/auth/*` / `service.auth` 或 `<root>/.state/auth.json`）。
 - **`env`：** Agent 派生子进程（`bash`、技能脚本、stdio MCP 服务器）的基础环境变量。默认为空；传入 `baseEnv(process.env)` 以透传标准 `PATH`、`HOME`、locale 与代理设置。请把 `OTEL_*` 放在 `secrets` 而非 `env`，防止子进程读到收集端凭证。
 - **`model`：** 可选的 `provider/modelId`，覆盖 `fastagent.config.ts`。
-- **`harness` / `sandbox` / `sandboxProvider`：** 可选 `"pi-durable"`（默认）或 `"dsh"`（需安装 `@fastagent-sh/harness-dsh`）。`sandbox` 默认 `"off"`（容器优先），两者均支持显式配置 `"workspace"` 或 `"read-only"`；传入自定义或云端 `sandboxProvider`（此时默认自动设为 `"workspace"`）即可将内置编码工具卸载至远端容器或 MicroVM 沙箱。
+- **`harness` / `sandbox`：** 可选 `"pi-durable"`（默认）或 `"dsh"`（需安装 `@fastagent-sh/harness-dsh`）。`sandbox` 默认 `"off"`（容器优先），支持 `"workspace"`、`"read-only"`、云端简写（如 `"e2b"`、`"vercel:read-only"`）、`{ provider, mode, options }` 对象或自定义 `SandboxProvider` 实例（自动默认 `"workspace"` 模式），将内置编码工具卸载至远端容器或 MicroVM 沙箱。
 - **`database`：** PostgreSQL 描述符（`{ url }` 或 `openPostgresDatabase(...)`）。
 - **`workspace`：** 可选的 `{ hydrate?(ctx), flush?(ctx) }` 钩子，用于在单写者存储锁/租约边界内与对象存储同步 `workdir` 文件（`hydrate` 在获取租约后立即执行；`flush` 在轮次结束回到空闲时及 `close()` 释放租约前执行，若租约已丢失则自动跳过以防旧副本覆盖）。
 
@@ -225,7 +225,7 @@ app.register(async (scope) => {
 
 ### 将编码工具卸载至云端微虚拟机（`SandboxProvider`）
 
-当嵌入式 Agent 需要执行 `read`、`write`、`edit` 或 `bash` 且不能触碰宿主机文件系统时，可安装 `@fastagent-sh/sandboxes` 及你使用的单个厂商 SDK，并将 `sandboxProvider` 传入 `openAgent()`（未显式指定 `sandbox` 时自动默认为 `"workspace"`）：
+当嵌入式 Agent 需要执行 `read`、`write`、`edit` 或 `bash` 且不能触碰宿主机文件系统时，可安装 `@fastagent-sh/sandboxes` 及你使用的单个厂商 SDK，并将云沙箱传给 `openAgent({ sandbox })`（支持 `"e2b"` / `"vercel:read-only"` 简写、`{ provider, mode, options }` 对象或已构造的 `SandboxProvider` 实例）：
 
 ```ts
 import { baseEnv, openAgent } from "@fastagent-sh/fastagent";
@@ -237,7 +237,7 @@ const agent = await openAgent(coder, {
   root: "/var/lib/myapp/tenants/acme",
   secrets: { ANTHROPIC_API_KEY: vault.read("anthropic") },
   env: baseEnv(process.env),
-  sandboxProvider: createE2bSandboxProvider({ template: "base", timeoutMs: 300_000 }),
+  sandbox: createE2bSandboxProvider({ template: "base", timeoutMs: 300_000 }),
 });
 ```
 

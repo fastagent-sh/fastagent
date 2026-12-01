@@ -573,7 +573,7 @@ describe("cli: dev", () => {
   });
 });
 
-describe("cli: invoke --last, declarative --sandbox-provider, and interrupt <list|approve|deny|submit>", () => {
+describe("cli: invoke --last, unified --sandbox <spec>, and interrupt <list|approve|deny|submit>", () => {
   it("invoke --last continues the most recent session and refuses conflicts or empty storage", async () => {
     const dir = await agent("fa-invoke-last-");
     await whileServed(dir, async () => {
@@ -595,28 +595,37 @@ describe("cli: invoke --last, declarative --sandbox-provider, and interrupt <lis
     });
   });
 
-  it("resolves declarative --sandbox-provider in info --json and fails visibly when @fastagent-sh/sandboxes is absent", async () => {
-    const dir = await agent("fa-sandbox-provider-cli-");
-    const inspected = await runInProcess(["-C", dir, "info", "--sandbox-provider", "e2b", "--json"]);
+  it("resolves unified --sandbox <spec> in info --json and fails visibly on invalid/missing cloud providers", async () => {
+    const dir = await agent("fa-sandbox-spec-cli-");
+    const inspected = await runInProcess(["-C", dir, "info", "--sandbox", "e2b", "--json"]);
     expect(inspected.code, inspected.stderr).toBe(0);
     const data = JSON.parse(inspected.stdout) as { sandbox: string | null; sandboxProvider: string | null };
     expect(data.sandbox).toBe("workspace");
     expect(data.sandboxProvider).toBe("e2b");
 
-    const invalid = await runInProcess(["-C", dir, "info", "--sandbox-provider", "Bad_Name", "--json"]);
-    expect(invalid.code).toBe(2);
-    expect(invalid.stderr).toMatch(/invalid sandbox provider/);
+    const roCloud = await runInProcess(["-C", dir, "info", "--sandbox", "vercel:read-only", "--json"]);
+    expect(roCloud.code, roCloud.stderr).toBe(0);
+    expect(JSON.parse(roCloud.stdout)).toMatchObject({ sandbox: "read-only", sandboxProvider: "vercel" });
 
-    const unknownSubpath = await runInProcess(["-C", dir, "invoke", "--sandbox-provider", "unknown-sbx", "hi"]);
+    const invalidName = await runInProcess(["-C", dir, "info", "--sandbox", "Bad_Name", "--json"]);
+    expect(invalidName.code).toBe(2);
+    expect(invalidName.stderr).toMatch(/invalid sandbox provider/);
+
+    const invalidCombo = await runInProcess(["-C", dir, "info", "--sandbox", "e2b:off", "--json"]);
+    expect(invalidCombo.code).toBe(2);
+    expect(invalidCombo.stderr).toMatch(/mode after ":" must be "workspace" or "read-only"/);
+
+    const unknownSubpath = await runInProcess(["-C", dir, "invoke", "--sandbox", "unknown-sbx", "hi"]);
     expect(unknownSubpath.code).toBe(1);
     expect(unknownSubpath.stderr).toMatch(/unknown sandbox provider "unknown-sbx"/);
 
     // Known provider resolves @fastagent-sh/sandboxes/e2b from the workspace and surfaces the optional e2b peer hint.
-    const resolvedE2b = await runInProcess(["-C", dir, "invoke", "--sandbox-provider", "e2b", "hi"]);
+    const resolvedE2b = await runInProcess(["-C", dir, "invoke", "--sandbox", "e2b", "hi"]);
     expect(resolvedE2b.code).toBe(1);
     expect(resolvedE2b.stderr).toMatch(/npm install e2b/);
 
-    // Object SandboxProvider in fastagent.config.ts surfaces its name in `info --json` and text output.
+    // Object/provider sandbox in fastagent.config.ts surfaces its name in `info --json` and text output,
+    // and `--sandbox off` cleanly overrides it.
     const objDir = mkdtempSync(join(tmpdir(), "fa-sandbox-obj-info-"));
     try {
       await writeFile(join(objDir, "package.json"), JSON.stringify({ name: "obj-sbx-agent", type: "module" }));
@@ -624,16 +633,23 @@ describe("cli: invoke --last, declarative --sandbox-provider, and interrupt <lis
         join(objDir, "fastagent.config.ts"),
         `import { defineAgent } from "@fastagent-sh/fastagent";
 export default defineAgent({
-  sandboxProvider: { name: "custom-vm", open: async () => { throw new Error("unused"); } },
+  sandbox: {
+    provider: { name: "custom-vm", open: async () => { throw new Error("unused"); } },
+    mode: "read-only",
+  },
 });
 `,
       );
       const objInfo = await runInProcess(["-C", objDir, "info", "--json"]);
       expect(objInfo.code, objInfo.stderr).toBe(0);
-      expect(JSON.parse(objInfo.stdout)).toMatchObject({ sandbox: "workspace", sandboxProvider: "custom-vm" });
+      expect(JSON.parse(objInfo.stdout)).toMatchObject({ sandbox: "read-only", sandboxProvider: "custom-vm" });
       const objText = await runInProcess(["-C", objDir, "info"]);
       expect(objText.code, objText.stderr).toBe(0);
-      expect(objText.stdout).toContain("sandbox: workspace via custom-vm");
+      expect(objText.stdout).toContain("sandbox: read-only via custom-vm");
+
+      const overriddenOff = await runInProcess(["-C", objDir, "info", "--sandbox", "off", "--json"]);
+      expect(overriddenOff.code, overriddenOff.stderr).toBe(0);
+      expect(JSON.parse(overriddenOff.stdout)).toMatchObject({ sandbox: "off", sandboxProvider: null });
     } finally {
       rmSync(objDir, { recursive: true, force: true });
     }

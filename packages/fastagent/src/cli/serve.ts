@@ -133,6 +133,9 @@ function reportServing(service: ServedAgent, host: string | undefined, boundPort
   if (service.protocolPaths !== undefined && service.protocolPaths.length > 0) {
     log.info(`[fastagent] protocols: ${service.protocolPaths.join(", ")}`);
   }
+  if (service.sandboxLabel !== undefined) {
+    log.info(`[fastagent] sandbox: ${service.sandboxLabel}`);
+  }
 }
 
 /** The line that names WHERE the serve is: every posture reports it. */

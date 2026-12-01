@@ -41,6 +41,11 @@ export interface SandboxOpenContext {
   readonly extraReadableRoots?: readonly string[];
   /** Whether `bash` is enabled in `codingTools`, requiring confined command execution to be usable. */
   readonly requiresShell: boolean;
+  /**
+   * Scoped provider credentials picked strictly from the provider's declared `secretNames` allowlist.
+   * Never includes unrelated agent secrets (e.g. model keys or database URLs) and must never be forwarded to sandbox `exec` envs.
+   */
+  readonly secrets?: Readonly<Record<string, string>>;
 }
 
 export interface SandboxSession {
@@ -67,6 +72,8 @@ export interface SandboxSession {
 
 export interface SandboxProvider {
   readonly name: string;
+  /** Optional allowlist of credential secret names this provider consumes during `open(ctx)` (e.g. `["E2B_API_KEY"]`). */
+  readonly secretNames?: readonly string[];
   open(ctx: SandboxOpenContext): Promise<SandboxSession>;
 }
 

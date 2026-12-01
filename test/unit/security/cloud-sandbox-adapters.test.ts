@@ -687,7 +687,7 @@ export default defineAgent({
       const agent = await openAgent(definition, {
         root,
         harness,
-        sandboxProvider,
+        sandbox: sandboxProvider,
         env: { SAFE_ENV: "cloud-ok" },
       });
 

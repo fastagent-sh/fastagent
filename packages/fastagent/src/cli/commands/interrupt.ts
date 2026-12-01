@@ -32,7 +32,6 @@ export interface InterruptCommandOptions extends RemoteTargetFlags {
   wait?: string;
   harness?: string;
   sandbox?: string;
-  sandboxProvider?: string;
   instance?: InstanceFlags;
 }
 
@@ -108,11 +107,9 @@ async function withInterruptAgent<T>(
 ): Promise<T> {
   const remoteTarget = await resolveRemoteTarget(dirArg, opts, opts.instance);
   if (remoteTarget !== undefined) {
-    if (opts.harness !== undefined || opts.sandbox !== undefined || opts.sandboxProvider !== undefined) {
+    if (opts.harness !== undefined || opts.sandbox !== undefined) {
       const flagName = opts.remote !== undefined ? "--remote" : "--url";
-      failUsage(
-        `--harness/--sandbox/--sandbox-provider configures a local run, and ${flagName} calls a served instance`,
-      );
+      failUsage(`--harness/--sandbox configures a local run, and ${flagName} calls a served instance`);
     }
     return work(remoteTarget.agent);
   }
@@ -121,12 +118,7 @@ async function withInterruptAgent<T>(
   const instance = enterInstance(agentDir, opts.instance);
   const stateRoot = resolveStateRoot(agentDir, instance.configEnv);
   const owner = await reachOwner(stateRoot);
-  if (
-    owner !== undefined &&
-    opts.harness === undefined &&
-    opts.sandbox === undefined &&
-    opts.sandboxProvider === undefined
-  ) {
+  if (owner !== undefined && opts.harness === undefined && opts.sandbox === undefined) {
     const client = connectAgent(owner.url, { apiKey: owner.key });
     return work(client);
   }
@@ -139,7 +131,6 @@ async function withInterruptAgent<T>(
         {
           ...(opts.harness === undefined ? {} : { harness: opts.harness }),
           ...(opts.sandbox === undefined ? {} : { sandbox: opts.sandbox }),
-          ...(opts.sandboxProvider === undefined ? {} : { sandboxProvider: opts.sandboxProvider }),
         },
         instance.configEnv,
       );
@@ -158,8 +149,7 @@ async function withInterruptAgent<T>(
   const opened = await openServing(definition, {
     ...(modelSpec === undefined ? {} : { model: modelSpec }),
     harness: selection.harness,
-    ...(selection.sandbox === undefined ? {} : { sandbox: selection.sandbox }),
-    ...(selection.sandboxProvider === undefined ? {} : { sandboxProvider: selection.sandboxProvider }),
+    ...(opts.sandbox === undefined ? {} : { sandbox: opts.sandbox }),
     ...(mode.readOnly ? { inspectOnly: true } : {}),
     ...instanceInputs(agentDir, { instance }),
   }).catch(failStartup);

@@ -724,8 +724,8 @@ export default defineAgent({ model: "rootless/m1", codingTools: ${String(codingT
         await toolOnlyAgent.close();
       }
 
-      // 5. Succeeds with PostgreSQL + codingTools: true + remote sandboxProvider without root,
-      // and resolves declarative sandboxProvider from definition.dir (not the non-existent virtual root).
+      // 5. Succeeds with PostgreSQL + codingTools: true + remote sandbox without root,
+      // resolves declarative sandbox from definition.dir (not the non-existent virtual root), and passes options.
       const fakePkgDir = join(codingDir, "node_modules", "@fastagent-sh", "sandboxes");
       await mkdir(fakePkgDir, { recursive: true });
       await writeFile(
@@ -734,9 +734,9 @@ export default defineAgent({ model: "rootless/m1", codingTools: ${String(codingT
       );
       await writeFile(
         join(fakePkgDir, "stub.mjs"),
-        `export function createStubSandboxProvider() {
+        `export function createStubSandboxProvider(opts) {
   return {
-    name: "stub",
+    name: opts?.tag ?? "stub",
     open: async (ctx) => ({
       id: "stub:1",
       workdir: "/workspace",
@@ -759,7 +759,7 @@ export default defineAgent({ model: "rootless/m1", codingTools: ${String(codingT
       const sandboxedAgent = await openAgent(codingDef, {
         name: freshInstance(),
         database: sharedDb,
-        sandboxProvider: "stub",
+        sandbox: { provider: "stub", mode: "read-only", options: { tag: "stub-custom" } },
       });
       try {
         const s = await sandboxedAgent.sessions.create();

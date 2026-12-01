@@ -68,7 +68,7 @@ import {
   trackInFlightClose,
 } from "./storage-lock-queue.ts";
 import { agentPresentation, resolveCodingTools, resolveHarnessSelection } from "./config.ts";
-import type { AgentConfig, HarnessName, SandboxMode, SandboxProviderName } from "./define.ts";
+import type { AgentConfig, HarnessName, SandboxMode, SandboxSetting } from "./define.ts";
 import { resolveHarnessProvider } from "./harness-loader.ts";
 import { resolveSandboxProvider } from "./sandbox-loader.ts";
 import { mcpTools } from "./mcp.ts";
@@ -135,10 +135,8 @@ export interface OpenServingOptions {
   model?: string;
   /** Runtime harness override (`--harness` / `FASTAGENT_HARNESS` / `fastagent.config.ts` / custom `HarnessProvider`). */
   harness?: HarnessName | HarnessProvider;
-  /** Sandbox mode override (`--sandbox` / `FASTAGENT_SANDBOX` / `fastagent.config.ts`). */
-  sandbox?: SandboxMode;
-  /** Optional custom or remote `SandboxProvider` (instance or declarative `@fastagent-sh/sandboxes/<name>`) overriding the local OS sandbox. */
-  sandboxProvider?: SandboxProvider | SandboxProviderName;
+  /** Unified sandbox override (`--sandbox` / `FASTAGENT_SANDBOX` / `fastagent.config.ts` / `SandboxProvider`). */
+  sandbox?: SandboxSetting;
   /**
    * Where the Agent keeps its sessions. Default `"instance"`: the instance's `agent.sqlite`, or the PostgreSQL database
    * `FASTAGENT_DATABASE_URL` names, which one process holds at a time. `{ file }` opens a caller-owned SQLite file;
@@ -196,6 +194,8 @@ export interface OpenedServing {
   harness: HarnessName;
   /** The active sandbox mode (`"off"`, `"workspace"`, or `"read-only"`). */
   sandbox?: SandboxMode;
+  /** The active sandbox provider name (`"local"`, `"e2b"`, `"vercel-sandbox"`, etc.) when sandboxing is active. */
+  sandboxProvider?: string;
   /** The instance's remote authentication manager, backed by durable storage. */
   auth?: AuthManager;
   definition: AgentDefinition;
@@ -238,15 +238,6 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
     directProvider !== undefined
       ? yield* fromPromise(() => resolveHarnessProvider(directProvider, projectDir))
       : undefined;
-  const directSandboxProvider =
-    options.sandboxProvider !== undefined && typeof options.sandboxProvider !== "string"
-      ? options.sandboxProvider
-      : options.sandboxProvider === undefined &&
-          config.sandboxProvider !== undefined &&
-          typeof config.sandboxProvider !== "string"
-        ? config.sandboxProvider
-        : undefined;
-  const sandboxProviderNameOverride = typeof options.sandboxProvider === "string" ? options.sandboxProvider : undefined;
   const rawSelection = yield* Effect.try({
     try: () =>
       resolveHarnessSelection(
@@ -258,8 +249,6 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
               ? { harness: options.harness }
               : {}),
           ...(options.sandbox === undefined ? {} : { sandbox: options.sandbox }),
-          ...(sandboxProviderNameOverride === undefined ? {} : { sandboxProvider: sandboxProviderNameOverride }),
-          ...(directSandboxProvider !== undefined ? { defaultSandbox: "workspace" as const } : {}),
         },
         options.ownEnv,
         validatedDirectProvider === undefined
@@ -270,13 +259,14 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
   });
   const provider =
     validatedDirectProvider ?? (yield* fromPromise(() => resolveHarnessProvider(rawSelection.harness, projectDir)));
-  const requestedSandboxProvider: SandboxProvider | SandboxProviderName | undefined =
-    options.sandboxProvider ?? rawSelection.sandboxProvider ?? config.sandboxProvider;
-  const effectiveDefaultSandbox: SandboxMode = requestedSandboxProvider !== undefined ? "workspace" : "off";
+  const requestedSandboxProvider: SandboxProvider | string | undefined =
+    rawSelection.sandboxProviderInstance ?? rawSelection.sandboxProvider;
   const selection = yield* Effect.try({
     try: () => {
       if (requestedSandboxProvider !== undefined && provider.supportsSandbox !== true) {
-        throw new Error(`sandboxProvider is not supported by harness "${provider.name}"`);
+        const label =
+          typeof requestedSandboxProvider === "string" ? requestedSandboxProvider : requestedSandboxProvider.name;
+        throw new Error(`sandbox (${JSON.stringify(label)}) is not supported by harness "${provider.name}"`);
       }
       if (rawSelection.sandbox !== undefined && provider.supportsSandbox !== true) {
         throw new Error(
@@ -284,7 +274,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
         );
       }
       if (rawSelection.sandbox === undefined && provider.supportsSandbox === true) {
-        return { ...rawSelection, harness: provider.name, sandbox: effectiveDefaultSandbox };
+        return { ...rawSelection, harness: provider.name, sandbox: "off" as const };
       }
       return rawSelection;
     },
@@ -293,7 +283,9 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
   const resolvedSandboxProvider: SandboxProvider | undefined =
     requestedSandboxProvider === undefined
       ? undefined
-      : yield* fromPromise(() => resolveSandboxProvider(requestedSandboxProvider, projectDir));
+      : yield* fromPromise(() =>
+          resolveSandboxProvider(requestedSandboxProvider, projectDir, selection.sandboxProviderOptions),
+        );
   const name = yield* Effect.try({
     try: () => instanceName(definition.name, options.name),
     catch: (cause) => new PromiseFailure(cause),
@@ -543,20 +535,34 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
         }),
     );
 
+    const activeSandboxProvider = resolvedSandboxProvider ?? defaultSandboxProvider();
+    const pickSandboxSecrets = (
+      secretNames: readonly string[] | undefined,
+    ): Readonly<Record<string, string>> | undefined => {
+      if (secretNames === undefined || secretNames.length === 0) return undefined;
+      const picked: Record<string, string> = {};
+      for (const secretName of secretNames) {
+        const value = liveSecrets.initialRevealedSecrets[secretName];
+        if (typeof value === "string" && value.length > 0) picked[secretName] = value;
+      }
+      return Object.keys(picked).length > 0 ? picked : undefined;
+    };
+    const sandboxSecrets = pickSandboxSecrets(activeSandboxProvider.secretNames);
     const sandboxSession: SandboxSession | undefined =
       options.inspectOnly || codingTools.length === 0 || provider.supportsSandbox !== true
         ? undefined
         : yield* Effect.acquireRelease(
             fromPromise(() =>
-              (resolvedSandboxProvider ?? defaultSandboxProvider()).open({
+              activeSandboxProvider.open({
                 instanceName: name,
                 workdir,
-                mode: selection.sandbox ?? effectiveDefaultSandbox,
+                mode: selection.sandbox ?? "off",
                 protectedPaths: [stateRoot, join(workdir, ".fastagent")],
                 ...(resolvedSandboxProvider !== undefined || resolve(workdir) !== resolve(dir)
                   ? { extraReadableRoots: [join(dir, "skills")] }
                   : {}),
                 requiresShell: codingTools.includes("bash"),
+                ...(sandboxSecrets === undefined ? {} : { secrets: sandboxSecrets }),
               }),
             ),
             (session) => release(() => session.close()),
@@ -758,6 +764,11 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
         ),
       harness: selection.harness,
       ...(selection.sandbox === undefined ? {} : { sandbox: selection.sandbox }),
+      ...(resolvedSandboxProvider !== undefined
+        ? { sandboxProvider: resolvedSandboxProvider.name }
+        : selection.sandbox !== undefined && selection.sandbox !== "off"
+          ? { sandboxProvider: "local" }
+          : {}),
       ...(auth === undefined ? {} : { auth }),
       definition,
       name,

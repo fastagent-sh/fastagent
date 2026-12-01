@@ -19,16 +19,14 @@ const HARNESS_FLAGS: FlagSpec[] = [
     flags: "--harness <name>",
     description: "runtime harness (default: pi-durable; e.g. dsh or @fastagent-sh/harness-<name>)",
   },
-  { flags: "--sandbox <mode>", description: "sandbox mode on sandbox-capable harnesses: workspace, read-only, or off" },
   {
-    flags: "--sandbox-provider <name>",
-    description: "cloud SandboxProvider from @fastagent-sh/sandboxes/<name> (e.g. e2b, vercel)",
+    flags: "--sandbox <spec>",
+    description: "sandbox: off, workspace, read-only, or <provider>[:workspace|read-only] (e.g. e2b, vercel:read-only)",
   },
 ];
 const harnessOptions = (f: Record<string, unknown>) => ({
   ...(typeof f.harness === "string" ? { harness: f.harness } : {}),
   ...(typeof f.sandbox === "string" ? { sandbox: f.sandbox } : {}),
-  ...(typeof f.sandboxProvider === "string" ? { sandboxProvider: f.sandboxProvider } : {}),
 });
 const JSON_FLAG: FlagSpec = { flags: "--json", description: "machine-readable JSON output" };
 const NO_INPUT: FlagSpec = {

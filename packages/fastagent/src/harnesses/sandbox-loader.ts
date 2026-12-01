@@ -4,8 +4,8 @@
  */
 import { pathToFileURL } from "node:url";
 import type { SandboxProvider } from "../harness.ts";
-import { isBunRuntime, resolveFromProject } from "../runtime.ts";
-import { SANDBOX_PROVIDER_IDENTIFIER, sandboxProviderSubpath } from "./config.ts";
+import { detectRuntime, readPackageJson, resolveFromProject } from "../runtime.ts";
+import { isSandboxProvider, SANDBOX_PROVIDER_IDENTIFIER, sandboxProviderSubpath } from "./config.ts";
 import type { SandboxProviderName } from "./define.ts";
 
 const VENDOR_SDK_HINTS: Readonly<Record<string, string>> = {
@@ -16,12 +16,6 @@ const VENDOR_SDK_HINTS: Readonly<Record<string, string>> = {
   opensandbox: "@alibaba-group/opensandbox",
 };
 
-function isSandboxProvider(value: unknown): value is SandboxProvider {
-  if (typeof value !== "object" || value === null) return false;
-  const candidate = value as Partial<SandboxProvider>;
-  return typeof candidate.name === "string" && candidate.name.trim() !== "" && typeof candidate.open === "function";
-}
-
 function toPascalCase(name: string): string {
   return name
     .split("-")
@@ -30,32 +24,54 @@ function toPascalCase(name: string): string {
     .join("");
 }
 
-function extractSandboxProvider(mod: Record<string, unknown>, name: string, specifier: string): SandboxProvider {
-  if (isSandboxProvider(mod.sandboxProvider)) return mod.sandboxProvider;
+function extractSandboxProvider(
+  mod: Record<string, unknown>,
+  name: string,
+  specifier: string,
+  options?: Readonly<Record<string, unknown>>,
+): SandboxProvider {
+  const hasOptions = options !== undefined && Object.keys(options).length > 0;
+  if (!hasOptions && isSandboxProvider(mod.sandboxProvider)) return mod.sandboxProvider;
   const candidateFactories = [
     mod.createSandboxProvider,
     mod[`create${toPascalCase(name)}SandboxProvider`],
     mod.default,
   ];
   for (const candidate of candidateFactories) {
-    if (isSandboxProvider(candidate)) return candidate;
+    if (!hasOptions && isSandboxProvider(candidate)) return candidate;
     if (typeof candidate === "function") {
-      const created = (candidate as () => unknown)();
+      const created = hasOptions ? (candidate as (opts: unknown) => unknown)(options) : (candidate as () => unknown)();
       if (isSandboxProvider(created)) return created;
     }
   }
   throw new Error(`${specifier} does not export a valid SandboxProvider factory`);
 }
 
+async function formatInstallHint(projectDir: string, pkgArgs: string): Promise<string> {
+  const pkg = await readPackageJson(projectDir).catch(() => ({}));
+  const { packageManager } = detectRuntime(projectDir, pkg);
+  switch (packageManager) {
+    case "bun":
+      return `bun add ${pkgArgs}`;
+    case "pnpm":
+      return `pnpm add ${pkgArgs}`;
+    case "yarn":
+      return `yarn add ${pkgArgs}`;
+    case "npm":
+      return `npm install ${pkgArgs}`;
+  }
+}
+
 /** Resolve a direct `SandboxProvider` or lazy-load `@fastagent-sh/sandboxes/<name>`. */
 export async function resolveSandboxProvider(
   provider: SandboxProviderName | SandboxProvider,
   projectDir: string,
+  options?: Readonly<Record<string, unknown>>,
   resolveFromSelf: (specifier: string) => string = (specifier) => import.meta.resolve(specifier),
 ): Promise<SandboxProvider> {
   if (typeof provider !== "string") {
     if (!isSandboxProvider(provider)) {
-      throw new Error("sandboxProvider option must be a valid SandboxProvider or provider name");
+      throw new Error("sandbox provider must be a valid SandboxProvider or provider name");
     }
     return provider;
   }
@@ -68,10 +84,10 @@ export async function resolveSandboxProvider(
   if (specifier === undefined) {
     throw new Error(`unknown sandbox provider ${JSON.stringify(provider)}`);
   }
-  const missingPackageError = (cause: unknown): Error => {
+  const missingPackageError = async (cause: unknown): Promise<Error> => {
     const vendorSdk = VENDOR_SDK_HINTS[provider];
     const pkgArgs = vendorSdk ? `@fastagent-sh/sandboxes ${vendorSdk}` : "@fastagent-sh/sandboxes";
-    const installHint = isBunRuntime() ? `bun add ${pkgArgs}` : `npm install ${pkgArgs}`;
+    const installHint = await formatInstallHint(projectDir, pkgArgs);
     return new Error(
       `sandbox provider "${provider}" requires @fastagent-sh/sandboxes. Install it in your project: ${installHint}`,
       { cause },
@@ -97,7 +113,7 @@ export async function resolveSandboxProvider(
           { cause: firstError },
         );
       }
-      throw missingPackageError(firstError);
+      throw await missingPackageError(firstError);
     }
     entryUrl = pathToFileURL(resolved).href;
   }
@@ -107,9 +123,9 @@ export async function resolveSandboxProvider(
   } catch (importError) {
     const code = (importError as { code?: unknown }).code;
     if (code === "ERR_MODULE_NOT_FOUND" || code === "MODULE_NOT_FOUND") {
-      throw missingPackageError(importError);
+      throw await missingPackageError(importError);
     }
     throw importError;
   }
-  return extractSandboxProvider(mod, provider, specifier);
+  return extractSandboxProvider(mod, provider, specifier, options);
 }

@@ -450,7 +450,7 @@ export function createLocalSandboxProvider(options: LocalSandboxProviderOptions 
             "unavailable",
             `OS sandbox (${ctx.mode}) is unavailable for bash tools on this host: ${detail}. ` +
               `Install bubblewrap (bwrap) on Linux or run on macOS (sandbox-exec), ` +
-              `pass a remote sandboxProvider, remove "bash" from codingTools, or set sandbox: "off".`,
+              `pass a cloud/remote sandbox (e.g. sandbox: "e2b"), remove "bash" from codingTools, or set sandbox: "off".`,
           );
         }
       }

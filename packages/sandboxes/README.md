@@ -34,9 +34,12 @@ import agentDef from "@acme/my-agent";
 
 const agent = await openAgent(agentDef, {
   root: "/var/lib/myapp/tenants/acme",
-  secrets: { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY },
+  secrets: {
+    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+    E2B_API_KEY: process.env.E2B_API_KEY,
+  },
   env: baseEnv(process.env),
-  sandboxProvider: createE2bSandboxProvider({
+  sandbox: createE2bSandboxProvider({
     template: "base",
     timeoutMs: 300_000,
   }),
@@ -52,15 +55,18 @@ import agentDef from "@acme/my-agent";
 
 const agent = await openAgent(agentDef, {
   root: "/var/lib/myapp/tenants/acme",
-  secrets: { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY },
+  secrets: {
+    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+    VERCEL_OIDC_TOKEN: process.env.VERCEL_OIDC_TOKEN,
+  },
   env: baseEnv(process.env),
-  sandboxProvider: createVercelSandboxProvider({
+  sandbox: createVercelSandboxProvider({
     createParams: { timeout: 300_000, networkPolicy: "default" },
   }),
 });
 ```
 
-Passing `sandboxProvider` automatically defaults `sandbox` to `"workspace"`.
+Passing a `SandboxProvider` instance (or declarative `sandbox: "e2b"` / `"vercel:read-only"` / `{ provider: "e2b", mode: "read-only", options: { ... } }`) automatically defaults the mode to `"workspace"` unless `"read-only"` is specified, and scopes declared provider credentials (`E2B_API_KEY`, `VERCEL_OIDC_TOKEN`, etc.) from `openAgent({ secrets })` without exposing unrelated agent secrets to the microVM.
 
 ## Guarantees
 

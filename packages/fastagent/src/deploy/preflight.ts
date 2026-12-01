@@ -181,14 +181,14 @@ async function gatherFacts(
   }
   if (harnessSelection.sandboxProvider !== undefined && !listsPackage(pkg, "@fastagent-sh/sandboxes")) {
     report.warn(
-      `fastagent.config.ts sets sandboxProvider: "${harnessSelection.sandboxProvider}", but package.json does not list @fastagent-sh/sandboxes — ` +
+      `fastagent.config.ts selects cloud sandbox "${harnessSelection.sandboxProvider}", but package.json does not list @fastagent-sh/sandboxes — ` +
         `the container fails at start. Run \`${addCmd} @fastagent-sh/sandboxes\` (plus its vendor SDK) and commit the lockfile.`,
     );
   }
   if (
     kept === undefined &&
     harnessSelection.sandboxProvider === undefined &&
-    typeof config.sandboxProvider !== "object" &&
+    harnessSelection.sandboxProviderInstance === undefined &&
     harnessSelection.sandbox !== undefined &&
     harnessSelection.sandbox !== "off" &&
     resolveCodingTools(config.codingTools).includes("bash")
@@ -196,7 +196,7 @@ async function gatherFacts(
     report.note(
       `harness "${harnessSelection.harness}" (${harnessSelection.sandbox} sandbox): local OS sandboxing for bash ` +
         `requires bubblewrap (bwrap) with user namespaces or landlock-run inside the container; install bubblewrap in ` +
-        `a custom Dockerfile, offload via a remote sandboxProvider, or rely on container isolation with sandbox: "off".`,
+        `a custom Dockerfile, offload via a cloud sandbox (e.g. sandbox: "e2b"), or rely on container isolation with sandbox: "off".`,
     );
   }
   const paths = await buildContextPaths(agentDir, resolveAuthPath(agentDir));

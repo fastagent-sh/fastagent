@@ -248,6 +248,7 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
 
   return {
     name: "e2b",
+    secretNames: ["E2B_API_KEY", "E2B_DOMAIN"],
 
     async open(ctx: SandboxOpenContext): Promise<SandboxSession> {
       if (ctx.mode !== "off" && ctx.mode !== "workspace" && ctx.mode !== "read-only") {
@@ -259,10 +260,12 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
           ? await options.createSandbox(ctx)
           : await (async () => {
               const SandboxCtor = await loadE2bSandboxConstructor();
+              const resolvedApiKey = options.apiKey ?? ctx.secrets?.E2B_API_KEY;
+              const resolvedDomain = options.domain ?? ctx.secrets?.E2B_DOMAIN;
               const createParams: E2bCreateParams = {
                 ...(options.template === undefined ? {} : { template: options.template }),
-                ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
-                ...(options.domain === undefined ? {} : { domain: options.domain }),
+                ...(resolvedApiKey === undefined ? {} : { apiKey: resolvedApiKey }),
+                ...(resolvedDomain === undefined ? {} : { domain: resolvedDomain }),
                 ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
                 ...(options.allowInternetAccess === undefined
                   ? {}

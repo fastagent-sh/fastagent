@@ -83,7 +83,7 @@ FastAgent 在四个独立边界隔离不可信输入、密钥与运行时状态�
 3. **正交工具与沙箱隔离（`Harness × Sandbox × Cloud`）：**
    - **容器优先默认姿态（`sandbox: "off"`）：** 在 Docker、Fly.io、Railway、AWS AgentCore MicroVM 或 Kubernetes `agent-sandbox` 中开箱即丝滑运行，不强加嵌套沙箱；同时依然默认清洗子进程 `process.env` 并保护 `.state` / `.fastagent`。
    - **跨 `pi-durable` 与 `dsh` 显式开启本地 OS 沙箱：** 在任一 Harness 上设置 `sandbox: "workspace"` 或 `"read-only"`，统一强制规范化 `realpath` 路径限制、只读 `skills/` 目录及内核级 `bash` 隔离（macOS `sandbox-exec`、Linux `bwrap` 或可选 `landlock-run`，通过进程级缓存的异步非阻塞探测校验），不可用时 fail closed。
-   - **可插拔远端 `SandboxProvider`：** 向 `openAgent()` 传入自定义或云端 `sandboxProvider`（未传 `sandbox` 时自动默认 `"workspace"`），即可将 `read`/`write`/`edit`/`bash` 卸载至远端容器或 MicroVM 池且不泄漏宿主机密钥。
+   - **可插拔远端 `SandboxProvider`：** 向 `openAgent({ sandbox })` 传入云端简写（`"e2b"` / `"vercel:read-only"`）、`{ provider, mode, options }` 或自定义 `SandboxProvider` 实例，即可将 `read`/`write`/`edit`/`bash` 卸载至远端容器或 MicroVM 池且不泄漏宿主机密钥。
    - **纯工具多租户嵌入：** 共享进程的 SaaS 助手可设置 `codingTools: false`，配合自定义工具与后端路由会话鉴权。
 4. **精确的空闲休眠探活（`agent.busy()`）：** 每个实例实时追踪自身未结束的消息轮次与活跃远程认证流程，使托管平台在活跃时保持存活、在空闲时安全休眠。
 
