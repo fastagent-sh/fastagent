@@ -2,27 +2,17 @@
  * `fastagent interrupt <list|approve|deny|submit>`: inspect and resolve durable human-in-the-loop (HITL)
  * tool approvals and structured-input interrupts against a remote deployment, a running local serve, or local storage.
  */
-import { existsSync } from "node:fs";
-import { join, resolve } from "node:path";
-import * as Redacted from "effect/Redacted";
 import {
-  type Agent,
   AgentError,
   type Json,
   type Message,
   type PendingInterrupt,
   type ResolveInterruptRequest,
 } from "@fastagent-sh/client/agent-api";
-import { connectAgent } from "@fastagent-sh/client";
-import { loadSourceDefinition, modelSpecFor } from "../../harnesses/assembly.ts";
-import { resolveHarnessSelection } from "../../harnesses/config.ts";
-import { openServing } from "../../harnesses/instance-lifecycle.ts";
-import { resolveStateRoot } from "../../paths.ts";
-import { readDatabaseUrlEnv } from "../../process-env.ts";
-import { type RemoteTargetFlags, resolveRemoteTarget } from "../deployment.ts";
-import { agentDirOrExit, failStartup, failUsage } from "../fail.ts";
-import { type InstanceFlags, enterInstance, instanceInputs } from "../instance.ts";
-import { reachOwner } from "../owner.ts";
+import type { RemoteTargetFlags } from "../deployment.ts";
+import { failStartup, failUsage } from "../fail.ts";
+import type { InstanceFlags } from "../instance.ts";
+import { withCliTargetAgent } from "../target-agent.ts";
 
 export interface InterruptCommandOptions extends RemoteTargetFlags {
   json?: boolean;
@@ -99,75 +89,13 @@ function remoteFlagPrefix(opts: RemoteTargetFlags): string {
   return "";
 }
 
-async function withInterruptAgent<T>(
-  dirArg: string,
-  opts: InterruptCommandOptions,
-  mode: { readonly readOnly: boolean; readonly onEmptyLocalStorage: () => T },
-  work: (agent: Agent) => Promise<T>,
-): Promise<T> {
-  const remoteTarget = await resolveRemoteTarget(dirArg, opts, opts.instance);
-  if (remoteTarget !== undefined) {
-    if (opts.harness !== undefined || opts.sandbox !== undefined) {
-      const flagName = opts.remote !== undefined ? "--remote" : "--url";
-      failUsage(`--harness/--sandbox configures a local run, and ${flagName} calls a served instance`);
-    }
-    return work(remoteTarget.agent);
-  }
-
-  const agentDir = agentDirOrExit(resolve(dirArg));
-  const instance = enterInstance(agentDir, opts.instance);
-  const stateRoot = resolveStateRoot(agentDir, instance.configEnv);
-  const owner = await reachOwner(stateRoot);
-  if (owner !== undefined && opts.harness === undefined && opts.sandbox === undefined) {
-    const client = connectAgent(owner.url, { apiKey: owner.key });
-    return work(client);
-  }
-
-  const definition = await loadSourceDefinition(agentDir).catch(failStartup);
-  const selection = (() => {
-    try {
-      return resolveHarnessSelection(
-        definition.config,
-        {
-          ...(opts.harness === undefined ? {} : { harness: opts.harness }),
-          ...(opts.sandbox === undefined ? {} : { sandbox: opts.sandbox }),
-        },
-        instance.configEnv,
-      );
-    } catch (error) {
-      return failUsage(error instanceof Error ? error.message : String(error));
-    }
-  })();
-
-  const dbUrl = readDatabaseUrlEnv();
-  const hasPg = dbUrl !== undefined && Redacted.value(dbUrl).trim() !== "";
-  if (!hasPg && !existsSync(join(stateRoot, "agent.sqlite"))) {
-    return mode.onEmptyLocalStorage();
-  }
-
-  const modelSpec = modelSpecFor(definition.config, undefined, instance.configEnv);
-  const opened = await openServing(definition, {
-    ...(modelSpec === undefined ? {} : { model: modelSpec }),
-    harness: selection.harness,
-    ...(opts.sandbox === undefined ? {} : { sandbox: opts.sandbox }),
-    ...(mode.readOnly ? { inspectOnly: true } : {}),
-    ...instanceInputs(agentDir, { instance }),
-  }).catch(failStartup);
-
-  try {
-    return await work(opened.agent);
-  } finally {
-    await opened.agent.close().catch(() => undefined);
-  }
-}
-
 export async function runInterruptList(dirArg: string, opts: InterruptCommandOptions): Promise<void> {
   const filterSession = opts.session?.trim();
   if (opts.session !== undefined && !filterSession) {
     failUsage("--session must not be empty");
   }
 
-  await withInterruptAgent(
+  await withCliTargetAgent(
     dirArg,
     opts,
     {
@@ -177,7 +105,7 @@ export async function runInterruptList(dirArg: string, opts: InterruptCommandOpt
         else console.error("[fastagent] no pending interrupts");
       },
     },
-    async (agent) => {
+    async ({ agent }) => {
       const interrupts: PendingInterrupt[] = [];
       if (filterSession !== undefined) {
         const session = await agent.sessions.get(filterSession).catch((err: unknown) => failStartup(refusal(err)));
@@ -254,14 +182,14 @@ async function resolveInterrupt(
   opts: InterruptCommandOptions,
 ): Promise<void> {
   const wait = parseWaitSeconds(opts.wait);
-  const message = await withInterruptAgent(
+  const message = await withCliTargetAgent(
     dirArg,
     opts,
     {
       readOnly: false,
       onEmptyLocalStorage: () => failStartup(new Error(`not_found: Session ${request.sessionId} not found`)),
     },
-    async (agent) => agent.messages.resolve(request, { wait }).catch((err: unknown) => failStartup(refusal(err))),
+    async ({ agent }) => agent.messages.resolve(request, { wait }).catch((err: unknown) => failStartup(refusal(err))),
   );
   reportResolveResult(message, opts);
 }

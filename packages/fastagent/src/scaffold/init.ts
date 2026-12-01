@@ -137,7 +137,10 @@ async function hasAgentAssets(dir: string, occupants: readonly string[]): Promis
 /** Whether `dir` contains `.js` files outside generated/ignored folders whose module semantics lack `"type": "module"`. */
 async function hasLooseJsFiles(dir: string, depth = 0): Promise<boolean> {
   if (depth > 3) return false;
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  const entries = await readdir(dir, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return [];
+    throw error;
+  });
   for (const entry of entries) {
     if (
       entry.name === "node_modules" ||

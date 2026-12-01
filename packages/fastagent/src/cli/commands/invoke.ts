@@ -312,11 +312,10 @@ export async function runInvoke(given: string | undefined, dirArg: string, opts:
     const remoteTarget = await resolveRemoteTarget(dirArg, opts, opts.instance);
     if (remoteTarget !== undefined) return runRemoteInvoke(message, remoteTarget, opts);
   }
-  const [{ openServing }, { loadSourceDefinition }, { resolveHarnessSelection }, { enterAgentCommand, reportAuth }] =
+  const [{ openServing }, { loadSourceDefinition }, { enterAgentCommand, reportAuth, selectHarnessOrExit }] =
     await Promise.all([
       import("../../harnesses/instance-lifecycle.ts"),
       import("../../harnesses/assembly.ts"),
-      import("../../harnesses/config.ts"),
       import("../shared.ts"),
     ]);
   let entered: Awaited<ReturnType<typeof enterAgentCommand>>;
@@ -353,20 +352,7 @@ export async function runInvoke(given: string | undefined, dirArg: string, opts:
   }
   const { agentDir, modelSpec, instance } = entered;
   const definition = await loadSourceDefinition(agentDir).catch(failStartup);
-  const selection = (() => {
-    try {
-      return resolveHarnessSelection(
-        definition.config,
-        {
-          ...(opts.harness === undefined ? {} : { harness: opts.harness }),
-          ...(opts.sandbox === undefined ? {} : { sandbox: opts.sandbox }),
-        },
-        instance.configEnv,
-      );
-    } catch (error) {
-      return failUsage(error instanceof Error ? error.message : String(error));
-    }
-  })();
+  const selection = selectHarnessOrExit(definition.config, opts, instance.configEnv);
   const { agent, invoker, models, config } = await openServing(definition, {
     model: modelSpec,
     harness: selection.harness,

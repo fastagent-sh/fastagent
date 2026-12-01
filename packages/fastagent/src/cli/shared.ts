@@ -11,6 +11,8 @@ import { type ModelEnvironment, modelEnvironment } from "../harnesses/models/env
 import { SignInCancelled } from "../harnesses/models/login.ts";
 import { listModels, providerAuthStatuses, providerOf } from "../harnesses/models/models.ts";
 import type { AgentDefinition } from "../definition/definition.ts";
+import { type HarnessSelection, resolveHarnessSelection } from "../harnesses/config.ts";
+import type { AgentConfig } from "../harnesses/define.ts";
 import {
   buildDefinitionShape,
   definitionProviders,
@@ -28,6 +30,26 @@ import { agentDirOrExit, failStartup, failUsage, optionalAgentDirOrExit } from "
 import { type EnteredInstance, type InstanceFlags, enterInstance } from "./instance.ts";
 import { isInteractive, loginFlow, terminalLoginIO } from "./login-ui.ts";
 import { buildModelPickerOptions } from "./models-view.ts";
+
+/** Resolve harness & sandbox selection for CLI commands, exiting with usage error (code 2) on invalid flags. */
+export function selectHarnessOrExit(
+  config: Pick<AgentConfig, "harness" | "sandbox">,
+  opts: { readonly harness?: string; readonly sandbox?: string },
+  env?: Readonly<Record<string, string | undefined>>,
+): HarnessSelection {
+  try {
+    return resolveHarnessSelection(
+      config,
+      {
+        ...(opts.harness === undefined ? {} : { harness: opts.harness }),
+        ...(opts.sandbox === undefined ? {} : { sandbox: opts.sandbox }),
+      },
+      env,
+    );
+  } catch (error) {
+    return failUsage(error instanceof Error ? error.message : String(error));
+  }
+}
 
 /**
  * Shared environment/provider entry for CLI commands inspecting or modifying model auth/catalog (`login`, `logout`,
