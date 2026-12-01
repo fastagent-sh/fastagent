@@ -14,12 +14,14 @@ import {
   loadedSkill,
   readSkills,
   reportTextProblem,
+  resolveEffectiveSkills,
   skillToolsFor,
   skillWarnings,
   skillsPrompt,
 } from "./skills.ts";
+import type { ResolvedContextLayers } from "./layers.ts";
 
-export { inspectSkills, readSkills, skillToolsFor, skillWarnings };
+export { inspectSkills, readSkills, resolveEffectiveSkills, skillToolsFor, skillWarnings };
 
 /** What a Caller may offer as `/<name>`: a prompt template or a skill, expanded for the model. */
 export interface AgentCommand {
@@ -137,12 +139,13 @@ export function expandPromptCommand(
   return { content: [{ type: "text", text: command.expand(match[2] ?? "") }, ...parts.slice(1)], sent: first.text };
 }
 
-/** What a Caller may offer as `/<name>`: the prompt templates, then `skill:<name>` for each skill. */
+/** What a Caller may offer as `/<name>`: the prompt templates, then `skill:<name>` for each effective skill. */
 export function readCommands(
   dir: string,
-  options: { readonly codingTools?: readonly CodingToolName[] } = {},
+  options: { readonly codingTools?: readonly CodingToolName[]; readonly layers?: ResolvedContextLayers } = {},
 ): AgentCommand[] {
   const exposeLocation = new Set<CodingToolName>(options.codingTools ?? CODING_TOOL_NAMES).size > 0;
+  const effectiveSkills = resolveEffectiveSkills(dir, options.layers?.skills, options.layers?.hiddenSkills);
   return [
     ...readTemplates(dir).map(
       (template): AgentCommand => ({
@@ -151,7 +154,7 @@ export function readCommands(
         expand: (args) => expandTemplate(template.body, parseArguments(args)),
       }),
     ),
-    ...readSkills(dir).map(
+    ...effectiveSkills.map(
       (skill): AgentCommand => ({
         name: `skill:${skill.name}`,
         description: skill.description,
@@ -167,9 +170,23 @@ const fileText = (path: string): string | undefined => {
   return text === "" ? undefined : text;
 };
 
+const escapeXmlAttr = (value: string): string =>
+  value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+function renderLayerInstructions(layers: ResolvedContextLayers | undefined): string | undefined {
+  if (layers === undefined || layers.instructions.length === 0) return undefined;
+  return layers.instructions
+    .map((entry) => {
+      const labelAttr = entry.label === undefined ? "" : ` label="${escapeXmlAttr(entry.label)}"`;
+      return `<context_layer id="${escapeXmlAttr(entry.id)}"${labelAttr}>\n${entry.text}\n</context_layer>`;
+    })
+    .join("\n\n");
+}
+
 /**
- * The prompt the definition contributes: `SYSTEM.md` as written, `AGENTS.md` as project context, the skills, where it
- * works, and, deployed, what of a change it makes to itself lasts. `runsAs` says whether it is deployed, and where.
+ * The prompt the definition contributes: `SYSTEM.md` as written, `AGENTS.md` as project context, ordered runtime
+ * context layers, the effective skills, where it works, and, deployed, what of a change it makes to itself lasts.
+ * `runsAs` says whether it is deployed, and where.
  */
 export function definitionSections(
   agentDir: string,
@@ -179,25 +196,29 @@ export function definitionSections(
     source?: boolean;
     codingTools?: readonly CodingToolName[];
     hasSkillTool?: boolean;
+    layers?: ResolvedContextLayers;
   },
 ): DefinitionSection[] {
   const tools = new Set<CodingToolName>(options.codingTools ?? CODING_TOOL_NAMES);
   const hasCodingTools = tools.size > 0;
   const hasRead = tools.has("read");
-  const hasSkillTool = options.hasSkillTool ?? (!hasRead && skillToolsFor(agentDir, [...tools]).length > 0);
+  const layerOpts =
+    options.layers === undefined
+      ? undefined
+      : { skills: options.layers.skills, hiddenSkills: options.layers.hiddenSkills };
+  const hasSkillTool = options.hasSkillTool ?? (!hasRead && skillToolsFor(agentDir, [...tools], layerOpts).length > 0);
   const canWrite = tools.has("write") || tools.has("edit") || tools.has("bash");
   const canExec = tools.has("bash");
   return [
     { key: "system", tag: false, render: () => fileText(join(agentDir, "SYSTEM.md")) },
     { key: "project_context", render: () => fileText(join(agentDir, "AGENTS.md")) },
+    { key: "context_layers", tag: false, render: () => renderLayerInstructions(options.layers) },
     {
       key: "skills",
-      render: () =>
-        hasRead
-          ? skillsPrompt(readSkills(agentDir), "file")
-          : hasSkillTool
-            ? skillsPrompt(readSkills(agentDir), "tool")
-            : undefined,
+      render: () => {
+        const skills = resolveEffectiveSkills(agentDir, options.layers?.skills, options.layers?.hiddenSkills);
+        return hasRead ? skillsPrompt(skills, "file") : hasSkillTool ? skillsPrompt(skills, "tool") : undefined;
+      },
     },
     {
       key: "workspace",
@@ -227,6 +248,7 @@ export function renderDefinitionPrompt(
     source?: boolean;
     codingTools?: readonly CodingToolName[];
     hasSkillTool?: boolean;
+    layers?: ResolvedContextLayers;
   },
 ): string | undefined {
   const texts = definitionSections(agentDir, options)

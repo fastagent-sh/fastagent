@@ -9,6 +9,7 @@ import { redactValues } from "../declared-secrets.ts";
 import { enterAgentEnv } from "../env.ts";
 import * as Redacted from "effect/Redacted";
 import { HARNESS_ENV, SANDBOX_ENV } from "../harnesses/config.ts";
+import { LAYERS_ENV } from "../harnesses/layers.ts";
 import { decodeRuntimeCliEnv, readDatabaseUrlEnv, readProcessEnv } from "../process-env.ts";
 import type { OpenServingOptions } from "../harnesses/instance-lifecycle.ts";
 import {
@@ -131,6 +132,7 @@ function resolveInstanceLocation(flags: InstanceFlags): EnteredInstance {
     ...(cliEnv.model === undefined ? {} : { FASTAGENT_MODEL: cliEnv.model }),
     ...(cliEnv.harness === undefined ? {} : { [HARNESS_ENV]: cliEnv.harness }),
     ...(cliEnv.sandbox === undefined ? {} : { [SANDBOX_ENV]: cliEnv.sandbox }),
+    ...(cliEnv.layers === undefined ? {} : { [LAYERS_ENV]: cliEnv.layers }),
     ...(cliEnv.deployed === undefined ? {} : { [DEPLOYED_ENV]: cliEnv.deployed }),
     ...(cliEnv.dev === undefined ? {} : { [DEV_SERVE_ENV]: cliEnv.dev }),
   };

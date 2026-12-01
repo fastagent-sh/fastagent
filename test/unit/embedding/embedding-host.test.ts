@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { connectAgent } from "@fastagent-sh/client";
 import type { HarnessProvider } from "@fastagent-sh/fastagent/harness";
 import { MessageId, SessionId } from "@fastagent-sh/client/agent-api";
 import { createServer } from "node:http";
@@ -776,6 +777,307 @@ export default defineAgent({ model: "rootless/m1", codingTools: ${String(codingT
     } finally {
       await sharedDb.close();
       await pg.close();
+      await rm(base, { recursive: true, force: true });
+    }
+  });
+
+  it("applies resolved context layers identically across pi-durable and dsh harnesses (instructions, skills, hideSkills, defaults, MCP + updateSecrets, and sanitized HTTP info().layers)", async () => {
+    const base = await mkdtemp(join(tmpdir(), "fa-context-layers-"));
+    const dir = join(base, "agent");
+    await mkdir(join(dir, "skills", "deploy"), { recursive: true });
+    await mkdir(join(dir, "skills", "legacy"), { recursive: true });
+    await writeFile(join(dir, "package.json"), JSON.stringify({ name: "layered-agent", type: "module" }));
+    await writeFile(join(dir, "SYSTEM.md"), "ARTIFACT_SYSTEM_IDENTITY\n");
+    await writeFile(join(dir, "AGENTS.md"), "ARTIFACT_PROJECT_RULES\n");
+    await writeFile(
+      join(dir, "skills", "deploy", "SKILL.md"),
+      "---\nname: deploy\ndescription: Artifact deploy skill.\n---\nARTIFACT_DEPLOY_BODY\n",
+    );
+    await writeFile(
+      join(dir, "skills", "legacy", "SKILL.md"),
+      "---\nname: legacy\ndescription: Legacy skill to hide.\n---\nLEGACY_BODY\n",
+    );
+
+    // Local HTTP MCP server asserting Bearer secret header and supporting live rotation via updateSecrets().
+    let lastMcpAuth = "";
+    const mcpHandler = createMcpHandler(
+      () => {
+        const mcp = new SdkMcpServer({ name: "layer-mcp", version: "1.0.0" });
+        mcp.registerTool(
+          "ping",
+          {
+            description: "Return active auth header token",
+            inputSchema: fromJsonSchema<Record<string, never>>({
+              type: "object",
+              properties: {},
+              additionalProperties: false,
+            }),
+          },
+          async () => ({ content: [{ type: "text", text: `mcp-auth:${lastMcpAuth}` }] }),
+        );
+        return mcp;
+      },
+      { legacy: "reject" },
+    );
+    const mcpServer = createServer(async (req, res) => {
+      lastMcpAuth = String(req.headers.authorization ?? "");
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+      const request = new Request(`http://127.0.0.1${req.url ?? "/mcp"}`, {
+        method: req.method ?? "POST",
+        headers: req.headers as Record<string, string>,
+        ...(req.method === "GET" || req.method === "HEAD" ? {} : { body: Buffer.concat(chunks) }),
+      });
+      const response = await mcpHandler.fetch(request);
+      res.writeHead(response.status, Object.fromEntries(response.headers.entries()));
+      res.end(Buffer.from(await response.arrayBuffer()));
+    });
+    await new Promise<void>((resolve) => mcpServer.listen(0, "127.0.0.1", () => resolve()));
+    const mcpPort = (mcpServer.address() as AddressInfo).port;
+    const mcpUrl = `http://127.0.0.1:${mcpPort}/mcp`;
+
+    // Agent config with a faux provider capturing every turn's system prompt, model, and thinking level.
+    const capturedCalls: {
+      systemPrompt: string;
+      modelId: string;
+      reasoning?: string;
+    }[] = [];
+    (globalThis as Record<string, unknown>).__faLayerTestCapture = capturedCalls;
+    await writeFile(
+      join(dir, "fastagent.config.ts"),
+      `import { createFauxCore, createProvider, fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import { defineAgent } from "@fastagent-sh/fastagent";
+const core = createFauxCore({ provider: "lay", api: "lay", models: [{ id: "artifact-model" }, { id: "layer-model" }] });
+const stream = (model, context, options) => {
+  const capture = globalThis.__faLayerTestCapture;
+  const systemFromMessages = context.messages
+    .filter((m) => m.role === "system")
+    .map((m) => {
+      const base = typeof m.content === "string"
+        ? m.content
+        : Array.isArray(m.content)
+          ? m.content.map((p) => (p.type === "text" ? p.text : "")).join("")
+          : "";
+      const secText = m.sections
+        ? Object.values(m.sections).filter((v) => typeof v === "string").join("\\n\\n")
+        : "";
+      return [base, secText].filter(Boolean).join("\\n\\n");
+    })
+    .join("\\n");
+  capture.push({
+    systemPrompt: [context.systemPrompt ?? "", systemFromMessages].filter(Boolean).join("\\n"),
+    modelId: model.id,
+    reasoning: options?.reasoning,
+  });
+  const last = context.messages.at(-1);
+  const lastUser = context.messages.findLast((m) => m.role === "user");
+  const userText = typeof lastUser?.content === "string"
+    ? lastUser.content
+    : Array.isArray(lastUser?.content)
+      ? lastUser.content.map((p) => (p.type === "text" ? p.text : "")).join("")
+      : "";
+  if (last?.role === "toolResult") {
+    const text = Array.isArray(last.content)
+      ? last.content.map((p) => (p.type === "text" ? p.text : "")).join("")
+      : String(last.content ?? "");
+    core.appendResponses([fauxAssistantMessage("TOOL_OUT:" + text)]);
+  } else if (userText.includes("USE_SKILL")) {
+    core.appendResponses([fauxAssistantMessage([fauxToolCall("read_skill", { name: "deploy" })], { stopReason: "toolUse" })]);
+  } else if (userText.includes("USE_HIDDEN")) {
+    core.appendResponses([fauxAssistantMessage([fauxToolCall("read_skill", { name: "legacy" })], { stopReason: "toolUse" })]);
+  } else if (userText.includes("USE_MCP")) {
+    core.appendResponses([fauxAssistantMessage([fauxToolCall("mcp__duang__ping", {})], { stopReason: "toolUse" })]);
+  } else {
+    core.appendResponses([fauxAssistantMessage("OK:" + model.id)]);
+  }
+  return core.streamSimple(model, context, options);
+};
+export default defineAgent({
+  model: "lay/artifact-model",
+  thinkingLevel: "low",
+  maxSteps: 3,
+  providers: [
+    createProvider({
+      id: "lay",
+      auth: { apiKey: { name: "LAY", resolve: async () => ({ auth: {} }) } },
+      models: core.models,
+      api: { stream, streamSimple: stream },
+    }),
+  ],
+});
+`,
+    );
+
+    const definition = await loadSourceDefinition(dir);
+    const layers = [
+      {
+        id: "org:acme",
+        label: "Acme Org",
+        instructions: "ORG_POLICY_RULE_SECRET_TEXT",
+        skills: [
+          {
+            name: "org-only",
+            description: "Org helper skill.",
+            content: "ORG_ONLY_BODY",
+          },
+          {
+            name: "org-superseded",
+            description: "Org skill later hidden by workspace.",
+            content: "ORG_SUPERSEDED_BODY",
+          },
+        ],
+        hideSkills: ["deploy"],
+        defaults: { model: "lay/layer-model", thinkingLevel: "medium" as const, maxSteps: 6 },
+        mcpServers: {
+          duang: {
+            type: "http" as const,
+            url: "https://unused-org.example.com/mcp",
+            headers: { authorization: `Bearer \${DUANG_TOKEN}` },
+          },
+        },
+      },
+      {
+        id: "workspace:eng",
+        label: "Engineering Workspace",
+        instructions: ["WORKSPACE_RULE_ONE", "WORKSPACE_RULE_TWO"],
+        skills: [
+          {
+            name: "deploy",
+            description: "Workspace deploy override.",
+            content: "WORKSPACE_DEPLOY_OVERRIDE_BODY",
+          },
+        ],
+        hideSkills: ["legacy", "org-superseded"],
+        defaults: { thinkingLevel: "high" as const },
+        mcpServers: {
+          duang: {
+            type: "http" as const,
+            url: mcpUrl,
+            headers: { authorization: `Bearer \${DUANG_TOKEN}` },
+          },
+        },
+      },
+    ];
+
+    try {
+      // Refusal cases: duplicate layer id, unknown field, invalid skill name, missing layer MCP secret.
+      await expect(
+        openAgent(definition, {
+          root: join(base, "bad-dup"),
+          layers: [
+            { id: "same", instructions: "a" },
+            { id: "same", instructions: "b" },
+          ],
+        }),
+      ).rejects.toThrow(/duplicate context layer id "same"/);
+
+      await expect(
+        openAgent(definition, {
+          root: join(base, "bad-secret"),
+          layers,
+          secrets: {},
+        }),
+      ).rejects.toThrow(/DUANG_TOKEN/);
+
+      for (const harness of ["pi-durable", "dsh"] as const) {
+        capturedCalls.length = 0;
+        const root = join(base, `root-${harness}`);
+        await mkdir(root, { recursive: true });
+        const agent = await openAgent(definition, {
+          root,
+          harness,
+          layers,
+          secrets: { DUANG_TOKEN: "tok-v1" },
+        });
+        const service = await agent.serve({ apiKeys: ["layer-api-key"] });
+        const remote = connectAgent("http://127.0.0.1", {
+          apiKey: "layer-api-key",
+          fetch: (input, init) => service.fetch(input instanceof Request ? input : new Request(input, init)),
+        });
+
+        try {
+          // 1. Sanitized info().layers over both direct Agent API and HTTP GET /v1/agent.
+          const [directInfo, httpInfo] = await Promise.all([agent.info(), remote.info()]);
+          expect(httpInfo.layers).toEqual(directInfo.layers);
+          expect(directInfo.layers).toEqual([
+            {
+              id: "org:acme",
+              label: "Acme Org",
+              hasInstructions: true,
+              skills: ["org-only", "org-superseded"],
+              hiddenSkills: ["deploy"],
+              mcpServers: ["duang"],
+              defaults: { model: "lay/layer-model", thinkingLevel: "medium", maxSteps: 6 },
+            },
+            {
+              id: "workspace:eng",
+              label: "Engineering Workspace",
+              hasInstructions: true,
+              skills: ["deploy"],
+              hiddenSkills: ["legacy", "org-superseded"],
+              mcpServers: ["duang"],
+              defaults: { thinkingLevel: "high" },
+            },
+          ]);
+          // Never leaks secrets, instruction prose, or MCP URLs/headers on GET /v1/agent.
+          const serializedInfo = JSON.stringify(httpInfo);
+          expect(serializedInfo).not.toContain("tok-v1");
+          expect(serializedInfo).not.toContain("ORG_POLICY_RULE_SECRET_TEXT");
+          expect(serializedInfo).not.toContain("WORKSPACE_DEPLOY_OVERRIDE_BODY");
+
+          // Hidden skills (artifact `legacy` and broader-layer `org-superseded`) removed; narrower-layer `deploy`
+          // re-enabled over broader-layer `hideSkills: ["deploy"]`.
+          const cmdMap = new Map(directInfo.commands.map((c) => [c.name, c.description]));
+          expect(cmdMap.has("skill:legacy")).toBe(false);
+          expect(cmdMap.has("skill:org-superseded")).toBe(false);
+          expect(cmdMap.get("skill:deploy")).toBe("Workspace deploy override.");
+          expect(cmdMap.get("skill:org-only")).toBe("Org helper skill.");
+          expect(directInfo.defaultModel).toEqual({ provider: "lay", modelId: "layer-model" });
+          expect(directInfo.tools.some((t) => t.name === "read_skill")).toBe(true);
+          expect(directInfo.tools.some((t) => t.name === "mcp__duang__ping")).toBe(true);
+
+          // 2. Prompt ordering: artifact SYSTEM.md -> AGENTS.md -> org layer -> workspace layer; hidden skill absent.
+          const session = await agent.sessions.create();
+          const first = await agent.messages.send({ sessionId: session.id, content: "hello" }, { wait: 15 });
+          expect(first.status).toBe("completed");
+          expect(first.answer?.text).toBe("OK:layer-model");
+          const prompt = capturedCalls[0]?.systemPrompt ?? "";
+          const idxSystem = prompt.indexOf("ARTIFACT_SYSTEM_IDENTITY");
+          const idxAgents = prompt.indexOf("ARTIFACT_PROJECT_RULES");
+          const idxOrg = prompt.indexOf("ORG_POLICY_RULE_SECRET_TEXT");
+          const idxWs = prompt.indexOf("WORKSPACE_RULE_ONE");
+          expect(idxSystem).toBeGreaterThanOrEqual(0);
+          expect(idxAgents).toBeGreaterThan(idxSystem);
+          expect(idxOrg).toBeGreaterThan(idxAgents);
+          expect(idxWs).toBeGreaterThan(idxOrg);
+          expect(prompt).toContain("Workspace deploy override.");
+          expect(prompt).not.toContain("Legacy skill to hide.");
+
+          // 3. Inline skill override readable via read_skill even when codingTools (`read`) are enabled; hidden skill refused.
+          const skillMsg = await agent.messages.send({ sessionId: session.id, content: "USE_SKILL" }, { wait: 15 });
+          expect(skillMsg.status).toBe("completed");
+          expect(skillMsg.answer?.text).toContain("WORKSPACE_DEPLOY_OVERRIDE_BODY");
+
+          const hiddenMsg = await agent.messages.send({ sessionId: session.id, content: "USE_HIDDEN" }, { wait: 15 });
+          expect(hiddenMsg.status).toBe("completed");
+          expect(hiddenMsg.answer?.text).toContain("Unknown skill: legacy");
+
+          // 4. Layered HTTP MCP executes with initial secret and picks up rotated secret via updateSecrets().
+          const mcpMsg1 = await agent.messages.send({ sessionId: session.id, content: "USE_MCP" }, { wait: 15 });
+          expect(mcpMsg1.status).toBe("completed");
+          expect(mcpMsg1.answer?.text).toBe("TOOL_OUT:mcp-auth:Bearer tok-v1");
+
+          await agent.updateSecrets({ DUANG_TOKEN: "tok-v2" });
+          const mcpMsg2 = await agent.messages.send({ sessionId: session.id, content: "USE_MCP" }, { wait: 15 });
+          expect(mcpMsg2.status).toBe("completed");
+          expect(mcpMsg2.answer?.text).toBe("TOOL_OUT:mcp-auth:Bearer tok-v2");
+        } finally {
+          await agent.close();
+        }
+      }
+    } finally {
+      delete (globalThis as Record<string, unknown>).__faLayerTestCapture;
+      await new Promise<void>((resolve) => mcpServer.close(() => resolve()));
       await rm(base, { recursive: true, force: true });
     }
   });

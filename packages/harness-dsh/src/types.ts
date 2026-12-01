@@ -7,6 +7,7 @@ import type {
   Agent,
   AgentErrorData,
   ContentPart,
+  LayerInfo,
   Metadata,
   ModelRef,
   ThinkingLevel,
@@ -185,6 +186,8 @@ export interface DshHarnessOptions {
   readonly thinkingLevel?: ThinkingLevel;
   /** Default maximum model steps (tool rounds) per message turn when a session names none. */
   readonly maxSteps?: number;
+  /** Sanitized context layer provenance reported by `info().layers`. */
+  readonly layers?: readonly LayerInfo[];
   /** Portable FastAgent tools to bridge into DSH's `ToolsService`. */
   readonly tools?: readonly PortableTool[];
   /** Built-in sandboxed coding tools (`read`, `write`, `edit`, `bash`). Default: `false`. */

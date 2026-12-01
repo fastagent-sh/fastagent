@@ -24,6 +24,7 @@ export type {
   InvokeApi,
   InvokeRequest,
   Json,
+  LayerInfo,
   ListOptions,
   Message,
   MessageId,

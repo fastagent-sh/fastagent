@@ -25,6 +25,7 @@ export interface InvokeOptions {
   model?: string;
   harness?: string;
   sandbox?: string;
+  layer?: readonly string[];
   /** false ⇔ `--no-input`. */
   input?: boolean;
   json?: boolean;
@@ -309,6 +310,10 @@ export async function runInvoke(given: string | undefined, dirArg: string, opts:
   if (!input.ok) failUsage(input.error);
   const message = input.message;
   if (opts.url !== undefined || opts.remote !== undefined) {
+    if (opts.layer !== undefined && opts.layer.length > 0) {
+      const flagName = opts.remote !== undefined ? "--remote" : "--url";
+      failUsage(`--layer configures a local run, and ${flagName} calls a served instance`);
+    }
     const remoteTarget = await resolveRemoteTarget(dirArg, opts, opts.instance);
     if (remoteTarget !== undefined) return runRemoteInvoke(message, remoteTarget, opts);
   }
@@ -328,6 +333,11 @@ export async function runInvoke(given: string | undefined, dirArg: string, opts:
         // (owner.ts), before any model is asked for here.
         const owner = await reachOwner(resolveStateRoot(target, enteredInstance.configEnv)).catch(failStartup);
         if (owner === undefined) return;
+        if (opts.layer !== undefined && opts.layer.length > 0) {
+          failUsage(
+            "--layer cannot be applied when forwarding to a running local serve; pass --layer to `fastagent dev` or `start` instead",
+          );
+        }
         let settings: SessionSettings | undefined;
         try {
           settings = opts.model === undefined ? undefined : { model: modelRefOf(opts.model, "--model") };
@@ -350,18 +360,18 @@ export async function runInvoke(given: string | undefined, dirArg: string, opts:
     if (error instanceof HandledByOwner) return;
     throw error;
   }
-  const { agentDir, modelSpec, instance } = entered;
+  const { agentDir, modelSpec, instance, layers } = entered;
   const definition = await loadSourceDefinition(agentDir).catch(failStartup);
   const selection = selectHarnessOrExit(definition.config, opts, instance.configEnv);
-  const { agent, invoker, models, config } = await openServing(definition, {
+  const { agent, invoker, models, thinkingLevel } = await openServing(definition, {
     model: modelSpec,
     harness: selection.harness,
     ...(opts.sandbox === undefined ? {} : { sandbox: opts.sandbox }),
+    ...(layers.length > 0 ? { layers } : {}),
     ...instanceInputs(agentDir, { instance }),
     // What an earlier serve accepted is a serve's to finish: this process would cut it off at its exit.
     unfinished: "refuse",
   }).catch(failStartup);
-  const { thinkingLevel } = config;
   const settings = {
     model: modelRefOf(modelSpec, "the model"),
     ...(thinkingLevel === undefined ? {} : { thinkingLevel }),

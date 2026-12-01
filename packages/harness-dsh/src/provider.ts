@@ -81,6 +81,14 @@ export const harnessProvider: HarnessProvider<DshStorageHandle> = {
 
   async openAgent(ctx: HarnessAgentOpenContext<DshStorageHandle>): Promise<HarnessRuntimeAgent> {
     const { config } = ctx.definition;
+    const effectiveThinkingLevel = ctx.thinkingLevel ?? config.thinkingLevel;
+    const effectiveMaxSteps = ctx.maxSteps ?? config.maxSteps;
+    const extraReadablePaths =
+      ctx.extraReadablePaths !== undefined
+        ? ctx.extraReadablePaths
+        : resolve(ctx.workdir) !== resolve(ctx.definition.dir)
+          ? [join(ctx.definition.dir, "skills")]
+          : [];
     const dshAgent = await openDshAgent({
       name: ctx.name,
       agent: ctx.presentation.agent,
@@ -90,14 +98,13 @@ export const harnessProvider: HarnessProvider<DshStorageHandle> = {
       models: ctx.models,
       ...(ctx.model === undefined ? {} : { model: ctx.model }),
       ...(ctx.unusableDefault === undefined ? {} : { unusableDefault: ctx.unusableDefault }),
-      ...(config.thinkingLevel === undefined ? {} : { thinkingLevel: config.thinkingLevel }),
-      ...(config.maxSteps === undefined ? {} : { maxSteps: config.maxSteps }),
+      ...(effectiveThinkingLevel === undefined ? {} : { thinkingLevel: effectiveThinkingLevel }),
+      ...(effectiveMaxSteps === undefined ? {} : { maxSteps: effectiveMaxSteps }),
+      ...(ctx.layers === undefined ? {} : { layers: ctx.layers }),
       tools: [...(ctx.skillTools ?? []), ...ctx.code.tools, ...ctx.mcpTools],
       codingTools: ctx.codingTools,
       protectedPaths: [ctx.stateRoot, join(ctx.workdir, ".fastagent")],
-      ...(resolve(ctx.workdir) !== resolve(ctx.definition.dir)
-        ? { extraReadablePaths: [join(ctx.definition.dir, "skills")] }
-        : {}),
+      ...(extraReadablePaths.length > 0 ? { extraReadablePaths } : {}),
       ...(ctx.sandboxSession === undefined ? {} : { sandboxSession: ctx.sandboxSession }),
       env: ctx.processEnv,
       commands: ctx.commands,

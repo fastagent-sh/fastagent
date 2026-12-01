@@ -299,6 +299,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
         models: modelsList,
         ...(options.model !== undefined ? { defaultModel: options.model } : {}),
         ...(options.unusableDefault !== undefined ? { unusableDefault: options.unusableDefault } : {}),
+        ...(options.layers !== undefined && options.layers.length > 0 ? { layers: [...options.layers] } : {}),
       };
     },
 

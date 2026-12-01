@@ -180,6 +180,21 @@ export function declareMcp(programServers: unknown, dir: string, programFile = A
   return combined;
 }
 
+/**
+ * Merge layered MCP declarations onto a base set with nearest-wins replacement by server name.
+ * Preserves order of first appearance while replacing any server redefined by a later layer.
+ */
+export function mergeMcpDeclarations(
+  base: readonly McpDeclaration[],
+  overrides: readonly McpDeclaration[],
+): McpDeclaration[] {
+  if (overrides.length === 0) return [...base];
+  const merged = new Map<string, McpDeclaration>();
+  for (const entry of base) merged.set(entry.name, entry);
+  for (const entry of overrides) merged.set(entry.name, entry);
+  return [...merged.values()];
+}
+
 /** Load MCP declarations from `.mcp.json` / `mcp.json` and `fastagent.config.ts` (or compiled `fastagent.config.js`). */
 export async function loadMcp(dir: string): Promise<McpDeclaration[]> {
   const { value, file } = await loadRawProgramConfig(dir);
