@@ -65,7 +65,7 @@ function makeDirectory(path: string, source: string): void {
 /** `--env-file`: the file the agent's values are read from, for a command that opens the agent or reads them. */
 export const ENV_FILE_FLAG: FlagSpec = {
   flags: "--env-file <file>",
-  description: "the file the agent's secrets are read from, over the default (.secrets/.env); it must exist",
+  description: "the file the agent's secrets are read from, over the default (.env); it must exist",
 };
 
 /**

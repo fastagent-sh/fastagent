@@ -46,7 +46,7 @@ const refusal = (error: unknown) =>
   error instanceof AgentError ? new Error(`${error.code}: ${error.message}`) : error;
 
 /** What to do about a model with no credential, where the answer came from. */
-const LOCAL_AUTH_HINT = "sign in with `fastagent login`, or set the provider's API key in .secrets/.env";
+const LOCAL_AUTH_HINT = "sign in with `fastagent login`, or set the provider's API key in .env";
 const DEPLOYED_AUTH_HINT = "set the provider's API key in the deployment's environment";
 
 /** Print the message's answer as it is written, then exit with what it ended as: 0 only for `completed`. */

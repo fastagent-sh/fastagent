@@ -35,9 +35,9 @@ import { buildModelPickerOptions } from "./models-view.ts";
  */
 export async function enterCliAgentEnv(options: {
   readonly global?: boolean;
-  /** Keep resolving `agentDir` for `.secrets/.env` proxy settings even when `global` skips project providers/auth. */
+  /** Keep resolving `agentDir` for `.env` proxy settings even when `global` skips project providers/auth. */
   readonly keepAgentEnv?: boolean;
-  /** How to treat `.env` when outside an agent (`"global"` loads `~/.fastagent/.secrets/.env`; `"proxy"` installs ambient proxy only). */
+  /** How to treat `.env` when outside an agent (`"global"` loads `~/.fastagent/.env`; `"proxy"` installs ambient proxy only). */
   readonly noAgentEnv?: "global" | "proxy";
 }): Promise<{
   readonly agentDir: string | undefined;

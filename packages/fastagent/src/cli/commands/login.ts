@@ -1,6 +1,6 @@
 /**
- * `fastagent login [provider]`: sign in to a model provider locally (`<agentDir>/.secrets/auth.json`), globally (`-g`,
- * `~/.fastagent/.secrets/auth.json`), or on a remote instance (`--url` / `--remote`, stored in durable instance
+ * `fastagent login [provider]`: sign in to a model provider locally (`<agentDir>/.fastagent/auth.json`), globally (`-g`,
+ * `~/.fastagent/auth.json`), or on a remote instance (`--url` / `--remote`, stored in durable instance
  * storage). Interactive in a terminal; non-interactive runs (`--no-input`, `--json`, or no TTY) never block and
  * return structured `need_choice`/`need_user_action` (exit 2).
  */
@@ -12,7 +12,6 @@ import {
 } from "../../harnesses/models/credentials.ts";
 import { definedValues } from "../../declared-secrets.ts";
 import { modelEnvironment } from "../../harnesses/models/environment.ts";
-import { globalHome } from "../../paths.ts";
 import { readProcessEnv } from "../../process-env.ts";
 import { dotEnvPath } from "../../value-file.ts";
 import {
@@ -66,19 +65,14 @@ export async function runLogin(provider: string | undefined, opts: LoginOptions)
     keepAgentEnv: true,
     noAgentEnv: "global",
   });
-  const loginDir = agentDir ?? globalHome();
-  // `-g` names the global file outright. Otherwise the agent's own file — the one owner. The
-  // store built here is deliberately UNLAYERED: reading falls back to the global file, but writing must land
-  // exactly where the operator said, or a second `login` for a provider they already have globally would silently
-  // rewrite the global credential instead of creating the project-level override they asked for.
-  const authPath = opts.global ? GLOBAL_AUTH_PATH : resolveAuthPath(loginDir);
+  const authPath = opts.global || agentDir === undefined ? GLOBAL_AUTH_PATH : resolveAuthPath(agentDir);
   // Announce when the FALLBACK is what decided the target: outside an agent with no explicit path, the credential
   // lands somewhere no agent will read.
   if (!agentDir && !opts.global) {
     console.error(
       `[fastagent] no agent here (no fastagent.config.ts) — ` +
         `logging in GLOBALLY (${authPath}). An agent on this machine uses this file for a provider it has no ` +
-        `credential of its own for (no entry in its .secrets/auth.json, no env variable), so this is usually what ` +
+        `credential of its own for (no entry in its .fastagent/auth.json, no env variable), so this is usually what ` +
         `you want; \`cd\` into an agent to give that one its own account instead.`,
     );
   }

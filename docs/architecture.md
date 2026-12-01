@@ -78,7 +78,7 @@ To prevent split-brain execution (two processes resuming the same session simult
 
 FastAgent isolates untrusted inputs, secrets, and runtime state at four distinct boundaries:
 
-1. **Artifact vs. environment:** Built bundles (`dist/`) and container images contain only your agent's definition—never `~/.pi/agent`, `.secrets/`, `.env*`, or `.state/`. Required secrets declared with `needs()` are checked at open; `fastagent deploy check` aborts builds that would leak local secrets or state.
+1. **Artifact vs. environment:** Built bundles (`dist/`) and container images contain only your agent's definition—never `~/.pi/agent`, `.env*`, `.fastagent/`, or `.state/`. Required secrets declared with `needs()` are checked at open; `fastagent deploy check` aborts builds that would leak local secrets or state.
 2. **Sanitized subprocess environments:** Shell commands (`bash`), skill scripts, and stdio MCP servers never inherit the host's raw `process.env`. They receive only an explicit base environment (`baseEnv(process.env)` or `openAgent({ env })`), the agent's own `node_modules/.bin` on `PATH`, and declared secrets.
 3. **Orthogonal tool & sandbox isolation (`Harness × Sandbox × Cloud`):**
    - **Container-native default (`sandbox: "off"`):** Standard deployments on Docker, Fly.io, Railway, AWS Bedrock AgentCore MicroVMs, or Kubernetes `agent-sandbox` run smoothly with zero nested-sandbox friction while still sanitizing child `process.env` and protecting `.state` / `.fastagent`.

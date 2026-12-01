@@ -6,7 +6,7 @@ status: current
 
 # 配置指南
 
-FastAgent 将随代码提交的 Agent 定义（`fastagent.config.ts`、提示词、技能、工具）与按环境注入的配置和密钥（环境变量、`.secrets/` 或 `openAgent` 参数）严格分离。
+FastAgent 将随代码提交的 Agent 定义（`fastagent.config.ts`、提示词、技能、工具）与按环境注入的配置和密钥（环境变量、`.env` 或 `openAgent` 参数）严格分离。
 
 | 你想配置什么 | 存放位置 |
 | --- | --- |
@@ -15,7 +15,7 @@ FastAgent 将随代码提交的 Agent 定义（`fastagent.config.ts`、提示词
 | MCP 工具服务器 | `.mcp.json` / `mcp.json` 或 `fastagent.config.ts`（`mcpServers`） |
 | 默认模型、Harness、OS 沙箱、编码工具、自定义 Provider | `fastagent.config.ts`（可选） |
 | 按环境覆盖项（端口、存储、模型、Harness、API Key） | CLI 参数与 `FASTAGENT_*` 环境变量 |
-| 提供商登录凭证与密钥 | `.secrets/.env`、`.secrets/auth.json`、环境变量或远程 `fastagent login --remote` |
+| 提供商登录凭证与密钥 | `.env`、`.fastagent/auth.json`、环境变量或远程 `fastagent login --remote` |
 
 ## Agent 默认配置（`fastagent.config.ts`）
 
@@ -149,11 +149,11 @@ export default defineAgent({
 模型提供商凭证按以下优先级解析：
 
 1. **实例持久化凭证** —— 通过远程 `fastagent login --url` / `--remote` 或 `/v1/auth/*` 保存在 `<root>/.state/credentials.sqlite` 或 PostgreSQL 中（配置不少于 16 个字符的 `FASTAGENT_CREDENTIALS_KEY` 可启用 `AES-256-GCM` 静态加密存储）。
-2. **项目认证文件** —— `.secrets/auth.json`（由本地 `fastagent login` 写入）。
-3. **提供商环境变量** —— 来自环境或 `.secrets/.env`（`--env-file`）的 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`AWS_BEARER_TOKEN_BEDROCK` 等。
-4. **全局认证文件** —— `~/.fastagent/.secrets/auth.json`（由 `fastagent login -g` 或在 Agent 目录外执行 `fastagent login` 写入）。
+2. **项目认证文件** —— `.fastagent/auth.json`（由本地 `fastagent login` 写入）。
+3. **提供商环境变量** —— 来自环境或 `.env`（`--env-file`）的 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`AWS_BEARER_TOKEN_BEDROCK` 等。
+4. **全局认证文件** —— `~/.fastagent/auth.json`（由 `fastagent login -g` 或在 Agent 目录外执行 `fastagent login` 写入）。
 
-容器与嵌入式应用（`openAgent`）绝不读取本机 `.secrets/` 或 `~/.fastagent`：请通过宿主机环境变量、`openAgent({ secrets })` 或远程 `fastagent login --remote` 显式提供密钥。
+容器与嵌入式应用（`openAgent`）绝不读取本机 `.env`、`.fastagent/` 或 `~/.fastagent`：请通过宿主机环境变量、`openAgent({ secrets })` 或远程 `fastagent login --remote` 显式提供密钥。
 
 ### 在代码中声明密钥
 
@@ -186,7 +186,7 @@ bind   dev:   --bind > 127.0.0.1         start: --bind > 0.0.0.0 (all interfaces
 
 `--bind` 接受 IP 字面量或 `localhost`。每个运行中的服务都会响应 `GET /health`（就绪时返回 `200 {"status": "ok"}`，运行时关闭后返回 `503 {"status": "unavailable"}`）。
 
-设置 `FASTAGENT_API_KEY`（本地放在 `.secrets/.env`，生产通过宿主机密钥注入）即可在 `/v1` 下开启 [Agent API](agent-api.md#http-绑定)（`Authorization: Bearer <key>`）。使用逗号分隔多密钥（`FASTAGENT_API_KEY=new,old`）可零停机轮换。
+设置 `FASTAGENT_API_KEY`（本地放在 `.env`，生产通过宿主机密钥注入）即可在 `/v1` 下开启 [Agent API](agent-api.md#http-绑定)（`Authorization: Bearer <key>`）。使用逗号分隔多密钥（`FASTAGENT_API_KEY=new,old`）可零停机轮换。
 
 ```bash
 FASTAGENT_API_KEY=$(openssl rand -hex 32)
@@ -202,7 +202,7 @@ FASTAGENT_API_KEY=$(openssl rand -hex 32)
 | --- | --- | --- |
 | `--root <dir>` | `FASTAGENT_ROOT` | `.fastagent/dev`（`start`：`.fastagent/start`；容器：`/data`） |
 | `--name <name>` | `FASTAGENT_NAME` | 包名（使用 PostgreSQL 时必须显式指定，无默认值） |
-| `--env-file <file>` | — | `.secrets/.env` |
+| `--env-file <file>` | — | `.env` |
 
 `dev` 与 `start` 使用各自独立的本地实例目录（`.fastagent/dev/` vs `.fastagent/start/`），测试生产构建不会影响开发会话。
 
@@ -239,7 +239,7 @@ fastagent start
 | `OTEL_RESOURCE_ATTRIBUTES` | 额外的 `key=value,...` 资源属性 |
 | `OTEL_SDK_DISABLED=true` | 禁用追踪导出 |
 
-CLI 命令从环境或 `.secrets/.env` 读取 `OTEL_*`；`openAgent()` 从 `options.secrets` 读取（防止 Agent 子进程读到收集端凭证）。Collector 故障不会阻塞 Agent 执行，丢弃批次时仅输出警告。
+CLI 命令从环境或 `.env` 读取 `OTEL_*`；`openAgent()` 从 `options.secrets` 读取（防止 Agent 子进程读到收集端凭证）。Collector 故障不会阻塞 Agent 执行，丢弃批次时仅输出警告。
 
 ## 环境变量速查表
 

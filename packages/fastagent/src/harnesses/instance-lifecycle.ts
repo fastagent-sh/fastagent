@@ -105,7 +105,7 @@ export interface WorkspaceHooks {
 export interface OpenServingOptions {
   /**
    * Where the instance keeps its fallback file credentials when no durable store owns the provider:
-   * - `"secrets"` (default): `<projectDir>/.secrets/auth.json` layered over global credentials (the CLI's).
+   * - `"secrets"` (default): `<projectDir>/.fastagent/auth.json` layered over global credentials (the CLI's).
    * - `"state"`: `<stateRoot>/auth.json` only (an embedded app's).
    * - `"none"`: no credentials file at all (environment variables only).
    * - `{ file }`: an explicit credentials file path.
@@ -154,7 +154,7 @@ export interface OpenServingOptions {
    */
   workdir?: string;
   /**
-   * The directory whose `.secrets/` (values, model credentials) and default state
+   * The directory whose `.env` / `.fastagent/auth.json` (values, model credentials) and default state
    * root the instance reads. Default: the working directory.
    */
   projectDir?: string;
@@ -207,7 +207,7 @@ export interface OpenedServing {
   /** The secrets it was given that hold a value, kept redacted in runtime state. */
   secrets: RedactedSecrets;
   models: ModelEnvironment;
-  /** The project directory: whose `.secrets/` the instance reads. */
+  /** The project directory: whose `.env` and `.fastagent/auth.json` the instance reads. */
   agentDir: string;
   /** The agent's working directory. */
   workdir: string;
@@ -557,7 +557,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
                 instanceName: name,
                 workdir,
                 mode: selection.sandbox ?? "off",
-                protectedPaths: [stateRoot, join(workdir, ".fastagent")],
+                protectedPaths: [stateRoot, join(workdir, ".fastagent"), join(workdir, ".env")],
                 ...(resolvedSandboxProvider !== undefined || resolve(workdir) !== resolve(dir)
                   ? { extraReadableRoots: [join(dir, "skills")] }
                   : {}),

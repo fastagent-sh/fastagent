@@ -46,7 +46,7 @@ await agent.close();
 
 - **`root`（绝对路径；纯 PostgreSQL 无盘模式下可选）：** Agent 工作目录；本地 SQLite 状态存放在 `<root>/.state/`。当使用 PostgreSQL（`database` 或 `secrets.FASTAGENT_DATABASE_URL`）且配置了 `codingTools: false` 或远端 `sandbox` 提供方（且未配置本地 `workspace` 钩子）时可省略。
 - **`name`：** 实例名称（单段路径名）。使用 PostgreSQL（`database` 或 `secrets.FASTAGENT_DATABASE_URL`）时必填。
-- **`secrets`：** `needs()`、MCP `${VAR}` 占位符、环境变量型模型密钥与 `OTEL_*` 追踪配置的唯一来源。`openAgent` 绝不读取 `process.env`、`.secrets/` 或 `~/.fastagent`（模型凭证也可来自实例持久化存储 `/v1/auth/*` / `service.auth` 或 `<root>/.state/auth.json`）。
+- **`secrets`：** `needs()`、MCP `${VAR}` 占位符、环境变量型模型密钥与 `OTEL_*` 追踪配置的唯一来源。`openAgent` 绝不读取 `process.env`、`.env`、`.fastagent/` 或 `~/.fastagent`（模型凭证也可来自实例持久化存储 `/v1/auth/*` / `service.auth` 或 `<root>/.state/auth.json`）。
 - **`env`：** Agent 派生子进程（`bash`、技能脚本、stdio MCP 服务器）的基础环境变量。默认为空；传入 `baseEnv(process.env)` 以透传标准 `PATH`、`HOME`、locale 与代理设置。请把 `OTEL_*` 放在 `secrets` 而非 `env`，防止子进程读到收集端凭证。
 - **`model`：** 可选的 `provider/modelId`，覆盖 `fastagent.config.ts`。
 - **`harness` / `sandbox`：** 可选 `"pi-durable"`（默认）或 `"dsh"`（需安装 `@fastagent-sh/harness-dsh`）。`sandbox` 默认 `"off"`（容器优先），支持 `"workspace"`、`"read-only"`、云端简写（如 `"e2b"`、`"vercel:read-only"`）、`{ provider, mode, options }` 对象或自定义 `SandboxProvider` 实例（自动默认 `"workspace"` 模式），将内置编码工具卸载至远端容器或 MicroVM 沙箱。
@@ -219,7 +219,7 @@ app.register(async (scope) => {
 
 ## 4. 隔离、云端沙箱与打开保障
 
-- **严格输入边界：** 除 `FASTAGENT_LOG_LEVEL` 外，`openAgent` 不读取 `process.env`、`.secrets/` 或 `~/.fastagent`，也绝不修改 `process.env` 或编译后的包（第三方云 SDK 在未覆盖时仍可能读取自身环境凭证链）。
+- **严格输入边界：** 除 `FASTAGENT_LOG_LEVEL` 外，`openAgent` 不读取 `process.env`、`.env`、`.fastagent/` 或 `~/.fastagent`，也绝不修改 `process.env` 或编译后的包（第三方云 SDK 在未覆盖时仍可能读取自身环境凭证链）。
 - **打开即快速失败：** 相对路径 `root`、缺少必填 `needs()` 密钥、存储锁已被占用、使用 PostgreSQL 但未传 `name` 或不兼容的构建格式，都会让 `openAgent()` 立即拒绝并给出可操作的错误信息。
 - **多用户隔离：** 一个实例是一个信任域。需要强隔离的用户请分配独立实例；若共享实例，请在 `fastagent.config.ts` 中设 `codingTools: false`，确保自定义工具不读写共享文件/存储，并在后端校验每个会话 ID（含 `forkFrom.sessionId`）。
 

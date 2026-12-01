@@ -108,7 +108,7 @@ export interface VercelSandboxProviderOptions {
   readonly extraStageRoot?: string;
   /** Options forwarded to `Sandbox.create(...)` (host `process.env` is never forwarded automatically). */
   readonly createParams?: Readonly<VercelSandboxCreateParams>;
-  /** Seed host `ctx.workdir` files into the remote workspace on open (excluding `.state`/`.fastagent`/`.secrets`/`node_modules`). Default: `true`. */
+  /** Seed host `ctx.workdir` files into the remote workspace on open (excluding `.state`/`.fastagent`/`.env*`/`node_modules`). Default: `true`. */
   readonly syncWorkspace?: boolean;
   /** Stop the Vercel Sandbox when the FastAgent session closes. Default: `true`. */
   readonly stopOnClose?: boolean;

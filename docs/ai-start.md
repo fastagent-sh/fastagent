@@ -162,7 +162,7 @@ To verify type checking is active, temporarily change `batchCount(5, 2)` to `bat
 Choose the provider and model with the owner. Check readiness with `fastagent login <provider/model-id> --check` (exits `0` when ready):
 
 - **Account sign-in (OAuth):** `fastagent login <provider> --method account --json` returns the `terminal_command` the owner runs in their own terminal and a `check_command` to verify once done.
-- **API key:** `fastagent login <provider> --method api-key --json` names the environment variable and `.secrets/.env` file for the owner to populate.
+- **API key:** `fastagent login <provider> --method api-key --json` names the environment variable and `.env` file for the owner to populate.
 
 **Never ask the owner to paste credentials into an agent conversation**, and keep secrets out of commits, issues, and logs.
 
@@ -216,4 +216,4 @@ What survives where in a deployment:
 | `fastagent deploy check` | Build context leaks no local secrets or state | Live host networking |
 | `fastagent invoke --url` / `--remote` | Deployed service answers over the Agent API | Every downstream side effect |
 
-Report exact commands run, their outcomes, remaining owner actions, and anything not tested. Keep `.secrets/` and `.fastagent/` uncommitted, and stop any temporary servers you started.
+Report exact commands run, their outcomes, remaining owner actions, and anything not tested. Keep `.env*` and `.fastagent/` uncommitted, and stop any temporary servers you started.

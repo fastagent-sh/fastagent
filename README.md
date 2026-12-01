@@ -110,7 +110,7 @@ export default defineAgent({
 # In CI (non-interactive, deterministic exit codes 0 / 1 / 2)
 npm exec -- fastagent info --json
 npm exec -- fastagent build --json          # type-checks and emits immutable dist/ npm package
-npm exec -- fastagent deploy check --json   # blocks builds if .secrets/, .env*, or .state/ would leak
+npm exec -- fastagent deploy check --json   # blocks builds if .env*, .fastagent/, or .state/ would leak
 
 # Publish to your private registry (or consume in a monorepo workspace)
 npm publish ./dist --access restricted

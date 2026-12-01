@@ -1,6 +1,6 @@
 /**
- * Cross-process read-modify-write for fastagent's credentials files (`.secrets/auth.json` and
- * `~/.fastagent/.secrets/auth.json`). Serializes concurrent writers (such as OAuth token refresh across processes) and
+ * Cross-process read-modify-write for fastagent's credentials files (`.fastagent/auth.json` and
+ * `~/.fastagent/auth.json`). Serializes concurrent writers (such as OAuth token refresh across processes) and
  * atomically replaces the file so unlocked readers never observe a partial write.
  */
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";

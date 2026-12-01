@@ -45,7 +45,7 @@ export async function runDev(dirArg: string, opts: DevOptions): Promise<void> {
   parseProtocols(opts.protocols, "--protocols", "flag");
   setLogLevel("debug"); // dev posture: verbose, includes the debug turn trace (content) — supervisor and worker both
   markDevServe(); // the worker inherits this mark
-  // Snapshot ambient shell env before enterAgentCommand merges initial .secrets/.env into process.env.
+  // Snapshot ambient shell env before enterAgentCommand merges initial .env into process.env.
   const ambientShellEnv = { ...readProcessEnv() };
   const isWorker = decodeRuntimeCliEnv().devWorker;
   let instanceBusy: (() => boolean) | undefined;

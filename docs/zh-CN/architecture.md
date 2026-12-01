@@ -78,7 +78,7 @@ FastAgent 将全部平台能力（含正交的 `SandboxProvider` 层）集中在
 
 FastAgent 在四个独立边界隔离不可信输入、密钥与运行时状态：
 
-1. **制品与运行环境分离：** 编译产物（`dist/`）与容器镜像只包含 Agent 定义，绝不包含 `~/.pi/agent`、`.secrets/`、`.env*` 或 `.state/`。`needs()` 声明的必填密钥在打开时校验；`fastagent deploy check` 会自动拦截任何本地密钥或状态泄漏。
+1. **制品与运行环境分离：** 编译产物（`dist/`）与容器镜像只包含 Agent 定义，绝不包含 `~/.pi/agent`、`.env*`、`.fastagent/` 或 `.state/`。`needs()` 声明的必填密钥在打开时校验；`fastagent deploy check` 会自动拦截任何本地密钥或状态泄漏。
 2. **受控的子进程环境：** `bash` 命令、技能脚本与 stdio MCP 服务器绝不继承宿主机的原始 `process.env`，仅接收显式的基础环境（`baseEnv(process.env)` 或 `openAgent({ env })`）、Agent 自身的 `node_modules/.bin` 路径以及声明的密钥。
 3. **正交工具与沙箱隔离（`Harness × Sandbox × Cloud`）：**
    - **容器优先默认姿态（`sandbox: "off"`）：** 在 Docker、Fly.io、Railway、AWS AgentCore MicroVM 或 Kubernetes `agent-sandbox` 中开箱即丝滑运行，不强加嵌套沙箱；同时依然默认清洗子进程 `process.env` 并保护 `.state` / `.fastagent`。

@@ -57,7 +57,7 @@ export default defineAgent({
 ```
 
 - **非回环地址强制 HTTPS。** 拒绝 HTTP 重定向，防止声明的请求头泄漏到其他主机。
-- **密钥占位符替换：** `command`、`args`、`env` 与 `headers` 中的 `${NAME}` 占位符从实例密钥中解析（`.secrets/.env`、容器环境变量或 `openAgent({ secrets })`）。缺少变量会在启动时立即失败；切勿在 `fastagent.config.ts` 中硬编码 Token。
+- **密钥占位符替换：** `command`、`args`、`env` 与 `headers` 中的 `${NAME}` 占位符从实例密钥中解析（`.env`、容器环境变量或 `openAgent({ secrets })`）。缺少变量会在启动时立即失败；切勿在 `fastagent.config.ts` 中硬编码 Token。
 - **鉴权错误：** HTTP `401` 或 `403` 会导致启动失败并抛出 `McpError("authorization_required")`。
 - **代理支持：** 自动遵循标准 `HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PROXY`。
 

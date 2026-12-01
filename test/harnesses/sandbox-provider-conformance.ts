@@ -334,10 +334,11 @@ export function sandboxProviderConformance(label: string, makeSubject: () => San
     it("never leaks host process secrets into exec env or staged workspace files", async () => {
       const subject = makeSubject();
       const workdir = freshDir("fa-sbx-conf-secrets-");
-      mkdirSync(join(workdir, ".secrets"), { recursive: true });
       mkdirSync(join(workdir, ".state"), { recursive: true });
       mkdirSync(join(workdir, ".fastagent"), { recursive: true });
-      writeFileSync(join(workdir, ".secrets", "prod.env"), "HOST_DISK_SECRET=do-not-upload");
+      writeFileSync(join(workdir, ".env"), "HOST_DISK_SECRET=do-not-upload");
+      writeFileSync(join(workdir, ".env.local"), "HOST_LOCAL_SECRET=do-not-upload");
+      writeFileSync(join(workdir, ".env.example"), "# safe template\n");
       writeFileSync(join(workdir, ".state", "agent.sqlite"), "LOCAL_STATE_BYTES");
       writeFileSync(join(workdir, ".fastagent", "meta.json"), "{}");
       writeFileSync(join(workdir, "safe.txt"), "safe");
@@ -372,7 +373,9 @@ export function sandboxProviderConformance(label: string, makeSubject: () => San
 
         if (subject.remote) {
           expect(await session.stat("safe.txt")).toMatchObject({ name: "safe.txt", kind: "file" });
-          expect(await session.stat(".secrets/prod.env")).toBeUndefined();
+          expect(await session.stat(".env.example")).toMatchObject({ name: ".env.example", kind: "file" });
+          expect(await session.stat(".env")).toBeUndefined();
+          expect(await session.stat(".env.local")).toBeUndefined();
           expect(await session.stat(".state/agent.sqlite")).toBeUndefined();
           expect(await session.stat(".fastagent/meta.json")).toBeUndefined();
         }

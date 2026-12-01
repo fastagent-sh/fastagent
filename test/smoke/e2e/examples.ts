@@ -13,7 +13,7 @@ import { join, relative, resolve } from "node:path";
 
 const REPO_ROOT = resolve(new URL("../../..", import.meta.url).pathname);
 const EXAMPLES_SOURCE = join(REPO_ROOT, "examples");
-const SKIP_DIRS = new Set(["node_modules", "dist", ".fastagent", ".tenants", ".secrets"]);
+const SKIP_DIRS = new Set(["node_modules", "dist", ".fastagent", ".tenants"]);
 
 const tarballs = process.argv.slice(2).map((p) => resolve(p));
 if (tarballs.length === 0) {

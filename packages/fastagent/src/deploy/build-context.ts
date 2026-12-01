@@ -11,10 +11,8 @@ import {
   AGENT_CONFIG_FILE,
   MCP_CONFIG_FILES,
   INSTANCES_DIRNAME,
-  SECRETS_DIRNAME,
   exists,
   readTextIfExists,
-  resolveSecretsDir,
   resolveStateRoot,
 } from "../paths.ts";
 import { isGeneratedDockerignore } from "./container.ts";
@@ -74,17 +72,9 @@ export async function buildContextPaths(agentDir: string, authPath: string): Pro
     const rel = relative(agentDir, p);
     return rel === "" || rel.startsWith("..") || isAbsolute(rel) ? undefined : rel.split(sep).join("/");
   };
-  // The secrets DIR is the unit of RESPONSIBILITY, but never the unit of the leak QUESTION below.
-  const secretsRel = inContext(resolveSecretsDir(agentDir));
   const authRel = inContext(authPath);
-  const authElsewhere = authRel !== undefined && (secretsRel === undefined || !authRel.startsWith(`${secretsRel}/`));
-  const secretsDirs = [
-    SECRETS_DIRNAME,
-    ...(secretsRel && secretsRel !== SECRETS_DIRNAME && !secretsRel.startsWith(`${SECRETS_DIRNAME}/`)
-      ? [secretsRel]
-      : []),
-  ];
-  const secretPaths = [...secretsDirs, ...(authElsewhere ? [authRel] : [])];
+  const authInInstances =
+    authRel !== undefined && (authRel === INSTANCES_DIRNAME || authRel.startsWith(`${INSTANCES_DIRNAME}/`));
   // ONE rule for every checked path: a file that is not there cannot be baked, so gating on it would be a refusal
   // about a spelling rather than about what would ship (an agent that has never run `login` has no auth.json).
   const present = async (rels: readonly string[]): Promise<string[]> =>
@@ -103,30 +93,14 @@ export async function buildContextPaths(agentDir: string, authPath: string): Pro
     .filter((entry) => entry.isFile())
     .map((entry) => entry.name)
     .filter((n) => (n === ".env" || n.startsWith(".env.") || n.endsWith(".env")) && n !== ".env.example");
-  // Everything ACTUALLY inside the secrets dir, minus the two tracked scaffolds the image ships on purpose (they
-  // carry no values; the generated ignore re-includes them by name).
-  const secretDirFiles = async (dirRel: string): Promise<string[]> => {
-    const entries = await entriesIfExists(join(agentDir, dirRel));
-    const nested = await Promise.all(
-      entries
-        .filter((entry) => entry.name !== ".gitignore" && entry.name !== ".env.example")
-        .map((entry) =>
-          entry.isDirectory()
-            ? secretDirFiles(`${dirRel}/${entry.name}`)
-            : Promise.resolve([`${dirRel}/${entry.name}`]),
-        ),
-    );
-    return nested.flat();
-  };
-  const leakCandidates = [
-    ...(await Promise.all(secretsDirs.map(secretDirFiles))).flat(),
-    ...(await present(authElsewhere && authRel !== undefined ? [authRel] : [])),
-    ...envFiles,
-  ];
+  const leakCandidates = [...(await present(authRel !== undefined ? [authRel] : [])), ...envFiles];
   // Same existence rule: a node_modules that is not there cannot be uploaded.
   const depDirs = await present(["node_modules"]);
   const presentConfigFiles = await present([AGENT_CONFIG_FILE, ...MCP_CONFIG_FILES]);
-  const machineryPaths = [...secretPaths, ...(stateRel && !inInstances ? [stateRel] : [])];
+  const machineryPaths = [
+    ...(authRel !== undefined && !authInInstances ? [authRel] : []),
+    ...(stateRel && !inInstances ? [stateRel] : []),
+  ];
   return {
     machineryPaths,
     leakCandidates,

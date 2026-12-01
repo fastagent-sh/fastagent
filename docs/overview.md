@@ -31,7 +31,7 @@ my-agent/
 ├── skills/               # optional AAIF Agent Skills (skills/<name>/SKILL.md), loaded progressively or via /skill:<name>
 ├── prompts/              # optional prompt templates (prompts/<name>.md), callable via /<name>
 ├── src/tools/            # optional TypeScript tools using defineTool() and Standard JSON Schema v1
-├── .secrets/             # git-ignored local secrets (.env, auth.json), never shipped in builds or images
+├── .env                  # git-ignored local secrets (copy from .env.example), never shipped in builds or images
 └── .fastagent/           # git-ignored local runtime instances (dev/, start/)
 ```
 

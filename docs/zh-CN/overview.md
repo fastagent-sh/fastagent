@@ -31,7 +31,7 @@ my-agent/
 ├── skills/               # 可选的 AAIF Agent Skills（skills/<name>/SKILL.md），支持渐进式按需加载与 /skill:<name> 调用
 ├── prompts/              # 可选的提示词模板（prompts/<name>.md），可通过 /<name> 调用
 ├── src/tools/            # 可选的进程内 TypeScript 工具（基于 defineTool 与 Standard JSON Schema v1）
-├── .secrets/             # 已加入 .gitignore 的本地密钥（.env、auth.json），绝不进入构建产物或镜像
+├── .env                  # 已加入 .gitignore 的本地密钥（复制自 .env.example），绝不进入构建产物或镜像
 └── .fastagent/           # 已加入 .gitignore 的本地运行时实例（dev/、start/）
 ```
 

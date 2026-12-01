@@ -96,7 +96,7 @@ describe("cli: login and models", () => {
       provider: "openai",
       method: "api-key",
       variables: ["OPENAI_API_KEY"],
-      value_file: join(await realpath(cwd), ".secrets", ".env"),
+      value_file: join(await realpath(cwd), ".env"),
     });
 
     const accountPrompt = await runInProcess(["login", "openai-codex", "--method", "account", "--json"], cwd);
@@ -120,9 +120,9 @@ const OAUTH = { type: "oauth", access: "a", refresh: "r", expires: Date.now() + 
 
 async function agentHolding(stored: Record<string, unknown>): Promise<string> {
   const agent = join(await realpath(await mkdtemp(join(tmpdir(), "fa-auth-"))), "fastagent");
-  await mkdir(join(agent, ".secrets"), { recursive: true });
+  await mkdir(join(agent, ".fastagent"), { recursive: true });
   await writeFile(join(agent, "fastagent.config.ts"), "export default {};\n");
-  await writeFile(join(agent, ".secrets", "auth.json"), JSON.stringify(stored));
+  await writeFile(join(agent, ".fastagent", "auth.json"), JSON.stringify(stored));
   return agent;
 }
 
@@ -133,7 +133,7 @@ describe("login --check: a provider's readiness, as pi's `auth check` answers a 
       "github-copilot": OAUTH,
     });
     const env = { ...process.env, ANTHROPIC_API_KEY: "sk-env", OPENAI_API_KEY: "" };
-    const path = join(agent, ".secrets", "auth.json");
+    const path = join(agent, ".fastagent", "auth.json");
 
     const missingTarget = await runInProcess(["login", "--check"], agent, env);
     expect(missingTarget.code).toBe(2);
@@ -202,10 +202,10 @@ describe("logout: removing what login stored, as pi's /logout does", () => {
     const second = await runInProcess(["logout", "anthropic"], agent);
     expect(first.code, first.stderr).toBe(0);
     expect(second.code, second.stderr).toBe(0);
-    expect(JSON.parse(await readFile(join(agent, ".secrets", "auth.json"), "utf8"))).toEqual({});
+    expect(JSON.parse(await readFile(join(agent, ".fastagent", "auth.json"), "utf8"))).toEqual({});
     expect(`${first.stderr}${second.stderr}`).toBe(
-      `[fastagent] logged out of OpenAI Codex — removed from ${join(agent, ".secrets", "auth.json")}\n` +
-        `[fastagent] removed the stored API key for Anthropic from ${join(agent, ".secrets", "auth.json")}; ` +
+      `[fastagent] logged out of OpenAI Codex — removed from ${join(agent, ".fastagent", "auth.json")}\n` +
+        `[fastagent] removed the stored API key for Anthropic from ${join(agent, ".fastagent", "auth.json")}; ` +
         "environment variables are unchanged\n",
     );
   });

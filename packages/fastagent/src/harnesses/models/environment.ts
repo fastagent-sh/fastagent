@@ -137,7 +137,7 @@ export async function modelEnvironment(
 /**
  * The credential store an agent reads through: its own file, then the user-global one for a provider the PROJECT
  * authenticates no other way (its own file, a provider in code that needs no key, or the environment). A deployment
- * never has the global file, so a global login that outranked, say, an `ANTHROPIC_API_KEY` in `.secrets/.env` would
+ * never has the global file, so a global login that outranked, say, an `ANTHROPIC_API_KEY` in `.env` would
  * run one credential here and a different one deployed.
  */
 function layeredStore(

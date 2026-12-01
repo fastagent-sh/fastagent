@@ -162,7 +162,7 @@ fastagent info --json      # 列出 plan-batches 工具与 /skill:review-batches
 与负责人选定模型提供商与模型 ID，并用 `fastagent login <provider/model-id> --check` 检查就绪状态（就绪时退出码为 `0`）：
 
 - **账号登录（OAuth）：** `fastagent login <provider> --method account --json` 会返回供负责人在自己终端运行的 `terminal_command` 以及完成后的验证命令 `check_command`。
-- **API Key：** `fastagent login <provider> --method api-key --json` 会指明需要负责人填入的环境变量名及 `.secrets/.env` 文件路径。
+- **API Key：** `fastagent login <provider> --method api-key --json` 会指明需要负责人填入的环境变量名及 `.env` 文件路径。
 
 **切勿让负责人在 Agent 对话框中粘贴任何密钥**，并确保密钥不出现在提交、Issue 或日志中。
 
@@ -216,4 +216,4 @@ fastagent invoke --url https://<your-host> "hello"
 | `fastagent deploy check` | 构建上下文无本地密钥或状态泄漏 | 线上宿主机网络连通性 |
 | `fastagent invoke --url` / `--remote` | 线上服务通过 Agent API 正常响应 | 所有下游外部副作用 |
 
-如实汇报实际执行的命令、结果、待负责人完成的剩余操作以及未验证项。确保 `.secrets/` 与 `.fastagent/` 未被提交，并关闭启动过的临时进程。
+如实汇报实际执行的命令、结果、待负责人完成的剩余操作以及未验证项。确保 `.env*` 与 `.fastagent/` 未被提交，并关闭启动过的临时进程。

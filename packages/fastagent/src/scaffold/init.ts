@@ -5,7 +5,7 @@ import ignore from "ignore";
 import { writeFileAtomic } from "../atomic-write.ts";
 import { BUILD_FILE, DIST_DIR } from "../definition/built.ts";
 import { GitNotInstalled, gitFor } from "../git.ts";
-import { AGENT_CONFIG_FILE, MCP_CONFIG_FILES, SECRETS_DIRNAME, displayPath, enclosingAgentDir } from "../paths.ts";
+import { AGENT_CONFIG_FILE, INSTANCES_DIRNAME, MCP_CONFIG_FILES, displayPath, enclosingAgentDir } from "../paths.ts";
 import { fastagentBuild } from "../version.ts";
 import { DEFAULT_SCRIPTS, baseTemplate, expectedManifestDeps, packageJson, toPackageName } from "./templates.ts";
 
@@ -97,12 +97,15 @@ const PURE_AGENT_COMPANIONS: ReadonlySet<string> = new Set([
   "README.md",
   "package.json",
   "package-lock.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
   "bun.lock",
   "bun.lockb",
   "node_modules",
   ".gitignore",
-  SECRETS_DIRNAME,
-  ".fastagent",
+  ".env",
+  ".env.example",
+  INSTANCES_DIRNAME,
   ".state",
   ".cache",
   DIST_DIR,
@@ -141,8 +144,7 @@ async function hasLooseJsFiles(dir: string, depth = 0): Promise<boolean> {
       entry.name === ".git" ||
       entry.name === DIST_DIR ||
       entry.name === ".fastagent" ||
-      entry.name === ".state" ||
-      entry.name === SECRETS_DIRNAME
+      entry.name === ".state"
     ) {
       continue;
     }
@@ -398,50 +400,18 @@ async function planRootGitignore(dir: string): Promise<{ write?: PlannedWrite; p
   const raw = await readFile(abs, "utf8");
   const ig = ignore({ ignorecase: false }).add(raw);
   const missing = ROOT_IGNORE_RULES.filter(({ probe }) => !ig.ignores(probe)).map(({ rule }) => rule);
-  if (missing.length === 0) return { preserved: true };
-  const next = appendLines(raw, missing);
+  const needUnignoreExample = ig.ignores(".env.example") || missing.includes(".env.*");
+  const additions = [...missing, ...(needUnignoreExample ? ["!.env.example"] : [])];
+  if (additions.length === 0) return { preserved: true };
+  const next = appendLines(raw, additions);
   const verified = ignore({ ignorecase: false }).add(next);
   for (const { probe, rule } of ROOT_IGNORE_RULES) {
     if (!verified.ignores(probe)) {
       throw new Error(`could not protect "${rule}" in .gitignore; check existing negation rules`);
     }
   }
-  return { write: { rel, content: next, mode: "update", previous: raw }, preserved: false };
-}
-
-/** Plan creation or effective-protection update for `.secrets/.gitignore` (keep `.env.example` shareable). */
-async function planSecretsGitignore(dir: string): Promise<{ write?: PlannedWrite; preserved: boolean }> {
-  const rel = join(SECRETS_DIRNAME, ".gitignore");
-  const abs = join(dir, rel);
-  const st = await lstatOrMissing(abs);
-  if (st === undefined) {
-    return { write: { rel, content: baseTemplate("secrets.gitignore"), mode: "create" }, preserved: false };
-  }
-  await assertSafeWriteTarget(dir, rel, "update");
-  const raw = await readFile(abs, "utf8");
-  const ig = ignore({ ignorecase: false }).add(raw);
-  const needIgnoreSecrets = !ig.ignores(".env") || !ig.ignores("auth.json");
-  const needUnignoreGitignore = ig.ignores(".gitignore");
-  const needUnignoreExample = ig.ignores(".env.example");
-  if (!needIgnoreSecrets && !needUnignoreGitignore && !needUnignoreExample) {
-    return { preserved: true };
-  }
-  const additions: string[] = [];
-  if (needIgnoreSecrets) {
-    additions.push("*", "!.gitignore", "!.env.example");
-  } else {
-    if (needUnignoreGitignore) additions.push("!.gitignore");
-    if (needUnignoreExample) additions.push("!.env.example");
-  }
-  const next = appendLines(raw, additions);
-  const verified = ignore({ ignorecase: false }).add(next);
-  if (
-    !verified.ignores(".env") ||
-    !verified.ignores("auth.json") ||
-    verified.ignores(".gitignore") ||
-    verified.ignores(".env.example")
-  ) {
-    throw new Error(`could not protect ${SECRETS_DIRNAME}/.gitignore while keeping .env.example shareable`);
+  if (verified.ignores(".env.example")) {
+    throw new Error('could not keep ".env.example" shareable in .gitignore; check existing ignore rules');
   }
   return { write: { rel, content: next, mode: "update", previous: raw }, preserved: false };
 }
@@ -460,13 +430,13 @@ function detectTrackedSecrets(dir: string): string[] {
   if (top === undefined) return [];
   let listed: string | undefined;
   try {
-    listed = git.answer(["ls-files", "--", ".env", ".env.*", SECRETS_DIRNAME], dir);
+    listed = git.answer(["ls-files", "--", ".env", ".env.*", `${INSTANCES_DIRNAME}/auth.json`], dir);
   } catch (error) {
     if (error instanceof GitNotInstalled) return [];
     throw error;
   }
   if (!listed) return [];
-  const shareable = new Set([`${SECRETS_DIRNAME}/.gitignore`, `${SECRETS_DIRNAME}/.env.example`]);
+  const shareable = new Set([".env.example"]);
   return listed
     .split("\n")
     .map((line) => line.trim())
@@ -507,8 +477,7 @@ export async function scaffoldAgent(dir: string): Promise<ScaffoldResult> {
       { rel: "SYSTEM.md", content: baseTemplate("SYSTEM.md"), mode: "create" },
       { rel: AGENT_CONFIG_FILE, content: baseTemplate(AGENT_CONFIG_FILE), mode: "create" },
       { rel: ".gitignore", content: baseTemplate("gitignore"), mode: "create" },
-      { rel: join(SECRETS_DIRNAME, ".gitignore"), content: baseTemplate("secrets.gitignore"), mode: "create" },
-      { rel: join(SECRETS_DIRNAME, ".env.example"), content: baseTemplate("env.example"), mode: "create" },
+      { rel: ".env.example", content: baseTemplate("env.example"), mode: "create" },
       { rel: "package.json", content: packageJson(toPackageName(dir), build), mode: "create" },
     );
     dependenciesChanged = true;
@@ -535,7 +504,7 @@ export async function scaffoldAgent(dir: string): Promise<ScaffoldResult> {
     const optionalCreates: Array<{ rel: string; content: string }> = [
       ...(hasAgentsMd ? [] : [{ rel: "SYSTEM.md", content: baseTemplate("SYSTEM.md") }]),
       { rel: AGENT_CONFIG_FILE, content: baseTemplate(AGENT_CONFIG_FILE) },
-      { rel: join(SECRETS_DIRNAME, ".env.example"), content: baseTemplate("env.example") },
+      { rel: ".env.example", content: baseTemplate("env.example") },
     ];
     for (const item of optionalCreates) {
       const itemSt = await lstatOrMissing(join(dir, item.rel));
@@ -557,10 +526,6 @@ export async function scaffoldAgent(dir: string): Promise<ScaffoldResult> {
     const rootIgnorePlan = await planRootGitignore(dir);
     if (rootIgnorePlan.write) writes.push(rootIgnorePlan.write);
     else if (rootIgnorePlan.preserved) preserved.push(".gitignore");
-
-    const secretsIgnorePlan = await planSecretsGitignore(dir);
-    if (secretsIgnorePlan.write) writes.push(secretsIgnorePlan.write);
-    else if (secretsIgnorePlan.preserved) preserved.push(join(SECRETS_DIRNAME, ".gitignore"));
   }
 
   for (const plan of writes) {

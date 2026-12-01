@@ -1,6 +1,6 @@
 /**
  * A CLEAN MACHINE for every test file, in every tier: an empty HOME, so the machine's credentials
- * (`~/.fastagent/.secrets/auth.json`, the global layer an agent's own file falls back to) never reach a test, and no
+ * (`~/.fastagent/auth.json`, the global layer an agent's own file falls back to) never reach a test, and no
  * connection off the machine. A test about that layer stubs HOME with contents of its own.
  */
 import { mkdtempSync } from "node:fs";

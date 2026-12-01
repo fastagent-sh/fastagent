@@ -57,14 +57,14 @@ Global options (`-C <dir>`, `-v`/`--version`) come before the command name; comm
 | `--bind <addr>` | `dev`, `start` | Bind IP or `localhost` (`dev`: `127.0.0.1`; `start`: `0.0.0.0`) |
 | `--root <dir>` | `dev`, `start`, `invoke`, `interrupt`, `session`, `info` | Instance root override (`--root` > `FASTAGENT_ROOT` > `.fastagent/<mode>`) |
 | `--name <name>` | `dev`, `start`, `invoke`, `interrupt`, `session`, `info` | Instance name override (`--name` > `FASTAGENT_NAME`) |
-| `--env-file <file>` | `dev`, `start`, `invoke`, `interrupt`, `session`, `info`, `login`, `logout` | Secret/value file override (default `.secrets/.env`; must exist) |
+| `--env-file <file>` | `dev`, `start`, `invoke`, `interrupt`, `session`, `info`, `login`, `logout` | Secret/value file override (default `.env`; must exist) |
 | `--session <id>` | `invoke`, `interrupt`, `remote add` | Continue an existing session id (`invoke`), filter/target interrupts (`interrupt`), or set a default session id for a saved remote (`remote add`) |
 | `--last` | `invoke` | Continue the most recently updated session (mutually exclusive with `--session` and `--conversation`) |
 | `--conversation <name>` | `invoke` | Reuse or create a caller-named conversation session |
 | `--data <json\|->`, `--reason <text>`, `--wait <seconds>` | `interrupt` | JSON object input (or `-`/piped stdin for `submit`), optional denial reason (`deny`), and settle wait window (`approve`/`deny`/`submit`) |
 | `--url <base>`, `--remote <name>`, `--key <key>` | `invoke`, `interrupt`, `session`, `login`, `logout`, `remote add` (`--key`) | Target a served deployment instead of the local directory (or save an API key / `$ENV_VAR` reference with `remote add`). Prefer `FASTAGENT_API_KEY` or `$ENV_VAR` in `remotes.json` over literal `--key` |
 | `--default` | `remote add` | Make the added or updated remote the default in `remotes.json` |
-| `-g, --global` | `login`, `logout`, `models` | Target global `~/.fastagent/.secrets/auth.json` (`login`/`logout`) or built-in models only (`models`) |
+| `-g, --global` | `login`, `logout`, `models` | Target global `~/.fastagent/auth.json` (`login`/`logout`) or built-in models only (`models`) |
 | `--check` | `login` | Report provider/model auth readiness without signing in (exit `0` ready, `1` not_ready, `2` invalid) |
 | `--method <account\|api-key>` | `login` | Select sign-in method non-interactively |
 | `--timeout <seconds>` | `login` | Interactive sign-in timeout |
@@ -91,5 +91,5 @@ Every command works reliably in CI scripts and coding-agent loops:
 
 - **Never hangs waiting for a terminal.** Missing choices exit `2` naming the exact flag (`login --json` emits structured `need_choice` with commands).
 - **Human-only steps return immediately.** OAuth browser sign-in never blocks non-interactive runs: `login --json` exits `2` with `need_user_action`, `terminal_command` for the owner, and `check_command` to verify completion.
-- **Secrets stay out of conversations.** Credentials are entered in the owner's own terminal or stored in `.secrets/.env` / host secret stores.
+- **Secrets stay out of conversations.** Credentials are entered in the owner's own terminal or stored in `.env` / host secret stores.
 - **Predictable streams.** Results go to `stdout`; progress, session hints, warnings, and errors go to `stderr`.

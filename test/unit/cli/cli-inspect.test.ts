@@ -254,10 +254,10 @@ describe("cli: session list/export", () => {
     const missingId = await runInProcess(["session", "export"], dir, env);
     expect(missingId.code).toBe(2);
 
-    // Untouched directory: `session list --json` answers {"data":[]} without creating .fastagent on disk!
+    // Untouched directory: `session list --json` answers {"data":[]} without creating .fastagent/dev on disk!
     const emptyList = await runInProcess(["session", "list", "--json"], dir, env);
     expect([emptyList.code, JSON.parse(emptyList.stdout)]).toEqual([0, { data: [] }]);
-    await expect(stat(join(dir, ".fastagent"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(stat(join(dir, ".fastagent", "dev"))).rejects.toMatchObject({ code: "ENOENT" });
 
     const invoked = await runInProcess(["invoke", "run probe", "--json"], dir, env);
     expect(invoked.code, invoked.stderr).toBe(0);

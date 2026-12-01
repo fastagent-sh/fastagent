@@ -14,11 +14,11 @@ import { readProcessEnv } from "../process-env.ts";
 /** The agent's code (`src/tools/`), loaded ONCE per worker: a restart is its only re-read. */
 const CODE_DIR = "src";
 
-const WATCHED_HINT = `${CODE_DIR}/, package.json, fastagent.config.ts, .mcp.json, .secrets/.env`;
+const WATCHED_HINT = `${CODE_DIR}/, package.json, fastagent.config.ts, .mcp.json, .env`;
 
 /** chokidar `ignored` matcher for the narrow watch scope (true = ignore), rooted at the AGENT DIR. */
 function devWatchIgnored(root: string, envFile: string): (path: string) => boolean {
-  // The `.env` is allow-listed by its RESOLVED path, not by the `.secrets` name.
+  // The `.env` is allow-listed by its RESOLVED path so `--env-file` works anywhere under the agent dir.
   const envRel = relative(root, envFile).split(sep);
   return (path: string): boolean => {
     if (path === root) return false; // the root itself must not be pruned
@@ -158,7 +158,7 @@ export async function runDevSupervisor(
     log.warn(`[fastagent] file watching error (${(error as Error).message}); some edits may need a manual restart`),
   );
   log.info(
-    `[fastagent] watching ${WATCHED_HINT} — code edits restart the dev worker (--no-watch to disable); SYSTEM.md, AGENTS.md, skills/, prompts/ and .secrets/.env go live without a restart`,
+    `[fastagent] watching ${WATCHED_HINT} — code edits restart the dev worker (--no-watch to disable); SYSTEM.md, AGENTS.md, skills/, prompts/ and .env go live without a restart`,
   );
   // --env-file can move the `.env` OUT of the agent dir entirely.
   if (!isUnderDir(dotEnvPath(agentDir), agentDir)) {

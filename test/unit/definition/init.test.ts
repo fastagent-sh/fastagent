@@ -17,31 +17,20 @@ describe("init: scaffoldAgent", () => {
     const { created, mode } = await scaffoldAgent(dir);
     expect(mode).toBe("fresh");
     expect(created.sort()).toEqual(
-      [
-        "SYSTEM.md",
-        "fastagent.config.ts",
-        "package.json",
-        ".gitignore",
-        join(".secrets", ".env.example"),
-        join(".secrets", ".gitignore"),
-      ].sort(),
+      ["SYSTEM.md", "fastagent.config.ts", "package.json", ".gitignore", ".env.example"].sort(),
     );
 
     const rootIgnore = await readFile(join(dir, ".gitignore"), "utf8");
     const ig = ignore({ ignorecase: false }).add(rootIgnore);
     expect(ig.ignores(".env")).toBe(true);
     expect(ig.ignores(".env.local")).toBe(true);
-    const secretsIgnore = ignore({ ignorecase: false }).add(
-      await readFile(join(dir, ".secrets", ".gitignore"), "utf8"),
-    );
-    expect(secretsIgnore.ignores(".env")).toBe(true);
-    expect(secretsIgnore.ignores(".env.example")).toBe(false);
+    expect(ig.ignores(".env.example")).toBe(false);
+    expect(ig.ignores(".fastagent/auth.json")).toBe(true);
 
     expect(rootIgnore).toMatch(/^node_modules$/m);
     expect(ig.ignores(".fastagent/dist/index.js")).toBe(true);
-    expect(await readFile(join(dir, ".secrets", ".gitignore"), "utf8")).toMatch(/^\*$/m);
 
-    const envExample = await readFile(join(dir, ".secrets", ".env.example"), "utf8");
+    const envExample = await readFile(join(dir, ".env.example"), "utf8");
     expect(envExample).toMatch(/fastagent login/);
     expect(envExample).toMatch(/set a provider API key/);
     expect(envExample).toMatch(/FASTAGENT_DATABASE_URL/);
@@ -161,12 +150,9 @@ describe("init: scaffoldAgent", () => {
     const dir = await freshDir();
     await writeFile(join(dir, "SYSTEM.md"), "Prompt.\n");
     await writeFile(join(dir, ".gitignore"), "custom-build/\nnode_modules\n/dist\n!/dist\n.env\n!.env\n");
-    await mkdir(join(dir, ".secrets"), { recursive: true });
-    await writeFile(join(dir, ".secrets", ".gitignore"), "*\n");
 
     const adopted = await scaffoldAgent(dir);
     expect(adopted.updated).toContain(".gitignore");
-    expect(adopted.updated).toContain(join(".secrets", ".gitignore"));
 
     const rootText = await readFile(join(dir, ".gitignore"), "utf8");
     expect(rootText).toContain("custom-build/");
@@ -174,14 +160,10 @@ describe("init: scaffoldAgent", () => {
     expect(rootIg.ignores("dist/index.js")).toBe(true);
     expect(rootIg.ignores(".env")).toBe(true);
     expect(rootIg.ignores(".env.local")).toBe(true);
+    expect(rootIg.ignores(".env.example")).toBe(false);
+    expect(rootIg.ignores(".fastagent/auth.json")).toBe(true);
     expect(rootIg.ignores(".fastagent/dev/agent.sqlite")).toBe(true);
     expect(rootIg.ignores(".state/agent.sqlite")).toBe(true);
-
-    const secretsIg = ignore({ ignorecase: false }).add(await readFile(join(dir, ".secrets", ".gitignore"), "utf8"));
-    expect(secretsIg.ignores(".env")).toBe(true);
-    expect(secretsIg.ignores("auth.json")).toBe(true);
-    expect(secretsIg.ignores(".env.example")).toBe(false);
-    expect(secretsIg.ignores(".gitignore")).toBe(false);
   });
 
   it("refuses module, script, dependency, dist, nested-agent, and symlink conflicts without partial writes", async () => {

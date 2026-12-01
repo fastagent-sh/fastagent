@@ -6,7 +6,7 @@ status: current
 
 # Configuration
 
-FastAgent keeps what you commit with your agent (`fastagent.config.ts`, prompts, skills, tools) cleanly separate from per-environment settings and secrets (environment variables, `.secrets/`, or `openAgent` options).
+FastAgent keeps what you commit with your agent (`fastagent.config.ts`, prompts, skills, tools) cleanly separate from per-environment settings and secrets (environment variables, `.env`, or `openAgent` options).
 
 | What you want to configure | Where it lives |
 | --- | --- |
@@ -15,7 +15,7 @@ FastAgent keeps what you commit with your agent (`fastagent.config.ts`, prompts,
 | MCP tool servers | `.mcp.json` / `mcp.json` or `fastagent.config.ts` (`mcpServers`) |
 | Default model, harness, OS sandbox, coding tools, custom providers | `fastagent.config.ts` (optional) |
 | Per-environment overrides (port, storage, model, harness, API keys) | CLI flags & `FASTAGENT_*` environment variables |
-| Provider logins & secrets | `.secrets/.env`, `.secrets/auth.json`, env vars, or remote `fastagent login --remote` |
+| Provider logins & secrets | `.env`, `.fastagent/auth.json`, env vars, or remote `fastagent login --remote` |
 
 ## Agent defaults (`fastagent.config.ts`)
 
@@ -149,11 +149,11 @@ Every file placed directly in `src/tools/` is auto-loaded by default export—no
 Provider credentials resolve in this priority order:
 
 1. **Instance durable credentials** — saved via remote `fastagent login --url` / `--remote` or `/v1/auth/*` in `<root>/.state/credentials.sqlite` or PostgreSQL (set `FASTAGENT_CREDENTIALS_KEY` >= 16 characters to encrypt stored tokens at rest with `AES-256-GCM`).
-2. **Project auth file** — `.secrets/auth.json` (written by local `fastagent login`).
-3. **Provider environment variables** — `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`, etc., from the environment or `.secrets/.env` (`--env-file`).
-4. **Global auth file** — `~/.fastagent/.secrets/auth.json` (written by `fastagent login -g` or `fastagent login` outside an agent).
+2. **Project auth file** — `.fastagent/auth.json` (written by local `fastagent login`).
+3. **Provider environment variables** — `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`, etc., from the environment or `.env` (`--env-file`).
+4. **Global auth file** — `~/.fastagent/auth.json` (written by `fastagent login -g` or `fastagent login` outside an agent).
 
-Containers and embedded apps (`openAgent`) never read your local `.secrets/` or `~/.fastagent`: pass secrets explicitly through host environment variables, `openAgent({ secrets })`, or remote `fastagent login --remote`.
+Containers and embedded apps (`openAgent`) never read your local `.env`, `.fastagent/`, or `~/.fastagent`: pass secrets explicitly through host environment variables, `openAgent({ secrets })`, or remote `fastagent login --remote`.
 
 ### Declare secrets in code
 
@@ -186,7 +186,7 @@ bind   dev:   --bind > 127.0.0.1         start: --bind > 0.0.0.0 (all interfaces
 
 `--bind` accepts an IP literal or `localhost`. Every running server answers `GET /health` (`200 {"status": "ok"}` while ready, `503 {"status": "unavailable"}` once shutting down).
 
-Set `FASTAGENT_API_KEY` (in `.secrets/.env` locally or as a host secret in production) to enable the [Agent API](agent-api.md#http-binding) under `/v1` (`Authorization: Bearer <key>`). Pass comma-separated keys (`FASTAGENT_API_KEY=new,old`) to rotate keys with zero downtime.
+Set `FASTAGENT_API_KEY` (in `.env` locally or as a host secret in production) to enable the [Agent API](agent-api.md#http-binding) under `/v1` (`Authorization: Bearer <key>`). Pass comma-separated keys (`FASTAGENT_API_KEY=new,old`) to rotate keys with zero downtime.
 
 ```bash
 FASTAGENT_API_KEY=$(openssl rand -hex 32)
@@ -202,7 +202,7 @@ By default each instance stores its state under `<root>/.state/` (`agent.sqlite`
 | --- | --- | --- |
 | `--root <dir>` | `FASTAGENT_ROOT` | `.fastagent/dev` (`start`: `.fastagent/start`; container: `/data`) |
 | `--name <name>` | `FASTAGENT_NAME` | Package name (required with no default when using PostgreSQL) |
-| `--env-file <file>` | — | `.secrets/.env` |
+| `--env-file <file>` | — | `.env` |
 
 `dev` and `start` use separate local instance directories (`.fastagent/dev/` vs `.fastagent/start/`) so testing a production build never touches your dev sessions.
 
@@ -239,7 +239,7 @@ Set `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) to e
 | `OTEL_RESOURCE_ATTRIBUTES` | Additional `key=value,...` resource attributes |
 | `OTEL_SDK_DISABLED=true` | Disable trace export |
 
-CLI commands read `OTEL_*` from the environment or `.secrets/.env`; `openAgent()` reads them from `options.secrets` (keeping collector credentials out of agent subprocesses). Collector outages never block agent runs; dropped batches log a warning.
+CLI commands read `OTEL_*` from the environment or `.env`; `openAgent()` reads them from `options.secrets` (keeping collector credentials out of agent subprocesses). Collector outages never block agent runs; dropped batches log a warning.
 
 ## Environment variables reference
 

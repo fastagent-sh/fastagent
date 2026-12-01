@@ -134,7 +134,7 @@ describe("init: scaffoldAgent", () => {
     expect(git(["log", "--format=%s"], mine)).toBe("Create the agent with fastagent");
     expect(git(["status", "--porcelain"], mine)).toBe("");
     expect(git(["ls-files"], mine).split("\n")).toEqual(
-      expect.arrayContaining(["fastagent.config.ts", "SYSTEM.md", ".gitignore", ".secrets/.env.example"]),
+      expect.arrayContaining(["fastagent.config.ts", "SYSTEM.md", ".gitignore", ".env.example"]),
     );
 
     const outer = join(base, "agents");
@@ -312,18 +312,17 @@ describe("init: scaffoldAgent", () => {
     const base = await realpath(await freshDir());
     const agent = join(base, "triage");
     await mkdir(join(agent, "skills", "triage"), { recursive: true });
-    await mkdir(join(agent, ".secrets"), { recursive: true });
     await writeFile(join(agent, "SYSTEM.md"), "You triage production alerts.\n");
     await writeFile(
       join(agent, "skills", "triage", "SKILL.md"),
       "---\nname: triage\ndescription: Alert triage\n---\nInspect alerts.\n",
     );
-    await writeFile(join(agent, ".secrets", ".env"), "OPENAI_API_KEY=sk-tracked\n");
+    await writeFile(join(agent, ".env"), "OPENAI_API_KEY=sk-tracked\n");
 
     const git = (args: string[]) =>
       execFileSync("git", args, { cwd: agent, env: withIdentity, encoding: "utf8" }).trim();
     git(["init", "--quiet"]);
-    git(["add", "SYSTEM.md", "skills/triage/SKILL.md", ".secrets/.env"]);
+    git(["add", "SYSTEM.md", "skills/triage/SKILL.md", ".env"]);
     git(["commit", "--quiet", "-m", "Author initial prompt and skill"]);
     await writeFile(join(agent, "notes.txt"), "work in progress\n");
     git(["add", "notes.txt"]);
@@ -331,12 +330,12 @@ describe("init: scaffoldAgent", () => {
     const adopted = await runInProcess(["init", "--no-install"], agent, withIdentity);
     expect(adopted.code, adopted.stderr).toBe(0);
     expect(adopted.stderr).toContain("already tracked in git");
-    expect(adopted.stderr).toContain(".secrets/.env");
+    expect(adopted.stderr).toContain(".env");
     expect(adopted.stderr).toContain("git rm --cached");
     // Git index and history are completely untouched.
     expect(git(["diff", "--cached", "--name-only"])).toBe("notes.txt");
     expect(git(["rev-list", "--count", "HEAD"])).toBe("1");
-    expect(git(["ls-files", ".secrets/.env"])).toBe(".secrets/.env");
+    expect(git(["ls-files", ".env"])).toBe(".env");
     expect(await exists(join(agent, "skills", "writing-great-skills"))).toBe(false);
 
     // `fastagent info --json` detects the author's skill right away without requiring model credentials.

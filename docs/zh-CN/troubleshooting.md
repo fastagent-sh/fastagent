@@ -23,8 +23,8 @@ FASTAGENT_MODEL=provider/modelId fastagent dev   # Shell 或容器环境
 
 ### `auth: (none found)`
 
-**原因：** 所选模型提供商在当前 Agent 下没有可用凭证。本地凭证按 Agent 保存在 `.secrets/auth.json`（`fastagent login -g` 写入 `~/.fastagent/.secrets/auth.json`）。
-**解决：** 在 Agent 目录内运行 `fastagent login`，或在 `.secrets/.env` 中写入对应提供商的 API Key（如 `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`）。
+**原因：** 所选模型提供商在当前 Agent 下没有可用凭证。本地凭证按 Agent 保存在 `.fastagent/auth.json`（`fastagent login -g` 写入 `~/.fastagent/auth.json`）。
+**解决：** 在 Agent 目录内运行 `fastagent login`，或在 `.env` 中写入对应提供商的 API Key（如 `OPENAI_API_KEY`、`ANTHROPIC_API_KEY`）。
 
 ### 工具加载失败
 
@@ -53,7 +53,7 @@ FASTAGENT_MODEL=provider/modelId fastagent dev   # Shell 或容器环境
 ### `dev` 未检测到文件修改
 
 - 修改 `SYSTEM.md`、`AGENTS.md`、`skills/` 与 `prompts/` 会在下一条消息自动生效。
-- 修改 `src/`、`fastagent.config.ts`、`.mcp.json`、`package.json` 与 `.secrets/.env` 会在活跃轮次结束后优雅重启。
+- 修改 `src/`、`fastagent.config.ts`、`.mcp.json`、`package.json` 与 `.env` 会在活跃轮次结束后优雅重启。
 - `src/` 之外的文件（如 `lib/`）不在监听范围内，修改后需手动重启 `fastagent dev`。
 
 ### 发送消息时报 `busy`
@@ -63,7 +63,7 @@ FASTAGENT_MODEL=provider/modelId fastagent dev   # Shell 或容器环境
 
 ### 代理或企业网络错误
 
-**解决：** 在 Shell 或 `.secrets/.env` 中设置 `HTTPS_PROXY`（及 `HTTP_PROXY` / `NO_PROXY`）。回环地址会自动绕过代理；局域网内部地址请加入 `NO_PROXY`。
+**解决：** 在 Shell 或 `.env` 中设置 `HTTPS_PROXY`（及 `HTTP_PROXY` / `NO_PROXY`）。回环地址会自动绕过代理；局域网内部地址请加入 `NO_PROXY`。
 
 ## Harness 与 OS 沙箱
 
@@ -99,4 +99,4 @@ npm install @fastagent-sh/harness-dsh
 
 - **`persistent storage is not mounted at /data`：** 请在 `/data` 挂载持久化卷（`-v <name>-data:/data`）。即使通过 `FASTAGENT_DATABASE_URL` 将会话存入 PostgreSQL，生成的容器（`FASTAGENT_DEPLOYED=1`）仍要求挂载 `/data` 卷以存放工作文件与部署租约。
 - **`FASTAGENT_NAME is required for a deployment`：** 确认 `Dockerfile` 中设置了 `ENV FASTAGENT_NAME=<name>`（或在容器环境变量中传入）。
-- **报告构建上下文密钥泄漏：** 缺少 `.dockerignore` 或未排除 `.secrets/`、`.env*`、`.state/`、`.fastagent/`。更新 `.dockerignore`，或运行 `fastagent deploy init <target> --force` 重新生成由 FastAgent 托管的文件。
+- **报告构建上下文密钥泄漏：** 缺少 `.dockerignore` 或未排除 `.env*`、`.fastagent/`、`.state/`、`.fastagent/`。更新 `.dockerignore`，或运行 `fastagent deploy init <target> --force` 重新生成由 FastAgent 托管的文件。

@@ -55,7 +55,7 @@ const urlOptions = (f: Record<string, unknown>) => ({
 });
 const GLOBAL_AUTH: FlagSpec = {
   flags: "-g, --global",
-  description: "use global ~/.fastagent/.secrets/auth.json",
+  description: "use global ~/.fastagent/auth.json",
 };
 
 const init: CommandSpec = {

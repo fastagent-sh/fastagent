@@ -1,10 +1,9 @@
 /**
- * The agent's value file (`.secrets/.env`, or the file `--env-file` names), read as data; entering it into
+ * The agent's value file (`.env`, or the file `--env-file` names), read as data; entering it into
  * `process.env` is `env.ts`'s.
  */
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { resolveSecretsDir } from "./paths.ts";
+import { join, resolve } from "node:path";
 
 /** Parse .env content into key → value (comments/blanks skipped, surrounding quotes stripped, last occurrence wins). */
 function stripSurroundingQuotes(value: string): string {
@@ -63,7 +62,7 @@ export function valueFileOf(agentDir: string): string | undefined {
   return defaultValueFile ? dotEnvPath(agentDir) : selectedValueFile;
 }
 
-/** The agent's `.env` file: the one `--env-file` named, else `<agentDir>/.secrets/.env`. */
+/** The agent's `.env` file: the one `--env-file` named, else `<agentDir>/.env`. */
 export function dotEnvPath(agentDir: string): string {
-  return selectedValueFile ?? join(resolveSecretsDir(agentDir), ".env");
+  return selectedValueFile ?? join(resolve(agentDir), ".env");
 }
