@@ -4,7 +4,8 @@
  * hints, workspace + `extraReadableRoots` staging, byte slicing, exec abort/timeout forwarding, and idempotent close —
  * without importing any vendor SDK or adapter-specific logic.
  */
-import { posix } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, join, posix, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   DEFAULT_WORKSPACE_STAGE_EXCLUDES,
@@ -20,11 +21,33 @@ import {
 } from "../harness.ts";
 import { detectRuntime, readPackageJson, resolveFromProject } from "../runtime.ts";
 
+const PROJECT_ROOT_MARKERS = [
+  "package.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+  "bun.lock",
+  "bun.lockb",
+  "package-lock.json",
+] as const;
+
+function findNearestProjectRoot(searchRoots: readonly string[]): string | undefined {
+  for (const root of searchRoots) {
+    let cur = resolve(root);
+    while (true) {
+      if (PROJECT_ROOT_MARKERS.some((marker) => existsSync(join(cur, marker)))) return cur;
+      const parent = dirname(cur);
+      if (parent === cur) break;
+      cur = parent;
+    }
+  }
+  return searchRoots[0];
+}
+
 async function formatPeerInstallHint(searchRoots: readonly string[], packageName: string): Promise<string> {
-  const firstRoot = searchRoots[0];
-  if (firstRoot !== undefined) {
-    const pkg = await readPackageJson(firstRoot).catch(() => ({}));
-    const { packageManager } = detectRuntime(firstRoot, pkg);
+  const projectRoot = findNearestProjectRoot(searchRoots);
+  if (projectRoot !== undefined) {
+    const pkg = await readPackageJson(projectRoot).catch(() => ({}));
+    const { packageManager } = detectRuntime(projectRoot, pkg);
     switch (packageManager) {
       case "bun":
         return `bun add ${packageName}`;
