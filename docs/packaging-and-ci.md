@@ -142,10 +142,10 @@ Because `defineTool` returns a harness-neutral `PortableTool`, you can colocate 
 ```ts
 // src/tools/workspace-metrics.test.ts
 import { expect, it } from "vitest";
-import type { ToolExecutionApi } from "@fastagent-sh/fastagent";
+import type { ToolInvocationApi } from "@fastagent-sh/fastagent";
 import metricsFactory from "./workspace-metrics.ts";
 
-const stubApi: ToolExecutionApi = {
+const stubApi: ToolInvocationApi = {
   output: () => {},
   executeTool: async () => ({}),
 };

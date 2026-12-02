@@ -95,6 +95,7 @@ export {
   type ToolDetails,
   type ToolExecutionApi,
   type ToolExecutionContext,
+  type ToolInvocationApi,
   type ToolOutputLimits,
   type ToolOutputPart,
   type ToolResult,

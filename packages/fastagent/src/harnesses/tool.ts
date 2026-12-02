@@ -170,10 +170,14 @@ export interface ToolExecutionApi {
     context: ToolExecutionContext,
   ): Promise<{ readonly isError?: boolean | undefined }>;
   /** Durably park the current turn until a caller supplies structured input via `messages.resolve`. */
-  requestInput?<TSchema extends ToolParameters = Record<string, unknown>>(
+  requestInput<TSchema extends ToolParameters = Record<string, unknown>>(
     options: ToolInputRequestOptions<TSchema>,
   ): Promise<InferToolArgs<TSchema>>;
 }
+
+/** Minimal API accepted by compiled {@link PortableTool.execute}; `defineTool` binds `requestInput` before invoking author code. */
+export type ToolInvocationApi = Omit<ToolExecutionApi, "requestInput"> &
+  Partial<Pick<ToolExecutionApi, "requestInput">>;
 
 /** Compiled, harness-neutral tool registration returned by {@link defineTool}. */
 export interface PortableTool<TDetails extends ToolDetails = ToolDetails> {
@@ -185,7 +189,7 @@ export interface PortableTool<TDetails extends ToolDetails = ToolDetails> {
   readonly requiresApproval?: ToolApprovalPolicy<unknown>;
   validateArguments?(rawArgs: unknown): Promise<{ ok: true; value: unknown } | { ok: false; message: string }>;
   prepareArguments?(args: unknown): unknown;
-  execute(args: unknown, api: ToolExecutionApi, context: ToolExecutionContext): Promise<ToolResult<TDetails>>;
+  execute(args: unknown, api: ToolInvocationApi, context: ToolExecutionContext): Promise<ToolResult<TDetails>>;
 }
 
 /** Authoring input accepted by {@link defineTool}. */
@@ -344,26 +348,29 @@ export function defineTool<TParameters extends ToolParameters, TDetails extends 
         }
         parsedArgs = result.value;
       }
+      const hook = (api as { readonly [REQUEST_TOOL_INPUT]?: RequestToolInputHook } | undefined)?.[REQUEST_TOOL_INPUT];
       const boundApi: ToolExecutionApi =
-        typeof api?.requestInput === "function"
-          ? api
-          : Object.defineProperties(Object.create(Object.getPrototypeOf(api ?? {})), {
+        typeof hook === "function"
+          ? Object.defineProperties(Object.create(Object.getPrototypeOf(api ?? {})), {
               ...Object.getOwnPropertyDescriptors(api ?? {}),
               requestInput: {
                 enumerable: true,
-                value: async (options: ToolInputRequestOptions<ToolParameters>) => {
-                  const hook = (api as { readonly [REQUEST_TOOL_INPUT]?: RequestToolInputHook } | undefined)?.[
-                    REQUEST_TOOL_INPUT
-                  ];
-                  if (typeof hook !== "function") {
+                value: (options: ToolInputRequestOptions<ToolParameters>) => hook(options),
+              },
+            })
+          : typeof api?.requestInput === "function"
+            ? (api as ToolExecutionApi)
+            : Object.defineProperties(Object.create(Object.getPrototypeOf(api ?? {})), {
+                ...Object.getOwnPropertyDescriptors(api ?? {}),
+                requestInput: {
+                  enumerable: true,
+                  value: async () => {
                     throw new Error(
                       `tool "${tool.name}" called api.requestInput() outside an interrupt-enabled Agent session`,
                     );
-                  }
-                  return hook(options);
+                  },
                 },
-              },
-            });
+              });
       const outcome = await execute(parsedArgs as InferToolArgs<TParameters>, boundApi, context);
       if (typeof outcome === "string") return { output: [{ type: "text", text: outcome }] };
       if (outcome !== null && typeof outcome === "object" && ("sleep" in outcome || "wait" in outcome)) {

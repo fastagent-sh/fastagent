@@ -100,6 +100,7 @@ export {
   type ToolExecutionApi,
   type ToolExecutionContext,
   type ToolInputRequestOptions,
+  type ToolInvocationApi,
   type ToolOutputLimits,
   type ToolOutputPart,
   type ToolParameters,

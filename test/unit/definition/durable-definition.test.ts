@@ -844,6 +844,9 @@ export default {
     const stubApi: ToolExecutionApi = {
       output: () => {},
       executeTool: async () => ({}),
+      requestInput: async () => {
+        throw new Error("unexpected requestInput");
+      },
     };
     const whoami = defineFastAgentTool({
       name: "whoami",
@@ -860,6 +863,25 @@ export default {
     expect(await whoami.execute({ label: "sub" }, stubApi, {})).toEqual({
       output: [{ type: "text", text: "sub:none" }],
     });
+    const askTool = defineFastAgentTool({
+      name: "ask_code",
+      description: "Calls api.requestInput directly without optional chaining",
+      parameters: { type: "object", properties: {} } as const,
+      execute: async (_args, api) => {
+        const res = await api.requestInput({
+          prompt: "Enter code",
+          schema: { type: "object", properties: { code: { type: "string" } }, required: ["code"] } as const,
+        });
+        return `code:${res.code}`;
+      },
+    });
+    expect(
+      await askTool.execute(
+        {},
+        { ...stubApi, requestInput: (async () => ({ code: "OK-7" })) as ToolExecutionApi["requestInput"] },
+        {},
+      ),
+    ).toEqual({ output: [{ type: "text", text: "code:OK-7" }] });
     await expect(sessionIdOf({ commit: async () => {}, conversationId: 1 }, {})).rejects.toThrow(
       "pi-durable tool api is missing FastAgent session binding",
     );

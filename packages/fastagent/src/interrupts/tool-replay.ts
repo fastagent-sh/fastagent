@@ -67,6 +67,39 @@ export async function replayResolvedTools(params: {
     let streamedOutput = "";
     let lastLine = "";
     const execContext: ToolExecutionContext = { abortSignal: signal, sessionId, toolCallId };
+    const submittedInput = item.state.status === "submitted" ? item.state.input : undefined;
+    let consumedSubmittedInput = false;
+    const handleRequestInput = async <
+      TSchema extends Parameters<ToolExecutionApi["requestInput"]>[0]["schema"],
+    >(reqOptions: {
+      readonly prompt: string;
+      readonly schema?: TSchema;
+    }) => {
+      if (submittedInput !== undefined && !consumedSubmittedInput) {
+        consumedSubmittedInput = true;
+        if (reqOptions.schema !== undefined) {
+          const compiled = compileToolSchema(tool.name, reqOptions.schema);
+          if (compiled.validate !== undefined) {
+            const validated = await compiled.validate(submittedInput);
+            if (!validated.ok) throw new Error(`Invalid submitted input: ${validated.message}`);
+            return validated.value;
+          }
+        }
+        return submittedInput;
+      }
+      const compiledSchema =
+        reqOptions.schema === undefined ? undefined : compileToolSchema(tool.name, reqOptions.schema);
+      throw new ToolParkedSignal({
+        id: InterruptId.make(`int_${randomUUID()}`),
+        kind: "input",
+        toolCallId,
+        toolName,
+        summary: reqOptions.prompt.trim() || `Input requested by "${toolName}"`,
+        ...(compiledSchema === undefined ? {} : { inputSchema: compiledSchema.jsonSchema as Record<string, Json> }),
+        rawArgs: item.rawArgs,
+        createdAt: Date.now(),
+      });
+    };
     const execApi: ToolExecutionApi = {
       output(chunk: string) {
         streamedOutput = retainToolOutput(streamedOutput + chunk, tool.outputLimits);
@@ -93,38 +126,12 @@ export async function replayResolvedTools(params: {
         });
         return { ...(nestedResult.isError === undefined ? {} : { isError: nestedResult.isError }) };
       },
+      requestInput: handleRequestInput as ToolExecutionApi["requestInput"],
     };
-    const submittedInput = item.state.status === "submitted" ? item.state.input : undefined;
-    let consumedSubmittedInput = false;
     Object.defineProperty(execApi, EXECUTING_RESOLVED_TOOL, { value: true, enumerable: false });
     Object.defineProperty(execApi, REQUEST_TOOL_INPUT, {
       enumerable: false,
-      value: async (reqOptions: { readonly prompt: string; readonly schema?: unknown }) => {
-        if (submittedInput !== undefined && !consumedSubmittedInput) {
-          consumedSubmittedInput = true;
-          if (reqOptions.schema !== undefined) {
-            const compiled = compileToolSchema(tool.name, reqOptions.schema);
-            if (compiled.validate !== undefined) {
-              const validated = await compiled.validate(submittedInput);
-              if (!validated.ok) throw new Error(`Invalid submitted input: ${validated.message}`);
-              return validated.value;
-            }
-          }
-          return submittedInput;
-        }
-        const compiledSchema =
-          reqOptions.schema === undefined ? undefined : compileToolSchema(tool.name, reqOptions.schema);
-        throw new ToolParkedSignal({
-          id: InterruptId.make(`int_${randomUUID()}`),
-          kind: "input",
-          toolCallId,
-          toolName,
-          summary: reqOptions.prompt.trim() || `Input requested by "${toolName}"`,
-          ...(compiledSchema === undefined ? {} : { inputSchema: compiledSchema.jsonSchema as Record<string, Json> }),
-          rawArgs: item.rawArgs,
-          createdAt: Date.now(),
-        });
-      },
+      value: handleRequestInput,
     });
 
     try {
