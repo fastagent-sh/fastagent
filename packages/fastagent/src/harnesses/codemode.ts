@@ -1,18 +1,13 @@
 /**
- * Serving-layer QuickJS-WASM `codemode` tool aggregation shared identically across `pi-durable` and `dsh`.
- *
- * Reuses `@earendil-works/pi-codemode` (`CodemodeSandbox`, `parseCodemodeSource`, `renderToolSample`,
- * `resolveSchemaRef`, `toCodemodeIdentifier`), shared `buildSandboxCodingTools`, durable `ScopedKvStore`
- * (`Memory | SQLite | PostgreSQL`, fork-copied and delete-cleaned), and Okapi BM25 tool discovery while
- * strictly refusing `requiresApproval` tools, `api.requestInput()`, and tools outside `session.tools`.
+ * Serving-layer QuickJS-WASM `codemode` runtime shared identically across `pi-durable`, `dsh`, and custom harnesses.
+ * Isolates WASM Worker execution, thread-exit slot accounting, single-writer lease-fenced `ScopedKvStore` persistence,
+ * and strict HITL (`requiresApproval` / `api.requestInput`) + `session.tools` boundaries over `codemode-catalog.ts`.
  */
-import { renderToolSample, resolveSchemaRef, toCodemodeIdentifier } from "@earendil-works/pi-codemode/declarations";
+import { toCodemodeIdentifier } from "@earendil-works/pi-codemode/declarations";
 import { CodemodeSourceError, parseCodemodeSource } from "@earendil-works/pi-codemode/source";
 import type {
   CodemodeCall,
   CodemodeJsonSchema,
-  CodemodeOutputItem,
-  CodemodeResult,
   CodemodeSandbox,
   CodemodeTool,
   CodemodeWasmModule,
@@ -26,6 +21,14 @@ import {
   openPostgresKvStore,
   openSqliteKvStore,
 } from "../storage/kv.ts";
+import {
+  type CatalogEntry,
+  formatCodemodeResult,
+  materializeCatalogEntries,
+  mcpNamespaceOf,
+  renderCodemodePromptSection,
+  searchCodemodeCatalog,
+} from "./codemode-catalog.ts";
 import { CODEMODE_TOOL_NAME, type ResolvedCodemodeConfig } from "./config.ts";
 import type { CodingToolName } from "./define.ts";
 import { BASH_STRUCTURED_OUTPUT_SCHEMA, buildSandboxCodingTools } from "./sandbox-coding-tools.ts";
@@ -39,9 +42,7 @@ import {
   sessionIdOf,
 } from "./tool.ts";
 
-const CHARS_PER_TOKEN = 4;
 const MAX_CONCURRENT_WORKERS = 8;
-const DEFAULT_SEARCH_LIMIT = 8;
 const TEXT_OUTPUT_SCHEMA: CodemodeJsonSchema = { type: "string" };
 
 const CODEMODE_KV_SPEC: KvTableSpec = {
@@ -72,406 +73,40 @@ const CODEMODE_DESCRIPTION = [
   '- Optional first line: `// @options: {"max_output_tokens": 10000, "timeout_ms": 60000}`',
 ].join("\n");
 
-interface CatalogEntry {
-  readonly name: string;
-  readonly jsName: string;
-  readonly description: string;
-  readonly namespace?: string;
-  readonly inputSchema: CodemodeJsonSchema;
-  readonly outputSchema: CodemodeJsonSchema;
-  readonly requiresApproval: boolean;
-  /** Hidden from `<codemode>` prompt declarations and `searchTools()` (e.g. `write`/`edit` in `read-only` sandbox). */
-  readonly hiddenFromDiscovery: boolean;
-  readonly sample: string;
-  readonly searchDoc: IndexedSearchDocument;
-  readonly invoke?: (args: unknown, parentApi: ToolInvocationApi, context: ToolExecutionContext) => Promise<unknown>;
-}
-
-function mcpNamespaceOf(toolName: string): string | undefined {
-  if (!toolName.startsWith("mcp__")) return undefined;
-  const rest = toolName.slice("mcp__".length);
-  const sep = rest.indexOf("__");
-  return sep > 0 ? rest.slice(0, sep) : undefined;
-}
-
 function isApprovalGatedTool(tool: Pick<PortableTool, "requiresApproval">): boolean {
   return tool.requiresApproval !== undefined;
 }
 
-function assignUniqueJsNames<T extends { readonly name: string }>(
-  items: readonly T[],
-): readonly (T & { readonly jsName: string })[] {
-  const used = new Set<string>();
-  return items.map((item) => {
-    const base = toCodemodeIdentifier(item.name) || "tool";
-    let candidate = base;
-    let suffix = 2;
-    while (used.has(candidate)) {
-      candidate = `${base}_${suffix}`;
-      suffix++;
-    }
-    used.add(candidate);
-    return { ...item, jsName: candidate };
-  });
-}
-
-/**
- * Recursively extract property names and descriptions from a JSON Schema, following local `$ref` pointers
- * (`#/$defs/...`, `#/definitions/...`) once so MCP schemas placing models in `$defs` remain searchable.
- */
-function extractSchemaSearchText(schema: unknown, root: unknown = schema, seen = new Set<object>()): string {
-  if (typeof schema !== "object" || schema === null) return "";
-  if (seen.has(schema)) return "";
-  seen.add(schema);
-  const record = schema as Record<string, unknown>;
-  const parts: string[] = [];
-
-  if (typeof record.$ref === "string") {
-    const resolved = resolveSchemaRef(record.$ref, root);
-    if (resolved !== undefined) parts.push(extractSchemaSearchText(resolved, root, seen));
-  }
-  if (typeof record.description === "string") parts.push(record.description);
-  if (typeof record.properties === "object" && record.properties !== null) {
-    for (const [propName, propSchema] of Object.entries(record.properties as Record<string, unknown>)) {
-      parts.push(propName, extractSchemaSearchText(propSchema, root, seen));
-    }
-  }
-  if (record.items !== undefined) {
-    if (Array.isArray(record.items)) {
-      for (const item of record.items) parts.push(extractSchemaSearchText(item, root, seen));
-    } else {
-      parts.push(extractSchemaSearchText(record.items, root, seen));
-    }
-  }
-  for (const branchKey of ["anyOf", "oneOf", "allOf"] as const) {
-    const branches = record[branchKey];
-    if (Array.isArray(branches)) {
-      for (const branch of branches) parts.push(extractSchemaSearchText(branch, root, seen));
-    }
-  }
-  return parts.filter(Boolean).join(" ");
-}
-
-const wordSegmenter = new Intl.Segmenter(undefined, { granularity: "word" });
-const STOP_WORDS = new Set([
-  "a",
-  "an",
-  "and",
-  "are",
-  "as",
-  "at",
-  "be",
-  "by",
-  "for",
-  "from",
-  "in",
-  "is",
-  "it",
-  "of",
-  "on",
-  "or",
-  "that",
-  "the",
-  "this",
-  "to",
-  "with",
-]);
-
-function stemWord(term: string): string {
-  if (term.length > 4 && term.endsWith("ies")) return `${term.slice(0, -3)}y`;
-  if (term.length > 4 && /(ches|shes|sses|xes|zes)$/.test(term)) return term.slice(0, -2);
-  if (term.length > 3 && term.endsWith("s") && !term.endsWith("ss")) return term.slice(0, -1);
-  return term;
-}
-
-/** Tokenize identifiers (`camelCase`, `snake_case`) and natural-language descriptions with stemming. */
-function tokenizeSearch(text: string): readonly string[] {
-  const normalized = text
-    .normalize("NFC")
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ");
-  const words = /^[a-z0-9 ]*$/.test(normalized)
-    ? normalized.split(" ")
-    : Array.from(wordSegmenter.segment(normalized), (seg) => (seg.isWordLike ? seg.segment : ""));
-  return words.filter((w) => w.length > 0 && !STOP_WORDS.has(w)).map((w) => (/^[a-z0-9]+$/.test(w) ? stemWord(w) : w));
-}
-
-function normalizeExactName(name: string): string {
-  return name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_$]/g, "_");
-}
-
-function isExactNameQuery(normalizedQuery: string, toolName: string): boolean {
-  const normalizedTool = normalizeExactName(toolName);
-  return normalizedTool === normalizedQuery || normalizedTool.endsWith(`__${normalizedQuery}`);
-}
-
-interface IndexedSearchDocument {
-  readonly name: string;
-  readonly nameTerms: ReadonlySet<string>;
-  readonly localNameTerms: readonly string[];
-  readonly namespaceTerms: ReadonlySet<string>;
-  readonly textCounts: ReadonlyMap<string, number>;
-  readonly textLength: number;
-}
-
-function indexSearchDocument(params: {
-  readonly name: string;
-  readonly namespace?: string;
-  readonly description: string;
-  readonly schemaText: string;
-}): IndexedSearchDocument {
-  const textCounts = new Map<string, number>();
-  let textLength = 0;
-  for (const term of tokenizeSearch(`${params.description} ${params.schemaText}`)) {
-    textCounts.set(term, (textCounts.get(term) ?? 0) + 1);
-    textLength += 1;
-  }
-  const segments = params.name.split("__");
-  const localPart = segments.at(-1) ?? params.name;
-  return {
-    name: params.name,
-    nameTerms: new Set(tokenizeSearch(params.name)),
-    localNameTerms: [...new Set(tokenizeSearch(localPart))],
-    namespaceTerms: new Set(tokenizeSearch(params.namespace ?? "")),
-    textCounts,
-    textLength,
-  };
-}
-
-const BM25_K1 = 1.2;
-const BM25_B = 0.75;
-const BM25_NAME_WEIGHT = 3;
-const BM25_NAMESPACE_WEIGHT = 0.5;
-
-/**
- * Pure Okapi BM25 tool search matching `pi`'s ranking model:
- * exact name/local-suffix match first, then query-term coverage, then BM25 score with name & local-suffix bonuses.
- */
-function searchCodemodeCatalog(
-  entries: readonly CatalogEntry[],
-  query: string,
-  options?: { readonly limit?: number; readonly namespace?: string },
-): readonly {
-  readonly name: string;
-  readonly jsName: string;
-  readonly description: string;
-  readonly namespace?: string;
-}[] {
-  const limit = options?.limit ?? DEFAULT_SEARCH_LIMIT;
-  if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1) {
-    throw new Error("searchTools() limit must be a positive integer");
-  }
-  const nsFilter = options?.namespace?.trim();
-  const callable = entries.filter((entry) => {
-    if (entry.requiresApproval || entry.hiddenFromDiscovery) return false;
-    if (nsFilter === undefined || nsFilter === "") return true;
-    return (
-      entry.namespace !== undefined &&
-      (entry.namespace === nsFilter || toCodemodeIdentifier(entry.namespace) === toCodemodeIdentifier(nsFilter))
-    );
-  });
-  const queryTerms = new Set(tokenizeSearch(query));
-  if (queryTerms.size === 0) {
-    return callable.slice(0, limit).map(({ name, jsName, description, namespace }) => ({
-      name,
-      jsName,
-      description,
-      ...(namespace === undefined ? {} : { namespace }),
-    }));
-  }
-  if (callable.length === 0) return [];
-
-  const avgLen = callable.reduce((sum, e) => sum + e.searchDoc.textLength, 0) / callable.length || 1;
-  const idf = new Map<string, number>(
-    [...queryTerms].map((term) => {
-      const df = callable.filter(
-        ({ searchDoc }) =>
-          searchDoc.nameTerms.has(term) || searchDoc.textCounts.has(term) || searchDoc.namespaceTerms.has(term),
-      ).length;
-      return [term, Math.log(1 + (callable.length - df + 0.5) / (df + 0.5))];
-    }),
+function isBashStructuredDetails(
+  value: unknown,
+): value is { readonly output: string; readonly exitCode: number; readonly truncated: boolean } {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.output === "string" &&
+    typeof candidate.exitCode === "number" &&
+    typeof candidate.truncated === "boolean"
   );
-  const fullLocalBonus = [...idf.values()].reduce((sum, v) => sum + v, 0);
-  const exactQuery = normalizeExactName(query);
-
-  const ranked = callable
-    .flatMap((entry) => {
-      const doc = entry.searchDoc;
-      const norm = BM25_K1 * (1 - BM25_B + (BM25_B * doc.textLength) / avgLen);
-      let score = 0;
-      let covered = 0;
-      for (const term of queryTerms) {
-        const count = doc.textCounts.get(term) ?? 0;
-        const weight =
-          (doc.nameTerms.has(term) ? BM25_NAME_WEIGHT : 0) +
-          (doc.namespaceTerms.has(term) ? BM25_NAMESPACE_WEIGHT : 0) +
-          (count * (BM25_K1 + 1)) / (count + norm);
-        if (weight > 0) covered += 1;
-        score += (idf.get(term) ?? 0) * weight;
-      }
-      if (score === 0) return [];
-      if (doc.localNameTerms.length > 0 && doc.localNameTerms.every((t) => queryTerms.has(t))) {
-        score += fullLocalBonus;
-      }
-      return [{ entry, score, covered, exact: isExactNameQuery(exactQuery, entry.name) }];
-    })
-    .toSorted((a, b) => Number(b.exact) - Number(a.exact) || b.covered - a.covered || b.score - a.score);
-
-  return ranked.slice(0, limit).map(({ entry: { name, jsName, description, namespace } }) => ({
-    name,
-    jsName,
-    description,
-    ...(namespace === undefined ? {} : { namespace }),
-  }));
 }
 
-/** Pure renderer for the `<codemode>` system prompt section within `inlineBudget` tokens. */
-function renderCodemodePromptSection(entries: readonly CatalogEntry[], inlineBudget: number): string | undefined {
-  const callable = entries.filter((entry) => !entry.requiresApproval && !entry.hiddenFromDiscovery);
-  const gatedNames = entries.filter((entry) => entry.requiresApproval).map((entry) => entry.name);
-  if (callable.length === 0 && gatedNames.length === 0) return undefined;
-
-  const grouped = Map.groupBy(callable, (entry) => entry.namespace ?? "");
-  const orderedKeys = [...grouped.keys()].toSorted((a, b) => {
-    if (a === "") return -1;
-    if (b === "") return 1;
-    return a.localeCompare(b);
-  });
-  const queues = orderedKeys.map((key) =>
-    (grouped.get(key) ?? [])
-      .map((entry) => {
-        const heading =
-          entry.jsName === entry.name ? `### \`${entry.jsName}\`` : `### \`${entry.jsName}\` (\`${entry.name}\`)`;
-        const section = `${heading}\n${entry.sample.trim()}`;
-        return { name: entry.name, section, cost: Math.ceil(section.length / CHARS_PER_TOKEN) };
-      })
-      .toSorted((a, b) => a.cost - b.cost || a.name.localeCompare(b.name)),
-  );
-
-  const shown = new Set<string>();
-  let remaining = inlineBudget;
-  let active = queues.map((q) => [...q]).filter((q) => q.length > 0);
-  while (active.length > 0) {
-    active = active.filter((queue) => {
-      const next = queue[0];
-      if (next === undefined || next.cost > remaining) return false;
-      remaining -= next.cost;
-      shown.add(next.name);
-      queue.shift();
-      return queue.length > 0;
-    });
-  }
-
-  const blocks: string[] = [];
-  if (callable.length > 0) {
-    blocks.push("Tools callable inside `codemode` scripts (`await tools.<name>(args)`):");
-    if (shown.size < callable.length) {
-      blocks.push(
-        "Additional tools are omitted for brevity; discover them with `await searchTools(query)` or `await describeTool(name)`.",
-      );
-    }
-    for (const key of orderedKeys) {
-      const groupEntries = grouped.get(key) ?? [];
-      if (key !== "") {
-        blocks.push(`## ${key}\nMCP server "${key}" tools.`);
-      }
-      for (const entry of groupEntries) {
-        if (!shown.has(entry.name)) continue;
-        const heading =
-          entry.jsName === entry.name ? `### \`${entry.jsName}\`` : `### \`${entry.jsName}\` (\`${entry.name}\`)`;
-        blocks.push(`${heading}\n${entry.sample.trim()}`);
-      }
-    }
-  }
-  if (gatedNames.length > 0) {
-    blocks.push(
-      `Approval-gated tools excluded from \`codemode\` (call directly as top-level tool calls): ${gatedNames.map((n) => `\`${n}\``).join(", ")}.`,
-    );
-  }
-  return blocks.join("\n\n");
+function abortErrorOf(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason;
+  return reason instanceof Error
+    ? reason
+    : new Error(typeof reason === "string" ? reason : "Codemode execution aborted");
 }
 
-function valueToText(value: unknown): string {
-  return typeof value === "string" ? value : (JSON.stringify(value) ?? String(value));
-}
-
-function formatErrorBlock(
-  result: Extract<CodemodeResult, { readonly ok: false }>,
-  calls: readonly CodemodeCall[],
-): string {
-  const { error } = result;
-  const head =
-    error.kind === "script"
-      ? (error.stack ?? `${error.name ?? "Error"}: ${error.message}`)
-      : error.kind === "timeout"
-        ? `Script timed out: ${error.message}`
-        : error.kind === "aborted"
-          ? `Script aborted: ${error.message}`
-          : `Script sandbox failed: ${error.message}`;
-  const callSummary =
-    calls.length === 0
-      ? "No tool calls were made."
-      : `Tool calls made before failure (not undone): ${calls.map((c) => `${c.name} (${c.status})`).join(", ")}`;
-  return `Script error:\n${head}\n\n${callSummary}`;
-}
-
-/** Pure formatter turning a QuickJS `CodemodeResult` into bounded model-facing text. */
-function formatCodemodeResult(
-  result: CodemodeResult,
-  options: { readonly wallMs: number; readonly maxOutputTokens: number },
-): string {
-  const rawItems: CodemodeOutputItem[] = [...result.output];
-  if (result.ok && result.value !== undefined) {
-    rawItems.push({ type: "text", text: valueToText(result.value) });
-  }
-  const textItems = rawItems.filter(
-    (item): item is Extract<CodemodeOutputItem, { type: "text" }> => item.type === "text" && !item.console,
-  );
-  const consoleLines = rawItems
-    .filter(
-      (item): item is Extract<CodemodeOutputItem, { type: "text" }> => item.type === "text" && item.console === true,
-    )
-    .map((item) => item.text);
-  const omittedImages = rawItems.filter((item) => item.type === "image").length;
-
-  const sections: string[] = textItems.map((item, idx) =>
-    textItems.length > 1 ? `==> text ${idx + 1}/${textItems.length} <==\n${item.text}` : item.text,
-  );
-  if (omittedImages > 0) {
-    sections.push(`[Note: ${omittedImages} image output item(s) omitted; codemode supports text/JSON output only.]`);
-  }
-  if (consoleLines.length > 0) {
-    sections.push(`<console_output>\n${consoleLines.join("\n")}\n</console_output>`);
-  }
-  if (!result.ok) {
-    sections.push(formatErrorBlock(result, result.calls));
-  }
-
-  const combined = sections.join("\n");
-  const charBudget = options.maxOutputTokens * CHARS_PER_TOKEN;
-  const body =
-    combined.length <= charBudget
-      ? combined
-      : (() => {
-          const half = Math.floor(charBudget / 2);
-          const head = combined.slice(0, half);
-          const tail = half > 0 ? combined.slice(-half) : "";
-          const omittedTokens = Math.ceil((combined.length - head.length - tail.length) / CHARS_PER_TOKEN);
-          return `Warning: truncated output (original token count: ${Math.ceil(combined.length / CHARS_PER_TOKEN)})\n\n${head}…${omittedTokens} tokens truncated…${tail}`;
-        })();
-
-  const header = `${result.ok ? "Script completed" : "Script failed"}\nWall time ${(options.wallMs / 1000).toFixed(1)} seconds\nOutput:\n`;
-  return `${header}${body}`;
+interface WorkerWaiter {
+  readonly grant: () => void;
+  readonly reject: (error: Error) => void;
+  readonly cleanup: () => void;
 }
 
 export interface CodemodeRuntimeOptions {
   readonly config: ResolvedCodemodeConfig;
   readonly store?: ScopedKvStore;
+  /** Returns `true` once the single-writer storage lease is lost or shutdown has started; blocks zombie KV writes. */
+  readonly isFenced?: () => boolean;
   readonly codingTools: readonly CodingToolName[];
   readonly sandboxSession?: SandboxSession;
   readonly getProcessEnv: () => Readonly<Record<string, string>>;
@@ -492,31 +127,6 @@ export interface CodemodeRuntime {
   close(): Promise<void>;
 }
 
-interface WorkerWaiter {
-  readonly grant: () => void;
-  readonly reject: (error: Error) => void;
-  readonly cleanup: () => void;
-}
-
-function abortErrorOf(signal: AbortSignal): Error {
-  const reason: unknown = signal.reason;
-  return reason instanceof Error
-    ? reason
-    : new Error(typeof reason === "string" ? reason : "Codemode execution aborted");
-}
-
-function isBashStructuredDetails(
-  value: unknown,
-): value is { readonly output: string; readonly exitCode: number; readonly truncated: boolean } {
-  if (typeof value !== "object" || value === null) return false;
-  const candidate = value as Record<string, unknown>;
-  return (
-    typeof candidate.output === "string" &&
-    typeof candidate.exitCode === "number" &&
-    typeof candidate.truncated === "boolean"
-  );
-}
-
 export function createCodemodeRuntime(options: CodemodeRuntimeOptions): CodemodeRuntime {
   const { config } = options;
   const kvStore = options.store ?? openMemoryKvStore();
@@ -526,6 +136,8 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
   const activeSandboxes = new Set<CodemodeSandbox>();
   let wasmPromise: Promise<CodemodeWasmModule> | undefined;
   let closed = false;
+
+  const isWriteFenced = (): boolean => closed || options.isFenced?.() === true;
 
   const releaseWorkerSlot = (): void => {
     while (waiters.length > 0 && !closed) {
@@ -540,7 +152,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
   };
 
   const acquireWorkerSlot = (signal?: AbortSignal): Promise<() => void> => {
-    if (closed) return Promise.reject(new Error("Codemode runtime is closed"));
+    if (isWriteFenced()) return Promise.reject(new Error("Codemode runtime is closed"));
     if (signal?.aborted) return Promise.reject(abortErrorOf(signal));
     let released = false;
     const releaseOnce = () => {
@@ -583,9 +195,15 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
     writes: { readonly set: Record<string, unknown>; readonly delete: readonly string[] },
   ): Promise<void> => {
     if (Object.keys(writes.set).length === 0 && writes.delete.length === 0) return;
+    if (isWriteFenced()) {
+      throw new Error("Instance storage lease is no longer held");
+    }
     const next: Record<string, unknown> = { ...(await readSessionStore(key)) };
     for (const delKey of writes.delete) delete next[delKey];
     for (const [k, v] of Object.entries(writes.set)) next[k] = v;
+    if (isWriteFenced()) {
+      throw new Error("Instance storage lease is no longer held");
+    }
     if (Object.keys(next).length === 0) {
       await kvStore.del(key);
     } else {
@@ -671,7 +289,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
                   `Tool "${nestedName}" requires human approval and must be called directly as a top-level tool call, not inside codemode`,
                 );
               }
-              await target.invoke?.(nestedArgs, parentApi, {
+              const nestedOutcome = await target.invoke?.(nestedArgs, parentApi, {
                 abortSignal: nestedCtx?.abortSignal ?? ctx.abortSignal,
                 ...(nestedCtx?.sessionId !== undefined
                   ? { sessionId: nestedCtx.sessionId }
@@ -679,7 +297,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
                     ? { sessionId: ctx.sessionId }
                     : {}),
               });
-              return {};
+              return nestedOutcome?.isToolError ? { isError: true } : {};
             },
             requestInput: rejectInteractiveInput as ToolExecutionApi["requestInput"],
           };
@@ -689,7 +307,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
           });
           const res = await tool.execute(parsedArgs, childApi, ctx);
           if (isBash && isBashStructuredDetails(res.details)) {
-            return res.details;
+            return { value: res.details, ...(res.isError ? { isToolError: true } : {}) };
           }
           const explicitText = (res.output ?? [])
             .flatMap((part) => (part.type === "text" ? [part.text] : []))
@@ -698,27 +316,12 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
           if (res.isError === true) {
             throw new Error(finalText || `Tool "${tool.name}" failed`);
           }
-          return finalText;
+          return { value: finalText };
         },
       };
     });
 
-    const withJsNames = assignUniqueJsNames(rawEntries);
-    const built = withJsNames.map((entry): CatalogEntry => {
-      const sample = renderToolSample({
-        name: entry.name,
-        description: entry.description,
-        inputSchema: entry.inputSchema,
-        outputSchema: entry.outputSchema,
-      });
-      const searchDoc = indexSearchDocument({
-        name: entry.name,
-        ...(entry.namespace === undefined ? {} : { namespace: entry.namespace }),
-        description: entry.description,
-        schemaText: extractSchemaSearchText(entry.inputSchema),
-      });
-      return { ...entry, sample, searchDoc };
-    });
+    const built = materializeCatalogEntries(rawEntries);
     const catalogByName = new Map<string, CatalogEntry>(built.map((e) => [e.name, e]));
     return built;
   };
@@ -729,7 +332,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
     context: ToolExecutionContext,
     sessionId: string | undefined,
   ): Promise<{ readonly text: string; readonly isError: boolean; readonly calls: readonly CodemodeCall[] }> => {
-    if (closed) {
+    if (isWriteFenced()) {
       throw new Error("Codemode runtime is closed");
     }
     let parsed: ReturnType<typeof parseCodemodeSource>;
@@ -809,8 +412,12 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
               abortSignal: callCtx.signal,
               ...(sessionId === undefined ? {} : { sessionId }),
             };
+            const callBody = async () => {
+              const out = await entry.invoke?.(callArgs, parentApi, execContext);
+              return out?.value;
+            };
             if (options.telemetry === undefined) {
-              return entry.invoke?.(callArgs, parentApi, execContext);
+              return callBody();
             }
             return options.telemetry.startSpan(
               {
@@ -820,7 +427,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
                   ...(sessionId === undefined ? {} : { "session.id": sessionId }),
                 },
               },
-              () => Promise.resolve(entry.invoke?.(callArgs, parentApi, execContext)),
+              callBody,
             );
           },
         };
@@ -886,7 +493,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
     const releaseSlot = await acquireWorkerSlot(context.abortSignal);
     let workerStarted = false;
     try {
-      if (closed) {
+      if (isWriteFenced()) {
         throw new Error("Codemode runtime is closed");
       }
       context.abortSignal?.throwIfAborted();
@@ -897,7 +504,6 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
         globals: sandboxGlobals,
         timeoutMs: effectiveTimeoutMs,
         memoryLimitBytes: config.memoryLimitBytes,
-        // Hold the concurrency permit until the OS Worker thread actually exits (important on Bun WASM teardowns).
         onWorkerStarted: (exited) => {
           workerStarted = true;
           void exited.finally(releaseSlot);
@@ -989,9 +595,9 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
       create: async (createOpts) => {
         const created = await agent.sessions.create(createOpts);
         const forkSourceId = createOpts?.forkFrom?.sessionId;
-        if (forkSourceId !== undefined && !closed) {
+        if (forkSourceId !== undefined && !isWriteFenced()) {
           const parentJson = await kvStore.get(forkSourceId);
-          if (parentJson !== undefined) {
+          if (parentJson !== undefined && !isWriteFenced()) {
             await kvStore.put(created.id, parentJson);
           }
         }
@@ -999,7 +605,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
       },
       delete: async (sessionId) => {
         await agent.sessions.delete(sessionId);
-        if (!closed) {
+        if (!isWriteFenced()) {
           await kvStore.del(sessionId);
         }
       },

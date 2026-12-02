@@ -658,6 +658,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
               const runtime = createCodemodeRuntime({
                 config: resolvedCodemode,
                 store: codemodeStore,
+                isFenced: () => leaseFenceBroken || closeSignal.isClosing(),
                 codingTools,
                 ...(sandboxSession === undefined ? {} : { sandboxSession }),
                 getProcessEnv: () => liveSecrets.getProcessEnv(),
