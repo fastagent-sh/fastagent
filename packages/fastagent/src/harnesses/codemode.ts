@@ -1,10 +1,9 @@
 /**
  * Serving-layer QuickJS-WASM `codemode` tool aggregation shared identically across `pi-durable` and `dsh`.
- * Enforces read/write HITL separation: approval-gated tools (`requiresApproval`) and interactive `api.requestInput()`
- * calls are strictly refused inside QuickJS so scripts batch/filter non-interactive calls without bypassing human gates.
+ * Enforces read/write HITL separation and per-session tool allowlists (`session.tools`): approval-gated
+ * tools (`requiresApproval`), interactive `api.requestInput()` calls, and tools outside the session's allowlist
+ * are strictly refused inside QuickJS.
  */
-import * as Effect from "effect/Effect";
-import * as Semaphore from "effect/Semaphore";
 import { renderToolSample, toCodemodeIdentifier } from "@earendil-works/pi-codemode/declarations";
 import { CodemodeSourceError, parseCodemodeSource } from "@earendil-works/pi-codemode/source";
 import type {
@@ -276,10 +275,14 @@ function formatCodemodeResult(
       (item): item is Extract<CodemodeOutputItem, { type: "text" }> => item.type === "text" && item.console === true,
     )
     .map((item) => item.text);
+  const omittedImages = rawItems.filter((item) => item.type === "image").length;
 
   const sections: string[] = textItems.map((item, idx) =>
     textItems.length > 1 ? `==> text ${idx + 1}/${textItems.length} <==\n${item.text}` : item.text,
   );
+  if (omittedImages > 0) {
+    sections.push(`[Note: ${omittedImages} image output item(s) omitted; codemode supports text/JSON output only.]`);
+  }
   if (consoleLines.length > 0) {
     sections.push(`<console_output>\n${consoleLines.join("\n")}\n</console_output>`);
   }
@@ -492,6 +495,8 @@ export interface CodemodeRuntimeOptions {
   /** Live authored tools (`liveSecrets.getCode().tools`), read dynamically so `updateSecrets()` takes effect immediately. */
   readonly getAuthoredTools: () => readonly PortableTool[];
   readonly mcpTools: readonly PortableTool[];
+  /** Optional per-session `session.tools` allowlist lookup (`undefined` means unrestricted). */
+  readonly getSessionAllowedTools?: (sessionId: string) => Promise<readonly string[] | undefined>;
   readonly telemetry?: HarnessTelemetryContext;
 }
 
@@ -501,13 +506,69 @@ export interface CodemodeRuntime {
   close(): Promise<void>;
 }
 
+interface WorkerWaiter {
+  readonly grant: () => void;
+  readonly reject: (error: Error) => void;
+  readonly cleanup: () => void;
+}
+
+function abortErrorOf(signal: AbortSignal): Error {
+  const reason: unknown = signal.reason;
+  return reason instanceof Error
+    ? reason
+    : new Error(typeof reason === "string" ? reason : "Codemode execution aborted");
+}
+
 export function createCodemodeRuntime(options: CodemodeRuntimeOptions): CodemodeRuntime {
   const { config } = options;
-  const workerSemaphore = Semaphore.makeUnsafe(MAX_CONCURRENT_WORKERS);
+  const waiters: WorkerWaiter[] = [];
+  let activeWorkers = 0;
   const sessionStores = new Map<string, Record<string, unknown>>();
   const activeSandboxes = new Set<CodemodeSandbox>();
   let wasmPromise: Promise<CodemodeWasmModule> | undefined;
   let closed = false;
+
+  const releaseWorkerSlot = (): void => {
+    while (waiters.length > 0 && !closed) {
+      const next = waiters.shift();
+      if (next !== undefined) {
+        next.cleanup();
+        next.grant();
+        return;
+      }
+    }
+    activeWorkers = Math.max(0, activeWorkers - 1);
+  };
+
+  const acquireWorkerSlot = (signal?: AbortSignal): Promise<() => void> => {
+    if (closed) return Promise.reject(new Error("Codemode runtime is closed"));
+    if (signal?.aborted) return Promise.reject(abortErrorOf(signal));
+    let released = false;
+    const releaseOnce = () => {
+      if (released) return;
+      released = true;
+      releaseWorkerSlot();
+    };
+    if (activeWorkers < MAX_CONCURRENT_WORKERS) {
+      activeWorkers += 1;
+      return Promise.resolve(releaseOnce);
+    }
+    return new Promise<() => void>((resolve, reject) => {
+      const onAbort = () => {
+        const idx = waiters.indexOf(entry);
+        if (idx !== -1) waiters.splice(idx, 1);
+        entry.cleanup();
+        reject(abortErrorOf(signal as AbortSignal));
+      };
+      const entry: WorkerWaiter = {
+        grant: () => resolve(releaseOnce),
+        reject,
+        cleanup: () => signal?.removeEventListener("abort", onAbort),
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      waiters.push(entry);
+    });
+  };
 
   const readSessionStore = (key: string): Record<string, unknown> => {
     const found = sessionStores.get(key);
@@ -535,7 +596,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
     }
   };
 
-  const buildSnapshotCatalog = (): readonly CatalogEntry[] => {
+  const buildSnapshotCatalog = (allowedToolSet?: ReadonlySet<string>): readonly CatalogEntry[] => {
     const codingEntries = buildSandboxCodingEntries({
       codingTools: options.codingTools,
       sandboxSession: options.sandboxSession,
@@ -593,6 +654,9 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
             async executeTool(nestedName, nestedArgs, nestedCtx) {
               const target = catalogByName.get(nestedName);
               if (target === undefined) throw new Error(`Unknown tool: ${nestedName}`);
+              if (allowedToolSet !== undefined && !allowedToolSet.has(nestedName)) {
+                throw new Error(`Tool "${nestedName}" is not enabled in this session`);
+              }
               if (target.requiresApproval) {
                 throw new Error(
                   `Tool "${nestedName}" requires human approval and must be called directly as a top-level tool call, not inside codemode`,
@@ -647,6 +711,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
     rawCode: string,
     parentApi: ToolInvocationApi,
     context: ToolExecutionContext,
+    sessionId: string | undefined,
   ): Promise<{ readonly text: string; readonly isError: boolean; readonly calls: readonly CodemodeCall[] }> => {
     if (closed) {
       throw new Error("Codemode runtime is closed");
@@ -668,12 +733,22 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
         ? config.maxOutputTokens
         : Math.min(parsed.options.maxOutputTokens, config.maxOutputTokens);
 
-    const sessionId = await sessionIdOf(parentApi, context).catch(() => context.sessionId);
+    const allowedToolList =
+      sessionId !== undefined && options.getSessionAllowedTools !== undefined
+        ? await options.getSessionAllowedTools(sessionId)
+        : undefined;
+    const allowedToolSet = allowedToolList === undefined ? undefined : new Set(allowedToolList);
+
     const storeKey = sessionId ?? "__ephemeral__";
-    const catalog = buildSnapshotCatalog();
+    const catalog = buildSnapshotCatalog(allowedToolSet);
+    const sessionCatalog =
+      allowedToolSet === undefined ? catalog : catalog.filter((entry) => allowedToolSet.has(entry.name));
 
     const { CodemodeSandbox: SandboxCtor, loadQuickJSWasm } = await import("@earendil-works/pi-codemode");
-    wasmPromise ??= loadQuickJSWasm();
+    wasmPromise ??= loadQuickJSWasm().catch((error: unknown) => {
+      wasmPromise = undefined;
+      throw error;
+    });
     const wasm = wasmPromise;
 
     const sandboxTools: CodemodeTool[] = [
@@ -685,6 +760,15 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
         },
       },
       ...catalog.map((entry): CodemodeTool => {
+        if (allowedToolSet !== undefined && !allowedToolSet.has(entry.name)) {
+          return {
+            name: entry.name,
+            description: "[Not enabled in this session]",
+            execute: () => {
+              throw new Error(`Tool "${entry.name}" is not enabled in this session`);
+            },
+          };
+        }
         if (entry.requiresApproval) {
           return {
             name: entry.name,
@@ -728,7 +812,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
     ];
 
     const namespaces = Map.groupBy(
-      catalog.filter((entry) => !entry.requiresApproval && entry.namespace !== undefined),
+      sessionCatalog.filter((entry) => !entry.requiresApproval && entry.namespace !== undefined),
       (entry) => entry.namespace as string,
     );
 
@@ -744,7 +828,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
             typeof searchOpts === "object" && searchOpts !== null && !Array.isArray(searchOpts)
               ? (searchOpts as { readonly limit?: number; readonly namespace?: string })
               : undefined;
-          return searchCodemodeCatalog(catalog, query, typedOpts);
+          return searchCodemodeCatalog(sessionCatalog, query, typedOpts);
         },
       },
       {
@@ -753,7 +837,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
         execute: (rawArgs) => {
           const [name] = Array.isArray(rawArgs) ? rawArgs : [];
           if (typeof name !== "string") throw new Error("describeTool() expects a tool name");
-          const match = catalog.find((entry) => entry.name === name || entry.jsName === name);
+          const match = sessionCatalog.find((entry) => entry.name === name || entry.jsName === name);
           if (match === undefined) return undefined;
           if (match.requiresApproval) {
             return `Tool "${match.name}" requires human approval and must be called directly as a top-level tool call, not inside codemode.`;
@@ -781,43 +865,43 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
       },
     ];
 
-    return Effect.runPromise(
-      Semaphore.withPermits(
-        workerSemaphore,
-        1,
-      )(
-        Effect.promise(async () => {
-          const sandbox = new SandboxCtor({
-            wasm,
-            tools: sandboxTools,
-            globals: sandboxGlobals,
-            timeoutMs: effectiveTimeoutMs,
-            memoryLimitBytes: config.memoryLimitBytes,
-          });
-          activeSandboxes.add(sandbox);
-          const startedAt = performance.now();
-          try {
-            const result = await sandbox.execute(parsed.code, {
-              timeoutMs: effectiveTimeoutMs,
-              store: readSessionStore(storeKey),
-              ...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
-            });
-            const wallMs = Math.max(0, performance.now() - startedAt);
-            if (result.ok) {
-              commitSessionStore(storeKey, result.storeWrites);
-            }
-            return {
-              text: formatCodemodeResult(result, { wallMs, maxOutputTokens: effectiveMaxOutputTokens }),
-              isError: !result.ok,
-              calls: result.calls,
-            };
-          } finally {
-            activeSandboxes.delete(sandbox);
-            await sandbox.close().catch(() => undefined);
-          }
-        }),
-      ),
-    );
+    const releaseSlot = await acquireWorkerSlot(context.abortSignal);
+    try {
+      if (closed) {
+        throw new Error("Codemode runtime is closed");
+      }
+      context.abortSignal?.throwIfAborted();
+      const sandbox = new SandboxCtor({
+        wasm,
+        tools: sandboxTools,
+        globals: sandboxGlobals,
+        timeoutMs: effectiveTimeoutMs,
+        memoryLimitBytes: config.memoryLimitBytes,
+      });
+      activeSandboxes.add(sandbox);
+      const startedAt = performance.now();
+      try {
+        const result = await sandbox.execute(parsed.code, {
+          timeoutMs: effectiveTimeoutMs,
+          store: readSessionStore(storeKey),
+          ...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
+        });
+        const wallMs = Math.max(0, performance.now() - startedAt);
+        if (result.ok) {
+          commitSessionStore(storeKey, result.storeWrites);
+        }
+        return {
+          text: formatCodemodeResult(result, { wallMs, maxOutputTokens: effectiveMaxOutputTokens }),
+          isError: !result.ok,
+          calls: result.calls,
+        };
+      } finally {
+        activeSandboxes.delete(sandbox);
+        await sandbox.close().catch(() => undefined);
+      }
+    } finally {
+      releaseSlot();
+    }
   };
 
   const tool: PortableTool = {
@@ -848,8 +932,9 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
     },
     execute: async (rawArgs, api, context) => {
       const { code } = rawArgs as { readonly code: string };
+      const resolvedSessionId = await sessionIdOf(api, context).catch(() => context.sessionId);
       const executeBody = async () => {
-        const outcome = await runScript(code, api, context);
+        const outcome = await runScript(code, api, context, resolvedSessionId);
         return {
           output: [{ type: "text" as const, text: outcome.text }],
           ...(outcome.isError ? { isError: true } : {}),
@@ -864,7 +949,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
           name: "fastagent.codemode",
           attributes: {
             "codemode.calls_max_timeout_ms": config.timeoutMs,
-            ...(context.sessionId === undefined ? {} : { "session.id": context.sessionId }),
+            ...(resolvedSessionId === undefined ? {} : { "session.id": resolvedSessionId }),
           },
         },
         executeBody,
@@ -877,6 +962,10 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
     renderPromptSection: () => renderCodemodePromptSection(buildSnapshotCatalog(), config.inlineBudget),
     close: async () => {
       closed = true;
+      for (const waiter of waiters.splice(0)) {
+        waiter.cleanup();
+        waiter.reject(new Error("Codemode runtime is closed"));
+      }
       sessionStores.clear();
       await Promise.all([...activeSandboxes].map((sbx) => sbx.close().catch(() => undefined)));
       activeSandboxes.clear();

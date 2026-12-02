@@ -654,6 +654,11 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
                 skillTools,
                 getAuthoredTools: () => liveSecrets.getCode().tools,
                 mcpTools: bridgedMcpTools,
+                getSessionAllowedTools: async (sessionId) => {
+                  if (currentRuntime === undefined) return undefined;
+                  const session = await currentRuntime.sessions.get(sessionId);
+                  return session.tools;
+                },
                 ...(traces?.context === undefined ? {} : { telemetry: traces.context as HarnessTelemetryContext }),
               });
             }),

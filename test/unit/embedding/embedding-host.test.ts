@@ -1744,6 +1744,29 @@ const stream = (model, context, options) => {
     core.appendResponses([
       fauxAssistantMessage([fauxToolCall("approve_refund", { amount: 500 })], { stopReason: "toolUse" }),
     ]);
+  } else if (lastText === "SESSION_ALLOWLIST_AND_IMAGE") {
+    core.appendResponses([
+      fauxAssistantMessage(
+        [
+          fauxToolCall("codemode", {
+            code: [
+              'const okRead = (await tools.read({ path: "note.txt" })).trim();',
+              'const blocked = await Promise.allSettled([',
+              '  tools.lookup_lead({ id: "acme" }),',
+              '  tools.mcp__crm__get_account({ id: "acme" }),',
+              ']);',
+              'const searchLead = await searchTools("lookup");',
+              'const descLead = await describeTool("lookup_lead");',
+              'const descNs = await describeNamespace("crm");',
+              'image("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");',
+              'for (const b of blocked) text(b.status === "rejected" ? b.reason.message : "UNEXPECTED_OK");',
+              'text(JSON.stringify({ okRead, searchLen: searchLead.length, hasDesc: Boolean(descLead), hasNs: Boolean(descNs) }));',
+            ].join("\\n"),
+          }),
+        ],
+        { stopReason: "toolUse" },
+      ),
+    ]);
   } else {
     core.appendResponses([fauxAssistantMessage("IDLE")]);
   }
@@ -1848,6 +1871,24 @@ export default defineAgent({
           expect(approved.status, harness).toBe("completed");
           expect(cmState.refundExecCount, harness).toBe(1);
           expect(approved.answer?.text, harness).toContain("refunded:500");
+
+          // Session-scoped `settings.tools` allowlist enforced inside codemode + visible omitted-image notice.
+          const restricted = await agent.sessions.create({ tools: ["codemode", "read"] });
+          const scopedRes = await agent.messages.send(
+            { sessionId: restricted.id, content: "SESSION_ALLOWLIST_AND_IMAGE" },
+            { wait: 20 },
+          );
+          expect(scopedRes.status, harness).toBe("completed");
+          expect(scopedRes.answer?.text, harness).toContain('Tool "lookup_lead" is not enabled in this session');
+          expect(scopedRes.answer?.text, harness).toContain(
+            'Tool "mcp__crm__get_account" is not enabled in this session',
+          );
+          expect(scopedRes.answer?.text, harness).toContain(
+            '{"okRead":"q4-campaign","searchLen":0,"hasDesc":false,"hasNs":false}',
+          );
+          expect(scopedRes.answer?.text, harness).toContain(
+            "[Note: 1 image output item(s) omitted; codemode supports text/JSON output only.]",
+          );
         } finally {
           await agent.close();
         }
@@ -1889,6 +1930,49 @@ export default defineAgent({
       await expect(openAgent(collideDef, { root: join(base, "root-c") })).rejects.toThrow(
         /authored tool "codemode" conflicts with built-in codemode tool/,
       );
+
+      // Verify queued 9th codemode call aborts immediately on AbortSignal and on runtime close() while 8 workers hold slots.
+      const { createCodemodeRuntime } = await import("../../../packages/fastagent/src/harnesses/codemode.ts");
+      const holdGates = Array.from({ length: 8 }, () => Promise.withResolvers<string>());
+      let holdIdx = 0;
+      let startedSlots = 0;
+      const allSlotsOccupied = Promise.withResolvers<void>();
+      const cmRuntime = createCodemodeRuntime({
+        config: { timeoutMs: 30_000, memoryLimitBytes: 32 * 1024 * 1024, maxOutputTokens: 1_000, inlineBudget: 1_000 },
+        codingTools: [],
+        getProcessEnv: () => ({}),
+        skillTools: [],
+        getAuthoredTools: () => [
+          {
+            name: "park_slot",
+            description: "Hold worker slot",
+            parameters: { type: "object", properties: {} },
+            execute: async () => {
+              const gate = holdGates[holdIdx++]!;
+              startedSlots += 1;
+              if (startedSlots === 8) allSlotsOccupied.resolve();
+              return { output: [{ type: "text", text: await gate.promise }] };
+            },
+          },
+        ],
+        mcpTools: [],
+      });
+      const stubApi = { output: () => {}, executeTool: async () => ({}) };
+      const occupiedRuns = Array.from({ length: 8 }, () =>
+        cmRuntime.tool.execute({ code: "return await tools.park_slot({});" }, stubApi, {}),
+      );
+      await allSlotsOccupied.promise;
+
+      const abort9 = new AbortController();
+      const queued9 = cmRuntime.tool.execute({ code: "return 1;" }, stubApi, { abortSignal: abort9.signal });
+      abort9.abort(new Error("session-9-canceled"));
+      await expect(queued9).rejects.toThrow("session-9-canceled");
+
+      const queued10 = cmRuntime.tool.execute({ code: "return 2;" }, stubApi, {});
+      await cmRuntime.close();
+      await expect(queued10).rejects.toThrow("Codemode runtime is closed");
+      for (const g of holdGates) g.resolve("done");
+      await Promise.allSettled(occupiedRuns);
     } finally {
       await rm(base, { recursive: true, force: true });
     }
