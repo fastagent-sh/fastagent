@@ -212,8 +212,8 @@ export interface ServeOptions {
   apiKeys?: readonly SecretInput[];
   /** Mount `/v1/auth/*` endpoints for remote OAuth / API-key provider sign-in. Default: false. */
   remoteAuth?: boolean;
-  /** Optional stateless protocol projections mounted directly on this service (`uiStream`, `agUi`, `a2a`). */
-  protocols?: ServeProtocolsOptions;
+  /** Optional stateless protocol projections mounted directly on this service (`"all"` or `{ uiStream, agUi, a2a }`). */
+  protocols?: "all" | ServeProtocolsOptions;
   /** Optional bounded window (ms) during `close()` to let in-flight turns settle after listener teardown. */
   drainTimeoutMs?: number;
   /** Also close `opened.agent` (flushing workspace and releasing storage locks/leases) when `service.close()` runs. */
@@ -326,7 +326,8 @@ const serveAgentEffect = Effect.fn("service.serveAgent")(function* (opened: Serv
       : undefined;
   const protocolAgent =
     invoker === undefined ? agent : { ...agent, invoke: invoker.invoke, invokeStream: invoker.invokeStream };
-  const protoOpts = options.protocols;
+  const protoOpts: ServeProtocolsOptions | undefined =
+    options.protocols === "all" ? { uiStream: true, agUi: true, a2a: true } : options.protocols;
   const a2aMounted =
     protoOpts?.a2a === true
       ? a2aHandler(protocolAgent, {

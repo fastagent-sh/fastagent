@@ -49,6 +49,87 @@ export interface SandboxConfigObject {
 /** Unified sandbox setting accepted in `fastagent.config.ts` and `openAgent({ sandbox })`. */
 export type SandboxSetting = SandboxSpec | SandboxConfigObject | SandboxProvider;
 
+/** Model specification inside {@link defineOpenAICompatibleProvider}. */
+export interface OpenAICompatibleModelSpec {
+  readonly id: string;
+  readonly name?: string;
+  readonly reasoning?: boolean;
+  readonly input?: readonly ("text" | "image")[];
+  readonly contextWindow?: number;
+  readonly maxTokens?: number;
+  readonly cost?: {
+    readonly input: number;
+    readonly output: number;
+    readonly cacheRead?: number;
+    readonly cacheWrite?: number;
+  };
+}
+
+/** Options for {@link defineOpenAICompatibleProvider}. */
+export interface OpenAICompatibleProviderOptions {
+  /** Provider identifier used in `"<id>/<modelId>"` specs; matching a built-in id replaces it. */
+  readonly id: string;
+  /** Human-readable provider name (defaults to `id`). */
+  readonly name?: string;
+  /** OpenAI-compatible endpoint base URL (e.g. `"http://vllm.internal:8000/v1"`). */
+  readonly baseUrl: string;
+  /** Optional static API key (omit for unauthenticated local gateways). */
+  readonly apiKey?: string;
+  /** Optional default headers attached to requests to this provider. */
+  readonly headers?: Readonly<Record<string, string>>;
+  /** Models offered by this endpoint (at least one). */
+  readonly models: readonly OpenAICompatibleModelSpec[];
+}
+
+/** Declarative OpenAI-compatible provider descriptor materialized by the runtime without requiring `@earendil-works/pi-ai`. */
+export interface OpenAICompatibleProvider extends OpenAICompatibleProviderOptions {
+  readonly kind: "fastagent.openai-compatible-provider";
+}
+
+export type ProviderEntry = Provider | OpenAICompatibleProvider;
+
+export function isOpenAICompatibleProvider(value: unknown): value is OpenAICompatibleProvider {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (value as { kind?: unknown }).kind === "fastagent.openai-compatible-provider"
+  );
+}
+
+/**
+ * Declare an OpenAI-compatible model provider (vLLM, LiteLLM, self-hosted gateway) for `fastagent.config.ts`
+ * without importing internal `@earendil-works/pi-ai` APIs directly.
+ * @public
+ */
+export function defineOpenAICompatibleProvider(options: OpenAICompatibleProviderOptions): OpenAICompatibleProvider {
+  if (typeof options.id !== "string" || options.id.trim() === "") {
+    throw new Error("defineOpenAICompatibleProvider: id must be a non-empty string");
+  }
+  if (typeof options.baseUrl !== "string" || options.baseUrl.trim() === "") {
+    throw new Error(`defineOpenAICompatibleProvider(${options.id}): baseUrl must be a non-empty string`);
+  }
+  if (!Array.isArray(options.models) || options.models.length === 0) {
+    throw new Error(`defineOpenAICompatibleProvider(${options.id}): models must contain at least one model`);
+  }
+  if (options.apiKey !== undefined && (typeof options.apiKey !== "string" || options.apiKey.trim() === "")) {
+    throw new Error(`defineOpenAICompatibleProvider(${options.id}): apiKey must be a non-empty string when provided`);
+  }
+  for (const model of options.models) {
+    if (typeof model?.id !== "string" || model.id.trim() === "") {
+      throw new Error(`defineOpenAICompatibleProvider(${options.id}): every model must have a non-empty id`);
+    }
+  }
+  return Object.freeze({
+    kind: "fastagent.openai-compatible-provider" as const,
+    id: options.id.trim(),
+    ...(options.name !== undefined ? { name: options.name } : {}),
+    baseUrl: options.baseUrl.trim(),
+    ...(options.apiKey !== undefined ? { apiKey: options.apiKey.trim() } : {}),
+    ...(options.headers !== undefined ? { headers: Object.freeze({ ...options.headers }) } : {}),
+    models: Object.freeze(options.models.map((m) => Object.freeze({ ...m, id: m.id.trim() }))),
+  });
+}
+
 /** What `fastagent.config.ts` default-exports: the agent's own settings, the same for every place it runs. */
 export interface AgentConfig {
   /** `"provider/modelId"`: what a session that names none answers with; `--model` or `FASTAGENT_MODEL` may override it. */
@@ -67,8 +148,8 @@ export interface AgentConfig {
   maxSteps?: number;
   /** Example first messages a client may offer as drafts, up to six: `info().starters`. */
   starters?: readonly string[];
-  /** Model providers beyond pi-ai's built-ins (a self-hosted endpoint, a gateway); a built-in's id replaces it. */
-  providers?: readonly (Provider | Needs<Provider>)[];
+  /** Model providers beyond pi-ai's built-ins (`defineOpenAICompatibleProvider(...)` or a pi-ai `Provider`); a built-in's id replaces it. */
+  providers?: readonly (ProviderEntry | Needs<ProviderEntry>)[];
   mcpServers?: Record<string, McpServerInput>;
 }
 

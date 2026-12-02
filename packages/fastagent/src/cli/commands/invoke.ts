@@ -236,6 +236,7 @@ async function invokeThrough(
     ...(settings === undefined ? {} : { settings }),
     ...(opts.json === undefined ? {} : { json: opts.json }),
     authHint,
+    stopOnInterrupt: true,
     ...(interruptTargetFlags === undefined ? {} : { interruptTargetFlags }),
     ...(continueFlags === undefined ? {} : { continueFlags }),
   }).catch(failStartup);

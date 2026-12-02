@@ -11,7 +11,7 @@ export default {
   // model: "openai/gpt-5.5",
   // thinkingLevel: "high", // off | minimal | low | medium | high | xhigh | max
   // harness: "pi-durable", // "pi-durable" (default) | "dsh" (@fastagent-sh/harness-dsh)
-  // sandbox: "workspace", // OS sandbox on sandbox-capable harnesses: "workspace" | "read-only" | "off"
+  // sandbox: "workspace", // "off" | "workspace" | "read-only" | "e2b" | "vercel" | "modal" | "opensandbox" | "cloudflare"
   // codingTools: false, // disable built-in read/write/edit/bash, or pick a subset like ["read"]
   // starters: ["What can you do?"], // starter prompts surfaced via AgentInfo
 } satisfies AgentConfig;

@@ -10,9 +10,58 @@ import {
   type Models,
   type Provider,
   createModels,
+  createProvider,
   defaultProviderAuthContext,
 } from "@earendil-works/pi-ai";
+import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { builtinModels, builtinProviders } from "@earendil-works/pi-ai/providers/all";
+import type { OpenAICompatibleProvider } from "../define.ts";
+
+function hasAuthHeader(headers: Readonly<Record<string, string>> | undefined): boolean {
+  if (headers === undefined) return false;
+  return Object.entries(headers).some(
+    ([key, value]) =>
+      (key.toLowerCase() === "authorization" || key.toLowerCase() === "cf-aig-authorization") &&
+      value.trim().length > 0,
+  );
+}
+
+/** Materialize a declarative {@link OpenAICompatibleProvider} into a lazy-streaming pi-ai `Provider`. */
+export function materializeOpenAICompatibleProvider(spec: OpenAICompatibleProvider): Provider {
+  const providerName = spec.name ?? spec.id;
+  // pi-ai's openai-completions transport rejects undefined apiKey unless an Authorization header is supplied.
+  const resolvedApiKey = spec.apiKey ?? (hasAuthHeader(spec.headers) ? undefined : "no-key");
+  return createProvider({
+    id: spec.id,
+    name: providerName,
+    baseUrl: spec.baseUrl,
+    auth: {
+      apiKey: {
+        name: providerName,
+        resolve: async () => ({ auth: resolvedApiKey !== undefined ? { apiKey: resolvedApiKey } : {} }),
+      },
+    },
+    models: spec.models.map((m) => ({
+      id: m.id,
+      name: m.name ?? m.id,
+      api: "openai-completions" as const,
+      provider: spec.id,
+      baseUrl: spec.baseUrl,
+      reasoning: m.reasoning ?? false,
+      input: [...(m.input ?? ["text"])],
+      cost: {
+        input: m.cost?.input ?? 0,
+        output: m.cost?.output ?? 0,
+        cacheRead: m.cost?.cacheRead ?? 0,
+        cacheWrite: m.cost?.cacheWrite ?? 0,
+      },
+      contextWindow: m.contextWindow ?? 128_000,
+      maxTokens: m.maxTokens ?? 8_192,
+      ...(spec.headers !== undefined ? { headers: { ...spec.headers } } : {}),
+    })),
+    api: openAICompletionsApi(),
+  });
+}
 
 /** The provider of a `"provider/modelId"` spec. */
 export function providerOf(spec: string): string {

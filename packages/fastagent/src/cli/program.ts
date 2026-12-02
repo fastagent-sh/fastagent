@@ -70,7 +70,7 @@ const init: CommandSpec = {
   description:
     "Scaffold a new agent directory, adopt an existing directory holding SYSTEM.md/skills/tools, or safely resume a previous init.",
   args: [{ name: "[dir]", description: "agent directory to create or initialize (default: .)" }],
-  flags: [{ flags: "--no-install", description: "scaffold everything but skip npm install" }],
+  flags: [{ flags: "--no-install", description: "scaffold everything but skip installing dependencies" }, NO_INPUT],
   examples: [
     { cmd: "fastagent init my-agent", note: "new agent directory" },
     { cmd: "fastagent init", note: "initialize or resume in the current directory" },
@@ -114,17 +114,22 @@ const dev: CommandSpec = {
 
 const info: CommandSpec = {
   name: "info",
-  summary: "print what the directory builds into, without serving",
+  summary: "print what the directory builds into (or inspect a served remote), without serving",
   description:
-    "Inspect model, tools, MCP servers, commands and secrets read-only, from the directory: never the " +
-    "instance's storage, so it answers beside a running serve.",
-  flags: [JSON_FLAG, MODEL, ...HARNESS_FLAGS, ...INSTANCE_FLAGS, ENV_FILE_FLAG],
-  examples: [{ cmd: "fastagent info" }, { cmd: "fastagent info --json", note: "for CI" }],
+    "Inspect model, tools, MCP servers, commands and secrets read-only, from the directory (never the instance's " +
+    "storage, so it answers beside a running serve) or from a served deployment via --remote / --url.",
+  flags: [JSON_FLAG, MODEL, ...HARNESS_FLAGS, ...URL_FLAGS, ...INSTANCE_FLAGS, ENV_FILE_FLAG],
+  examples: [
+    { cmd: "fastagent info" },
+    { cmd: "fastagent info --json", note: "for CI" },
+    { cmd: "fastagent info --remote prod", note: "inspect a deployed instance" },
+  ],
   run: async (_args, f) =>
     (await import("./commands/info.ts")).runInfo(".", {
       json: f.json === true,
       ...(typeof f.model === "string" ? { model: f.model } : {}),
       ...harnessOptions(f),
+      ...urlOptions(f),
       instance: instanceFlags(f),
     }),
 };

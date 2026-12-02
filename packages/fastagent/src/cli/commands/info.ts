@@ -2,11 +2,12 @@
  * `fastagent info [--json]`: print what the directory builds into, WITHOUT opening or serving the agent: it
  * reads the directory and the environment, never the instance's storage, so it answers beside a running serve.
  */
-import { parseModelRef } from "@fastagent-sh/client/agent-api";
+import { type AgentInfo, parseModelRef } from "@fastagent-sh/client/agent-api";
 import { definedValues } from "../../declared-secrets.ts";
 import { resolve } from "node:path";
 import { describeSecrets, missingSecrets } from "../../declared-secrets.ts";
 import { enteredInstanceName, instanceName } from "../../instance-name.ts";
+import { type RemoteTargetFlags, resolveRemoteTarget } from "../deployment.ts";
 import { type InstanceFlags, enterInstance } from "../instance.ts";
 import { modelEnvironment } from "../../harnesses/models/environment.ts";
 import { agentPresentation, applyHarnessCapabilities, resolveCodingTools } from "../../harnesses/config.ts";
@@ -19,10 +20,10 @@ import { declareMcp, mcpSecrets, mergeMcpDeclarations } from "../../mcp/config.t
 import * as Redacted from "effect/Redacted";
 import { DATABASE_URL_ENV, resolveStateRoot, resolveWorkdir } from "../../paths.ts";
 import { readDatabaseUrlEnv, readProcessEnv } from "../../process-env.ts";
-import { agentDirOrExit, failStartup, failUsage } from "../fail.ts";
+import { agentDirOrExit, failStartup, failUsage, formatAgentRefusal } from "../fail.ts";
 import { loadCliLayersOrExit, selectHarnessOrExit } from "../shared.ts";
 
-export interface InfoOptions {
+export interface InfoOptions extends RemoteTargetFlags {
   json?: boolean;
   model?: string;
   harness?: string;
@@ -31,7 +32,52 @@ export interface InfoOptions {
   instance?: InstanceFlags;
 }
 
+function printRemoteInfo(info: AgentInfo, where: string, json: boolean): void {
+  if (json) {
+    console.log(JSON.stringify(info, null, 2));
+    return;
+  }
+  const line = (label: string, value: string): void => console.log(`${`${label}:`.padEnd(13)} ${value}`);
+  line("agent", `${info.name} — ${where}`);
+  if (info.agent.name !== info.name || info.agent.description !== undefined) {
+    line("program", `${info.agent.name}${info.agent.description === undefined ? "" : ` — ${info.agent.description}`}`);
+  }
+  if (info.starters !== undefined && info.starters.length > 0) {
+    line("starters", info.starters.map((starter) => JSON.stringify(starter)).join(", "));
+  }
+  if (info.layers !== undefined && info.layers.length > 0) {
+    line("layers", info.layers.map((layer) => layer.id).join(" -> "));
+  }
+  const defaultModel = info.defaultModel ?? info.models[0];
+  if (defaultModel !== undefined) {
+    line("model", `${defaultModel.provider}/${defaultModel.modelId}`);
+  }
+  line("tools", info.tools.map((tool) => tool.name).join(", ") || "(none)");
+  line("commands", info.commands.map((cmd) => `/${cmd.name}`).join(", ") || "(none)");
+}
+
 export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> {
+  if (opts.url !== undefined || opts.remote !== undefined || opts.key !== undefined) {
+    const remoteTarget = await resolveRemoteTarget(dirArg, opts, opts.instance);
+    if (remoteTarget !== undefined) {
+      if (
+        opts.model !== undefined ||
+        opts.harness !== undefined ||
+        opts.sandbox !== undefined ||
+        (opts.layer !== undefined && opts.layer.length > 0)
+      ) {
+        const flagName = opts.remote !== undefined ? "--remote" : "--url";
+        failUsage(
+          `--model/--harness/--sandbox/--layer configures a local run, and ${flagName} calls a served instance`,
+        );
+      }
+      const remoteInfo = await remoteTarget.agent
+        .info()
+        .catch((error: unknown) => failStartup(formatAgentRefusal(error)));
+      printRemoteInfo(remoteInfo, remoteTarget.label, opts.json === true);
+      return;
+    }
+  }
   const agentDir = agentDirOrExit(resolve(dirArg));
   const instance = enterInstance(agentDir, opts.instance); // code may read its secrets, and fetch, when it is built
   const configEnv = instance.configEnv;

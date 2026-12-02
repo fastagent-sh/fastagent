@@ -91,9 +91,97 @@ export default needs(["BILLING_API_KEY"], ({ BILLING_API_KEY }) => {
   it("refuses invalid static provider exports before writing dist/", async () => {
     const badProvider = project({ "fastagent.config.ts": "export default { providers: [42] };\n" });
     await expect(buildProject(badProvider)).rejects.toThrow(
-      /fastagent\.config\.ts providers\[0\]:.*must be a pi-ai provider/,
+      /fastagent\.config\.ts providers\[0\]:.*must be a provider/,
     );
     expect(readdirSync(badProvider)).not.toContain("dist");
+  });
+
+  it("validates and materializes defineOpenAICompatibleProvider without requiring @earendil-works/pi-ai", async () => {
+    const { defineOpenAICompatibleProvider } = await import("../../../packages/fastagent/src/index.ts");
+    const { buildDefinition, loadSourceDefinition } = await import(
+      "../../../packages/fastagent/src/harnesses/assembly.ts"
+    );
+    const { listModels, modelsOver } = await import("../../../packages/fastagent/src/harnesses/models/models.ts");
+    const { InMemoryCredentialStore } = await import("@earendil-works/pi-ai");
+
+    expect(() =>
+      defineOpenAICompatibleProvider({ id: "", baseUrl: "http://127.0.0.1:8000/v1", models: [{ id: "m" }] }),
+    ).toThrow(/id must be a non-empty string/);
+    expect(() => defineOpenAICompatibleProvider({ id: "gw", baseUrl: "  ", models: [{ id: "m" }] })).toThrow(
+      /baseUrl must be a non-empty string/,
+    );
+    expect(() => defineOpenAICompatibleProvider({ id: "gw", baseUrl: "http://127.0.0.1:8000/v1", models: [] })).toThrow(
+      /models must contain at least one model/,
+    );
+    expect(() =>
+      defineOpenAICompatibleProvider({
+        id: "gw",
+        baseUrl: "http://127.0.0.1:8000/v1",
+        apiKey: "   ",
+        models: [{ id: "m" }],
+      }),
+    ).toThrow(/apiKey must be a non-empty string when provided/);
+
+    const { materializeOpenAICompatibleProvider } = await import(
+      "../../../packages/fastagent/src/harnesses/models/models.ts"
+    );
+    // Unauthenticated local gateway (no apiKey, no Authorization header) supplies a placeholder key so pi-ai does not reject.
+    const localSpec = defineOpenAICompatibleProvider({
+      id: " ollama ",
+      baseUrl: " http://127.0.0.1:11434/v1 ",
+      models: [{ id: " llama3 " }],
+    });
+    expect(localSpec.id).toBe("ollama");
+    expect(localSpec.baseUrl).toBe("http://127.0.0.1:11434/v1");
+    expect(localSpec.models[0]?.id).toBe("llama3");
+    const resolveInput = {
+      ctx: { env: async () => undefined, fileExists: async () => false },
+      signal: new AbortController().signal,
+    };
+    const localProvider = materializeOpenAICompatibleProvider(localSpec);
+    const localAuth = await localProvider.auth.apiKey?.resolve(resolveInput);
+    expect(localAuth).toEqual({ auth: { apiKey: "no-key" } });
+
+    // Custom Authorization header without apiKey leaves auth empty so pi-ai uses the explicit header.
+    const headerProvider = materializeOpenAICompatibleProvider(
+      defineOpenAICompatibleProvider({
+        id: "hdr",
+        baseUrl: "http://127.0.0.1:8000/v1",
+        headers: { Authorization: "Bearer custom-token" },
+        models: [{ id: "m1" }],
+      }),
+    );
+    const headerAuth = await headerProvider.auth.apiKey?.resolve(resolveInput);
+    expect(headerAuth).toEqual({ auth: {} });
+
+    const dir = project({
+      ...FILES,
+      "fastagent.config.ts":
+        'import { defineAgent, defineOpenAICompatibleProvider, needs } from "@fastagent-sh/fastagent";\n' +
+        "export default defineAgent({\n" +
+        '  model: "mygw/deepseek-v3",\n' +
+        "  providers: [\n" +
+        '    needs(["MYGW_KEY"], ({ MYGW_KEY }) =>\n' +
+        "      defineOpenAICompatibleProvider({\n" +
+        '        id: "mygw",\n' +
+        '        name: "My Gateway",\n' +
+        '        baseUrl: "http://127.0.0.1:9999/v1",\n' +
+        "        apiKey: MYGW_KEY,\n" +
+        '        models: [{ id: "deepseek-v3", name: "DeepSeek V3", contextWindow: 65536, maxTokens: 8192 }],\n' +
+        "      }),\n" +
+        "    ),\n" +
+        "  ],\n" +
+        "});\n",
+    });
+    const { dist } = await buildProject(dir);
+    expect(listing(dist)).toContain("index.js");
+
+    const def = await loadSourceDefinition(dir);
+    const built = buildDefinition(def, { MYGW_KEY: "gw-secret" });
+    expect(built.providers.map((p) => p.id)).toEqual(["mygw"]);
+    const models = modelsOver(new InMemoryCredentialStore(), built.providers);
+    expect(listModels(models)).toContain("mygw/deepseek-v3");
+    expect(models.getModel("mygw", "deepseek-v3")?.contextWindow).toBe(65536);
   });
 
   it("places optional harness packages (@fastagent-sh/harness-dsh) in dist/ peerDependencies", async () => {

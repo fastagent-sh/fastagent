@@ -281,5 +281,11 @@ describe("init: scaffoldAgent", () => {
     expect(dotRes.code, dotRes.stderr).toBe(0);
     expect(dotRes.stderr).toContain("fastagent info --json");
     expect(await exists(join(dotDir, "skills", "writing-great-skills"))).toBe(false);
+
+    const headlessDir = await freshDir();
+    const headlessRes = await runInProcess(["init", "--no-install", "--no-input"], headlessDir);
+    expect(headlessRes.code, headlessRes.stderr).toBe(0);
+    expect(headlessRes.stderr).toContain("fastagent login");
+    expect(headlessRes.stderr).toContain("fastagent.config.ts");
   });
 });

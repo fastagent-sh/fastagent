@@ -1505,4 +1505,29 @@ export default defineAgent({
       await rm(base, { recursive: true, force: true });
     }
   });
+
+  it('mounts all stateless protocols when `agent.serve({ protocols: "all" })` is passed', async () => {
+    const base = await mkdtemp(join(tmpdir(), "fa-embed-proto-all-"));
+    try {
+      const dir = join(base, "agent");
+      await mkdir(dir);
+      await writeFile(join(dir, "fastagent.config.ts"), "export default { codingTools: false };\n");
+      const def = await loadSourceDefinition(dir);
+      const agent = await openAgent(def, { root: join(base, "root"), secrets: { ANTHROPIC_API_KEY: "sk-proto" } });
+      const service = await agent.serve({ apiKeys: ["k"], protocols: "all" });
+      try {
+        const card = await service.fetch(new Request("http://local/.well-known/agent-card.json"));
+        expect(card.status).toBe(200);
+        for (const path of ["/v1/ui-stream", "/v1/ag-ui", "/v1/a2a"]) {
+          const unauth = await service.fetch(new Request(`http://local${path}`, { method: "POST" }));
+          expect(unauth.status, path).toBe(401);
+        }
+      } finally {
+        await service.close();
+        await agent.close();
+      }
+    } finally {
+      await rm(base, { recursive: true, force: true });
+    }
+  });
 });
