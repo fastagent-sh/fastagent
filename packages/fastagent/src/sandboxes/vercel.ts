@@ -251,6 +251,12 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
                     : ctx.secrets?.VERCEL_OIDC_TOKEN !== undefined
                       ? { token: ctx.secrets.VERCEL_OIDC_TOKEN }
                       : undefined;
+              if (ctx.secrets !== undefined && inferredCredentials === undefined) {
+                throw new SandboxError(
+                  "unavailable",
+                  "Vercel SandboxProvider requires VERCEL_OIDC_TOKEN or (VERCEL_TOKEN, VERCEL_TEAM_ID, VERCEL_PROJECT_ID) in options.createParams.credentials or openAgent({ secrets }) (ambient host environment is not inherited)",
+                );
+              }
               const params: VercelSandboxCreateParams = {
                 ...baseParams,
                 ...(inferredCredentials === undefined ? {} : { credentials: inferredCredentials }),

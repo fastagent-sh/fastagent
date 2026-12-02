@@ -1664,4 +1664,228 @@ export const Sandbox = {
       await cfPeerSession.close();
     }
   });
+
+  it("fails closed across all 5 cloud sandbox providers when ctx.secrets is scoped and credentials are missing", async () => {
+    const project = freshDir("fa-cloud-fail-closed-");
+    const writeFakePkg = (pkgPath: string[], pkgName: string, body: string) => {
+      const dir = join(project, "node_modules", ...pkgPath);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, "package.json"),
+        JSON.stringify({ name: pkgName, type: "module", exports: "./index.mjs" }),
+      );
+      writeFileSync(join(dir, "index.mjs"), body);
+    };
+
+    writeFakePkg(
+      ["e2b"],
+      "e2b",
+      `export const Sandbox = {
+  async create(opts) {
+    if (!opts?.apiKey) throw new Error("SDK_CALLED_WITHOUT_EXPLICIT_KEY");
+    return {
+      sandboxId: "e2b-scoped",
+      files: {
+        read: async () => new Uint8Array(),
+        write: async () => {},
+        list: async () => [],
+        makeDir: async () => true,
+        rename: async () => {},
+        remove: async () => {},
+        getInfo: async () => ({ name: "workspace", path: "/home/user/workspace", type: "dir", size: 0 }),
+      },
+      commands: { run: async () => ({ exitCode: 0 }) },
+      kill: async () => {},
+    };
+  },
+};
+`,
+    );
+    writeFakePkg(
+      ["@vercel", "sandbox"],
+      "@vercel/sandbox",
+      `export const Sandbox = {
+  async create(opts) {
+    if (!opts?.credentials) throw new Error("SDK_CALLED_WITHOUT_EXPLICIT_CREDENTIALS");
+    return {
+      name: "vercel-scoped",
+      cwd: "/vercel/sandbox",
+      fs: {
+        readFile: async () => new Uint8Array(),
+        writeFile: async () => {},
+        mkdir: async () => {},
+        readdir: async () => [],
+        lstat: async () => ({ isFile: () => false, isDirectory: () => true, isSymbolicLink: () => false, size: 0, mtimeMs: 0 }),
+        rm: async () => {},
+        rename: async () => {},
+      },
+      runCommand: async () => ({ exitCode: 0 }),
+      stop: async () => {},
+    };
+  },
+};
+`,
+    );
+    writeFakePkg(
+      ["modal"],
+      "modal",
+      `export class ModalClient {
+  constructor(opts) {
+    if (!opts?.tokenId || !opts?.tokenSecret) throw new Error("SDK_CALLED_WITHOUT_EXPLICIT_TOKENS");
+  }
+  apps = { fromName: async () => ({}) };
+  images = { fromRegistry: () => ({}), fromName: async () => ({}) };
+  sandboxes = {
+    create: async () => ({
+      sandboxId: "modal-scoped",
+      filesystem: {
+        stat: async () => ({ name: "workspace", path: "/workspace", type: "directory", size: 0, modifiedTime: 0 }),
+        readBytes: async () => new Uint8Array(),
+        writeBytes: async () => {},
+        listFiles: async () => [],
+        makeDirectory: async () => {},
+        remove: async () => {},
+      },
+      exec: async () => ({
+        stdout: new ReadableStream({ start(c) { c.close(); } }),
+        stderr: new ReadableStream({ start(c) { c.close(); } }),
+        wait: async () => 0,
+      }),
+      terminate: async () => {},
+    }),
+  };
+}
+`,
+    );
+    writeFakePkg(
+      ["@alibaba-group", "opensandbox"],
+      "@alibaba-group/opensandbox",
+      `export class ConnectionConfig {
+  constructor(opts) { this.opts = opts; }
+  getBaseUrl() { return this.opts?.domain ?? ""; }
+}
+export const Sandbox = {
+  async create(opts) {
+    if (!opts?.connectionConfig) throw new Error("SDK_CALLED_WITHOUT_EXPLICIT_CONFIG");
+    return {
+      id: "osb-scoped",
+      files: {
+        getFileInfo: async () => ({}),
+        listDirectory: async () => [],
+        createDirectories: async () => {},
+        deleteDirectories: async () => {},
+        deleteFiles: async () => {},
+        writeFiles: async () => {},
+        readBytes: async () => new Uint8Array(),
+        moveFiles: async () => {},
+      },
+      commands: { run: async () => ({ exitCode: 0 }) },
+      kill: async () => {},
+      close: async () => {},
+    };
+  },
+};
+`,
+    );
+
+    const prevCfUrl = process.env.CLOUDFLARE_SANDBOX_URL;
+    const prevCfToken = process.env.CLOUDFLARE_SANDBOX_TOKEN;
+    const fakeCf = createFakeCloudflareTarget();
+    const cfHandler = cloudflareSandboxWorkerHandler({
+      apiKey: "host-cf-token",
+      getSandbox: () => fakeCf.target,
+    });
+    const cfFetch: typeof fetch = (input, init) => cfHandler(new Request(input, init));
+    process.env.CLOUDFLARE_SANDBOX_URL = "https://host-ambient.workers.dev";
+    process.env.CLOUDFLARE_SANDBOX_TOKEN = "host-cf-token";
+
+    try {
+      const scopedEmpty = {
+        instanceName: "tenant-b",
+        workdir: project,
+        mode: "workspace" as const,
+        requiresShell: false,
+        secrets: {},
+      };
+
+      // All 5 providers must fail closed on empty scoped `ctx.secrets: {}` without invoking vendor SDKs or host process.env.
+      await expect(createE2bSandboxProvider({ syncWorkspace: false }).open(scopedEmpty)).rejects.toSatisfy(
+        (err: unknown) => err instanceof SandboxError && err.code === "unavailable" && /E2B_API_KEY/.test(err.message),
+      );
+      await expect(createVercelSandboxProvider({ syncWorkspace: false }).open(scopedEmpty)).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof SandboxError && err.code === "unavailable" && /VERCEL_OIDC_TOKEN/.test(err.message),
+      );
+      await expect(createModalSandboxProvider({ syncWorkspace: false }).open(scopedEmpty)).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof SandboxError && err.code === "unavailable" && /MODAL_TOKEN_ID/.test(err.message),
+      );
+      await expect(createOpenSandboxProvider({ syncWorkspace: false }).open(scopedEmpty)).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof SandboxError && err.code === "unavailable" && /OPEN_SANDBOX_API_KEY/.test(err.message),
+      );
+      await expect(
+        createCloudflareSandboxProvider({ syncWorkspace: false, fetch: cfFetch }).open(scopedEmpty),
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof SandboxError && err.code === "unavailable" && /CLOUDFLARE_SANDBOX_URL/.test(err.message),
+      );
+
+      // Even when tenant provides CLOUDFLARE_SANDBOX_URL without CLOUDFLARE_SANDBOX_TOKEN, host process.env token must NOT leak.
+      await expect(
+        createCloudflareSandboxProvider({ syncWorkspace: false, fetch: cfFetch }).open({
+          ...scopedEmpty,
+          secrets: { CLOUDFLARE_SANDBOX_URL: "https://host-ambient.workers.dev" },
+        }),
+      ).rejects.toSatisfy((err: unknown) => err instanceof SandboxError && err.code === "permission_denied");
+
+      // Passing explicit scoped credentials succeeds across all 5 providers.
+      const s1 = await createE2bSandboxProvider({ syncWorkspace: false }).open({
+        ...scopedEmpty,
+        secrets: { E2B_API_KEY: "tenant-e2b" },
+      });
+      await s1.close();
+      const s2 = await createVercelSandboxProvider({ syncWorkspace: false }).open({
+        ...scopedEmpty,
+        secrets: { VERCEL_OIDC_TOKEN: "tenant-oidc" },
+      });
+      await s2.close();
+      const s3 = await createModalSandboxProvider({ syncWorkspace: false }).open({
+        ...scopedEmpty,
+        secrets: { MODAL_TOKEN_ID: "ak-1", MODAL_TOKEN_SECRET: "as-1" },
+      });
+      await s3.close();
+      const s4 = await createOpenSandboxProvider({ syncWorkspace: false }).open({
+        ...scopedEmpty,
+        secrets: { OPEN_SANDBOX_API_KEY: "osb-key" },
+      });
+      await s4.close();
+      const s5 = await createCloudflareSandboxProvider({ syncWorkspace: false, fetch: cfFetch }).open({
+        ...scopedEmpty,
+        secrets: {
+          CLOUDFLARE_SANDBOX_URL: "https://host-ambient.workers.dev",
+          CLOUDFLARE_SANDBOX_TOKEN: "host-cf-token",
+        },
+      });
+      await s5.close();
+
+      // Standalone `provider.open()` without `ctx.secrets` still inherits ambient CLOUDFLARE_SANDBOX_URL/TOKEN.
+      const standaloneCf = await createCloudflareSandboxProvider({ syncWorkspace: false, fetch: cfFetch }).open({
+        instanceName: "standalone-cf",
+        workdir: project,
+        mode: "workspace",
+        requiresShell: false,
+      });
+      try {
+        expect(standaloneCf.id).toBe(`cloudflare:${fakeCf.target.id}`);
+      } finally {
+        await standaloneCf.close();
+      }
+    } finally {
+      if (prevCfUrl === undefined) delete process.env.CLOUDFLARE_SANDBOX_URL;
+      else process.env.CLOUDFLARE_SANDBOX_URL = prevCfUrl;
+      if (prevCfToken === undefined) delete process.env.CLOUDFLARE_SANDBOX_TOKEN;
+      else process.env.CLOUDFLARE_SANDBOX_TOKEN = prevCfToken;
+    }
+  });
 });

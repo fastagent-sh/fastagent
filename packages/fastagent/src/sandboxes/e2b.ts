@@ -223,6 +223,12 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
               const SandboxCtor = await loadE2bSandboxConstructor([ctx.workdir, ...(ctx.extraReadableRoots ?? [])]);
               const resolvedApiKey = options.apiKey ?? ctx.secrets?.E2B_API_KEY;
               const resolvedDomain = options.domain ?? ctx.secrets?.E2B_DOMAIN;
+              if (ctx.secrets !== undefined && (resolvedApiKey === undefined || resolvedApiKey.trim() === "")) {
+                throw new SandboxError(
+                  "unavailable",
+                  "E2B SandboxProvider requires E2B_API_KEY in options.apiKey or openAgent({ secrets }) (ambient host environment is not inherited)",
+                );
+              }
               const createParams: E2bCreateParams = {
                 ...(options.template === undefined ? {} : { template: options.template }),
                 ...(resolvedApiKey === undefined ? {} : { apiKey: resolvedApiKey }),

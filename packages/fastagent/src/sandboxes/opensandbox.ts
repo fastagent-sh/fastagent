@@ -289,11 +289,24 @@ export function createOpenSandboxProvider(options: OpenSandboxProviderOptions = 
                 typeof connectionConfig === "object" &&
                 connectionConfig !== null &&
                 typeof (connectionConfig as { getBaseUrl?: unknown }).getBaseUrl === "function";
+              const existing =
+                !isConstructedConfig && typeof connectionConfig === "object" && connectionConfig !== null
+                  ? (connectionConfig as OpenSandboxConnectionConfigLike)
+                  : {};
+              const effectiveDomain = existing.domain ?? domain;
+              const effectiveApiKey = existing.apiKey ?? apiKey;
+              if (
+                ctx.secrets !== undefined &&
+                !isConstructedConfig &&
+                (effectiveDomain === undefined || effectiveDomain.trim() === "") &&
+                (effectiveApiKey === undefined || effectiveApiKey.trim() === "")
+              ) {
+                throw new SandboxError(
+                  "unavailable",
+                  "OpenSandbox SandboxProvider requires OPEN_SANDBOX_API_KEY or OPEN_SANDBOX_DOMAIN in options or openAgent({ secrets }) (ambient host environment is not inherited)",
+                );
+              }
               if (!isConstructedConfig && (domain !== undefined || apiKey !== undefined)) {
-                const existing =
-                  typeof connectionConfig === "object" && connectionConfig !== null
-                    ? (connectionConfig as OpenSandboxConnectionConfigLike)
-                    : {};
                 const mergedConn: OpenSandboxConnectionConfigLike = {
                   ...(domain === undefined ? {} : { domain }),
                   ...(apiKey === undefined ? {} : { apiKey }),

@@ -463,6 +463,10 @@ function checkGatewayAuth(request: Request, apiKey: string | undefined): Respons
  * Create a Web Standard Fetch handler to deploy inside a Cloudflare Worker alongside your Durable Object container
  * (`this.ctx.container` + `@cloudflare/sandbox` `Files`), allowing Node/Bun FastAgent hosts to connect via
  * `createCloudflareSandboxProvider({ url, apiKey })`.
+ *
+ * Security boundary: per Cloudflare Sandbox 1.0 guidance, sandbox session names alone do not prove authorization.
+ * Treat `apiKey` as a private backend-to-Worker trust boundary (never expose it to browsers or untrusted tenants),
+ * or prefer co-located in-Worker `createContainer` / Service Bindings when callers and Workers share Cloudflare.
  */
 export function cloudflareSandboxWorkerHandler(
   options: CloudflareSandboxGatewayOptions,
@@ -887,16 +891,23 @@ export function createCloudflareSandboxProvider(options: CloudflareSandboxProvid
           throw classifyCloudflareError(error);
         }
       } else {
+        const allowAmbientEnv = ctx.secrets === undefined;
         const resolvedUrl =
-          options.url ?? ctx.secrets?.CLOUDFLARE_SANDBOX_URL ?? readOptionalEnv("CLOUDFLARE_SANDBOX_URL");
+          options.url ??
+          ctx.secrets?.CLOUDFLARE_SANDBOX_URL ??
+          (allowAmbientEnv ? readOptionalEnv("CLOUDFLARE_SANDBOX_URL") : undefined);
         if (resolvedUrl === undefined || resolvedUrl.trim() === "") {
           throw new SandboxError(
             "unavailable",
-            "Cloudflare SandboxProvider requires CLOUDFLARE_SANDBOX_URL (a Cloudflare Worker exposing cloudflareSandboxWorkerHandler()) or a direct createContainer() callback",
+            allowAmbientEnv
+              ? "Cloudflare SandboxProvider requires CLOUDFLARE_SANDBOX_URL (a Cloudflare Worker exposing cloudflareSandboxWorkerHandler()) or a direct createContainer() callback"
+              : "Cloudflare SandboxProvider requires CLOUDFLARE_SANDBOX_URL in options.url or openAgent({ secrets }) (ambient host environment is not inherited)",
           );
         }
         const resolvedApiKey =
-          options.apiKey ?? ctx.secrets?.CLOUDFLARE_SANDBOX_TOKEN ?? readOptionalEnv("CLOUDFLARE_SANDBOX_TOKEN");
+          options.apiKey ??
+          ctx.secrets?.CLOUDFLARE_SANDBOX_TOKEN ??
+          (allowAmbientEnv ? readOptionalEnv("CLOUDFLARE_SANDBOX_TOKEN") : undefined);
         try {
           backend = await createHttpGatewayBackend({
             baseUrl: resolvedUrl,

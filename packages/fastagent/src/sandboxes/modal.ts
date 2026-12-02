@@ -280,6 +280,18 @@ export function createModalSandboxProvider(options: ModalSandboxProviderOptions 
               const tokenId = options.tokenId ?? ctx.secrets?.MODAL_TOKEN_ID;
               const tokenSecret = options.tokenSecret ?? ctx.secrets?.MODAL_TOKEN_SECRET;
               const environment = options.environment ?? ctx.secrets?.MODAL_ENVIRONMENT;
+              if (
+                ctx.secrets !== undefined &&
+                (tokenId === undefined ||
+                  tokenId.trim() === "" ||
+                  tokenSecret === undefined ||
+                  tokenSecret.trim() === "")
+              ) {
+                throw new SandboxError(
+                  "unavailable",
+                  "Modal SandboxProvider requires MODAL_TOKEN_ID and MODAL_TOKEN_SECRET in options or openAgent({ secrets }) (ambient host environment and ~/.modal.toml are not inherited)",
+                );
+              }
               const client = new ModalClientCtor({
                 ...(tokenId === undefined ? {} : { tokenId }),
                 ...(tokenSecret === undefined ? {} : { tokenSecret }),

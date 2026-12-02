@@ -242,11 +242,11 @@ const agent = await openAgent(coder, {
   root: "/var/lib/myapp/tenants/acme",
   secrets: { ANTHROPIC_API_KEY: vault.read("anthropic") },
   env: baseEnv(process.env),
-  sandbox: createE2bSandboxProvider({ template: "base", timeoutMs: 300_000 }),
+  sandbox: createE2bSandboxProvider({ apiKey: vault.read("e2b"), template: "base", timeoutMs: 300_000 }),
 });
 ```
 
-所有 `@fastagent-sh/fastagent/sandboxes/*` 子路径适配器在 `pi-durable` 与 `dsh` 上行为完全一致：在远端工作区内强制 POSIX 路径围栏、保护 `.state`/`.fastagent`、只读暂存 `skills/`、在 `sandbox: "read-only"` 下拒绝写盘与 `bash`，且绝不透传宿主机 `process.env`。如需接入其他沙箱厂商（如 Daytona 或自建微虚拟机池），可直接复用 `@fastagent-sh/fastagent/harness` 导出的 `createRemotePathRouter`、`collectStageableFiles` 与 `formatPosixCommand` 实现自定义 `SandboxProvider`。
+所有 `@fastagent-sh/fastagent/sandboxes/*` 子路径适配器在 `pi-durable` 与 `dsh` 上行为完全一致：在远端工作区内强制 POSIX 路径围栏、保护 `.state`/`.fastagent`、只读暂存 `skills/`、在 `sandbox: "read-only"` 下拒绝写盘与 `bash`，且绝不透传宿主机 `process.env`。在 `openAgent()` 路径下，5 个云沙箱的控制面凭证统一只取自显式构造参数（平台共享基建 Key）或 `openAgent({ secrets })`（按租户 BYOK），缺失时直接以 `SandboxError("unavailable")` 快速失败，绝不静默回退读取宿主进程 `process.env`（单租户宿主如 Vercel OIDC 需要读取进程环境时请显式传入 `secrets: process.env`）。使用 Cloudflare Sandbox 1.0 时，同驻 Worker 优先使用 `createContainer` 或 Service Binding；若从 Node/Bun 通过 `cloudflareSandboxWorkerHandler()` 跨网调用，请将其 `apiKey` 视为“可信后端 -> Worker”的私密边界，切勿暴露给浏览器或不互信租户。如需接入其他沙箱厂商（如 Daytona 或自建微虚拟机池），可直接复用 `@fastagent-sh/fastagent/harness` 导出的 `createRemotePathRouter`、`collectStageableFiles` 与 `formatPosixCommand` 实现自定义 `SandboxProvider`。
 
 ## 5. 模型发现与滚动升级
 

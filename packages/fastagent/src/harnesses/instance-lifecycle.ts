@@ -551,7 +551,9 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
         const value = liveSecrets.initialRevealedSecrets[secretName];
         if (typeof value === "string" && value.length > 0) picked[secretName] = value;
       }
-      return Object.keys(picked).length > 0 ? picked : undefined;
+      // Always pass a defined object (even `{}`) so providers declaring `secretNames` fail closed under `openAgent`
+      // instead of falling back to ambient host `process.env`.
+      return picked;
     };
     const sandboxSecrets = pickSandboxSecrets(activeSandboxProvider.secretNames);
     const extraReadableRoots = [
