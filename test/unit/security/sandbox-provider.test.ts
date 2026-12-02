@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { openAgent } from "@fastagent-sh/fastagent";
+import { collectStageableFiles } from "@fastagent-sh/fastagent/harness";
 import {
   parseSandboxSetting,
   parseSandboxSpec,
@@ -538,6 +539,19 @@ export default defineAgent({
       code: "aborted",
       message: "Sandbox session is closed",
     });
+  });
+
+  it("excludes .env* secret files from collectStageableFiles while keeping .env.example and source files", async () => {
+    const root = mkdtempSync(join(tmpdir(), "fa-sbx-stage-env-"));
+    tempDirs.push(root);
+    writeFileSync(join(root, ".env"), "SECRET=1\n");
+    writeFileSync(join(root, ".env.local"), "SECRET=2\n");
+    writeFileSync(join(root, "prod.env"), "SECRET=3\n");
+    writeFileSync(join(root, ".env.example"), "SECRET=\n");
+    writeFileSync(join(root, "index.ts"), "export const ok = true;\n");
+    const staged = await collectStageableFiles(root, "/workspace");
+    const remotePaths = staged.map((f) => f.remotePath).toSorted();
+    expect(remotePaths).toEqual(["/workspace/.env.example", "/workspace/index.ts"]);
   });
 });
 

@@ -3,8 +3,7 @@
  * cannot be reached, as a restart or a failover of a managed database leaves it for a moment; a transaction is retried
  * only while it cannot get a connection, since a statement it sent may have taken effect.
  */
-import pg from "pg";
-import { parseIntoClientConfig } from "pg-connection-string";
+import type pg from "pg";
 import { log } from "./log.ts";
 
 export interface PgExecutor {
@@ -93,27 +92,41 @@ export function openPgDatabase(
       `Postgres pool idleTimeoutMillis must be a non-negative number, got ${String(options.idleTimeoutMillis)}`,
     );
   }
-  const connection =
-    options.password === undefined
-      ? { connectionString }
-      : { ...(parseIntoClientConfig(connectionString) as pg.PoolConfig), password: options.password };
-  const pool = new pg.Pool({
-    ...connection,
-    ...(options.max === undefined ? {} : { max: options.max }),
-    ...(options.idleTimeoutMillis === undefined ? {} : { idleTimeoutMillis: options.idleTimeoutMillis }),
-    connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
-    types: {
-      getTypeParser: ((oid: number, format?: "text" | "binary") =>
-        oid === INT8
-          ? (value: string) => Number(value)
-          : pg.types.getTypeParser(oid, format)) as typeof pg.types.getTypeParser,
-    },
-  });
-  pool.on("error", (error) => log.warn(`[fastagent] a database connection failed: ${String(error)}`));
+  let poolPromise: Promise<pg.Pool> | undefined;
+  let closed = false;
+  const getPool = (): Promise<pg.Pool> => {
+    if (closed) return Promise.reject(new Error("Postgres pool is closed"));
+    if (poolPromise !== undefined) return poolPromise;
+    poolPromise = (async () => {
+      const [{ default: pgModule }, connStrMod] = await Promise.all([
+        import("pg"),
+        options.password === undefined ? Promise.resolve(undefined) : import("pg-connection-string"),
+      ]);
+      const connection =
+        options.password === undefined
+          ? { connectionString }
+          : { ...(connStrMod?.parseIntoClientConfig(connectionString) as pg.PoolConfig), password: options.password };
+      const pool = new pgModule.Pool({
+        ...connection,
+        ...(options.max === undefined ? {} : { max: options.max }),
+        ...(options.idleTimeoutMillis === undefined ? {} : { idleTimeoutMillis: options.idleTimeoutMillis }),
+        connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+        types: {
+          getTypeParser: ((oid: number, format?: "text" | "binary") =>
+            oid === INT8
+              ? (value: string) => Number(value)
+              : pgModule.types.getTypeParser(oid, format)) as typeof pgModule.types.getTypeParser,
+        },
+      });
+      pool.on("error", (error) => log.warn(`[fastagent] a database connection failed: ${String(error)}`));
+      return pool;
+    })();
+    return poolPromise;
+  };
   return {
-    query: (text, params) => retrying(async () => (await pool.query(text, params as unknown[])).rows),
+    query: (text, params) => retrying(async () => (await (await getPool()).query(text, params as unknown[])).rows),
     async transaction(work) {
-      const client = await retrying(() => pool.connect());
+      const client = await retrying(async () => (await getPool()).connect());
       let broken: Error | undefined;
       try {
         await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
@@ -131,7 +144,12 @@ export function openPgDatabase(
         client.release(broken);
       }
     },
-    close: () => pool.end(),
+    async close() {
+      closed = true;
+      if (poolPromise === undefined) return;
+      const pool = await poolPromise.catch(() => undefined);
+      if (pool !== undefined) await pool.end();
+    },
   };
 }
 
