@@ -829,5 +829,59 @@ export default defineAgent({
     const resolvedMsg = JSON.parse(submitted.stdout) as { status: string; answer?: { text: string } };
     expect(resolvedMsg.status).toBe("completed");
     expect(resolvedMsg.answer?.text).toContain("target:staging");
+
+    // 5. Remote / served invoke (`--url`) ALSO stops immediately on HITL interrupt (exit 2) without hanging,
+    //    both in human mode (with `--url` in `next:`) and `--json` mode (`unfinished`).
+    const { openSource } = await import("../../harnesses/open-source.ts");
+    const opened = await openSource(dir);
+    const service = await opened.serve({ apiKeys: ["hitl-remote-key"] });
+    const port = await service.listen(0, "127.0.0.1");
+    const url = `http://127.0.0.1:${port}`;
+    try {
+      const remotePaused = await runInProcess([
+        "-C",
+        dir,
+        "invoke",
+        "deploy via remote",
+        "--url",
+        url,
+        "--key",
+        "hitl-remote-key",
+      ]);
+      expect(remotePaused.code).toBe(2);
+      expect(remotePaused.stderr).toContain("--url");
+      expect(remotePaused.stderr).toMatch(/fastagent interrupt approve .+ --session .+ --url /);
+
+      const remotePausedJson = await runInProcess([
+        "-C",
+        dir,
+        "invoke",
+        "deploy via remote json",
+        "--url",
+        url,
+        "--key",
+        "hitl-remote-key",
+        "--json",
+      ]);
+      expect(remotePausedJson.code).toBe(2);
+      const lastLine = JSON.parse(remotePausedJson.stdout.trim().split("\n").at(-1) ?? "{}") as {
+        type: string;
+        reason?: string;
+      };
+      expect(lastLine).toEqual({ type: "unfinished", reason: "awaiting_approval" });
+    } finally {
+      await service.close();
+      await opened.close();
+    }
+  });
+
+  it("formats SandboxError startup failures as a clean single-line error without leaking Effect/Node stack traces", async () => {
+    const dir = await agentWorkspace("fa-cli-sandbox-err-");
+    const res = await runInProcess(["-C", dir, "invoke", "hi", "--model", "openai/gpt-5.5", "--sandbox", "cloudflare"]);
+    expect(res.code).toBe(1);
+    expect(res.stderr).toContain("Error: Cloudflare SandboxProvider requires CLOUDFLARE_SANDBOX_URL");
+    expect(res.stderr).not.toContain("FiberImpl");
+    expect(res.stderr).not.toContain("at Object.open");
+    expect(res.stderr.trim().split("\n")).toHaveLength(1);
   });
 });

@@ -63,46 +63,35 @@ Agent 的 `name` 和 `description` 读取自 `package.json`。
 
 ### 自定义模型与自托管网关
 
-使用 `@earendil-works/pi-ai` 的 `createProvider` 接入自托管端点（vLLM、Ollama）或内部网关，并用 `needs()` 包裹凭证：
+使用 `@fastagent-sh/fastagent` 导出的 `defineOpenAICompatibleProvider` 接入 OpenAI 兼容的自托管端点（vLLM、Ollama、LiteLLM）或内部网关，并用 `needs()` 包裹凭证（无需直接依赖或导入 `@earendil-works/pi-ai`）：
 
 ```ts
-import { createProvider } from "@earendil-works/pi-ai";
-import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
-import { defineAgent, needs } from "@fastagent-sh/fastagent";
-
-const baseUrl = "http://vllm.internal:8000/v1";
+import { defineAgent, defineOpenAICompatibleProvider, needs } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
   model: "mygw/deepseek-v3",
   providers: [
     needs(["MYGW_API_KEY"], ({ MYGW_API_KEY }) =>
-      createProvider({
+      defineOpenAICompatibleProvider({
         id: "mygw",
         name: "My gateway",
-        baseUrl,
-        auth: { apiKey: { name: "My gateway", resolve: async () => ({ auth: { apiKey: MYGW_API_KEY } }) } },
+        baseUrl: "http://vllm.internal:8000/v1",
+        apiKey: MYGW_API_KEY,
         models: [
           {
             id: "deepseek-v3",
             name: "DeepSeek V3",
-            api: "openai-completions",
-            provider: "mygw",
-            baseUrl,
-            reasoning: false,
-            input: ["text"],
-            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
             contextWindow: 65536,
             maxTokens: 8192,
           },
         ],
-        api: openAICompletionsApi(),
       }),
     ),
   ],
 });
 ```
 
-声明与内置提供商相同 `id` 的 Provider 会覆盖内置定义。
+声明与内置提供商相同 `id` 的 Provider 会覆盖内置定义；高级场景也仍可直接传入自定义 pi-ai `Provider`。
 
 ## Harness 与沙箱选择
 

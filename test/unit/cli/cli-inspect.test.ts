@@ -517,4 +517,40 @@ describe("cli: session list/export", () => {
       harness: "custom",
     });
   });
+
+  it("supports `fastagent info --url` (human and --json) and refuses local-only flags on remote info", async () => {
+    const dir = await agentWorkspace("fa-info-remote-", {
+      "fastagent.config.ts":
+        'import { fauxProvider } from "@earendil-works/pi-ai";\n' +
+        'const faux = fauxProvider({ provider: "rinfo", models: [{ id: "m1" }] });\n' +
+        'export default { model: "rinfo/m1", codingTools: false, starters: ["Hello"], providers: [faux.provider] };\n',
+    });
+    await withRepoModules(dir);
+    const opened = await openSource(dir);
+    const service = await opened.serve({ apiKeys: ["info-key"] });
+    const port = await service.listen(0, "127.0.0.1");
+    const url = `http://127.0.0.1:${port}`;
+    try {
+      const human = await runInProcess(["info", "--url", url, "--key", "info-key"], dir);
+      expect(human.code, human.stderr).toBe(0);
+      expect(human.stdout).toContain(url);
+      expect(human.stdout).toContain("rinfo/m1");
+
+      const asJson = await runInProcess(["info", "--url", url, "--key", "info-key", "--json"], dir);
+      expect(asJson.code, asJson.stderr).toBe(0);
+      const parsed = JSON.parse(asJson.stdout) as {
+        defaultModel?: { provider: string; modelId: string };
+        starters?: string[];
+      };
+      expect(parsed.defaultModel).toMatchObject({ provider: "rinfo", modelId: "m1" });
+      expect(parsed.starters).toEqual(["Hello"]);
+
+      const conflict = await runInProcess(["info", "--url", url, "--key", "info-key", "--model", "rinfo/m1"], dir);
+      expect(conflict.code).toBe(2);
+      expect(conflict.stderr).toContain("--model/--harness/--sandbox/--layer");
+    } finally {
+      await service.close();
+      await opened.close();
+    }
+  });
 });

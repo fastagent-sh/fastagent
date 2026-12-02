@@ -18,7 +18,8 @@ import { loadRawProgramConfig } from "../program-config.ts";
 import { readPackageJson } from "../runtime.ts";
 import { fastagentVersion } from "../version.ts";
 import { checkProgramConfig } from "./config.ts";
-import type { AgentConfig } from "./define.ts";
+import { type AgentConfig, isOpenAICompatibleProvider } from "./define.ts";
+import { materializeOpenAICompatibleProvider } from "./models/models.ts";
 import { type PortableTool, normalizePortableTool } from "./tool.ts";
 
 /** What a process does with messages an earlier process accepted and did not finish. */
@@ -60,8 +61,11 @@ export async function loadSourceDefinition(directory: string): Promise<AgentDefi
 
 function builtProvider(source: string, value: unknown, values: Record<string, string | undefined>): Provider {
   const resolved = isNeeds(value) ? (value as Needs<unknown>).build(values) : value;
+  if (isOpenAICompatibleProvider(resolved)) {
+    return materializeOpenAICompatibleProvider(resolved);
+  }
   if (typeof (resolved as Partial<Provider> | null)?.id !== "string") {
-    throw new Error(`${source}: must be a pi-ai provider (createProvider)`);
+    throw new Error(`${source}: must be a provider (defineOpenAICompatibleProvider or pi-ai createProvider)`);
   }
   return resolved as Provider;
 }
@@ -112,8 +116,8 @@ export function validateDefinitionStatic(definition: AgentDefinition): void {
       }
       continue;
     }
-    if (typeof (value as Partial<Provider> | null)?.id !== "string") {
-      throw new Error(`${source}: must be a pi-ai provider (createProvider)`);
+    if (!isOpenAICompatibleProvider(value) && typeof (value as Partial<Provider> | null)?.id !== "string") {
+      throw new Error(`${source}: must be a provider (defineOpenAICompatibleProvider or pi-ai createProvider)`);
     }
   }
 }

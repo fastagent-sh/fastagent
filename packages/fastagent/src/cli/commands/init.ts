@@ -19,8 +19,25 @@ export interface InitOptions {
 
 const PENDING_MARKER = join(INSTANCES_DIRNAME, "install-pending");
 
-function retryCommand(dirArg: string): string {
+function retryHint(dirArg: string, installCmd: string): string {
+  const invoked = process.argv[1] ?? "";
+  if (invoked.includes("create-fastagent")) {
+    return dirArg === "." ? installCmd : `cd ${dirArg} && ${installCmd}`;
+  }
   return dirArg === "." ? "fastagent init" : `fastagent init ${dirArg}`;
+}
+
+function execCommand(pm: PackageManager, cmd: string): string {
+  switch (pm) {
+    case "bun":
+      return `bunx ${cmd}`;
+    case "pnpm":
+      return `pnpm exec ${cmd}`;
+    case "yarn":
+      return `yarn ${cmd}`;
+    default:
+      return `npx ${cmd}`;
+  }
 }
 
 export async function runInit(dirArg = ".", opts: InitOptions = { install: true }): Promise<void> {
@@ -52,7 +69,7 @@ export async function runInit(dirArg = ".", opts: InitOptions = { install: true 
         if (repository !== undefined) console.error(`[fastagent] git: ${repository}`);
         reportTrackedSecrets(result.trackedSecrets);
         console.error(
-          `[fastagent] Error: ${installCmd} failed (exit ${code}) — scaffold kept in ${dir}; fix the issue and re-run \`${retryCommand(dirArg)}\``,
+          `[fastagent] Error: ${installCmd} failed (exit ${code}) — scaffold kept in ${dir}; fix the issue and re-run \`${retryHint(dirArg, installCmd)}\``,
         );
         process.exit(1);
       }
@@ -86,7 +103,12 @@ export async function runInit(dirArg = ".", opts: InitOptions = { install: true 
   const cdTarget = displayPath(process.cwd(), dir);
   if (cdTarget) console.error(`    cd ${cdTarget}`);
   if (installState === "skipped") console.error(`    ${installCmd}`);
-  if (result.mode === "existing") console.error("    fastagent info --json   # verify your skills and setup");
+  if (result.mode === "existing") {
+    console.error(`    ${execCommand(pm, "fastagent info --json")}   # verify your skills and setup`);
+  } else {
+    console.error(`    ${execCommand(pm, "fastagent login")}   # sign in once (or set an API key in .env)`);
+    console.error("    # then uncomment `model` in fastagent.config.ts (or pass `--model provider/modelId`)");
+  }
   console.error(
     pm === "bun"
       ? "    bun run --bun dev   # serve locally and iterate"
@@ -170,8 +192,10 @@ async function areDependenciesInstalled(
 /** Run `<pm> install` in `cwd`, keeping progress output on stderr so stdout stays clean. */
 function runPackageInstall(cwd: string, pm: PackageManager): Promise<number> {
   const command = pm === "bun" && isBunRuntime() ? process.execPath : pm;
+  // pnpm 12 defaults strict-dep-builds=true and exits 1 on transitive postinstall scripts (e.g. protobufjs).
+  const args = pm === "pnpm" ? ["install", "--config.strict-dep-builds=false"] : ["install"];
   return new Promise((resolveCode) => {
-    const child = spawn(command, ["install"], { cwd, stdio: ["inherit", "pipe", "pipe"] });
+    const child = spawn(command, args, { cwd, stdio: ["inherit", "pipe", "pipe"] });
     child.stdout?.on("data", (chunk: Buffer) => process.stderr.write(chunk));
     child.stderr?.on("data", (chunk: Buffer) => process.stderr.write(chunk));
     child.on("close", (code) => resolveCode(code ?? 1));

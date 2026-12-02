@@ -256,7 +256,9 @@ export async function createInterruptCoordinator(options: {
       } catch (error) {
         attempt.parkReady.resolve(undefined);
         activeAttempts.delete(sessionId);
-        log.warn(`[fastagent] interrupt monitor failed for session ${sessionId}: ${String(error)}`);
+        if (!closed) {
+          log.warn(`[fastagent] interrupt monitor failed for session ${sessionId}: ${String(error)}`);
+        }
         return;
       }
 

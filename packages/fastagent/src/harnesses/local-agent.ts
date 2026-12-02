@@ -63,8 +63,8 @@ export interface ServeAgentOptions {
   apiKeys?: readonly SecretInput[];
   /** Mount `/v1/auth/*` endpoints for remote OAuth / API-key provider sign-in. Default: false. */
   remoteAuth?: boolean;
-  /** Optional stateless protocol projections mounted directly on this service (`uiStream`, `agUi`, `a2a`). */
-  protocols?: ServeProtocolsOptions;
+  /** Optional stateless protocol projections mounted directly on this service (`"all"` or `{ uiStream, agUi, a2a }`). */
+  protocols?: "all" | ServeProtocolsOptions;
   /** Optional bounded drain window (ms) during `service.close()` for active turns to settle before closing. */
   drainTimeoutMs?: number;
 }

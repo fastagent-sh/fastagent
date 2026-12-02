@@ -71,11 +71,16 @@ export { baseEnv } from "./child-env.ts";
 
 export {
   defineAgent,
+  defineOpenAICompatibleProvider,
   type ActiveSandboxMode,
   type AgentConfig,
   type CodingToolName,
   type CodingToolsConfig,
   type HarnessName,
+  type OpenAICompatibleModelSpec,
+  type OpenAICompatibleProvider,
+  type OpenAICompatibleProviderOptions,
+  type ProviderEntry,
   type SandboxConfigObject,
   type SandboxMode,
   type SandboxProviderName,

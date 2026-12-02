@@ -517,6 +517,7 @@ const safeReasons = new Map<string, string>([
   ["SELF_SIGNED_CERT_IN_CHAIN", "untrusted TLS certificate chain"],
   ["UNABLE_TO_VERIFY_LEAF_SIGNATURE", "TLS certificate could not be verified"],
   ["UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "TLS certificate issuer is not trusted"],
+  [SdkErrorCode.EraNegotiationFailed, "MCP protocol version mismatch between client and server"],
 ]);
 const sdkCodes = new Set<string>(Object.values(SdkErrorCode));
 const errorNames = new Set([

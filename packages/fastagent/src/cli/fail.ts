@@ -1,4 +1,5 @@
 import { AgentError } from "@fastagent-sh/client/agent-api";
+import { SandboxError } from "../harnesses/sandbox.ts";
 import { McpError } from "../mcp-api.ts";
 import { findAgentDir, resolveAgentDir } from "../paths.ts";
 
@@ -18,11 +19,16 @@ export function errorPrefix(colors: boolean = stderrHasColors()): string {
 }
 
 /**
- * User-fixable startup problems (missing model / bad config / broken definition) are thrown as plain `Error` — print
- * just the message. Anything else (a TypeError, a non-Error throw) is a bug: keep the stack.
+ * User-fixable startup problems (missing model / bad config / broken definition / MCP or sandbox setup refusal) are
+ * formatted as a single-line error. Anything else (a TypeError, a non-Error throw) is a bug: keep the stack.
  */
 export function failStartup(error: unknown): never {
-  if (error instanceof Error && (error.constructor === Error || error instanceof McpError)) {
+  if (error instanceof AgentError) {
+    console.error(`${errorPrefix()} ${error.code}: ${error.message}`);
+  } else if (
+    error instanceof Error &&
+    (error.constructor === Error || error instanceof McpError || error instanceof SandboxError)
+  ) {
     console.error(`${errorPrefix()} ${error.message}`);
   } else {
     console.error(errorPrefix(), error);
