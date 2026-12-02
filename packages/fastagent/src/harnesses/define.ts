@@ -111,6 +111,9 @@ export function defineOpenAICompatibleProvider(options: OpenAICompatibleProvider
   if (!Array.isArray(options.models) || options.models.length === 0) {
     throw new Error(`defineOpenAICompatibleProvider(${options.id}): models must contain at least one model`);
   }
+  if (options.apiKey !== undefined && (typeof options.apiKey !== "string" || options.apiKey.trim() === "")) {
+    throw new Error(`defineOpenAICompatibleProvider(${options.id}): apiKey must be a non-empty string when provided`);
+  }
   for (const model of options.models) {
     if (typeof model?.id !== "string" || model.id.trim() === "") {
       throw new Error(`defineOpenAICompatibleProvider(${options.id}): every model must have a non-empty id`);
@@ -121,9 +124,9 @@ export function defineOpenAICompatibleProvider(options: OpenAICompatibleProvider
     id: options.id.trim(),
     ...(options.name !== undefined ? { name: options.name } : {}),
     baseUrl: options.baseUrl.trim(),
-    ...(options.apiKey !== undefined ? { apiKey: options.apiKey } : {}),
+    ...(options.apiKey !== undefined ? { apiKey: options.apiKey.trim() } : {}),
     ...(options.headers !== undefined ? { headers: Object.freeze({ ...options.headers }) } : {}),
-    models: Object.freeze(options.models.map((m) => Object.freeze({ ...m }))),
+    models: Object.freeze(options.models.map((m) => Object.freeze({ ...m, id: m.id.trim() }))),
   });
 }
 

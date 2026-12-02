@@ -113,6 +113,46 @@ export default needs(["BILLING_API_KEY"], ({ BILLING_API_KEY }) => {
     expect(() => defineOpenAICompatibleProvider({ id: "gw", baseUrl: "http://127.0.0.1:8000/v1", models: [] })).toThrow(
       /models must contain at least one model/,
     );
+    expect(() =>
+      defineOpenAICompatibleProvider({
+        id: "gw",
+        baseUrl: "http://127.0.0.1:8000/v1",
+        apiKey: "   ",
+        models: [{ id: "m" }],
+      }),
+    ).toThrow(/apiKey must be a non-empty string when provided/);
+
+    const { materializeOpenAICompatibleProvider } = await import(
+      "../../../packages/fastagent/src/harnesses/models/models.ts"
+    );
+    // Unauthenticated local gateway (no apiKey, no Authorization header) supplies a placeholder key so pi-ai does not reject.
+    const localSpec = defineOpenAICompatibleProvider({
+      id: " ollama ",
+      baseUrl: " http://127.0.0.1:11434/v1 ",
+      models: [{ id: " llama3 " }],
+    });
+    expect(localSpec.id).toBe("ollama");
+    expect(localSpec.baseUrl).toBe("http://127.0.0.1:11434/v1");
+    expect(localSpec.models[0]?.id).toBe("llama3");
+    const resolveInput = {
+      ctx: { env: async () => undefined, fileExists: async () => false },
+      signal: new AbortController().signal,
+    };
+    const localProvider = materializeOpenAICompatibleProvider(localSpec);
+    const localAuth = await localProvider.auth.apiKey?.resolve(resolveInput);
+    expect(localAuth).toEqual({ auth: { apiKey: "no-key" } });
+
+    // Custom Authorization header without apiKey leaves auth empty so pi-ai uses the explicit header.
+    const headerProvider = materializeOpenAICompatibleProvider(
+      defineOpenAICompatibleProvider({
+        id: "hdr",
+        baseUrl: "http://127.0.0.1:8000/v1",
+        headers: { Authorization: "Bearer custom-token" },
+        models: [{ id: "m1" }],
+      }),
+    );
+    const headerAuth = await headerProvider.auth.apiKey?.resolve(resolveInput);
+    expect(headerAuth).toEqual({ auth: {} });
 
     const dir = project({
       ...FILES,

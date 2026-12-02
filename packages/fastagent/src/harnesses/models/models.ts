@@ -17,9 +17,20 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import { builtinModels, builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import type { OpenAICompatibleProvider } from "../define.ts";
 
+function hasAuthHeader(headers: Readonly<Record<string, string>> | undefined): boolean {
+  if (headers === undefined) return false;
+  return Object.entries(headers).some(
+    ([key, value]) =>
+      (key.toLowerCase() === "authorization" || key.toLowerCase() === "cf-aig-authorization") &&
+      value.trim().length > 0,
+  );
+}
+
 /** Materialize a declarative {@link OpenAICompatibleProvider} into a lazy-streaming pi-ai `Provider`. */
 export function materializeOpenAICompatibleProvider(spec: OpenAICompatibleProvider): Provider {
   const providerName = spec.name ?? spec.id;
+  // pi-ai's openai-completions transport rejects undefined apiKey unless an Authorization header is supplied.
+  const resolvedApiKey = spec.apiKey ?? (hasAuthHeader(spec.headers) ? undefined : "no-key");
   return createProvider({
     id: spec.id,
     name: providerName,
@@ -27,7 +38,7 @@ export function materializeOpenAICompatibleProvider(spec: OpenAICompatibleProvid
     auth: {
       apiKey: {
         name: providerName,
-        resolve: async () => ({ auth: spec.apiKey !== undefined ? { apiKey: spec.apiKey } : {} }),
+        resolve: async () => ({ auth: resolvedApiKey !== undefined ? { apiKey: resolvedApiKey } : {} }),
       },
     },
     models: spec.models.map((m) => ({
