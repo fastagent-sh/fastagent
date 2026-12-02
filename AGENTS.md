@@ -117,7 +117,7 @@ See [`test/README.md`](test/README.md) for the double inventory and suite index.
 FastAgent is a developer-experience product. Its promise is that an existing agent definition becomes a service
 without being rewritten. When the following conflict, the earlier one wins; name the trade-off when you break one.
 1. The author's velocity: fast `dev`/`start`, every failure actionable, `init` complete by default.
-2. Zero-rewrite adoption for authors' folders; goal-backwards design for this repo — rewrite code or docs cleanly whenever patches outgrow the structure.
+2. Goal-backwards design: rewrite code or docs cleanly whenever patches outgrow the structure.
 3. Clarity: show the right complexity where the user meets it, with plain names and APIs.
 4. Re-evaluate assumptions as models, clouds and harnesses change. Do not stack complex abstractions on complex
    systems.
