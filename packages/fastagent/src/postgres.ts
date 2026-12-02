@@ -247,9 +247,13 @@ export function openPostgresDatabase(
     typeof database.url !== "string" ||
     database.url.trim() === ""
   ) {
-    throw new Error(
-      `openPostgresDatabase expects { url: string, password?: () => Promise<string> } (got ${typeof database === "object" && database !== null ? JSON.stringify(database.url) : typeof database})`,
-    );
+    const received =
+      typeof database === "object" && database !== null
+        ? typeof database.url === "string"
+          ? "empty url"
+          : `url: ${typeof database.url}`
+        : typeof database;
+    throw new Error(`openPostgresDatabase expects { url: string, password?: () => Promise<string> } (got ${received})`);
   }
   const { url, password } = database;
   const db = openPgDatabase(url, {
