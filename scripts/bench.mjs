@@ -27,15 +27,24 @@ const DEFAULT_BUDGETS = {
   perInstanceHeapMB: 10,
 };
 
+function requireValue(argv, index, flag) {
+  const value = argv[index];
+  if (value === undefined || value.trim() === "" || value.startsWith("-")) {
+    console.error(`Missing value for ${flag}`);
+    process.exit(2);
+  }
+  return value;
+}
+
 function parseArgs(argv) {
   const opts = { json: false, budget: false, out: undefined, compare: undefined, child: undefined };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--json") opts.json = true;
     else if (arg === "--budget") opts.budget = true;
-    else if (arg === "--out") opts.out = argv[++i];
-    else if (arg === "--compare") opts.compare = argv[++i];
-    else if (arg === "--child") opts.child = argv[++i];
+    else if (arg === "--out") opts.out = requireValue(argv, ++i, arg);
+    else if (arg === "--compare") opts.compare = requireValue(argv, ++i, arg);
+    else if (arg === "--child") opts.child = requireValue(argv, ++i, arg);
     else {
       console.error(`Unknown argument: ${arg}`);
       process.exit(2);
