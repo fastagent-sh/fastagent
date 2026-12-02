@@ -226,7 +226,7 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
               if (ctx.secrets !== undefined && (resolvedApiKey === undefined || resolvedApiKey.trim() === "")) {
                 throw new SandboxError(
                   "unavailable",
-                  "E2B SandboxProvider requires E2B_API_KEY in options.apiKey or openAgent({ secrets }) (ambient host environment is not inherited)",
+                  "E2B SandboxProvider requires E2B_API_KEY (set it in .env, openAgent({ secrets }), or options.apiKey; ambient host environment is not inherited)",
                 );
               }
               const createParams: E2bCreateParams = {

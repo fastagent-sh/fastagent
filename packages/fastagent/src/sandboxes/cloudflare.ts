@@ -901,7 +901,7 @@ export function createCloudflareSandboxProvider(options: CloudflareSandboxProvid
             "unavailable",
             allowAmbientEnv
               ? "Cloudflare SandboxProvider requires CLOUDFLARE_SANDBOX_URL (a Cloudflare Worker exposing cloudflareSandboxWorkerHandler()) or a direct createContainer() callback"
-              : "Cloudflare SandboxProvider requires CLOUDFLARE_SANDBOX_URL in options.url or openAgent({ secrets }) (ambient host environment is not inherited)",
+              : "Cloudflare SandboxProvider requires CLOUDFLARE_SANDBOX_URL (set it in .env, openAgent({ secrets }), or options.url; ambient host environment is not inherited)",
           );
         }
         const resolvedApiKey =

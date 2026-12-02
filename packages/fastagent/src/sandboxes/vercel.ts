@@ -237,24 +237,28 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
                   : "fastagentInstance" in baseTags || Object.keys(baseTags).length < 5
                     ? { ...baseTags, fastagentInstance: ctx.instanceName }
                     : { ...baseTags };
+              const nonEmpty = (value: string | undefined): string | undefined =>
+                value !== undefined && value.trim() !== "" ? value : undefined;
+              const vercelToken = nonEmpty(ctx.secrets?.VERCEL_TOKEN);
+              const vercelTeamId = nonEmpty(ctx.secrets?.VERCEL_TEAM_ID);
+              const vercelProjectId = nonEmpty(ctx.secrets?.VERCEL_PROJECT_ID);
+              const vercelOidcToken = nonEmpty(ctx.secrets?.VERCEL_OIDC_TOKEN);
               const inferredCredentials =
                 baseParams.credentials !== undefined
                   ? baseParams.credentials
-                  : ctx.secrets?.VERCEL_TOKEN !== undefined &&
-                      ctx.secrets.VERCEL_TEAM_ID !== undefined &&
-                      ctx.secrets.VERCEL_PROJECT_ID !== undefined
+                  : vercelToken !== undefined && vercelTeamId !== undefined && vercelProjectId !== undefined
                     ? {
-                        token: ctx.secrets.VERCEL_TOKEN,
-                        teamId: ctx.secrets.VERCEL_TEAM_ID,
-                        projectId: ctx.secrets.VERCEL_PROJECT_ID,
+                        token: vercelToken,
+                        teamId: vercelTeamId,
+                        projectId: vercelProjectId,
                       }
-                    : ctx.secrets?.VERCEL_OIDC_TOKEN !== undefined
-                      ? { token: ctx.secrets.VERCEL_OIDC_TOKEN }
+                    : vercelOidcToken !== undefined
+                      ? { token: vercelOidcToken }
                       : undefined;
               if (ctx.secrets !== undefined && inferredCredentials === undefined) {
                 throw new SandboxError(
                   "unavailable",
-                  "Vercel SandboxProvider requires VERCEL_OIDC_TOKEN or (VERCEL_TOKEN, VERCEL_TEAM_ID, VERCEL_PROJECT_ID) in options.createParams.credentials or openAgent({ secrets }) (ambient host environment is not inherited)",
+                  "Vercel SandboxProvider requires VERCEL_OIDC_TOKEN or (VERCEL_TOKEN, VERCEL_TEAM_ID, VERCEL_PROJECT_ID) (set them in .env, openAgent({ secrets }), or provider options; ambient host environment is not inherited)",
                 );
               }
               const params: VercelSandboxCreateParams = {

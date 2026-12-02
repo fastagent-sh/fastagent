@@ -549,7 +549,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
       const picked: Record<string, string> = {};
       for (const secretName of secretNames) {
         const value = liveSecrets.initialRevealedSecrets[secretName];
-        if (typeof value === "string" && value.length > 0) picked[secretName] = value;
+        if (typeof value === "string" && value.trim().length > 0) picked[secretName] = value;
       }
       // Always pass a defined object (even `{}`) so providers declaring `secretNames` fail closed under `openAgent`
       // instead of falling back to ambient host `process.env`.

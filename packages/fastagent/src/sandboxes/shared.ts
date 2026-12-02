@@ -323,6 +323,14 @@ export function createRemoteSandboxSession(options: {
   const { id, mode, router, lifecycle, driver, classifyError } = options;
   const statBeforeRead = driver.statBeforeRead !== false;
 
+  const mapCallerError = (error: unknown, callerPath: string, remotePath: string): SandboxError => {
+    if (error instanceof SandboxError && (error.path === undefined || error.path === remotePath)) {
+      const message = remotePath !== callerPath ? error.message.replaceAll(remotePath, callerPath) : error.message;
+      return new SandboxError(error.code, message, { path: callerPath, cause: error.cause ?? error });
+    }
+    return classifyError(error, callerPath);
+  };
+
   return {
     id,
     workdir: router.workdir,
@@ -346,7 +354,7 @@ export function createRemoteSandboxSession(options: {
           mtimeMs: st.mtimeMs,
         };
       } catch (error) {
-        throw classifyError(error, path);
+        throw mapCallerError(error, path, remotePath);
       }
     },
 
@@ -369,7 +377,7 @@ export function createRemoteSandboxSession(options: {
         const bytes = await driver.readBytes(remotePath, readOpts?.signal);
         return sliceReadBytes(bytes, readOpts?.offset, readOpts?.length);
       } catch (error) {
-        throw classifyError(error, path);
+        throw mapCallerError(error, path, remotePath);
       }
     },
 
@@ -379,7 +387,7 @@ export function createRemoteSandboxSession(options: {
       try {
         await driver.writeBytes(remotePath, content, signal);
       } catch (error) {
-        throw classifyError(error, path);
+        throw mapCallerError(error, path, remotePath);
       }
     },
 
@@ -398,7 +406,7 @@ export function createRemoteSandboxSession(options: {
           }))
           .toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
       } catch (error) {
-        throw classifyError(error, path);
+        throw mapCallerError(error, path, remotePath);
       }
     },
 
@@ -411,7 +419,7 @@ export function createRemoteSandboxSession(options: {
       try {
         await driver.mkdir(remotePath, mkdirOpts?.recursive ?? true, mkdirOpts?.signal);
       } catch (error) {
-        throw classifyError(error, path);
+        throw mapCallerError(error, path, remotePath);
       }
     },
 
@@ -424,7 +432,7 @@ export function createRemoteSandboxSession(options: {
       try {
         await driver.remove(remotePath, rmOpts?.recursive === true, rmOpts?.force === true, rmOpts?.signal);
       } catch (error) {
-        throw classifyError(error, path);
+        throw mapCallerError(error, path, remotePath);
       }
     },
 
@@ -435,7 +443,7 @@ export function createRemoteSandboxSession(options: {
       try {
         await driver.rename(src.remotePath, dest.remotePath, signal);
       } catch (error) {
-        throw classifyError(error, sourcePath);
+        throw mapCallerError(error, sourcePath, src.remotePath);
       }
     },
 

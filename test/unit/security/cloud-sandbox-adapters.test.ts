@@ -1768,7 +1768,7 @@ export const Sandbox = {
   async create(opts) {
     if (!opts?.connectionConfig) throw new Error("SDK_CALLED_WITHOUT_EXPLICIT_CONFIG");
     return {
-      id: "osb-scoped",
+      id: JSON.stringify(opts.connectionConfig.opts ?? {}),
       files: {
         getFileInfo: async () => ({}),
         listDirectory: async () => [],
@@ -1831,6 +1831,17 @@ export const Sandbox = {
           err instanceof SandboxError && err.code === "unavailable" && /CLOUDFLARE_SANDBOX_URL/.test(err.message),
       );
 
+      // Whitespace-only Vercel credentials must also fail closed under scoped `ctx.secrets`.
+      await expect(
+        createVercelSandboxProvider({ syncWorkspace: false }).open({
+          ...scopedEmpty,
+          secrets: { VERCEL_OIDC_TOKEN: "   " },
+        }),
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof SandboxError && err.code === "unavailable" && /VERCEL_OIDC_TOKEN/.test(err.message),
+      );
+
       // Even when tenant provides CLOUDFLARE_SANDBOX_URL without CLOUDFLARE_SANDBOX_TOKEN, host process.env token must NOT leak.
       await expect(
         createCloudflareSandboxProvider({ syncWorkspace: false, fetch: cfFetch }).open({
@@ -1838,6 +1849,41 @@ export const Sandbox = {
           secrets: { CLOUDFLARE_SANDBOX_URL: "https://host-ambient.workers.dev" },
         }),
       ).rejects.toSatisfy((err: unknown) => err instanceof SandboxError && err.code === "permission_denied");
+
+      // OpenSandbox with only a domain (via ctx.secrets or plain createParams.connectionConfig) must pass explicit
+      // `apiKey: ""` so `@alibaba-group/opensandbox` never inherits ambient host OPEN_SANDBOX_API_KEY.
+      const osbDomainOnly = await createOpenSandboxProvider({ syncWorkspace: false }).open({
+        ...scopedEmpty,
+        secrets: { OPEN_SANDBOX_DOMAIN: "localhost:8080" },
+      });
+      try {
+        expect(JSON.parse(osbDomainOnly.id.replace(/^opensandbox:/, ""))).toEqual({
+          domain: "localhost:8080",
+          apiKey: "",
+        });
+      } finally {
+        await osbDomainOnly.close();
+      }
+      const osbExistingDomainOnly = await createOpenSandboxProvider({
+        syncWorkspace: false,
+        createParams: { connectionConfig: { domain: "localhost:8080" } },
+      }).open(scopedEmpty);
+      try {
+        expect(JSON.parse(osbExistingDomainOnly.id.replace(/^opensandbox:/, ""))).toEqual({
+          domain: "localhost:8080",
+          apiKey: "",
+        });
+        // Driver errors rewrite internal remotePath back to the caller-supplied path.
+        await expect(osbExistingDomainOnly.remove("missing.txt")).rejects.toSatisfy(
+          (err: unknown) =>
+            err instanceof SandboxError &&
+            err.code === "not_found" &&
+            err.path === "missing.txt" &&
+            !err.message.includes("/workspace/"),
+        );
+      } finally {
+        await osbExistingDomainOnly.close();
+      }
 
       // Passing explicit scoped credentials succeeds across all 5 providers.
       const s1 = await createE2bSandboxProvider({ syncWorkspace: false }).open({

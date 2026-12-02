@@ -295,22 +295,21 @@ export function createOpenSandboxProvider(options: OpenSandboxProviderOptions = 
                   : {};
               const effectiveDomain = existing.domain ?? domain;
               const effectiveApiKey = existing.apiKey ?? apiKey;
-              if (
-                ctx.secrets !== undefined &&
-                !isConstructedConfig &&
-                (effectiveDomain === undefined || effectiveDomain.trim() === "") &&
-                (effectiveApiKey === undefined || effectiveApiKey.trim() === "")
-              ) {
+              const hasDomain = effectiveDomain !== undefined && effectiveDomain.trim() !== "";
+              const hasApiKey = effectiveApiKey !== undefined && effectiveApiKey.trim() !== "";
+              if (ctx.secrets !== undefined && !isConstructedConfig && !hasDomain && !hasApiKey) {
                 throw new SandboxError(
                   "unavailable",
-                  "OpenSandbox SandboxProvider requires OPEN_SANDBOX_API_KEY or OPEN_SANDBOX_DOMAIN in options or openAgent({ secrets }) (ambient host environment is not inherited)",
+                  "OpenSandbox SandboxProvider requires OPEN_SANDBOX_API_KEY or OPEN_SANDBOX_DOMAIN (set it in .env, openAgent({ secrets }), or provider options; ambient host environment is not inherited)",
                 );
               }
-              if (!isConstructedConfig && (domain !== undefined || apiKey !== undefined)) {
+              if (!isConstructedConfig && (domain !== undefined || apiKey !== undefined || ctx.secrets !== undefined)) {
                 const mergedConn: OpenSandboxConnectionConfigLike = {
                   ...(domain === undefined ? {} : { domain }),
                   ...(apiKey === undefined ? {} : { apiKey }),
                   ...existing,
+                  // Block SDK ambient OPEN_SANDBOX_API_KEY lookup when scoped `ctx.secrets` supplies only a domain.
+                  ...(ctx.secrets !== undefined && !hasApiKey ? { apiKey: "" } : {}),
                 };
                 connectionConfig = ConnectionConfig !== undefined ? new ConnectionConfig(mergedConn) : mergedConn;
               }
