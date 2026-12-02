@@ -38,7 +38,6 @@ import type {
 import { defaultSandboxProvider } from "./sandbox-local.ts";
 import { INSTANCE_NAME_ENV, instanceName } from "../instance-name.ts";
 import { log } from "../log.ts";
-import { openMcpClients } from "../mcp/client.ts";
 import { declareMcp, mergeMcpDeclarations, resolveMcpServers } from "../mcp/config.ts";
 import { resolveStateRoot } from "../paths.ts";
 import { readCredentialsKeyEnv } from "../process-env.ts";
@@ -81,7 +80,6 @@ import {
 } from "./models/durable-credentials.ts";
 import { type ModelEnvironment, modelEnvironment } from "./models/environment.ts";
 import { type AuthManager, createAuthManager } from "./models/remote-auth.ts";
-import { otlpTraces } from "./telemetry/otlp.ts";
 import { type ContextLayersInput, normalizeContextLayers } from "./layers.ts";
 import { definitionSections, readCommands, renderDefinitionPrompt, skillToolsFor } from "./text.ts";
 
@@ -376,12 +374,17 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
               (pg) => release(() => pg.close()),
             );
     const database = sharedDatabase;
-    // Fail fast on invalid OTLP settings before opening credentials or harness storage.
+    // Fail fast on invalid OTLP settings before opening credentials or harness storage; load OTLP lazily only when configured.
+    const wantsOtlp =
+      env.OTEL_SDK_DISABLED?.trim().toLowerCase() !== "true" &&
+      Boolean(env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT?.trim() || env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim());
     const traces = yield* Effect.acquireRelease(
-      Effect.try({
-        try: () => otlpTraces(env, { serviceName: name, serviceVersion }),
-        catch: (cause) => new PromiseFailure(cause),
-      }),
+      wantsOtlp
+        ? fromPromise(async () => {
+            const { otlpTraces } = await import("./telemetry/otlp.ts");
+            return otlpTraces(env, { serviceName: name, serviceVersion });
+          })
+        : Effect.succeed(undefined),
       (created) => (created === undefined ? Effect.void : release(() => created.close())),
     );
     if (chosen === "instance" && database !== undefined && place.name === undefined) {
@@ -590,28 +593,30 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
 
     const effectiveWorkdir = sandboxSession?.workdir ?? workdir;
 
-    const mcp = options.inspectOnly
-      ? {
-          tools: [],
-          updateServers: async (_servers: unknown, opts?: { readonly onCommit?: () => void }) => {
-            opts?.onCommit?.();
-          },
-          close: async () => {},
-        }
-      : yield* Effect.acquireRelease(
-          fromPromise(() =>
-            openMcpClients(
-              resolveMcpServers(
-                mcpServers,
-                liveSecrets.initialRevealedSecrets,
-                undefined,
-                workdir,
-                liveSecrets.mcpBaseEnv,
-              ),
-            ),
-          ),
-          (clients) => release(() => clients.close()),
-        );
+    const mcp =
+      options.inspectOnly || mcpServers.length === 0
+        ? {
+            tools: [],
+            updateServers: async (_servers: unknown, opts?: { readonly onCommit?: () => void }) => {
+              opts?.onCommit?.();
+            },
+            close: async () => {},
+          }
+        : yield* Effect.acquireRelease(
+            fromPromise(async () => {
+              const { openMcpClients } = await import("../mcp/client.ts");
+              return openMcpClients(
+                resolveMcpServers(
+                  mcpServers,
+                  liveSecrets.initialRevealedSecrets,
+                  undefined,
+                  workdir,
+                  liveSecrets.mcpBaseEnv,
+                ),
+              );
+            }),
+            (clients) => release(() => clients.close()),
+          );
     const skillTools = yield* Effect.try({
       try: () =>
         options.inspectOnly

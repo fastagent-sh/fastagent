@@ -144,6 +144,14 @@ jobs:
       - name: Verify production examples against packed packages
         run: node test/smoke/e2e/examples.ts "$RUNNER_TEMP"/tarballs/*.tgz
 
+      # Cold-start, memory, and multi-agent density regression budgets against built dist/.
+      - name: Memory and cold-start budget check
+        run: npm run bench -- --budget
+
+      # Targeted mutation checks verifying core security and durability invariants fail tests when broken.
+      - name: Targeted invariant mutation checks
+        run: npm run test:mutations
+
   bun-smoke:
     name: Bun 1.4.4 smoke
     runs-on: ubuntu-latest
