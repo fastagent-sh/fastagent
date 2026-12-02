@@ -13,7 +13,7 @@ import { isRemoteSandboxSetting, resolveCodingTools } from "../../harnesses/conf
 import { openServing } from "../../harnesses/instance-lifecycle.ts";
 import { type InstanceFlags, instanceInputs } from "../instance.ts";
 import { DEFAULT_HTTP_PORT, serveAgent, type ServedAgent } from "../../service.ts";
-import { failStartup } from "../fail.ts";
+import { failStartup, failUsage } from "../fail.ts";
 import { unmarkDevServe } from "../../serving-command.ts";
 import { cliMountOptions, parseBind, parsePort, parseProtocols, serveService } from "../serve.ts";
 import { enterAgentCommand, reportAssembly, selectHarnessOrExit } from "../shared.ts";
@@ -55,13 +55,22 @@ export async function runStart(dirArg: string, opts: StartOptions): Promise<void
 async function prepareStartWorkspace(
   owner: string,
   definition: AgentDefinition,
-  effectiveSandbox: string | undefined,
+  sandboxFlag: string | undefined,
 ): Promise<string> {
   const dbUrl = readDatabaseUrlEnv();
   const hasPostgres = dbUrl !== undefined && Redacted.value(dbUrl).trim() !== "";
   const codingTools = resolveCodingTools(definition.config.codingTools);
-  const sandbox = effectiveSandbox ?? definition.config.sandbox;
-  const statelessPostgres = hasPostgres && (codingTools.length === 0 || isRemoteSandboxSetting(sandbox));
+  const sandbox = sandboxFlag ?? decodeRuntimeCliEnv().sandbox ?? definition.config.sandbox;
+  let remoteSandbox = false;
+  if (hasPostgres && codingTools.length > 0 && sandbox !== undefined) {
+    try {
+      remoteSandbox = isRemoteSandboxSetting(sandbox);
+    } catch (error) {
+      if (sandboxFlag !== undefined) failUsage(error instanceof Error ? error.message : String(error));
+      throw error;
+    }
+  }
+  const statelessPostgres = hasPostgres && (codingTools.length === 0 || remoteSandbox);
   if (statelessPostgres) {
     return join(tmpdir(), "fastagent-stateless", `${owner}-${randomUUID()}`);
   }
@@ -81,11 +90,7 @@ async function openStartService(dirArg: string, opts: StartOptions): Promise<Ser
   const loadBuilt = (dir: string) => (built ??= loadProjectBuild(dir, { checkSources: !deployed }));
   const deployedRoot =
     deployedOwner !== undefined
-      ? await prepareStartWorkspace(
-          deployedOwner,
-          await loadBuilt(resolve(dirArg)),
-          opts.sandbox ?? decodeRuntimeCliEnv().sandbox,
-        )
+      ? await prepareStartWorkspace(deployedOwner, await loadBuilt(resolve(dirArg)), opts.sandbox)
       : undefined;
   const instanceFlags =
     deployedRoot === undefined ? opts.instance : { ...opts.instance, root: opts.instance?.root ?? deployedRoot };

@@ -126,6 +126,21 @@ describe("cli: deploy init", () => {
     expect(started.code).toBe(1);
     expect(started.stderr).not.toMatch(/persistent storage is not mounted|mountinfo/);
     expect(started.stderr).toMatch(/127\.0\.0\.1:1\/fastagent/);
+
+    // An invalid --sandbox flag on a deployed PostgreSQL container with codingTools still exits 2 (usage refusal).
+    const codingDir = await agentWorkspace("fa-deploy-bad-sbx-", {
+      "fastagent.config.ts": `export default { model: "${CODEX_MODEL}", codingTools: true };\n`,
+    });
+    await buildProject(codingDir);
+    const badSbx = await runInProcess(["-C", codingDir, "start", "--sandbox", "e2b:off", "--no-input"], undefined, {
+      ...process.env,
+      FASTAGENT_DEPLOYED: "1",
+      FASTAGENT_NAME: "stateless-pg",
+      FASTAGENT_ROOT: "/nonexistent-unmounted-data",
+      FASTAGENT_DATABASE_URL: "postgres://postgres:pw@127.0.0.1:1/fastagent",
+    });
+    expect(badSbx.code).toBe(2);
+    expect(badSbx.stderr).toMatch(/mode after ":" must be "workspace" or "read-only"/);
   });
 });
 

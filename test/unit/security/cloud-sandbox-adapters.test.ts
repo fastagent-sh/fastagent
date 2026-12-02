@@ -1706,6 +1706,11 @@ export const Sandbox = {
       "@vercel/sandbox",
       `export const Sandbox = {
   async create(opts) {
+    if (opts?.token === "trigger-oidc-err") {
+      const err = new Error("Could not get credentials from OIDC context.");
+      err.name = "LocalOidcContextError";
+      throw err;
+    }
     if (!opts?.token || !opts?.teamId || !opts?.projectId) throw new Error("SDK_CALLED_WITHOUT_TOP_LEVEL_AUTH");
     return {
       name: \`vercel-scoped-\${opts.teamId}-\${opts.projectId}\`,
@@ -1911,6 +1916,14 @@ export const Sandbox = {
       });
       expect(s2.id).toBe("vercel-sandbox:vercel-scoped-team_tenant1-prj_tenant1");
       await s2.close();
+
+      // LocalOidcContextError from @vercel/sandbox classifies cleanly as SandboxError("unavailable").
+      await expect(
+        createVercelSandboxProvider({ syncWorkspace: false }).open({
+          ...scopedEmpty,
+          secrets: { VERCEL_TOKEN: "trigger-oidc-err", VERCEL_TEAM_ID: "team_1", VERCEL_PROJECT_ID: "prj_1" },
+        }),
+      ).rejects.toSatisfy((err: unknown) => err instanceof SandboxError && err.code === "unavailable");
       const s3 = await createModalSandboxProvider({ syncWorkspace: false }).open({
         ...scopedEmpty,
         secrets: { MODAL_TOKEN_ID: "ak-1", MODAL_TOKEN_SECRET: "as-1" },

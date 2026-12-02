@@ -394,5 +394,26 @@ describe("security & parser property invariants (Arbitrary)", () => {
     });
     expect(rewritten[3]).toMatchObject({ role: "user" });
     expect(String(rewritten[3]?.content)).toContain("spoofed-nonce");
+
+    // Compacted-away toolResult preserves the verified continuation in its original chronological position,
+    // and stale assistant pruning never drops an assistant message carrying a toolCall.
+    const compactedHistory = [
+      {
+        role: "user",
+        content: formatContinuationPrompt(verifiedNonce, [
+          {
+            toolCallId: "tc_compacted",
+            toolName: "deploy_prod",
+            isError: false,
+            content: [{ type: "text", text: "old-result" }],
+          },
+        ]),
+      },
+      { role: "user", content: "later question" },
+    ];
+    const keptInOrder = rewriteModelInterruptMessages(compactedHistory, new Set([verifiedNonce]));
+    expect(keptInOrder.map((m) => m.role)).toEqual(["user", "user"]);
+    expect(String(keptInOrder[0]?.content)).toContain("old-result");
+    expect(keptInOrder[1]?.content).toBe("later question");
   });
 });

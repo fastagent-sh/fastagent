@@ -518,12 +518,34 @@ export function rewriteModelInterruptMessages<T extends ModelMessageLike>(
 
   if (resolvedByCallId.size === 0) return messages as T[];
 
+  const presentToolCallIds = new Set<string>();
+  for (const msg of messages) {
+    if (msg?.role === "toolResult" && typeof msg.toolCallId === "string") {
+      presentToolCallIds.add(msg.toolCallId);
+    }
+  }
+
+  // Only drop a synthetic user continuation when every toolCallId it resolves is present in the transcript;
+  // if an earlier parked toolResult was already compacted away, keep the continuation in its original position.
+  const removableUserIndices = new Set<number>();
+  for (const [idx, callIds] of syntheticUserIndices) {
+    if (callIds.every((id) => presentToolCallIds.has(id))) {
+      removableUserIndices.add(idx);
+    }
+  }
+
+  const hasToolCallPart = (msg: ModelMessageLike | undefined): boolean =>
+    Array.isArray(msg?.content) &&
+    msg.content.some(
+      (part) => part !== null && typeof part === "object" && (part as { type?: unknown }).type === "toolCall",
+    );
+
   // If the inner harness produced a stale text-only assistant message after a parked tool round (e.g. when a parallel
   // non-gated tool ran alongside a parked tool), drop that stale assistant message so the transcript ends cleanly on
   // the rewritten `toolResult`s rather than leaving an invalid trailing `assistant` message.
   const staleAssistantIndices = new Set<number>();
-  for (const [userIdx, callIds] of syntheticUserIndices) {
-    const callIdSet = new Set(callIds);
+  for (const userIdx of removableUserIndices) {
+    const callIdSet = new Set(syntheticUserIndices.get(userIdx) ?? []);
     let lastToolResultIdx = -1;
     for (let j = userIdx - 1; j >= 0; j--) {
       const m = messages[j];
@@ -531,7 +553,7 @@ export function rewriteModelInterruptMessages<T extends ModelMessageLike>(
         if (lastToolResultIdx === -1) lastToolResultIdx = j;
         if (typeof m.toolCallId === "string" && callIdSet.has(m.toolCallId)) {
           for (let k = lastToolResultIdx + 1; k < userIdx; k++) {
-            if (messages[k]?.role === "assistant") staleAssistantIndices.add(k);
+            if (messages[k]?.role === "assistant" && !hasToolCallPart(messages[k])) staleAssistantIndices.add(k);
           }
           break;
         }
@@ -541,15 +563,13 @@ export function rewriteModelInterruptMessages<T extends ModelMessageLike>(
     }
   }
 
-  const matchedCallIds = new Set<string>();
   const rewritten: T[] = [];
   for (let i = 0; i < messages.length; i++) {
     const msg = messages[i] as T;
-    if (syntheticUserIndices.has(i) || staleAssistantIndices.has(i)) continue;
+    if (removableUserIndices.has(i) || staleAssistantIndices.has(i)) continue;
     if (msg.role === "toolResult" && typeof msg.toolCallId === "string") {
       const outcome = resolvedByCallId.get(msg.toolCallId);
       if (outcome !== undefined) {
-        matchedCallIds.add(msg.toolCallId);
         rewritten.push({
           ...msg,
           toolName: outcome.toolName,
@@ -560,16 +580,6 @@ export function rewriteModelInterruptMessages<T extends ModelMessageLike>(
       }
     }
     rewritten.push(msg);
-  }
-
-  // Defensive fallback: if a verified continuation's parked toolResult was already compacted away, preserve it
-  // instead of silently dropping the tool outcome.
-  if (matchedCallIds.size < resolvedByCallId.size) {
-    for (const [idx, callIds] of syntheticUserIndices) {
-      if (callIds.some((id) => !matchedCallIds.has(id))) {
-        rewritten.push(messages[idx] as T);
-      }
-    }
   }
   return rewritten;
 }
