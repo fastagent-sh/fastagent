@@ -1,10 +1,12 @@
 /**
  * Serving-layer QuickJS-WASM `codemode` tool aggregation shared identically across `pi-durable` and `dsh`.
- * Enforces read/write HITL separation and per-session tool allowlists (`session.tools`): approval-gated
- * tools (`requiresApproval`), interactive `api.requestInput()` calls, and tools outside the session's allowlist
- * are strictly refused inside QuickJS.
+ *
+ * Reuses `@earendil-works/pi-codemode` (`CodemodeSandbox`, `parseCodemodeSource`, `renderToolSample`,
+ * `resolveSchemaRef`, `toCodemodeIdentifier`), shared `buildSandboxCodingTools`, durable `ScopedKvStore`
+ * (`Memory | SQLite | PostgreSQL`, fork-copied and delete-cleaned), and Okapi BM25 tool discovery while
+ * strictly refusing `requiresApproval` tools, `api.requestInput()`, and tools outside `session.tools`.
  */
-import { renderToolSample, toCodemodeIdentifier } from "@earendil-works/pi-codemode/declarations";
+import { renderToolSample, resolveSchemaRef, toCodemodeIdentifier } from "@earendil-works/pi-codemode/declarations";
 import { CodemodeSourceError, parseCodemodeSource } from "@earendil-works/pi-codemode/source";
 import type {
   CodemodeCall,
@@ -15,9 +17,18 @@ import type {
   CodemodeTool,
   CodemodeWasmModule,
 } from "@earendil-works/pi-codemode";
-import type { HarnessTelemetryContext, SandboxSession } from "../harness.ts";
+import type { HarnessRuntimeAgent, HarnessTelemetryContext, SandboxSession } from "../harness.ts";
+import type { PostgresDatabase } from "../postgres.ts";
+import {
+  type KvTableSpec,
+  type ScopedKvStore,
+  openMemoryKvStore,
+  openPostgresKvStore,
+  openSqliteKvStore,
+} from "../storage/kv.ts";
 import { CODEMODE_TOOL_NAME, type ResolvedCodemodeConfig } from "./config.ts";
 import type { CodingToolName } from "./define.ts";
+import { BASH_STRUCTURED_OUTPUT_SCHEMA, buildSandboxCodingTools } from "./sandbox-coding-tools.ts";
 import {
   type PortableTool,
   REQUEST_TOOL_INPUT,
@@ -30,27 +41,33 @@ import {
 
 const CHARS_PER_TOKEN = 4;
 const MAX_CONCURRENT_WORKERS = 8;
-const MAX_STORED_SESSIONS = 128;
-const MAX_READ_BYTES = 1024 * 1024;
-const MAX_BASH_OUTPUT_BYTES = 256 * 1024;
-const DEFAULT_BASH_TIMEOUT_MS = 30_000;
 const DEFAULT_SEARCH_LIMIT = 8;
 const TEXT_OUTPUT_SCHEMA: CodemodeJsonSchema = { type: "string" };
-const BASH_OUTPUT_SCHEMA: CodemodeJsonSchema = {
-  type: "object",
-  properties: {
-    output: { type: "string" },
-    exitCode: { type: "integer" },
-    truncated: { type: "boolean" },
-  },
-  required: ["output", "exitCode", "truncated"],
+
+const CODEMODE_KV_SPEC: KvTableSpec = {
+  table: "fastagent_codemode_store",
+  keyColumn: "session_id",
+  valueColumn: "values_json",
+  label: "codemode store",
 };
+
+export function memoryCodemodeStore(): ScopedKvStore {
+  return openMemoryKvStore();
+}
+
+export function sqliteCodemodeStore(filePath: string): ScopedKvStore {
+  return openSqliteKvStore(filePath, { ...CODEMODE_KV_SPEC, journalMode: "WAL" });
+}
+
+export function postgresCodemodeStore(database: PostgresDatabase, instance: string): ScopedKvStore {
+  return openPostgresKvStore(database, instance, CODEMODE_KV_SPEC);
+}
 
 const CODEMODE_DESCRIPTION = [
   "Run JavaScript that batches and filters non-interactive tool calls in an isolated QuickJS-WASM sandbox.",
   "Pass raw JavaScript async function body (not JSON, no markdown code fence): top-level `await` and `return` work. No Node APIs, filesystem, network, env vars, or timers exist inside the VM.",
   '- Call tools via `await tools.<jsName>({ ...args })` (or `await tools["<raw-name>"]({ ...args })`). Parallelize independent calls with `Promise.all` / `Promise.allSettled` and return only filtered summaries.',
-  "- Globals: `text(value)`, `console.log(...)`, `return value`, `exit()`, `store(key, value)` / `load(key)` (session-scoped JSON), `ALL_TOOLS`, `await searchTools(query, { limit?, namespace? })`, `await describeTool(name)`, `await describeNamespace(name)`.",
+  "- Globals: `text(value)`, `console.log(...)`, `return value`, `exit()`, `store(key, value)` / `load(key)` (durable session-scoped JSON), `ALL_TOOLS`, `await searchTools(query, { limit?, namespace? })`, `await describeTool(name)`, `await describeNamespace(name)`.",
   "- Tools requiring human approval or interactive input cannot run inside `codemode`; invoke mutating/approval-gated tools directly as top-level tool calls.",
   '- Optional first line: `// @options: {"max_output_tokens": 10000, "timeout_ms": 60000}`',
 ].join("\n");
@@ -63,8 +80,10 @@ interface CatalogEntry {
   readonly inputSchema: CodemodeJsonSchema;
   readonly outputSchema: CodemodeJsonSchema;
   readonly requiresApproval: boolean;
+  /** Hidden from `<codemode>` prompt declarations and `searchTools()` (e.g. `write`/`edit` in `read-only` sandbox). */
+  readonly hiddenFromDiscovery: boolean;
   readonly sample: string;
-  readonly searchText: string;
+  readonly searchDoc: IndexedSearchDocument;
   readonly invoke?: (args: unknown, parentApi: ToolInvocationApi, context: ToolExecutionContext) => Promise<unknown>;
 }
 
@@ -96,23 +115,143 @@ function assignUniqueJsNames<T extends { readonly name: string }>(
   });
 }
 
-function schemaPropertyTerms(schema: unknown): string {
+/**
+ * Recursively extract property names and descriptions from a JSON Schema, following local `$ref` pointers
+ * (`#/$defs/...`, `#/definitions/...`) once so MCP schemas placing models in `$defs` remain searchable.
+ */
+function extractSchemaSearchText(schema: unknown, root: unknown = schema, seen = new Set<object>()): string {
   if (typeof schema !== "object" || schema === null) return "";
-  const props = (schema as { readonly properties?: Record<string, { readonly description?: unknown }> }).properties;
-  if (typeof props !== "object" || props === null) return "";
-  return Object.entries(props)
-    .map(([key, val]) => `${key} ${typeof val?.description === "string" ? val.description : ""}`)
-    .join(" ");
+  if (seen.has(schema)) return "";
+  seen.add(schema);
+  const record = schema as Record<string, unknown>;
+  const parts: string[] = [];
+
+  if (typeof record.$ref === "string") {
+    const resolved = resolveSchemaRef(record.$ref, root);
+    if (resolved !== undefined) parts.push(extractSchemaSearchText(resolved, root, seen));
+  }
+  if (typeof record.description === "string") parts.push(record.description);
+  if (typeof record.properties === "object" && record.properties !== null) {
+    for (const [propName, propSchema] of Object.entries(record.properties as Record<string, unknown>)) {
+      parts.push(propName, extractSchemaSearchText(propSchema, root, seen));
+    }
+  }
+  if (record.items !== undefined) {
+    if (Array.isArray(record.items)) {
+      for (const item of record.items) parts.push(extractSchemaSearchText(item, root, seen));
+    } else {
+      parts.push(extractSchemaSearchText(record.items, root, seen));
+    }
+  }
+  for (const branchKey of ["anyOf", "oneOf", "allOf"] as const) {
+    const branches = record[branchKey];
+    if (Array.isArray(branches)) {
+      for (const branch of branches) parts.push(extractSchemaSearchText(branch, root, seen));
+    }
+  }
+  return parts.filter(Boolean).join(" ");
 }
 
-function tokenizeQuery(text: string): readonly string[] {
-  return text
+const wordSegmenter = new Intl.Segmenter(undefined, { granularity: "word" });
+const STOP_WORDS = new Set([
+  "a",
+  "an",
+  "and",
+  "are",
+  "as",
+  "at",
+  "be",
+  "by",
+  "for",
+  "from",
+  "in",
+  "is",
+  "it",
+  "of",
+  "on",
+  "or",
+  "that",
+  "the",
+  "this",
+  "to",
+  "with",
+]);
+
+function stemWord(term: string): string {
+  if (term.length > 4 && term.endsWith("ies")) return `${term.slice(0, -3)}y`;
+  if (term.length > 4 && /(ches|shes|sses|xes|zes)$/.test(term)) return term.slice(0, -2);
+  if (term.length > 3 && term.endsWith("s") && !term.endsWith("ss")) return term.slice(0, -1);
+  return term;
+}
+
+/** Tokenize identifiers (`camelCase`, `snake_case`) and natural-language descriptions with stemming. */
+function tokenizeSearch(text: string): readonly string[] {
+  const normalized = text
+    .normalize("NFC")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
     .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((token) => token.length > 0);
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ");
+  const words = /^[a-z0-9 ]*$/.test(normalized)
+    ? normalized.split(" ")
+    : Array.from(wordSegmenter.segment(normalized), (seg) => (seg.isWordLike ? seg.segment : ""));
+  return words.filter((w) => w.length > 0 && !STOP_WORDS.has(w)).map((w) => (/^[a-z0-9]+$/.test(w) ? stemWord(w) : w));
 }
 
-/** Pure keyword/BM25-style relevance search over callable `codemode` tools. */
+function normalizeExactName(name: string): string {
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_$]/g, "_");
+}
+
+function isExactNameQuery(normalizedQuery: string, toolName: string): boolean {
+  const normalizedTool = normalizeExactName(toolName);
+  return normalizedTool === normalizedQuery || normalizedTool.endsWith(`__${normalizedQuery}`);
+}
+
+interface IndexedSearchDocument {
+  readonly name: string;
+  readonly nameTerms: ReadonlySet<string>;
+  readonly localNameTerms: readonly string[];
+  readonly namespaceTerms: ReadonlySet<string>;
+  readonly textCounts: ReadonlyMap<string, number>;
+  readonly textLength: number;
+}
+
+function indexSearchDocument(params: {
+  readonly name: string;
+  readonly namespace?: string;
+  readonly description: string;
+  readonly schemaText: string;
+}): IndexedSearchDocument {
+  const textCounts = new Map<string, number>();
+  let textLength = 0;
+  for (const term of tokenizeSearch(`${params.description} ${params.schemaText}`)) {
+    textCounts.set(term, (textCounts.get(term) ?? 0) + 1);
+    textLength += 1;
+  }
+  const segments = params.name.split("__");
+  const localPart = segments.at(-1) ?? params.name;
+  return {
+    name: params.name,
+    nameTerms: new Set(tokenizeSearch(params.name)),
+    localNameTerms: [...new Set(tokenizeSearch(localPart))],
+    namespaceTerms: new Set(tokenizeSearch(params.namespace ?? "")),
+    textCounts,
+    textLength,
+  };
+}
+
+const BM25_K1 = 1.2;
+const BM25_B = 0.75;
+const BM25_NAME_WEIGHT = 3;
+const BM25_NAMESPACE_WEIGHT = 0.5;
+
+/**
+ * Pure Okapi BM25 tool search matching `pi`'s ranking model:
+ * exact name/local-suffix match first, then query-term coverage, then BM25 score with name & local-suffix bonuses.
+ */
 function searchCodemodeCatalog(
   entries: readonly CatalogEntry[],
   query: string,
@@ -129,15 +268,15 @@ function searchCodemodeCatalog(
   }
   const nsFilter = options?.namespace?.trim();
   const callable = entries.filter((entry) => {
-    if (entry.requiresApproval) return false;
+    if (entry.requiresApproval || entry.hiddenFromDiscovery) return false;
     if (nsFilter === undefined || nsFilter === "") return true;
     return (
       entry.namespace !== undefined &&
       (entry.namespace === nsFilter || toCodemodeIdentifier(entry.namespace) === toCodemodeIdentifier(nsFilter))
     );
   });
-  const terms = tokenizeQuery(query);
-  if (terms.length === 0) {
+  const queryTerms = new Set(tokenizeSearch(query));
+  if (queryTerms.size === 0) {
     return callable.slice(0, limit).map(({ name, jsName, description, namespace }) => ({
       name,
       jsName,
@@ -145,22 +284,45 @@ function searchCodemodeCatalog(
       ...(namespace === undefined ? {} : { namespace }),
     }));
   }
-  const scored = callable
-    .map((entry) => {
-      const hay = entry.searchText;
-      const lowerName = entry.name.toLowerCase();
-      let score = 0;
-      for (const term of terms) {
-        if (lowerName === term || entry.jsName.toLowerCase() === term) score += 10;
-        else if (lowerName.includes(term)) score += 5;
-        else if (hay.includes(term)) score += 2;
-      }
-      return { entry, score };
-    })
-    .filter(({ score }) => score > 0)
-    .toSorted((a, b) => b.score - a.score || a.entry.name.localeCompare(b.entry.name));
+  if (callable.length === 0) return [];
 
-  return scored.slice(0, limit).map(({ entry: { name, jsName, description, namespace } }) => ({
+  const avgLen = callable.reduce((sum, e) => sum + e.searchDoc.textLength, 0) / callable.length || 1;
+  const idf = new Map<string, number>(
+    [...queryTerms].map((term) => {
+      const df = callable.filter(
+        ({ searchDoc }) =>
+          searchDoc.nameTerms.has(term) || searchDoc.textCounts.has(term) || searchDoc.namespaceTerms.has(term),
+      ).length;
+      return [term, Math.log(1 + (callable.length - df + 0.5) / (df + 0.5))];
+    }),
+  );
+  const fullLocalBonus = [...idf.values()].reduce((sum, v) => sum + v, 0);
+  const exactQuery = normalizeExactName(query);
+
+  const ranked = callable
+    .flatMap((entry) => {
+      const doc = entry.searchDoc;
+      const norm = BM25_K1 * (1 - BM25_B + (BM25_B * doc.textLength) / avgLen);
+      let score = 0;
+      let covered = 0;
+      for (const term of queryTerms) {
+        const count = doc.textCounts.get(term) ?? 0;
+        const weight =
+          (doc.nameTerms.has(term) ? BM25_NAME_WEIGHT : 0) +
+          (doc.namespaceTerms.has(term) ? BM25_NAMESPACE_WEIGHT : 0) +
+          (count * (BM25_K1 + 1)) / (count + norm);
+        if (weight > 0) covered += 1;
+        score += (idf.get(term) ?? 0) * weight;
+      }
+      if (score === 0) return [];
+      if (doc.localNameTerms.length > 0 && doc.localNameTerms.every((t) => queryTerms.has(t))) {
+        score += fullLocalBonus;
+      }
+      return [{ entry, score, covered, exact: isExactNameQuery(exactQuery, entry.name) }];
+    })
+    .toSorted((a, b) => Number(b.exact) - Number(a.exact) || b.covered - a.covered || b.score - a.score);
+
+  return ranked.slice(0, limit).map(({ entry: { name, jsName, description, namespace } }) => ({
     name,
     jsName,
     description,
@@ -170,7 +332,7 @@ function searchCodemodeCatalog(
 
 /** Pure renderer for the `<codemode>` system prompt section within `inlineBudget` tokens. */
 function renderCodemodePromptSection(entries: readonly CatalogEntry[], inlineBudget: number): string | undefined {
-  const callable = entries.filter((entry) => !entry.requiresApproval);
+  const callable = entries.filter((entry) => !entry.requiresApproval && !entry.hiddenFromDiscovery);
   const gatedNames = entries.filter((entry) => entry.requiresApproval).map((entry) => entry.name);
   if (callable.length === 0 && gatedNames.length === 0) return undefined;
 
@@ -307,187 +469,9 @@ function formatCodemodeResult(
   return `${header}${body}`;
 }
 
-function buildSandboxCodingEntries(params: {
-  readonly codingTools: readonly CodingToolName[];
-  readonly sandboxSession: SandboxSession | undefined;
-  readonly getProcessEnv: () => Readonly<Record<string, string>>;
-}): readonly Omit<CatalogEntry, "jsName" | "sample" | "searchText">[] {
-  const { codingTools, sandboxSession, getProcessEnv } = params;
-  if (sandboxSession === undefined || codingTools.length === 0) return [];
-  const enabled = new Set<CodingToolName>(codingTools);
-  const readOnly = sandboxSession.mode === "read-only";
-  const entries: Omit<CatalogEntry, "jsName" | "sample" | "searchText">[] = [];
-
-  if (enabled.has("read")) {
-    entries.push({
-      name: "read",
-      description: "Read a UTF-8 text file inside the workspace.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          path: { type: "string", description: "Path relative to the workspace root." },
-          offset: { type: "integer", minimum: 1, description: "1-indexed starting line number." },
-          limit: { type: "integer", minimum: 1, description: "Maximum number of lines to return." },
-        },
-        required: ["path"],
-      },
-      outputSchema: TEXT_OUTPUT_SCHEMA,
-      requiresApproval: false,
-      invoke: async (rawArgs, _api, ctx) => {
-        const args = (typeof rawArgs === "object" && rawArgs !== null ? rawArgs : {}) as {
-          readonly path?: unknown;
-          readonly offset?: unknown;
-          readonly limit?: unknown;
-        };
-        if (typeof args.path !== "string" || args.path.trim() === "") {
-          throw new Error('read requires a non-empty string "path"');
-        }
-        const stat = await sandboxSession.stat(args.path, ctx.abortSignal);
-        if (stat === undefined) throw new Error(`ENOENT: no such file or directory, open '${args.path}'`);
-        if (stat.kind === "directory") throw new Error(`Cannot read directory: ${args.path}`);
-        if (stat.size > MAX_READ_BYTES) {
-          throw new Error(`File exceeds ${MAX_READ_BYTES} byte read limit: ${args.path}`);
-        }
-        const bytes = await sandboxSession.readBytes(
-          args.path,
-          ctx.abortSignal === undefined ? undefined : { signal: ctx.abortSignal },
-        );
-        const lines = new TextDecoder("utf-8").decode(bytes).split(/\r?\n/);
-        const start = typeof args.offset === "number" && args.offset > 1 ? Math.floor(args.offset) - 1 : 0;
-        const end = typeof args.limit === "number" && args.limit > 0 ? start + Math.floor(args.limit) : lines.length;
-        return lines.slice(start, end).join("\n");
-      },
-    });
-  }
-
-  if (enabled.has("write") && !readOnly) {
-    entries.push({
-      name: "write",
-      description: "Create or overwrite a UTF-8 text file inside the workspace.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          path: { type: "string", description: "Path relative to the workspace root." },
-          content: { type: "string", description: "Full file contents to write." },
-        },
-        required: ["path", "content"],
-      },
-      outputSchema: TEXT_OUTPUT_SCHEMA,
-      requiresApproval: false,
-      invoke: async (rawArgs, _api, ctx) => {
-        const args = (typeof rawArgs === "object" && rawArgs !== null ? rawArgs : {}) as {
-          readonly path?: unknown;
-          readonly content?: unknown;
-        };
-        if (typeof args.path !== "string" || typeof args.content !== "string") {
-          throw new Error('write requires string "path" and "content"');
-        }
-        await sandboxSession.writeBytes(args.path, args.content, ctx.abortSignal);
-        return `Wrote ${args.path}`;
-      },
-    });
-  }
-
-  if (enabled.has("edit") && !readOnly) {
-    entries.push({
-      name: "edit",
-      description: "Replace an exact unique substring in a file inside the workspace.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          path: { type: "string", description: "Path relative to the workspace root." },
-          oldText: { type: "string", description: "Exact unique text to replace." },
-          newText: { type: "string", description: "Replacement text." },
-        },
-        required: ["path", "oldText", "newText"],
-      },
-      outputSchema: TEXT_OUTPUT_SCHEMA,
-      requiresApproval: false,
-      invoke: async (rawArgs, _api, ctx) => {
-        const args = (typeof rawArgs === "object" && rawArgs !== null ? rawArgs : {}) as {
-          readonly path?: unknown;
-          readonly oldText?: unknown;
-          readonly newText?: unknown;
-        };
-        if (typeof args.path !== "string" || typeof args.oldText !== "string" || typeof args.newText !== "string") {
-          throw new Error('edit requires string "path", "oldText", and "newText"');
-        }
-        await sandboxSession.resolvePath(args.path, "write");
-        const bytes = await sandboxSession.readBytes(
-          args.path,
-          ctx.abortSignal === undefined ? undefined : { signal: ctx.abortSignal },
-        );
-        const current = new TextDecoder("utf-8").decode(bytes);
-        const first = current.indexOf(args.oldText);
-        if (first === -1) throw new Error(`oldText not found in ${args.path}`);
-        if (current.indexOf(args.oldText, first + 1) !== -1) {
-          throw new Error(`oldText matched multiple locations in ${args.path}`);
-        }
-        const updated = current.slice(0, first) + args.newText + current.slice(first + args.oldText.length);
-        await sandboxSession.writeBytes(args.path, updated, ctx.abortSignal);
-        return `Edited ${args.path}`;
-      },
-    });
-  }
-
-  if (enabled.has("bash")) {
-    entries.push({
-      name: "bash",
-      description: "Execute a shell command confined to the workspace sandbox.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          command: { type: "string", description: "Shell command to execute." },
-          timeoutMs: { type: "integer", minimum: 100, description: "Timeout in milliseconds (default: 30000)." },
-        },
-        required: ["command"],
-      },
-      outputSchema: BASH_OUTPUT_SCHEMA,
-      requiresApproval: false,
-      invoke: async (rawArgs, _api, ctx) => {
-        const args = (typeof rawArgs === "object" && rawArgs !== null ? rawArgs : {}) as {
-          readonly command?: unknown;
-          readonly timeoutMs?: unknown;
-        };
-        if (typeof args.command !== "string" || args.command.trim() === "") {
-          throw new Error('bash requires a non-empty string "command"');
-        }
-        const timeoutMs =
-          typeof args.timeoutMs === "number" && Number.isFinite(args.timeoutMs) && args.timeoutMs >= 100
-            ? Math.floor(args.timeoutMs)
-            : DEFAULT_BASH_TIMEOUT_MS;
-        let collected = "";
-        let truncated = false;
-        const execRes = await sandboxSession.exec({
-          command: args.command,
-          cwd: sandboxSession.workdir,
-          env: getProcessEnv(),
-          timeoutMs,
-          ...(ctx.abortSignal === undefined ? {} : { signal: ctx.abortSignal }),
-          onOutput: (chunk) => {
-            if (truncated) return;
-            if (collected.length + chunk.text.length > MAX_BASH_OUTPUT_BYTES) {
-              collected += chunk.text.slice(0, Math.max(0, MAX_BASH_OUTPUT_BYTES - collected.length));
-              truncated = true;
-            } else {
-              collected += chunk.text;
-            }
-          },
-        });
-        return {
-          output: collected,
-          exitCode: execRes.exitCode,
-          truncated,
-        };
-      },
-    });
-  }
-
-  return entries;
-}
-
 export interface CodemodeRuntimeOptions {
   readonly config: ResolvedCodemodeConfig;
+  readonly store?: ScopedKvStore;
   readonly codingTools: readonly CodingToolName[];
   readonly sandboxSession?: SandboxSession;
   readonly getProcessEnv: () => Readonly<Record<string, string>>;
@@ -503,6 +487,8 @@ export interface CodemodeRuntimeOptions {
 export interface CodemodeRuntime {
   readonly tool: PortableTool;
   renderPromptSection(): string | undefined;
+  /** Wrap a `HarnessRuntimeAgent` so `sessions.create({ forkFrom })` copies codemode store state and `sessions.delete` prunes it. */
+  wrapAgent<T extends HarnessRuntimeAgent>(agent: T): T;
   close(): Promise<void>;
 }
 
@@ -519,11 +505,24 @@ function abortErrorOf(signal: AbortSignal): Error {
     : new Error(typeof reason === "string" ? reason : "Codemode execution aborted");
 }
 
+function isBashStructuredDetails(
+  value: unknown,
+): value is { readonly output: string; readonly exitCode: number; readonly truncated: boolean } {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.output === "string" &&
+    typeof candidate.exitCode === "number" &&
+    typeof candidate.truncated === "boolean"
+  );
+}
+
 export function createCodemodeRuntime(options: CodemodeRuntimeOptions): CodemodeRuntime {
   const { config } = options;
+  const kvStore = options.store ?? openMemoryKvStore();
+  const ownsStore = options.store === undefined;
   const waiters: WorkerWaiter[] = [];
   let activeWorkers = 0;
-  const sessionStores = new Map<string, Record<string, unknown>>();
   const activeSandboxes = new Set<CodemodeSandbox>();
   let wasmPromise: Promise<CodemodeWasmModule> | undefined;
   let closed = false;
@@ -570,55 +569,65 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
     });
   };
 
-  const readSessionStore = (key: string): Record<string, unknown> => {
-    const found = sessionStores.get(key);
-    if (found === undefined) return {};
-    // Refresh insertion order for simple bounded LRU eviction.
-    sessionStores.delete(key);
-    sessionStores.set(key, found);
-    return { ...found };
+  const readSessionStore = async (key: string): Promise<Record<string, unknown>> => {
+    const raw = await kvStore.get(key);
+    if (raw === undefined) return {};
+    const parsed: unknown = JSON.parse(raw);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
   };
 
-  const commitSessionStore = (
+  const commitSessionStore = async (
     key: string,
     writes: { readonly set: Record<string, unknown>; readonly delete: readonly string[] },
-  ): void => {
+  ): Promise<void> => {
     if (Object.keys(writes.set).length === 0 && writes.delete.length === 0) return;
-    const next: Record<string, unknown> = { ...(sessionStores.get(key) ?? {}) };
+    const next: Record<string, unknown> = { ...(await readSessionStore(key)) };
     for (const delKey of writes.delete) delete next[delKey];
     for (const [k, v] of Object.entries(writes.set)) next[k] = v;
-    sessionStores.delete(key);
-    sessionStores.set(key, next);
-    while (sessionStores.size > MAX_STORED_SESSIONS) {
-      const oldest = sessionStores.keys().next().value;
-      if (oldest === undefined) break;
-      sessionStores.delete(oldest);
+    if (Object.keys(next).length === 0) {
+      await kvStore.del(key);
+    } else {
+      await kvStore.put(key, JSON.stringify(next));
     }
   };
 
   const buildSnapshotCatalog = (allowedToolSet?: ReadonlySet<string>): readonly CatalogEntry[] => {
-    const codingEntries = buildSandboxCodingEntries({
-      codingTools: options.codingTools,
-      sandboxSession: options.sandboxSession,
-      getProcessEnv: options.getProcessEnv,
-    });
-    const portableSources: readonly PortableTool[] = [
+    const codingPortables =
+      options.sandboxSession === undefined || options.codingTools.length === 0
+        ? []
+        : buildSandboxCodingTools(options.codingTools, {
+            session: options.sandboxSession,
+            env: options.getProcessEnv,
+          });
+    const readOnlySandbox = options.sandboxSession?.mode === "read-only";
+    const codingNameSet = new Set<string>(codingPortables.map((t) => t.name));
+
+    const allSources: readonly PortableTool[] = [
+      ...codingPortables,
       ...options.skillTools,
       ...options.getAuthoredTools(),
       ...options.mcpTools,
     ].filter((tool) => tool.name !== CODEMODE_TOOL_NAME);
 
-    const portableEntries = portableSources.map((tool): Omit<CatalogEntry, "jsName" | "sample" | "searchText"> => {
-      const namespace = mcpNamespaceOf(tool.name);
+    const rawEntries = allSources.map((tool): Omit<CatalogEntry, "jsName" | "sample" | "searchDoc"> => {
+      const isCoding = codingNameSet.has(tool.name);
+      const isBash = isCoding && tool.name === "bash";
+      const hiddenFromDiscovery = isCoding && readOnlySandbox && (tool.name === "write" || tool.name === "edit");
+      const namespace = isCoding ? undefined : mcpNamespaceOf(tool.name);
       const inputSchema = tool.parameters as CodemodeJsonSchema;
+      const outputSchema: CodemodeJsonSchema = isBash ? BASH_STRUCTURED_OUTPUT_SCHEMA : TEXT_OUTPUT_SCHEMA;
       const requiresApproval = isApprovalGatedTool(tool);
+
       return {
         name: tool.name,
         description: tool.description,
         ...(namespace === undefined ? {} : { namespace }),
         inputSchema,
-        outputSchema: TEXT_OUTPUT_SCHEMA,
+        outputSchema,
         requiresApproval,
+        hiddenFromDiscovery,
         invoke: async (rawArgs, parentApi, ctx) => {
           if (isApprovalGatedTool(tool)) {
             throw new Error(
@@ -679,6 +688,9 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
             value: rejectInteractiveInput,
           });
           const res = await tool.execute(parsedArgs, childApi, ctx);
+          if (isBash && isBashStructuredDetails(res.details)) {
+            return res.details;
+          }
           const explicitText = (res.output ?? [])
             .flatMap((part) => (part.type === "text" ? [part.text] : []))
             .join("\n");
@@ -691,7 +703,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
       };
     });
 
-    const withJsNames = assignUniqueJsNames([...codingEntries, ...portableEntries]);
+    const withJsNames = assignUniqueJsNames(rawEntries);
     const built = withJsNames.map((entry): CatalogEntry => {
       const sample = renderToolSample({
         name: entry.name,
@@ -699,9 +711,13 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
         inputSchema: entry.inputSchema,
         outputSchema: entry.outputSchema,
       });
-      const searchText =
-        `${entry.name} ${entry.jsName} ${entry.namespace ?? ""} ${entry.description} ${schemaPropertyTerms(entry.inputSchema)}`.toLowerCase();
-      return { ...entry, sample, searchText };
+      const searchDoc = indexSearchDocument({
+        name: entry.name,
+        ...(entry.namespace === undefined ? {} : { namespace: entry.namespace }),
+        description: entry.description,
+        schemaText: extractSchemaSearchText(entry.inputSchema),
+      });
+      return { ...entry, sample, searchDoc };
     });
     const catalogByName = new Map<string, CatalogEntry>(built.map((e) => [e.name, e]));
     return built;
@@ -812,7 +828,9 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
     ];
 
     const namespaces = Map.groupBy(
-      sessionCatalog.filter((entry) => !entry.requiresApproval && entry.namespace !== undefined),
+      sessionCatalog.filter(
+        (entry) => !entry.requiresApproval && !entry.hiddenFromDiscovery && entry.namespace !== undefined,
+      ),
       (entry) => entry.namespace as string,
     );
 
@@ -838,7 +856,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
           const [name] = Array.isArray(rawArgs) ? rawArgs : [];
           if (typeof name !== "string") throw new Error("describeTool() expects a tool name");
           const match = sessionCatalog.find((entry) => entry.name === name || entry.jsName === name);
-          if (match === undefined) return undefined;
+          if (match === undefined || match.hiddenFromDiscovery) return undefined;
           if (match.requiresApproval) {
             return `Tool "${match.name}" requires human approval and must be called directly as a top-level tool call, not inside codemode.`;
           }
@@ -866,29 +884,36 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
     ];
 
     const releaseSlot = await acquireWorkerSlot(context.abortSignal);
+    let workerStarted = false;
     try {
       if (closed) {
         throw new Error("Codemode runtime is closed");
       }
       context.abortSignal?.throwIfAborted();
+      const initialStore = await readSessionStore(storeKey);
       const sandbox = new SandboxCtor({
         wasm,
         tools: sandboxTools,
         globals: sandboxGlobals,
         timeoutMs: effectiveTimeoutMs,
         memoryLimitBytes: config.memoryLimitBytes,
+        // Hold the concurrency permit until the OS Worker thread actually exits (important on Bun WASM teardowns).
+        onWorkerStarted: (exited) => {
+          workerStarted = true;
+          void exited.finally(releaseSlot);
+        },
       });
       activeSandboxes.add(sandbox);
       const startedAt = performance.now();
       try {
         const result = await sandbox.execute(parsed.code, {
           timeoutMs: effectiveTimeoutMs,
-          store: readSessionStore(storeKey),
+          store: initialStore,
           ...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
         });
         const wallMs = Math.max(0, performance.now() - startedAt);
         if (result.ok) {
-          commitSessionStore(storeKey, result.storeWrites);
+          await commitSessionStore(storeKey, result.storeWrites);
         }
         return {
           text: formatCodemodeResult(result, { wallMs, maxOutputTokens: effectiveMaxOutputTokens }),
@@ -900,7 +925,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
         await sandbox.close().catch(() => undefined);
       }
     } finally {
-      releaseSlot();
+      if (!workerStarted) releaseSlot();
     }
   };
 
@@ -957,18 +982,45 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
     },
   };
 
+  const wrapAgent = <T extends HarnessRuntimeAgent>(agent: T): T => ({
+    ...agent,
+    sessions: {
+      ...agent.sessions,
+      create: async (createOpts) => {
+        const created = await agent.sessions.create(createOpts);
+        const forkSourceId = createOpts?.forkFrom?.sessionId;
+        if (forkSourceId !== undefined && !closed) {
+          const parentJson = await kvStore.get(forkSourceId);
+          if (parentJson !== undefined) {
+            await kvStore.put(created.id, parentJson);
+          }
+        }
+        return created;
+      },
+      delete: async (sessionId) => {
+        await agent.sessions.delete(sessionId);
+        if (!closed) {
+          await kvStore.del(sessionId);
+        }
+      },
+    },
+  });
+
   return {
     tool,
     renderPromptSection: () => renderCodemodePromptSection(buildSnapshotCatalog(), config.inlineBudget),
+    wrapAgent,
     close: async () => {
       closed = true;
       for (const waiter of waiters.splice(0)) {
         waiter.cleanup();
         waiter.reject(new Error("Codemode runtime is closed"));
       }
-      sessionStores.clear();
       await Promise.all([...activeSandboxes].map((sbx) => sbx.close().catch(() => undefined)));
       activeSandboxes.clear();
+      if (ownsStore) {
+        await kvStore.close();
+      }
     },
   };
 }

@@ -645,9 +645,19 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
         ? undefined
         : yield* Effect.acquireRelease(
             fromPromise(async () => {
-              const { createCodemodeRuntime } = await import("./codemode.ts");
-              return createCodemodeRuntime({
+              const { createCodemodeRuntime, memoryCodemodeStore, postgresCodemodeStore, sqliteCodemodeStore } =
+                await import("./codemode.ts");
+              const codemodeStore =
+                chosen === "memory"
+                  ? memoryCodemodeStore()
+                  : chosen !== "instance"
+                    ? sqliteCodemodeStore(`${chosen.file}.codemode.sqlite`)
+                    : database !== undefined
+                      ? postgresCodemodeStore(database, place.name as string)
+                      : sqliteCodemodeStore(join(stateRoot, "codemode.sqlite"));
+              const runtime = createCodemodeRuntime({
                 config: resolvedCodemode,
+                store: codemodeStore,
                 codingTools,
                 ...(sandboxSession === undefined ? {} : { sandboxSession }),
                 getProcessEnv: () => liveSecrets.getProcessEnv(),
@@ -661,8 +671,13 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
                 },
                 ...(traces?.context === undefined ? {} : { telemetry: traces.context as HarnessTelemetryContext }),
               });
+              return { runtime, codemodeStore };
             }),
-            (cm) => release(() => cm.close()),
+            ({ runtime, codemodeStore }) =>
+              release(async () => {
+                await runtime.close();
+                await codemodeStore.close();
+              }),
           );
 
     const interruptCoordinator = yield* fromPromise(() =>
@@ -679,7 +694,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
         const authoredToolsWithCodemode =
           codemodeRuntime === undefined
             ? liveSecrets.proxiedAuthoredTools
-            : [...liveSecrets.proxiedAuthoredTools, codemodeRuntime.tool];
+            : [...liveSecrets.proxiedAuthoredTools, codemodeRuntime.runtime.tool];
         const inner = await provider.openAgent({
           storage,
           definition,
@@ -719,7 +734,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
               layers: resolvedLayers,
               ...(codemodeRuntime === undefined
                 ? {}
-                : { codemodeSection: () => codemodeRuntime.renderPromptSection() }),
+                : { codemodeSection: () => codemodeRuntime.runtime.renderPromptSection() }),
             }),
           renderSystemPrompt: () =>
             renderDefinitionPrompt(dir, {
@@ -731,10 +746,11 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
               layers: resolvedLayers,
               ...(codemodeRuntime === undefined
                 ? {}
-                : { codemodeSection: () => codemodeRuntime.renderPromptSection() }),
+                : { codemodeSection: () => codemodeRuntime.runtime.renderPromptSection() }),
             }),
         });
-        return interruptCoordinator.wrapAgent(inner);
+        const withCodemode = codemodeRuntime === undefined ? inner : codemodeRuntime.runtime.wrapAgent(inner);
+        return interruptCoordinator.wrapAgent(withCodemode);
       }),
       (agent) => release(() => agent.close()),
     );

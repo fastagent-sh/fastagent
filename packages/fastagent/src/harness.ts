@@ -90,6 +90,12 @@ export {
 } from "./postgres.ts";
 export { classifyPiAiError, toPiThinkingLevel, type PiAiErrorCode } from "./harnesses/models/pi-ai-bridge.ts";
 export {
+  BASH_STRUCTURED_OUTPUT_SCHEMA,
+  buildSandboxCodingTools,
+  resolveEnabledCodingTools,
+  type SandboxCodingToolsContext,
+} from "./harnesses/sandbox-coding-tools.ts";
+export {
   retainToolOutput,
   type PortableTool,
   type ToolDetails,

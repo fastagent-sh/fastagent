@@ -1546,10 +1546,21 @@ export default defineAgent({
             "get_account",
             {
               description: "Fetch CRM account tier",
-              inputSchema: fromJsonSchema<{ id: string }>({
+              inputSchema: fromJsonSchema<{ id: string; filter?: { billingEmail?: string } }>({
                 type: "object",
-                properties: { id: { type: "string" } },
+                properties: {
+                  id: { type: "string" },
+                  filter: { $ref: "#/$defs/AccountFilter" },
+                },
                 required: ["id"],
+                $defs: {
+                  AccountFilter: {
+                    type: "object",
+                    properties: {
+                      billingEmail: { type: "string", description: "Primary billing contact email address" },
+                    },
+                  },
+                },
               }),
             },
             async (args) => ({
@@ -1696,10 +1707,11 @@ const stream = (model, context, options) => {
               'const ns = await describeNamespace("crm");',
               'const raw = await Promise.all(["acme", "globex", "initech"].map((id) => tools.lookup_lead({ id })));',
               'const winners = raw.map((r) => JSON.parse(r)).filter((r) => r.score >= 80);',
-              'const found = await searchTools("lookup");',
+              'const found = await searchTools("leads");',
+              'const refFound = await searchTools("billingEmail");',
               'const sample = await describeTool("lookup_lead");',
               'store("winnerIds", winners.map((w) => w.id));',
-              'return { note: note.trim(), acct, nsTools: ns?.tools, winners, foundCount: found.length, hasSample: Boolean(sample) };',
+              'return { note: note.trim(), acct, nsTools: ns?.tools, winners, foundCount: found.length, refTop: refFound[0]?.name, hasSample: Boolean(sample) };',
             ].join("\\n"),
           }),
         ],
@@ -1831,6 +1843,7 @@ export default defineAgent({
           expect(fanout.answer?.text, harness).toContain('"id":"initech","prefix":"v1","score":84');
           expect(fanout.answer?.text, harness).not.toContain('"id":"globex"');
           expect(fanout.answer?.text, harness).toContain('"foundCount":1');
+          expect(fanout.answer?.text, harness).toContain('"refTop":"mcp__crm__get_account"');
           expect(fanout.answer?.text, harness).toContain('"hasSample":true');
 
           // Live secret rotation updates `needs()` tools invoked from subsequent codemode runs, and `store()` persists across turns.
@@ -1889,8 +1902,41 @@ export default defineAgent({
           expect(scopedRes.answer?.text, harness).toContain(
             "[Note: 1 image output item(s) omitted; codemode supports text/JSON output only.]",
           );
-        } finally {
+
+          // Fork copies parent codemode `store()` snapshot; `store()` survives full `close() -> openAgent()` restart!
+          const entriesBeforeFork = await agent.sessions.entries(session.id);
+          const latestEntryId = entriesBeforeFork.data.at(-1)!.id;
+          const forked = await agent.sessions.create({
+            forkFrom: { sessionId: session.id, entryId: latestEntryId },
+          });
           await agent.close();
+
+          const reopened = await openAgent(definition, {
+            root,
+            harness,
+            secrets: { LEAD_PREFIX: "v3" },
+          });
+          try {
+            const afterRestart = await reopened.messages.send(
+              { sessionId: session.id, content: "CHECK_STORE_AND_ROTATION" },
+              { wait: 20 },
+            );
+            expect(afterRestart.status, harness).toBe("completed");
+            expect(afterRestart.answer?.text, harness).toContain('"saved":["acme","initech"]');
+            expect(afterRestart.answer?.text, harness).toContain('"prefix":"v3"');
+
+            const forkedCheck = await reopened.messages.send(
+              { sessionId: forked.id, content: "CHECK_STORE_AND_ROTATION" },
+              { wait: 20 },
+            );
+            expect(forkedCheck.status, harness).toBe("completed");
+            expect(forkedCheck.answer?.text, harness).toContain('"saved":["acme","initech"]');
+            await reopened.sessions.delete(forked.id);
+          } finally {
+            await reopened.close();
+          }
+        } finally {
+          await agent.close().catch(() => undefined);
         }
       }
       await new Promise<void>((resolve) => mcpServer.close(() => resolve()));
