@@ -1,6 +1,6 @@
 {
   "name": "@fastagent-sh/fastagent",
-  "version": "0.41.0",
+  "version": "0.41.1",
   "description": "The open-source cloud runtime for production AI agents: write in Markdown & TypeScript, package as an npm artifact, embed in Node.js or Bun, or deploy as scale-to-zero containers.",
   "keywords": [
     "ai-agent",
@@ -116,7 +116,7 @@
     "@earendil-works/pi-durable": "1.7.0",
     "@earendil-works/pi-telemetry": "1.7.0",
     "@effect/platform-node": "^4.1.5",
-    "@fastagent-sh/client": "^0.41.0",
+    "@fastagent-sh/client": "^0.41.1",
     "@modelcontextprotocol/client": "2.4.0",
     "chokidar": "^6.0.0",
     "commander": "^15.0.0",
