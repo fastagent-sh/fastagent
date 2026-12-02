@@ -1,6 +1,6 @@
 {
   "name": "create-fastagent",
-  "version": "0.40.0",
+  "version": "0.41.0",
   "description": "Scaffold a production-ready FastAgent project (npm create fastagent@latest).",
   "keywords": [
     "fastagent",
@@ -48,7 +48,7 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@fastagent-sh/fastagent": "0.40.0"
+    "@fastagent-sh/fastagent": "0.41.0"
   },
   "devDependencies": {
     "@types/node": "^26.4.1",
