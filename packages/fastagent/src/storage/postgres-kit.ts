@@ -4,7 +4,7 @@
  * lease handoff.
  */
 import { log } from "../log.ts";
-import type { PgDatabase, PgExecutor, SharedPostgresHandle } from "../postgres.ts";
+import { type PgDatabase, type PgExecutor, type SharedPostgresHandle, formatPgErrorMessage } from "../postgres.ts";
 import { Unavailable } from "../unavailable.ts";
 
 /**
@@ -542,6 +542,6 @@ export async function openSharedPgHarnessStorage<T>(options: {
   } catch (error) {
     if (error instanceof InstanceHeld || shared.isClosed()) throw error;
     const Failure = options.isTransientError(error) ? Unavailable : Error;
-    throw new Failure(`the database ${options.urlDescription}: ${(error as Error).message}`, { cause: error });
+    throw new Failure(`the database ${options.urlDescription}: ${formatPgErrorMessage(error)}`, { cause: error });
   }
 }

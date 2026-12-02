@@ -453,9 +453,9 @@ export default defineAgent({
       const stream = (...args) => {
         const msgs = args[1].messages;
         const last = msgs.at(-1);
-        const lastText = JSON.stringify(last?.content ?? "");
+        const lastText = JSON.stringify(msgs.slice(-2).map((m) => m?.content ?? ""));
         const envMarker = args[2]?.env?.GW_SECRET ?? "missing";
-        if (lastText.includes("crm:crm_v3")) {
+        if (last?.role === "toolResult" && lastText.includes("crm:crm_v3")) {
           core.appendResponses([fauxAssistantMessage("resumed:" + GW_SECRET + "/crm:crm_v3")]);
         } else if (last?.role !== "toolResult") {
           step = 1;

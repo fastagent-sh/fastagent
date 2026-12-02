@@ -1706,9 +1706,9 @@ export const Sandbox = {
       "@vercel/sandbox",
       `export const Sandbox = {
   async create(opts) {
-    if (!opts?.credentials) throw new Error("SDK_CALLED_WITHOUT_EXPLICIT_CREDENTIALS");
+    if (!opts?.token || !opts?.teamId || !opts?.projectId) throw new Error("SDK_CALLED_WITHOUT_TOP_LEVEL_AUTH");
     return {
-      name: "vercel-scoped",
+      name: \`vercel-scoped-\${opts.teamId}-\${opts.projectId}\`,
       cwd: "/vercel/sandbox",
       fs: {
         readFile: async () => new Uint8Array(),
@@ -1831,7 +1831,7 @@ export const Sandbox = {
           err instanceof SandboxError && err.code === "unavailable" && /CLOUDFLARE_SANDBOX_URL/.test(err.message),
       );
 
-      // Whitespace-only Vercel credentials must also fail closed under scoped `ctx.secrets`.
+      // Whitespace-only or malformed Vercel OIDC credentials must also fail closed under scoped `ctx.secrets`.
       await expect(
         createVercelSandboxProvider({ syncWorkspace: false }).open({
           ...scopedEmpty,
@@ -1840,6 +1840,15 @@ export const Sandbox = {
       ).rejects.toSatisfy(
         (err: unknown) =>
           err instanceof SandboxError && err.code === "unavailable" && /VERCEL_OIDC_TOKEN/.test(err.message),
+      );
+      await expect(
+        createVercelSandboxProvider({ syncWorkspace: false }).open({
+          ...scopedEmpty,
+          secrets: { VERCEL_OIDC_TOKEN: "not-a-jwt" },
+        }),
+      ).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof SandboxError && err.code === "unavailable" && /Invalid VERCEL_OIDC_TOKEN/.test(err.message),
       );
 
       // Even when tenant provides CLOUDFLARE_SANDBOX_URL without CLOUDFLARE_SANDBOX_TOKEN, host process.env token must NOT leak.
@@ -1891,10 +1900,16 @@ export const Sandbox = {
         secrets: { E2B_API_KEY: "tenant-e2b" },
       });
       await s1.close();
+      const fakeOidcJwt = [
+        Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" })).toString("base64url"),
+        Buffer.from(JSON.stringify({ owner_id: "team_tenant1", project_id: "prj_tenant1" })).toString("base64url"),
+        "sig",
+      ].join(".");
       const s2 = await createVercelSandboxProvider({ syncWorkspace: false }).open({
         ...scopedEmpty,
-        secrets: { VERCEL_OIDC_TOKEN: "tenant-oidc" },
+        secrets: { VERCEL_OIDC_TOKEN: fakeOidcJwt },
       });
+      expect(s2.id).toBe("vercel-sandbox:vercel-scoped-team_tenant1-prj_tenant1");
       await s2.close();
       const s3 = await createModalSandboxProvider({ syncWorkspace: false }).open({
         ...scopedEmpty,

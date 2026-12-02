@@ -652,7 +652,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
           selection,
           ...(sandboxSession === undefined ? {} : { sandboxSession }),
           processEnv: () => liveSecrets.getProcessEnv(),
-          models: models.models,
+          models: interruptCoordinator.wrapModels(models.models),
           ...(modelRef === undefined ? {} : { model: modelRef }),
           ...(unusableDefault === undefined ? {} : { unusableDefault }),
           ...(effectiveThinkingLevel === undefined ? {} : { thinkingLevel: effectiveThinkingLevel }),

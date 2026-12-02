@@ -73,6 +73,22 @@ export interface PostgresPoolOptions {
   idleTimeoutMillis?: number;
 }
 
+/** Extract an actionable message from a PostgreSQL error, including Node `AggregateError` with empty `.message`. */
+export function formatPgErrorMessage(error: unknown): string {
+  if (error instanceof AggregateError && error.message === "" && error.errors.length > 0) {
+    const parts = [
+      ...new Set(
+        error.errors
+          .map((item) => (item instanceof Error ? item.message : String(item)).trim())
+          .filter((text) => text !== ""),
+      ),
+    ];
+    if (parts.length > 0) return parts.join("; ");
+  }
+  if (error instanceof Error && error.message !== "") return error.message;
+  return String(error);
+}
+
 /**
  * A pool on `connectionString` (`postgres://user:password@host:port/database?sslmode=require`); `password`, when given,
  * makes the password of each new connection (for short-lived IAM / workload-identity tokens).
@@ -81,6 +97,9 @@ export function openPgDatabase(
   connectionString: string,
   options: PostgresPoolOptions & { password?: () => Promise<string> } = {},
 ): PgDatabase {
+  if (typeof connectionString !== "string" || connectionString.trim() === "") {
+    throw new Error("PostgreSQL connection URL must be a non-empty string");
+  }
   if (options.max !== undefined && (!Number.isInteger(options.max) || options.max <= 0)) {
     throw new Error(`Postgres pool max must be a positive integer, got ${String(options.max)}`);
   }
@@ -222,6 +241,16 @@ export function openPostgresDatabase(
   database: PostgresDatabase,
   options: PostgresPoolOptions = {},
 ): SharedPostgresDatabase {
+  if (
+    typeof database !== "object" ||
+    database === null ||
+    typeof database.url !== "string" ||
+    database.url.trim() === ""
+  ) {
+    throw new Error(
+      `openPostgresDatabase expects { url: string, password?: () => Promise<string> } (got ${typeof database === "object" && database !== null ? JSON.stringify(database.url) : typeof database})`,
+    );
+  }
   const { url, password } = database;
   const db = openPgDatabase(url, {
     ...options,

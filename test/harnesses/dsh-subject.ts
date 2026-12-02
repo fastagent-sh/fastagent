@@ -52,22 +52,26 @@ function systemText(messages: readonly Message[]): string {
 
 const STREAMED = new Set(["slow", "ponder"]);
 
+const HITL_TOOLS = new Set(["approve_hold", "ask_input"]);
+
 function responder() {
   let flaked = false;
   return (context: TranscriptContext) => {
     const last = context.messages.at(-1);
-    if (last?.role === "toolResult") return fauxAssistantMessage(`answer: ${last.toolName}`);
+    if (last?.role === "toolResult") {
+      if (HITL_TOOLS.has(last.toolName)) {
+        const out = last.content
+          .flatMap((part) => (part.type === "text" ? [part.text] : []))
+          .join("\n")
+          .trim();
+        return fauxAssistantMessage(`answer: ${last.toolName}:${last.isError ? "error" : "ok"}:${out}`);
+      }
+      return fauxAssistantMessage(`answer: ${last.toolName}`);
+    }
     const text = lastUserText(context.messages);
     if (text === "flaky" && !flaked) {
       flaked = true;
       return fauxAssistantMessage("", { stopReason: "error", errorMessage: "503 the model is overloaded" });
-    }
-    if (text.startsWith("[fastagent:interrupt-resume]\nnonce: ")) {
-      const toolMatch = /^toolName:\s*(.+)$/m.exec(text)?.[1] ?? "tool";
-      const statusMatch = /^status:\s*(.+)$/m.exec(text)?.[1] ?? "ok";
-      const outIdx = text.indexOf("\noutput:\n");
-      const out = outIdx === -1 ? "" : text.slice(outIdx + "\noutput:\n".length).trim();
-      return fauxAssistantMessage(`answer: ${toolMatch}:${statusMatch}:${out}`);
     }
     if (text === "instructions") return fauxAssistantMessage(`instructions: ${systemText(context.messages)}`);
     return respond(text);
@@ -392,7 +396,7 @@ export function dshSubject(openStore: DshSubjectStore = sqliteIn, subjectOptions
       agent: { name: "Subject Program", description: "A subject." },
       starters: ["Say hello", "What can you do?"],
       workdir: directory,
-      models,
+      models: coordinator.wrapModels(models),
       model,
       tools: coordinator.wrapTools(allTools.filter((tool) => !without.includes(tool.name))),
       commands: () => [{ name: "greet", description: "Greets someone", expand: (args) => `hello ${args}` }],

@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("../../../packages/fastagent/src/definition/tsc.ts", () => import("../../doubles/tsc-double.ts"));
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -105,6 +107,25 @@ describe("cli: deploy init", () => {
     });
     expect(started.code).toBe(1);
     expect(started.stderr).toContain("FASTAGENT_NAME is required for a deployment");
+  });
+
+  it("skips the /data volume mount check on stateless PostgreSQL containers (codingTools: false)", async () => {
+    const dir = await agentWorkspace("fa-deploy-stateless-pg-", {
+      "fastagent.config.ts": `export default { model: "${CODEX_MODEL}", codingTools: false };\n`,
+    });
+    const { buildProject } = await import("../../../packages/fastagent/src/harnesses/build.ts");
+    await buildProject(dir);
+
+    const started = await runInProcess(["-C", dir, "start", "--no-input"], undefined, {
+      ...process.env,
+      FASTAGENT_DEPLOYED: "1",
+      FASTAGENT_NAME: "stateless-pg",
+      FASTAGENT_ROOT: "/nonexistent-unmounted-data",
+      FASTAGENT_DATABASE_URL: "postgres://postgres:pw@127.0.0.1:1/fastagent",
+    });
+    expect(started.code).toBe(1);
+    expect(started.stderr).not.toMatch(/persistent storage is not mounted|mountinfo/);
+    expect(started.stderr).toMatch(/127\.0\.0\.1:1\/fastagent/);
   });
 });
 

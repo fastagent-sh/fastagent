@@ -61,6 +61,7 @@ import {
   isApprovalItem,
   normalizeApprovalDecision,
   overlaySession,
+  rewriteModelInterruptMessages,
   toPublicInterruptMessage,
 } from "./store.ts";
 import { replayResolvedTools } from "./tool-replay.ts";
@@ -105,6 +106,7 @@ export type VerifyApprovalHook = (
 
 export interface InterruptRuntimeHandle {
   wrapTools(tools: readonly PortableTool[]): PortableTool[];
+  wrapModels<T extends object>(models: T): T;
   wrapAgent<T extends Agent & { busy(): boolean; close(): Promise<void> }>(inner: T): T;
 }
 
@@ -684,9 +686,45 @@ export async function createInterruptCoordinator(options: {
     });
   };
 
+  const collectValidContinuationNonces = (): ReadonlySet<string> => {
+    const nonces = new Set<string>();
+    for (const state of states.values()) {
+      for (const nonce of state.continuationNonces ?? []) nonces.add(nonce);
+    }
+    for (const attempt of activeAttempts.values()) {
+      if (attempt.continuationNonce !== undefined) nonces.add(attempt.continuationNonce);
+    }
+    return nonces;
+  };
+
   return {
     wrapTools(tools) {
       return tools.map((tool) => wrapToolForInterrupts(tool, toolsByName, activeAttempts));
+    },
+
+    wrapModels<T extends object>(models: T): T {
+      return new Proxy(models, {
+        get(target, prop, receiver) {
+          if (prop === "stream" || prop === "streamSimple") {
+            const method = Reflect.get(target, prop, target);
+            if (typeof method !== "function") return method;
+            return (
+              model: unknown,
+              context: { readonly messages: readonly { readonly role: string }[]; readonly [key: string]: unknown },
+              ...rest: unknown[]
+            ) => {
+              const validNonces = collectValidContinuationNonces();
+              const nextContext =
+                validNonces.size > 0 && Array.isArray(context?.messages)
+                  ? { ...context, messages: rewriteModelInterruptMessages(context.messages, validNonces) }
+                  : context;
+              return (method as (...args: unknown[]) => unknown).call(target, model, nextContext, ...rest);
+            };
+          }
+          const value = Reflect.get(target, prop, receiver);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
     },
 
     wrapAgent<T extends Agent & { busy(): boolean; close(): Promise<void> }>(inner: T): T {

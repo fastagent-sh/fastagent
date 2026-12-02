@@ -87,8 +87,8 @@ describe.runIf(SERVER !== undefined)("PostgreSQL, the double against a real serv
     double = await servedPostgres();
   });
   afterAll(async () => {
-    await double.close();
-    await database.drop();
+    await double?.close();
+    await database?.drop();
   });
 
   registerStorageConformance({ describe, expect, it }, "pi-durable's storage contract, on the server", async (use) => {
