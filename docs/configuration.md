@@ -39,7 +39,7 @@ All fields are optional; unknown keys fail startup immediately.
 | --- | --- | --- |
 | `model` | none | Default `provider/modelId` ([Model selection](#model-selection)) |
 | `thinkingLevel` | harness default | Reasoning effort: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
-| `harness` | `"pi-durable"` | Runtime harness: `"pi-durable"` or `"dsh"` (experimental; requires `@fastagent-sh/harness-dsh`) |
+| `harness` | `"pi-durable"` | Runtime harness: `"pi-durable"` or `"dsh"` (requires `@fastagent-sh/harness-dsh`) |
 | `sandbox` | `"off"` | Unified sandbox across `pi-durable` and `dsh`: `"off"`, `"workspace"`, `"read-only"`, `"e2b"`, `"vercel:read-only"`, `{ provider, mode, options }`, or a `SandboxProvider` instance (cloud names resolve lazily from `@fastagent-sh/fastagent/sandboxes/<name>`) |
 | `codingTools` | `true` | Built-in `read`, `write`, `edit`, `bash`: `true`, `false`, or an explicit subset such as `["read"]` |
 | `maxSteps` | unlimited | Maximum model steps (tool rounds) per message turn before stopping `incomplete` (positive integer; overridable per session) |

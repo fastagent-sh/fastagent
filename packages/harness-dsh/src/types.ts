@@ -1,5 +1,5 @@
 /**
- * Public types for the experimental `@fastagent-sh/harness-dsh` adapter.
+ * Public types for the `@fastagent-sh/harness-dsh` adapter.
  * Keeps all `@deepseek-ai/*` runtime dependencies optional so hosts pay for DSH only when selecting it.
  */
 import type { Models } from "@earendil-works/pi-ai";
@@ -165,7 +165,7 @@ interface DshRetryOptions {
   readonly baseDelayMs?: number;
 }
 
-/** Options for opening an agent over the experimental DSH harness. */
+/** Options for opening an agent over the DSH harness. */
 export interface DshHarnessOptions {
   /** Instance name reported by `info().name`. */
   readonly name: string;

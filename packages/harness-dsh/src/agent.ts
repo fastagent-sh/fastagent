@@ -93,7 +93,7 @@ import type { DshAgent, DshEventStoreBackend, DshHarnessOptions, DshStoredMessag
 import { DEFAULT_THINKING_LEVELS, makeAgentOptions } from "./validation.ts";
 
 /**
- * Open a FastAgent instance on the experimental DSH harness.
+ * Open a FastAgent instance on the DSH harness.
  * Validates `name`, `workdir`, `sandbox` policy, and bridged `tools` fail-fast before booting Cordis.
  * @public
  */

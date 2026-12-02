@@ -81,7 +81,7 @@ Source files follow open standards (`AGENTS.md`, `Agent Skills`, `MCP`, and Stan
 ## Current boundaries
 
 - **Single-writer per instance:** One process owns an instance's storage at a time (enforced via SQLite `EXCLUSIVE` locks or PostgreSQL leases). Scale horizontally across instances (for example, one instance per user or tenant), not by attaching multiple writers to one instance. On PostgreSQL, idle instances cooperatively hand off their leases to waiting replicas during rolling deploys or traffic shifts without interrupting active turns.
-- **Experimental DSH harness:** `@fastagent-sh/harness-dsh` provides full Agent API parity and kernel-enforced OS sandboxing, while pinning a pre-1.0 upstream `@deepseek-ai/dsh` release.
+- **Dual-harness parity (`pi-durable` and `dsh`):** `@fastagent-sh/harness-dsh` passes 100% of `agent-api-conformance.ts` with SQLite/PostgreSQL fenced leases and shared `SandboxProvider` isolation (pinning pre-1.0 upstream `@deepseek-ai/dsh`).
 
 ## Next steps
 

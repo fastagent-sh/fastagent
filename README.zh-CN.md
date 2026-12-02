@@ -240,6 +240,8 @@ Callers (CLI · openAgent · @fastagent-sh/client · Webhooks / Edge / UI Client
          └─────────────────────┘                 └─────────────────────┘
 ```
 
+- **运行期分层上下文与严格审批唤醒重校验**：通过 `openAgent({ layers })` 或 `--layer` / `FASTAGENT_LAYERS` 在不重建产物的前提下叠加租户/工作区指令、技能、默认配置与 MCP 服务；并在 `messages.resolve` 唤醒时重校验审批策略、规范化参数与审批人权限（`verifyApproval`）。
+- **零重写扩展路径**：同一份编译后的 Agent 产物与 `@fastagent-sh/client` 调用方，可直接平滑扩展至全托管零空闲休眠（FastAgent Cloud）或企业级合规托管（AWS Bedrock AgentCore：`@fastagent-sh/fastagent/agentcore` 与 `@fastagent-sh/client/agentcore`）。
 - **隐私安全的链路追踪**：通过 OpenTelemetry（`OTEL_EXPORTER_OTLP_ENDPOINT`）导出成本、Token 与工具调用 Span，绝不记录提示词或回复正文。
 - **远程 CLI 与 OAuth 认证**：管理线上实例（`fastagent remote add prod <url>`），并远程完成模型提供商 OAuth 登录（`fastagent login openai-codex --remote prod`）。
 
@@ -250,7 +252,7 @@ Callers (CLI · openAgent · @fastagent-sh/client · Webhooks / Edge / UI Client
 | [`create-fastagent`](./packages/create-fastagent/README.md) | 单命令项目初始化脚手架（`npm create fastagent@latest`） | Node ≥ 22.22 或 Bun ≥ 1.4.4 |
 | [`@fastagent-sh/fastagent`](https://www.npmjs.com/package/@fastagent-sh/fastagent) | 云运行时、`openAgent`、`defineTool`、`openPostgresDatabase`、`HarnessProvider` 与 `SandboxProvider` SDK、HTTP 服务、CLI，内置零运行时依赖的 `./agentcore` 与 `./sandboxes/{e2b,vercel,modal,opensandbox,cloudflare}` 子路径 | Node ≥ 22.22（推荐 24/26 LTS）或 Bun ≥ 1.4.4 |
 | [`@fastagent-sh/client`](./packages/client/README.md) | 零 Node 依赖的 Agent API 客户端（`connectAgent`、`./auth`、`./agentcore`）与无状态协议投影（`./ui-stream`、`./ag-ui`、`./a2a`） | Node 22+、浏览器、Edge、Bun（ES2024） |
-| [`@fastagent-sh/harness-dsh`](./packages/harness-dsh/README.md) | 可选的 DeepSeek Harness（`@deepseek-ai/dsh`）服务端适配器，复用统一 `SandboxProvider` 契约（实验性） | Node ≥ 22.22（推荐 24/26 LTS）或 Bun ≥ 1.4.4 |
+| [`@fastagent-sh/harness-dsh`](./packages/harness-dsh/README.md) | 可选的 DeepSeek Harness（`@deepseek-ai/dsh`）服务端适配器，通过全量 Agent API 契约一致性测试并复用统一 `SandboxProvider` | Node ≥ 22.22（推荐 24/26 LTS）或 Bun ≥ 1.4.4 |
 
 **完整中文文档（[docs/zh-CN/](./docs/zh-CN/README.md)）：**
 [产品概览](./docs/zh-CN/overview.md) · [快速上手](./docs/zh-CN/quickstart.md) · [打包与 CI](./docs/zh-CN/packaging-and-ci.md) · [AI 协作开发指南](./docs/zh-CN/ai-start.md) · [技术架构](./docs/zh-CN/architecture.md) · [Agent API](./docs/zh-CN/agent-api.md) · [配置指南](./docs/zh-CN/configuration.md) · [MCP 服务器](./docs/zh-CN/mcp.md) · [嵌入应用](./docs/zh-CN/embedding.md) · [部署指南](./docs/zh-CN/deploy.md) · [远程实例与客户端](./docs/zh-CN/remotes.md) · [CLI 参考](./docs/zh-CN/cli.md) · [API 参考](./docs/zh-CN/api-reference.md) · [故障排查](./docs/zh-CN/troubleshooting.md)

@@ -20,7 +20,7 @@ FastAgent 发布 4 个版本号同步锁定、依赖树彼此独立的 npm 包�
 | **`@fastagent-sh/fastagent/sandboxes/modal`** | 将 `read`/`write`/`edit`/`bash` 卸载至 Modal Sandbox（`modal` 为可选 `peerDependency`） | `createModalSandboxProvider`、`ModalSandboxProviderOptions`、`ModalSandboxLike` |
 | **`@fastagent-sh/fastagent/sandboxes/opensandbox`** | 将 `read`/`write`/`edit`/`bash` 卸载至 OpenSandbox 容器（`@alibaba-group/opensandbox` 为可选 `peerDependency`） | `createOpenSandboxProvider`、`OpenSandboxProviderOptions`、`OpenSandboxLike` |
 | **`@fastagent-sh/fastagent/sandboxes/cloudflare`** | 直连或通过 Cloudflare Worker HTTP 网关将 `read`/`write`/`edit`/`bash` 卸载至 Cloudflare Sandbox 1.0 容器（`@cloudflare/sandbox` 为可选 `peerDependency`） | `createCloudflareSandboxProvider`、`cloudflareSandboxWorkerHandler`、`CloudflareSandboxProviderOptions`、`CloudflareSandboxGatewayOptions`、`CloudflareSandboxTarget` |
-| **`@fastagent-sh/harness-dsh`** | 选用实验性 DeepSeek Harness（`--harness dsh`；由 `@fastagent-sh/fastagent` 懒加载） | `openDshAgent`、`MemoryDshEventStore`、`openSqliteDshStore` |
+| **`@fastagent-sh/harness-dsh`** | 选用可选的 DeepSeek Harness（`--harness dsh`；由 `@fastagent-sh/fastagent` 懒加载） | `openDshAgent`、`MemoryDshEventStore`、`openSqliteDshStore` |
 
 ## 调用或运维已部署的 Agent
 

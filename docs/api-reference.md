@@ -20,7 +20,7 @@ FastAgent publishes four version-locked npm packages with isolated dependency tr
 | **`@fastagent-sh/fastagent/sandboxes/modal`** | Offloading `read`/`write`/`edit`/`bash` to Modal Sandboxes (`modal` optional peer dependency) | `createModalSandboxProvider`, `ModalSandboxProviderOptions`, `ModalSandboxLike` |
 | **`@fastagent-sh/fastagent/sandboxes/opensandbox`** | Offloading `read`/`write`/`edit`/`bash` to OpenSandbox containers (`@alibaba-group/opensandbox` optional peer dependency) | `createOpenSandboxProvider`, `OpenSandboxProviderOptions`, `OpenSandboxLike` |
 | **`@fastagent-sh/fastagent/sandboxes/cloudflare`** | Offloading `read`/`write`/`edit`/`bash` to Cloudflare Sandbox 1.0 containers directly or via a Cloudflare Worker HTTP gateway (`@cloudflare/sandbox` optional peer dependency) | `createCloudflareSandboxProvider`, `cloudflareSandboxWorkerHandler`, `CloudflareSandboxProviderOptions`, `CloudflareSandboxGatewayOptions`, `CloudflareSandboxTarget` |
-| **`@fastagent-sh/harness-dsh`** | Running on the alternative DeepSeek Harness (`--harness dsh`, experimental; loaded lazily by `@fastagent-sh/fastagent`) | `openDshAgent`, `MemoryDshEventStore`, `openSqliteDshStore` |
+| **`@fastagent-sh/harness-dsh`** | Running on the alternative DeepSeek Harness (`--harness dsh`; loaded lazily by `@fastagent-sh/fastagent`) | `openDshAgent`, `MemoryDshEventStore`, `openSqliteDshStore` |
 
 ## Calling or operating a deployed agent
 
