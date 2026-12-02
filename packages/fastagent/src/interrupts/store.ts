@@ -2,14 +2,16 @@
  * Durable persistence & pure state projections for serving-layer human-in-the-loop interrupts
  * (`interrupts.sqlite`, PostgreSQL `fastagent_interrupts`, or in-memory), backed by `ScopedKvStore`.
  */
+import { createHash } from "node:crypto";
 import {
   type AgentErrorData,
+  type ApprovalPolicyRef,
   type ContentPart,
   type DecodedInterruptResolution,
   type Entry,
   type IdempotencyKey,
   type InterruptId,
-  type InterruptKind,
+  type InterruptOutcome,
   type Json,
   type Message,
   type MessageId,
@@ -36,16 +38,56 @@ const INTERRUPT_KV_SPEC = {
   label: "Interrupt store",
 } as const;
 
-export interface StoredInterruptItem {
-  readonly interrupt: PendingInterrupt;
+export type ApprovalPendingInterrupt = Extract<PendingInterrupt, { readonly kind: "approval" }>;
+type InputPendingInterrupt = Extract<PendingInterrupt, { readonly kind: "input" }>;
+
+type StoredInterruptState =
+  | { readonly status: "pending" }
+  | {
+      readonly status: "approved";
+      readonly outcome: Extract<InterruptOutcome, { readonly status: "approved" }>;
+      readonly key?: IdempotencyKey;
+    }
+  | {
+      readonly status: "denied";
+      readonly outcome: Extract<InterruptOutcome, { readonly status: "denied" }>;
+      readonly key?: IdempotencyKey;
+    }
+  | {
+      readonly status: "submitted";
+      readonly outcome: Extract<InterruptOutcome, { readonly status: "submitted" }>;
+      readonly input: Record<string, Json>;
+      readonly key?: IdempotencyKey;
+    }
+  | { readonly status: "canceled"; readonly outcome: Extract<InterruptOutcome, { readonly status: "canceled" }> };
+
+export type StoredApprovalInterruptItem = {
+  readonly interrupt: ApprovalPendingInterrupt;
+  readonly rawArgs: Json;
+  /** Validated/normalized tool arguments captured when the approval parked, re-verified on wake. */
+  readonly normalizedArgs: Json;
+  /** Deterministic SHA-256 hex digest of canonicalized `normalizedArgs` captured when parked. */
+  readonly argsHash: string;
+  readonly placeholderEntryId?: string;
+  readonly state: StoredInterruptState;
+};
+
+type StoredInputInterruptItem = {
+  readonly interrupt: InputPendingInterrupt;
   readonly rawArgs: Json;
   readonly placeholderEntryId?: string;
-  readonly state:
-    | { readonly status: "pending" }
-    | { readonly status: "approved"; readonly key?: IdempotencyKey }
-    | { readonly status: "denied"; readonly reason?: string; readonly key?: IdempotencyKey }
-    | { readonly status: "submitted"; readonly input: Record<string, Json>; readonly key?: IdempotencyKey }
-    | { readonly status: "canceled" };
+  readonly state: StoredInterruptState;
+};
+
+export type StoredInterruptItem = StoredApprovalInterruptItem | StoredInputInterruptItem;
+
+export const isApprovalItem = (item: StoredInterruptItem): item is StoredApprovalInterruptItem =>
+  item.interrupt.kind === "approval";
+
+export interface StoredResolvedRecord {
+  readonly key?: IdempotencyKey;
+  readonly messageId: MessageId;
+  readonly outcome: InterruptOutcome;
 }
 
 export interface StoredInterruptMessage {
@@ -84,7 +126,7 @@ export interface SessionInterruptState {
   readonly messages: Readonly<Record<string, StoredInterruptMessage>>;
   readonly activeMessageId?: MessageId;
   readonly queued: readonly StoredQueuedSend[];
-  readonly resolvedKeys: Readonly<Record<string, { readonly key: IdempotencyKey; readonly messageId: MessageId }>>;
+  readonly resolvedKeys: Readonly<Record<string, StoredResolvedRecord>>;
   readonly hiddenEntryIds: readonly string[];
   readonly rewrittenEntries: Readonly<Record<string, RewrittenToolResult>>;
   readonly continuationNonces?: readonly string[];
@@ -153,16 +195,51 @@ export function postgresInterruptStore(database: PostgresDatabase, instanceName:
   return interruptStoreOver(openPostgresKvStore(database, instanceName, INTERRUPT_KV_SPEC));
 }
 
-export interface StagedInterruptItem {
+export type StagedApprovalInterruptItem = {
   readonly id: InterruptId;
-  readonly kind: InterruptKind;
+  readonly kind: "approval";
   readonly toolCallId: string;
   readonly toolName: string;
   readonly summary: string;
   readonly args?: Json;
+  readonly policy?: ApprovalPolicyRef;
+  readonly supersedes?: InterruptId;
+  readonly rawArgs: Json;
+  readonly normalizedArgs: Json;
+  readonly argsHash: string;
+  readonly createdAt: number;
+};
+
+type StagedInputInterruptItem = {
+  readonly id: InterruptId;
+  readonly kind: "input";
+  readonly toolCallId: string;
+  readonly toolName: string;
+  readonly summary: string;
   readonly inputSchema?: Record<string, Json>;
   readonly rawArgs: Json;
   readonly createdAt: number;
+};
+
+export type StagedInterruptItem = StagedApprovalInterruptItem | StagedInputInterruptItem;
+
+function canonicalizeJson(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((item) => canonicalizeJson(item));
+  if (typeof value === "object" && value !== null) {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>).toSorted()) {
+      const entry = (value as Record<string, unknown>)[key];
+      if (entry !== undefined) out[key] = canonicalizeJson(entry);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** Compute a deterministic SHA-256 hex digest of normalized tool arguments (object key order independent). */
+export function hashNormalizedArgs(value: unknown): string {
+  const serialized = JSON.stringify(canonicalizeJson(value)) ?? "null";
+  return createHash("sha256").update(serialized).digest("hex");
 }
 
 function pendingInterruptsOf(items: readonly StoredInterruptItem[]): PendingInterrupt[] {
@@ -189,21 +266,47 @@ export function toPublicInterruptMessage(stored: StoredInterruptMessage): Messag
   };
 }
 
+function normalizePolicyRef(policy: ApprovalPolicyRef | undefined): ApprovalPolicyRef | undefined {
+  if (policy === undefined) return undefined;
+  const ruleId = typeof policy.ruleId === "string" && policy.ruleId.trim() !== "" ? policy.ruleId.trim() : undefined;
+  const ruleVersion =
+    typeof policy.ruleVersion === "string" && policy.ruleVersion.trim() !== "" ? policy.ruleVersion.trim() : undefined;
+  const requiredRole =
+    typeof policy.requiredRole === "string" && policy.requiredRole.trim() !== ""
+      ? policy.requiredRole.trim()
+      : undefined;
+  if (ruleId === undefined && ruleVersion === undefined && requiredRole === undefined) return undefined;
+  return {
+    ...(ruleId === undefined ? {} : { ruleId }),
+    ...(ruleVersion === undefined ? {} : { ruleVersion }),
+    ...(requiredRole === undefined ? {} : { requiredRole }),
+  };
+}
+
 export function normalizeApprovalDecision(
   toolName: string,
   decision: ToolApprovalDecision,
   parsedArgs: unknown,
-): { required: false } | { required: true; summary: string; args?: Json } {
+):
+  | { required: false }
+  | {
+      required: true;
+      summary: string;
+      args?: Json;
+      policy?: ApprovalPolicyRef;
+    } {
   if (decision === false) return { required: false };
   if (decision === true) return { required: true, summary: `Approve tool "${toolName}"` };
   if (typeof decision === "string") {
     return { required: true, summary: decision.trim() || `Approve tool "${toolName}"` };
   }
   const summary = decision.summary?.trim() || `Approve tool "${toolName}"`;
+  const policy = normalizePolicyRef(decision.policy);
   return {
     required: true,
     summary,
     ...(decision.includeArgs ? { args: structuredClone(parsedArgs) as Json } : {}),
+    ...(policy === undefined ? {} : { policy }),
   };
 }
 
@@ -265,20 +368,23 @@ function validateSubmittedInputAgainstJsonSchema(
 }
 
 export function validateResolutionPayload(item: StoredInterruptItem, resolution: DecodedInterruptResolution): void {
-  const { kind, inputSchema, id } = item.interrupt;
-  if (kind === "approval" && resolution.action === "submit") {
-    throw agentError("invalid_request", `Interrupt ${id} is a tool approval: pass action "approve" or "deny"`);
-  }
-  if (kind === "input" && resolution.action === "approve") {
+  const { interrupt } = item;
+  if (interrupt.kind === "approval" && resolution.action === "submit") {
     throw agentError(
       "invalid_request",
-      `Interrupt ${id} requires structured input: pass action "submit" with input (or "deny")`,
+      `Interrupt ${interrupt.id} is a tool approval: pass action "approve" or "deny"`,
     );
   }
-  if (resolution.action === "submit") {
-    const schemaProblem = validateSubmittedInputAgainstJsonSchema(inputSchema, resolution.input);
+  if (interrupt.kind === "input" && resolution.action === "approve") {
+    throw agentError(
+      "invalid_request",
+      `Interrupt ${interrupt.id} requires structured input: pass action "submit" with input (or "deny")`,
+    );
+  }
+  if (interrupt.kind === "input" && resolution.action === "submit") {
+    const schemaProblem = validateSubmittedInputAgainstJsonSchema(interrupt.inputSchema, resolution.input);
     if (schemaProblem !== undefined) {
-      throw agentError("invalid_request", `Invalid input for interrupt ${id}: ${schemaProblem}`);
+      throw agentError("invalid_request", `Invalid input for interrupt ${interrupt.id}: ${schemaProblem}`);
     }
   }
 }

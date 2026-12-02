@@ -515,7 +515,7 @@ describe("deterministic Effect TestClock & Schema Arbitrary invariants", () => {
               {
                 method: "POST",
                 headers: { ...auth(), "idempotency-key": "http-res-key-1" },
-                body: JSON.stringify({ action: "approve" }),
+                body: JSON.stringify({ resolution: { action: "approve" } }),
               },
             );
             expect(rawRes.status).toBe(200);
@@ -524,7 +524,7 @@ describe("deterministic Effect TestClock & Schema Arbitrary invariants", () => {
               {
                 method: "POST",
                 headers: { ...auth(), "idempotency-key": "http-res-key-1" },
-                body: JSON.stringify({ action: "approve" }),
+                body: JSON.stringify({ resolution: { action: "approve" } }),
               },
             );
             expect(dupRes.status).toBe(200);
@@ -536,7 +536,12 @@ describe("deterministic Effect TestClock & Schema Arbitrary invariants", () => {
 
       await streaming;
       expect(events.some((e) => e.type === "interrupt_requested")).toBe(true);
-      expect(events).toContainEqual(expect.objectContaining({ type: "interrupt_resolved", resolution: "approved" }));
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: "interrupt_resolved",
+          outcome: expect.objectContaining({ status: "approved" }),
+        }),
+      );
       expect(events.at(-1)).toMatchObject({
         type: "done",
         message: { status: "completed", answer: { text: "answer: approve_hold:ok:deployed:prod:1" } },

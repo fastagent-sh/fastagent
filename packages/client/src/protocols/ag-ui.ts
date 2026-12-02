@@ -170,14 +170,18 @@ function toAgUiInterrupt(interrupt: PendingInterrupt): AgUiInterrupt {
     reason: interrupt.kind,
     message: interrupt.summary,
     toolCallId: interrupt.toolCallId,
-    ...(interrupt.inputSchema === undefined
-      ? {}
-      : { responseSchema: interrupt.inputSchema as Record<string, unknown> }),
+    ...(interrupt.kind === "input" && interrupt.inputSchema !== undefined
+      ? { responseSchema: interrupt.inputSchema as Record<string, unknown> }
+      : {}),
     metadata: {
       sessionId: interrupt.sessionId,
       messageId: interrupt.messageId,
       toolName: interrupt.toolName,
-      ...(interrupt.args === undefined ? {} : { args: interrupt.args }),
+      ...(interrupt.kind === "approval" && interrupt.args !== undefined ? { args: interrupt.args } : {}),
+      ...(interrupt.kind === "approval" && interrupt.policy !== undefined ? { policy: interrupt.policy } : {}),
+      ...(interrupt.kind === "approval" && interrupt.supersedes !== undefined
+        ? { supersedes: interrupt.supersedes }
+        : {}),
     },
   };
 }

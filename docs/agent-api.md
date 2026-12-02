@@ -99,7 +99,7 @@ const msg = await agent.invoke(
 | `messages.send` | Admit a message; returns immediately or waits up to `wait` seconds (or until it parks on an interrupt) |
 | `messages.stream` | Admit a message and stream its events through `done` |
 | `messages.get` | Look up a message by `{ sessionId, messageId }` or `{ sessionId, idempotencyKey }`, with optional `wait` |
-| `messages.resolve` | Approve, deny, or submit structured input for a parked `PendingInterrupt`, deduplicated by `idempotencyKey` |
+| `messages.resolve` | Approve, deny, or submit structured input for a parked `PendingInterrupt` (with optional `responder` identity), deduplicated by `idempotencyKey`. On `approve`, re-verifies normalized arguments, approval summary, `policy` (`ruleId`/`ruleVersion`/`requiredRole`), sibling approvals in parallel rounds, and optional host `verifyApproval` — superseding drifted or revoked approvals instead of executing them, and reporting the winning `InterruptOutcome` on concurrent `conflict` (409) and `interrupt_resolved` events. |
 
 Passing an `AbortSignal` (`signal`) stops your client wait or stream without canceling the agent's work—only `sessions.cancel` stops execution. `wait` is an upper bound in seconds, so always check `message.status` (or `hasEnded(message)`) when it returns.
 

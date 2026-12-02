@@ -294,11 +294,12 @@ export async function* toUIMessageStream(
 
       case "interrupt_resolved": {
         yield* ensureStep();
-        if (event.resolution === "approved" || event.resolution === "denied") {
+        const { outcome } = event;
+        if (outcome.status === "approved" || outcome.status === "denied") {
           yield {
             type: "tool-approval-response",
             approvalId: event.interruptId,
-            approved: event.resolution === "approved",
+            approved: outcome.status === "approved",
           };
         } else {
           yield {
@@ -306,7 +307,7 @@ export async function* toUIMessageStream(
             data: {
               interruptId: event.interruptId,
               messageId: event.messageId,
-              resolution: event.resolution,
+              outcome,
             },
           };
         }

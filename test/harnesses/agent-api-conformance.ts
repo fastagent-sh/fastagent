@@ -1272,7 +1272,7 @@ export function agentApiConformance(name: string, subject: AgentApiSubject): voi
           type: "interrupt_resolved",
           interruptId: interrupt.id,
           messageId: parked.id,
-          resolution: "approved",
+          outcome: { status: "approved", resolvedAt: expect.any(Number) },
         });
 
         const completed = await agent.messages.get(byId(parked));
@@ -1356,8 +1356,7 @@ export function agentApiConformance(name: string, subject: AgentApiSubject): voi
         expect(p2.status).toBe("input_required");
         expect((await agent.sessions.get(s2)).status).toBe("input_required");
         const int2 = p2.interrupts?.[0];
-        if (!int2) throw new Error("expected interrupt on p2");
-        expect(int2.kind).toBe("input");
+        if (int2?.kind !== "input") throw new Error("expected input interrupt on p2");
         expect(int2.summary).toBe("Choose deployment region");
         expect(int2.inputSchema).toMatchObject({
           type: "object",

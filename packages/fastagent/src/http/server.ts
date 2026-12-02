@@ -277,7 +277,7 @@ export function apiHandler(agent: Agent, options: ApiOptions): ApiHandler {
         );
       })
       .handle("resolveInterrupt", ({ params, headers, payload }) => {
-        const { wait, ...resolution } = payload;
+        const { resolution, responder, wait } = payload;
         const waitSeconds = capped(wait);
         return call("messages.resolve", (signal) =>
           agent.messages.resolve(
@@ -285,6 +285,7 @@ export function apiHandler(agent: Agent, options: ApiOptions): ApiHandler {
               sessionId: params.sessionId,
               interruptId: params.interruptId,
               resolution,
+              ...(responder === undefined ? {} : { responder }),
               ...(headers["idempotency-key"] === undefined ? {} : { idempotencyKey: headers["idempotency-key"] }),
             },
             { ...(waitSeconds === undefined ? {} : { wait: waitSeconds }), signal },

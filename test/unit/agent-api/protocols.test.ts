@@ -99,7 +99,12 @@ describe("pure protocol projections (framing, triads, interrupts, errors)", () =
       { type: "tool_started", toolCallId: "tc_1", name: "deploy", args: { env: "prod" } },
       { type: "tool_progress", toolCallId: "tc_1", text: "uploading" },
       { type: "interrupt_requested", interrupt: approvalInterrupt },
-      { type: "interrupt_resolved", interruptId, messageId, resolution: "approved" },
+      {
+        type: "interrupt_resolved",
+        interruptId,
+        messageId,
+        outcome: { status: "approved", resolvedAt: 1 },
+      },
       {
         type: "entry",
         entry: {

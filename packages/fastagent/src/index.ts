@@ -6,6 +6,7 @@ export type {
   Agent,
   AgentErrorData,
   AgentInfo,
+  ApprovalPolicyRef,
   CompactOptions,
   ContentPart,
   ContextUsage,
@@ -17,6 +18,7 @@ export type {
   IdempotencyKey,
   InterruptId,
   InterruptKind,
+  InterruptOutcome,
   InterruptResolution,
   InvokeApi,
   InvokeRequest,
@@ -108,3 +110,8 @@ export type {
   ContextLayerSkill,
   ContextLayersInput,
 } from "./harnesses/layers.ts";
+export type {
+  ApprovalVerificationContext,
+  ApprovalVerificationResult,
+  VerifyApprovalHook,
+} from "./interrupts/index.ts";
