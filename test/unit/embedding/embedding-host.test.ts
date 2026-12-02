@@ -2019,6 +2019,76 @@ export default defineAgent({
       await expect(queued10).rejects.toThrow("Codemode runtime is closed");
       for (const g of holdGates) g.resolve("done");
       await Promise.allSettled(occupiedRuns);
+
+      // Verify concurrent store() writes on the same session over an async KV store never overwrite each other,
+      // and nested childApi.executeTool() returns `{ isError: true }` while direct QuickJS `tools.<name>()` rejects.
+      const asyncMap = new Map<string, string>();
+      const slowKv = {
+        async get(k: string) {
+          await new Promise((r) => setTimeout(r, 15));
+          return asyncMap.get(k);
+        },
+        async put(k: string, v: string) {
+          await new Promise((r) => setTimeout(r, 5));
+          asyncMap.set(k, v);
+        },
+        async del(k: string) {
+          asyncMap.delete(k);
+        },
+        async list() {
+          return [];
+        },
+        async close() {},
+      };
+      const raceRuntime = createCodemodeRuntime({
+        config: { timeoutMs: 15_000, memoryLimitBytes: 32 * 1024 * 1024, maxOutputTokens: 1_000, inlineBudget: 1_000 },
+        store: slowKv,
+        codingTools: [],
+        getProcessEnv: () => ({}),
+        skillTools: [],
+        getAuthoredTools: () => [
+          {
+            name: "fail_soft",
+            description: "Returns isError: true",
+            parameters: { type: "object", properties: {} },
+            execute: async () => ({ isError: true, output: [{ type: "text", text: "soft-boom" }] }),
+          },
+          {
+            name: "caller_tool",
+            description: "Calls fail_soft via api.executeTool",
+            parameters: { type: "object", properties: {} },
+            execute: async (_args, api, ctx) => {
+              const sub = await api.executeTool("fail_soft", {}, ctx);
+              return { output: [{ type: "text", text: `sub-isError:${Boolean(sub.isError)}` }] };
+            },
+          },
+        ],
+        mcpTools: [],
+      });
+      try {
+        await Promise.all([
+          raceRuntime.tool.execute({ code: 'store("a", 1); return "okA";' }, stubApi, { sessionId: "sess-race" }),
+          raceRuntime.tool.execute({ code: 'store("b", 2); return "okB";' }, stubApi, { sessionId: "sess-race" }),
+        ]);
+        expect(JSON.parse(asyncMap.get("sess-race") ?? "{}")).toEqual({ a: 1, b: 2 });
+
+        const nestedCheck = await raceRuntime.tool.execute(
+          {
+            code: [
+              "const viaApi = await tools.caller_tool({});",
+              "const direct = await Promise.allSettled([tools.fail_soft({})]);",
+              'return { viaApi, directErr: direct[0].status === "rejected" ? direct[0].reason.message : "ok" };',
+            ].join("\n"),
+          },
+          stubApi,
+          { sessionId: "sess-race" },
+        );
+        const nestedText = nestedCheck.output?.[0]?.text ?? "";
+        expect(nestedText).toContain('"viaApi":"sub-isError:true"');
+        expect(nestedText).toContain('"directErr":"soft-boom"');
+      } finally {
+        await raceRuntime.close();
+      }
     } finally {
       await rm(base, { recursive: true, force: true });
     }

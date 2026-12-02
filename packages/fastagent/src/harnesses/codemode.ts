@@ -181,6 +181,22 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
     });
   };
 
+  const storeLocks = new Map<string, Promise<void>>();
+  const withSessionStoreLock = async <T>(key: string, fn: () => Promise<T>): Promise<T> => {
+    const prev = storeLocks.get(key) ?? Promise.resolve();
+    const run = prev.then(fn, fn);
+    const settled = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    storeLocks.set(key, settled);
+    try {
+      return await run;
+    } finally {
+      if (storeLocks.get(key) === settled) storeLocks.delete(key);
+    }
+  };
+
   const readSessionStore = async (key: string): Promise<Record<string, unknown>> => {
     const raw = await kvStore.get(key);
     if (raw === undefined) return {};
@@ -195,20 +211,22 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
     writes: { readonly set: Record<string, unknown>; readonly delete: readonly string[] },
   ): Promise<void> => {
     if (Object.keys(writes.set).length === 0 && writes.delete.length === 0) return;
-    if (isWriteFenced()) {
-      throw new Error("Instance storage lease is no longer held");
-    }
-    const next: Record<string, unknown> = { ...(await readSessionStore(key)) };
-    for (const delKey of writes.delete) delete next[delKey];
-    for (const [k, v] of Object.entries(writes.set)) next[k] = v;
-    if (isWriteFenced()) {
-      throw new Error("Instance storage lease is no longer held");
-    }
-    if (Object.keys(next).length === 0) {
-      await kvStore.del(key);
-    } else {
-      await kvStore.put(key, JSON.stringify(next));
-    }
+    await withSessionStoreLock(key, async () => {
+      if (isWriteFenced()) {
+        throw new Error("Instance storage lease is no longer held");
+      }
+      const next: Record<string, unknown> = { ...(await readSessionStore(key)) };
+      for (const delKey of writes.delete) delete next[delKey];
+      for (const [k, v] of Object.entries(writes.set)) next[k] = v;
+      if (isWriteFenced()) {
+        throw new Error("Instance storage lease is no longer held");
+      }
+      if (Object.keys(next).length === 0) {
+        await kvStore.del(key);
+      } else {
+        await kvStore.put(key, JSON.stringify(next));
+      }
+    });
   };
 
   const buildSnapshotCatalog = (allowedToolSet?: ReadonlySet<string>): readonly CatalogEntry[] => {
@@ -314,7 +332,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
             .join("\n");
           const finalText = explicitText.length > 0 ? explicitText : streamed.trimEnd();
           if (res.isError === true) {
-            throw new Error(finalText || `Tool "${tool.name}" failed`);
+            return { value: finalText || `Tool "${tool.name}" failed`, isToolError: true };
           }
           return { value: finalText };
         },
@@ -414,6 +432,9 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
             };
             const callBody = async () => {
               const out = await entry.invoke?.(callArgs, parentApi, execContext);
+              if (out?.isToolError && entry.outputSchema !== BASH_STRUCTURED_OUTPUT_SCHEMA) {
+                throw new Error(typeof out.value === "string" ? out.value : `Tool "${entry.name}" failed`);
+              }
               return out?.value;
             };
             if (options.telemetry === undefined) {
@@ -596,17 +617,19 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
         const created = await agent.sessions.create(createOpts);
         const forkSourceId = createOpts?.forkFrom?.sessionId;
         if (forkSourceId !== undefined && !isWriteFenced()) {
-          const parentJson = await kvStore.get(forkSourceId);
-          if (parentJson !== undefined && !isWriteFenced()) {
-            await kvStore.put(created.id, parentJson);
-          }
+          await withSessionStoreLock(forkSourceId, async () => {
+            const parentJson = await kvStore.get(forkSourceId);
+            if (parentJson !== undefined && !isWriteFenced()) {
+              await withSessionStoreLock(created.id, () => kvStore.put(created.id, parentJson));
+            }
+          });
         }
         return created;
       },
       delete: async (sessionId) => {
         await agent.sessions.delete(sessionId);
         if (!isWriteFenced()) {
-          await kvStore.del(sessionId);
+          await withSessionStoreLock(sessionId, () => kvStore.del(sessionId));
         }
       },
     },
