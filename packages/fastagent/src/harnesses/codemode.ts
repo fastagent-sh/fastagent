@@ -23,9 +23,12 @@ import {
 } from "../storage/kv.ts";
 import {
   type CatalogEntry,
+  type CodemodeStoreDelta,
+  applyCodemodeStoreWrites,
   formatCodemodeResult,
   materializeCatalogEntries,
   mcpNamespaceOf,
+  reconstructStoreFromEntries,
   renderCodemodePromptSection,
   searchCodemodeCatalog,
 } from "./codemode-catalog.ts";
@@ -35,6 +38,7 @@ import { BASH_STRUCTURED_OUTPUT_SCHEMA, buildSandboxCodingTools } from "./sandbo
 import {
   type PortableTool,
   REQUEST_TOOL_INPUT,
+  type ToolDetails,
   type ToolExecutionApi,
   type ToolExecutionContext,
   type ToolInvocationApi,
@@ -206,18 +210,13 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
       : {};
   };
 
-  const commitSessionStore = async (
-    key: string,
-    writes: { readonly set: Record<string, unknown>; readonly delete: readonly string[] },
-  ): Promise<void> => {
+  const commitSessionStore = async (key: string, writes: CodemodeStoreDelta): Promise<void> => {
     if (Object.keys(writes.set).length === 0 && writes.delete.length === 0) return;
     await withSessionStoreLock(key, async () => {
       if (isWriteFenced()) {
         throw new Error("Instance storage lease is no longer held");
       }
-      const next: Record<string, unknown> = { ...(await readSessionStore(key)) };
-      for (const delKey of writes.delete) delete next[delKey];
-      for (const [k, v] of Object.entries(writes.set)) next[k] = v;
+      const next = applyCodemodeStoreWrites(await readSessionStore(key), writes);
       if (isWriteFenced()) {
         throw new Error("Instance storage lease is no longer held");
       }
@@ -349,7 +348,12 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
     parentApi: ToolInvocationApi,
     context: ToolExecutionContext,
     sessionId: string | undefined,
-  ): Promise<{ readonly text: string; readonly isError: boolean; readonly calls: readonly CodemodeCall[] }> => {
+  ): Promise<{
+    readonly text: string;
+    readonly isError: boolean;
+    readonly calls: readonly CodemodeCall[];
+    readonly storeWrites?: { readonly set: Record<string, ToolDetails>; readonly delete: string[] };
+  }> => {
     if (isWriteFenced()) {
       throw new Error("Codemode runtime is closed");
     }
@@ -539,13 +543,23 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
           ...(context.abortSignal === undefined ? {} : { signal: context.abortSignal }),
         });
         const wallMs = Math.max(0, performance.now() - startedAt);
-        if (result.ok) {
+        const hasStoreWrites =
+          result.ok && (Object.keys(result.storeWrites.set).length > 0 || result.storeWrites.delete.length > 0);
+        if (result.ok && hasStoreWrites) {
           await commitSessionStore(storeKey, result.storeWrites);
         }
         return {
           text: formatCodemodeResult(result, { wallMs, maxOutputTokens: effectiveMaxOutputTokens }),
           isError: !result.ok,
           calls: result.calls,
+          ...(result.ok && hasStoreWrites
+            ? {
+                storeWrites: {
+                  set: result.storeWrites.set as Record<string, ToolDetails>,
+                  delete: [...result.storeWrites.delete],
+                },
+              }
+            : {}),
         };
       } finally {
         activeSandboxes.delete(sandbox);
@@ -592,6 +606,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
           ...(outcome.isError ? { isError: true } : {}),
           details: {
             calls: outcome.calls.map((c) => ({ name: c.name, status: c.status, durationMs: c.durationMs })),
+            ...(outcome.storeWrites === undefined ? {} : { storeWrites: outcome.storeWrites }),
           },
         };
       };
@@ -609,20 +624,42 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
     },
   };
 
+  const readAllChronologicalEntries = async (
+    agent: HarnessRuntimeAgent,
+    sessionId: string,
+  ): Promise<{ readonly kind: string; readonly data: unknown }[]> => {
+    const newest = await agent.sessions.entries(sessionId, { limit: 500 });
+    const pages: (readonly { readonly kind: string; readonly data: unknown }[])[] = [newest.data];
+    for (let before = newest.prev; before !== undefined; ) {
+      const older = await agent.sessions.entries(sessionId, { before, limit: 500 });
+      pages.unshift(older.data);
+      before = older.prev;
+    }
+    return pages.flat();
+  };
+
   const wrapAgent = <T extends HarnessRuntimeAgent>(agent: T): T => ({
     ...agent,
     sessions: {
       ...agent.sessions,
       create: async (createOpts) => {
         const created = await agent.sessions.create(createOpts);
-        const forkSourceId = createOpts?.forkFrom?.sessionId;
-        if (forkSourceId !== undefined && !isWriteFenced()) {
-          await withSessionStoreLock(forkSourceId, async () => {
-            const parentJson = await kvStore.get(forkSourceId);
-            if (parentJson !== undefined && !isWriteFenced()) {
-              await withSessionStoreLock(created.id, () => kvStore.put(created.id, parentJson));
+        const forkFrom = createOpts?.forkFrom;
+        if (forkFrom !== undefined && !isWriteFenced()) {
+          if (forkFrom.entryId === undefined) {
+            await withSessionStoreLock(forkFrom.sessionId, async () => {
+              const parentJson = await kvStore.get(forkFrom.sessionId);
+              if (parentJson !== undefined && !isWriteFenced()) {
+                await withSessionStoreLock(created.id, () => kvStore.put(created.id, parentJson));
+              }
+            });
+          } else {
+            const entries = await readAllChronologicalEntries(agent, created.id);
+            const reconstructed = reconstructStoreFromEntries(entries, CODEMODE_TOOL_NAME);
+            if (Object.keys(reconstructed).length > 0 && !isWriteFenced()) {
+              await withSessionStoreLock(created.id, () => kvStore.put(created.id, JSON.stringify(reconstructed)));
             }
-          });
+          }
         }
         return created;
       },

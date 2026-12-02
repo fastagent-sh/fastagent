@@ -415,3 +415,53 @@ export function formatCodemodeResult(
   const header = `${result.ok ? "Script completed" : "Script failed"}\nWall time ${(options.wallMs / 1000).toFixed(1)} seconds\nOutput:\n`;
   return `${header}${body}`;
 }
+
+export interface CodemodeStoreDelta {
+  readonly set: Readonly<Record<string, unknown>>;
+  readonly delete: readonly string[];
+}
+
+export function applyCodemodeStoreWrites(
+  current: Readonly<Record<string, unknown>>,
+  writes: CodemodeStoreDelta,
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...current };
+  for (const delKey of writes.delete) delete next[delKey];
+  for (const [k, v] of Object.entries(writes.set)) next[k] = v;
+  return next;
+}
+
+/**
+ * Fold historical `codemode` `tool_result` `details.storeWrites` deltas in chronological order to
+ * reconstruct the exact point-in-time `store()` state as of a rewound `forkFrom.entryId`.
+ */
+export function reconstructStoreFromEntries(
+  entries: readonly { readonly kind: string; readonly data: unknown }[],
+  codemodeToolName: string,
+): Record<string, unknown> {
+  let state: Record<string, unknown> = {};
+  for (const entry of entries) {
+    if (entry.kind !== "tool_result" || typeof entry.data !== "object" || entry.data === null) continue;
+    const data = entry.data as {
+      readonly toolName?: unknown;
+      readonly isError?: unknown;
+      readonly details?: unknown;
+    };
+    if (data.toolName !== codemodeToolName || data.isError === true) continue;
+    if (typeof data.details !== "object" || data.details === null) continue;
+    const rawWrites = (data.details as { readonly storeWrites?: unknown }).storeWrites;
+    if (typeof rawWrites !== "object" || rawWrites === null) continue;
+    const candidate = rawWrites as { readonly set?: unknown; readonly delete?: unknown };
+    const setObj =
+      typeof candidate.set === "object" && candidate.set !== null && !Array.isArray(candidate.set)
+        ? (candidate.set as Record<string, unknown>)
+        : {};
+    const delList = Array.isArray(candidate.delete)
+      ? candidate.delete.filter((k): k is string => typeof k === "string")
+      : [];
+    if (Object.keys(setObj).length > 0 || delList.length > 0) {
+      state = applyCodemodeStoreWrites(state, { set: setObj, delete: delList });
+    }
+  }
+  return state;
+}

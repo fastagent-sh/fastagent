@@ -1725,8 +1725,24 @@ const stream = (model, context, options) => {
           fauxToolCall("codemode", {
             code: [
               'const saved = load("winnerIds");',
+              'const extra = load("laterMutation") ?? null;',
               'const latest = JSON.parse(await tools.lookup_lead({ id: "acme" }));',
-              'return { saved, prefix: latest.prefix };',
+              'return { saved, extra, prefix: latest.prefix };',
+            ].join("\\n"),
+          }),
+        ],
+        { stopReason: "toolUse" },
+      ),
+    ]);
+  } else if (lastText === "MUTATE_STORE_LATER") {
+    core.appendResponses([
+      fauxAssistantMessage(
+        [
+          fauxToolCall("codemode", {
+            code: [
+              'store("winnerIds", ["overwritten-later"]);',
+              'store("laterMutation", "future-branch-leak");',
+              'return "mutated";',
             ].join("\\n"),
           }),
         ],
@@ -1903,11 +1919,22 @@ export default defineAgent({
             "[Note: 1 image output item(s) omitted; codemode supports text/JSON output only.]",
           );
 
-          // Fork copies parent codemode `store()` snapshot; `store()` survives full `close() -> openAgent()` restart!
-          const entriesBeforeFork = await agent.sessions.entries(session.id);
-          const latestEntryId = entriesBeforeFork.data.at(-1)!.id;
-          const forked = await agent.sessions.create({
-            forkFrom: { sessionId: session.id, entryId: latestEntryId },
+          // Capture checkpoint entryId BEFORE mutating `store()` in a later turn, then verify:
+          // 1) Head fork (`forkFrom: { sessionId }`) sees the latest mutated store;
+          // 2) Historical rewind fork (`forkFrom: { sessionId, entryId: checkpointEntryId }`) sees ONLY the exact
+          //    as-of-entryId store (no future leak from MUTATE_STORE_LATER), and both survive `close() -> openAgent()`!
+          const checkpointEntries = await agent.sessions.entries(session.id);
+          const checkpointEntryId = checkpointEntries.data.at(-1)!.id;
+
+          const mutatedTurn = await agent.messages.send(
+            { sessionId: session.id, content: "MUTATE_STORE_LATER" },
+            { wait: 20 },
+          );
+          expect(mutatedTurn.status, harness).toBe("completed");
+
+          const headFork = await agent.sessions.create({ forkFrom: { sessionId: session.id } });
+          const rewoundFork = await agent.sessions.create({
+            forkFrom: { sessionId: session.id, entryId: checkpointEntryId },
           });
           await agent.close();
 
@@ -1917,21 +1944,24 @@ export default defineAgent({
             secrets: { LEAD_PREFIX: "v3" },
           });
           try {
-            const afterRestart = await reopened.messages.send(
-              { sessionId: session.id, content: "CHECK_STORE_AND_ROTATION" },
+            const headCheck = await reopened.messages.send(
+              { sessionId: headFork.id, content: "CHECK_STORE_AND_ROTATION" },
               { wait: 20 },
             );
-            expect(afterRestart.status, harness).toBe("completed");
-            expect(afterRestart.answer?.text, harness).toContain('"saved":["acme","initech"]');
-            expect(afterRestart.answer?.text, harness).toContain('"prefix":"v3"');
+            expect(headCheck.status, harness).toBe("completed");
+            expect(headCheck.answer?.text, harness).toContain('"saved":["overwritten-later"]');
+            expect(headCheck.answer?.text, harness).toContain('"extra":"future-branch-leak"');
+            expect(headCheck.answer?.text, harness).toContain('"prefix":"v3"');
 
-            const forkedCheck = await reopened.messages.send(
-              { sessionId: forked.id, content: "CHECK_STORE_AND_ROTATION" },
+            const rewoundCheck = await reopened.messages.send(
+              { sessionId: rewoundFork.id, content: "CHECK_STORE_AND_ROTATION" },
               { wait: 20 },
             );
-            expect(forkedCheck.status, harness).toBe("completed");
-            expect(forkedCheck.answer?.text, harness).toContain('"saved":["acme","initech"]');
-            await reopened.sessions.delete(forked.id);
+            expect(rewoundCheck.status, harness).toBe("completed");
+            expect(rewoundCheck.answer?.text, harness).toContain('"saved":["acme","initech"]');
+            expect(rewoundCheck.answer?.text, harness).toContain('"extra":null');
+            await reopened.sessions.delete(headFork.id);
+            await reopened.sessions.delete(rewoundFork.id);
           } finally {
             await reopened.close();
           }
