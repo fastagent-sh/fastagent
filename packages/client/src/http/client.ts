@@ -462,7 +462,7 @@ export function connectAgent(url: string, options: ConnectOptions): RemoteAgent 
                 params: { sessionId, interruptId },
                 headers: { "idempotency-key": key },
                 payload: {
-                  ...resolution,
+                  resolution,
                   ...(responder === undefined ? {} : { responder }),
                   ...(wait === undefined ? {} : { wait }),
                 },

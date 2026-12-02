@@ -97,7 +97,7 @@ export async function runInvokeStream(
           err(`[interrupt] ${event.interrupt.toolName}: ${event.interrupt.summary} (${event.interrupt.id})`);
           return undefined;
         case "interrupt_resolved":
-          err(`[interrupt] ${event.interruptId} ${event.resolution}`);
+          err(`[interrupt] ${event.interruptId} ${event.outcome.status}`);
           return undefined;
         case "state":
           if (options?.stopOnInterrupt && isAwaitingAction(event.session)) {

@@ -44,7 +44,7 @@ export async function replayResolvedTools(params: {
     if (signal.aborted || isClosed()) return { kind: "aborted" };
     const { toolCallId, toolName } = item.interrupt;
     if (item.state.status === "denied") {
-      const reasonSuffix = item.state.reason ? `: ${item.state.reason}` : ".";
+      const reasonSuffix = item.state.outcome.reason ? `: ${item.state.outcome.reason}` : ".";
       outcomes.push({
         toolCallId,
         toolName,

@@ -100,7 +100,12 @@ describe("runInvokeStream", () => {
     const liveCode = await runInvokeStream(
       stream(
         { type: "interrupt_requested", interrupt },
-        { type: "interrupt_resolved", interruptId: interrupt.id, messageId: id, resolution: "approved" },
+        {
+          type: "interrupt_resolved",
+          interruptId: interrupt.id,
+          messageId: id,
+          outcome: { status: "approved", resolvedAt: 1 },
+        },
         delta("deployed"),
         ended(),
       ),

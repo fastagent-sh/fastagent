@@ -31,6 +31,7 @@ import {
   EntriesOptions,
   IdempotencyKey,
   InterruptId,
+  InterruptResolution,
   InvokeRequestFields,
   ListOptions,
   Message,
@@ -190,25 +191,11 @@ const InvokeBody = Schema.Struct({
 }).check(invokeTargetingFilter);
 
 /** `POST /v1/sessions/:sessionId/interrupts/:interruptId/resolve`: resolve a parked approval or input interrupt. */
-const ResolveInterruptBody = Schema.Union([
-  Schema.Struct({
-    action: Schema.Literal("approve"),
-    responder: Schema.optional(ResponderId),
-    wait: Schema.optional(Wait),
-  }),
-  Schema.Struct({
-    action: Schema.Literal("deny"),
-    reason: Schema.optional(Schema.String.check(Schema.isMaxLength(2000))),
-    responder: Schema.optional(ResponderId),
-    wait: Schema.optional(Wait),
-  }),
-  Schema.Struct({
-    action: Schema.Literal("submit"),
-    input: Schema.Record(Schema.String, Schema.Json),
-    responder: Schema.optional(ResponderId),
-    wait: Schema.optional(Wait),
-  }),
-]);
+const ResolveInterruptBody = Schema.Struct({
+  resolution: InterruptResolution,
+  responder: Schema.optional(ResponderId),
+  wait: Schema.optional(Wait),
+});
 
 /**
  * A key as a header carries it: percent-encoded, as in the `by-key` path, since a header holds only Latin-1 and loses

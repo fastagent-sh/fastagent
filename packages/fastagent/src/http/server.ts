@@ -277,7 +277,7 @@ export function apiHandler(agent: Agent, options: ApiOptions): ApiHandler {
         );
       })
       .handle("resolveInterrupt", ({ params, headers, payload }) => {
-        const { wait, responder, ...resolution } = payload;
+        const { resolution, responder, wait } = payload;
         const waitSeconds = capped(wait);
         return call("messages.resolve", (signal) =>
           agent.messages.resolve(

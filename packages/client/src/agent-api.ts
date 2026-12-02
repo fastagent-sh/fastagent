@@ -186,32 +186,77 @@ export type SessionStatus = typeof SessionStatus.Type;
 export const InterruptKind = Schema.Literals(["approval", "input"]);
 export type InterruptKind = typeof InterruptKind.Type;
 
+/** Stable policy metadata attached to a parked approval interrupt and re-verified before execution on wake. */
+export const ApprovalPolicyRef = Schema.Struct({
+  ruleId: Schema.optionalKey(Schema.String),
+  ruleVersion: Schema.optionalKey(Schema.String),
+  requiredRole: Schema.optionalKey(Schema.String),
+});
+export type ApprovalPolicyRef = typeof ApprovalPolicyRef.Type;
+
+const PendingInterruptBase = {
+  id: InterruptId,
+  sessionId: SessionId,
+  messageId: MessageId,
+  toolCallId: Schema.String,
+  toolName: Schema.String,
+  /** Safe human-readable summary or prompt explaining what approval or input is requested. */
+  summary: Schema.String,
+  createdAt: Schema.Finite,
+};
+
 /** A durable human-in-the-loop approval or structured-input interrupt parked on a session and message. */
-export class PendingInterrupt extends Schema.Opaque<PendingInterrupt>()(
+export const PendingInterrupt = Schema.Union([
   Schema.Struct({
-    id: InterruptId,
-    sessionId: SessionId,
-    messageId: MessageId,
-    kind: InterruptKind,
-    toolCallId: Schema.String,
-    toolName: Schema.String,
-    /** Safe human-readable summary or prompt explaining what approval or input is requested. */
-    summary: Schema.String,
+    ...PendingInterruptBase,
+    kind: Schema.Literal("approval"),
     /** Safe argument preview when included by the tool's approval policy. */
     args: Schema.optionalKey(Schema.Json),
-    /** Stable approval rule identifier persisted and re-verified on wake when provided by the tool's policy. */
-    ruleId: Schema.optionalKey(Schema.String),
-    /** Approval rule version persisted and re-verified on wake when provided by the tool's policy. */
-    ruleVersion: Schema.optionalKey(Schema.String),
-    /** Required responder role persisted and re-verified on wake when provided by the tool's policy. */
-    requiredRole: Schema.optionalKey(Schema.String),
+    /** Stable approval policy identity/version/role persisted and re-verified on wake. */
+    policy: Schema.optionalKey(ApprovalPolicyRef),
     /** Prior interrupt id replaced when a parked approval was superseded due to policy/argument/authority drift. */
     supersedes: Schema.optionalKey(InterruptId),
-    /** JSON Schema (`type: "object"`) describing expected structured `input` when `kind === "input"`. */
-    inputSchema: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
-    createdAt: Schema.Finite,
   }),
-) {}
+  Schema.Struct({
+    ...PendingInterruptBase,
+    kind: Schema.Literal("input"),
+    /** JSON Schema (`type: "object"`) describing expected structured `input`. */
+    inputSchema: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
+  }),
+]);
+export type PendingInterrupt = typeof PendingInterrupt.Type;
+
+/** Settled outcome of a parked interrupt, shared across SSE `interrupt_resolved` events and `409 conflict` details. */
+export const InterruptOutcome = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("approved"),
+    resolvedBy: Schema.optionalKey(Schema.String),
+    resolvedAt: Schema.Finite,
+  }),
+  Schema.Struct({
+    status: Schema.Literal("denied"),
+    reason: Schema.optionalKey(Schema.String),
+    resolvedBy: Schema.optionalKey(Schema.String),
+    resolvedAt: Schema.Finite,
+  }),
+  Schema.Struct({
+    status: Schema.Literal("submitted"),
+    resolvedBy: Schema.optionalKey(Schema.String),
+    resolvedAt: Schema.Finite,
+  }),
+  Schema.Struct({
+    status: Schema.Literal("superseded"),
+    reason: Schema.String,
+    supersededBy: InterruptId,
+    resolvedBy: Schema.optionalKey(Schema.String),
+    resolvedAt: Schema.Finite,
+  }),
+  Schema.Struct({
+    status: Schema.Literal("canceled"),
+    resolvedAt: Schema.Finite,
+  }),
+]);
+export type InterruptOutcome = typeof InterruptOutcome.Type;
 
 const SessionTitle = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200));
 
@@ -359,10 +404,7 @@ export const SessionEvent = Schema.Union([
     type: Schema.Literal("interrupt_resolved"),
     interruptId: InterruptId,
     messageId: MessageId,
-    resolution: Schema.Literals(["approved", "denied", "submitted", "canceled", "superseded"]),
-    resolvedBy: Schema.optionalKey(Schema.String),
-    reason: Schema.optionalKey(Schema.String),
-    supersededBy: Schema.optionalKey(InterruptId),
+    outcome: InterruptOutcome,
   }),
   Schema.Struct({
     type: Schema.Literal("retrying"),
@@ -469,7 +511,11 @@ export const InterruptResolution = Schema.Union([
 export type InterruptResolution = typeof InterruptResolution.Encoded;
 export type DecodedInterruptResolution = typeof InterruptResolution.Type;
 
-export const ResponderId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200));
+export const ResponderId = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(200),
+  Schema.makeFilter((value) => (value.trim() === "" ? "responder must not be blank" : undefined)),
+);
 
 export const ResolveInterruptRequest = Schema.Struct({
   sessionId: SessionId,

@@ -4,7 +4,7 @@
  * converting to JSON Schema once at definition time and running Standard Schema validation/transforms before
  * `execute()`, and `sessionIdOf` resolves the active session id across harnesses without global state.
  */
-import { type Json, SessionId } from "@fastagent-sh/client/agent-api";
+import { type ApprovalPolicyRef, type Json, SessionId } from "@fastagent-sh/client/agent-api";
 
 /** Per-invocation session-id resolver attached onto `api` by harness tool adapters. */
 export const RESOLVE_SESSION_ID: unique symbol = Symbol.for("@fastagent-sh/fastagent/resolveSessionId");
@@ -137,12 +137,8 @@ export type ToolApprovalDecision =
       readonly summary?: string;
       /** Include validated `args` on `PendingInterrupt.args` for UI display. Default: false (safe by default). */
       readonly includeArgs?: boolean;
-      /** Stable approval rule identifier persisted on `PendingInterrupt` and re-verified on wake. */
-      readonly ruleId?: string;
-      /** Approval rule version persisted on `PendingInterrupt` and re-verified on wake. */
-      readonly ruleVersion?: string;
-      /** Required responder role persisted on `PendingInterrupt` and passed to `verifyApproval` on wake. */
-      readonly requiredRole?: string;
+      /** Stable policy identity, version, and required responder role persisted and re-verified on wake. */
+      readonly policy?: ApprovalPolicyRef;
     };
 
 /** Declarative or argument-dependent approval policy evaluated in the serving layer before `execute()`. */

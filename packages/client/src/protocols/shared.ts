@@ -394,7 +394,14 @@ export function pendingInterruptSummary(interrupt: PendingInterrupt): { readonly
     summary: interrupt.summary,
     toolCallId: interrupt.toolCallId,
     toolName: interrupt.toolName,
-    ...(interrupt.args === undefined ? {} : { args: interrupt.args }),
-    ...(interrupt.inputSchema === undefined ? {} : { inputSchema: interrupt.inputSchema }),
+    ...(interrupt.kind === "approval"
+      ? {
+          ...(interrupt.args === undefined ? {} : { args: interrupt.args }),
+          ...(interrupt.policy === undefined ? {} : { policy: interrupt.policy }),
+          ...(interrupt.supersedes === undefined ? {} : { supersedes: interrupt.supersedes }),
+        }
+      : {
+          ...(interrupt.inputSchema === undefined ? {} : { inputSchema: interrupt.inputSchema }),
+        }),
   };
 }
