@@ -17,7 +17,7 @@ import { decodeRuntimeCliEnv } from "../process-env.ts";
 import { loadRawProgramConfig } from "../program-config.ts";
 import { readPackageJson } from "../runtime.ts";
 import { fastagentVersion } from "../version.ts";
-import { checkProgramConfig } from "./config.ts";
+import { CODEMODE_TOOL_NAME, checkProgramConfig, resolveCodemodeConfig } from "./config.ts";
 import { type AgentConfig, isOpenAICompatibleProvider } from "./define.ts";
 import { materializeOpenAICompatibleProvider } from "./models/models.ts";
 import { type PortableTool, normalizePortableTool } from "./tool.ts";
@@ -108,6 +108,9 @@ export function validateDefinitionStatic(definition: AgentDefinition): void {
     tools.push({ source: file, name: compiled.name });
   }
   refuseTwins("tool", tools);
+  if (resolveCodemodeConfig(config.codemode) !== undefined) {
+    assertNoCodemodeToolConflicts(tools);
+  }
   for (const [i, value] of (config.providers ?? []).entries()) {
     const source = `${CONFIG_FILE} providers[${i}]`;
     if (isNeeds(value)) {
@@ -139,6 +142,9 @@ export function buildDefinition(definition: AgentDefinition, env: NodeJS.Process
     return { source: file, name: tool.name, value: tool };
   });
   refuseTwins("tool", tools);
+  if (resolveCodemodeConfig(config.codemode) !== undefined) {
+    assertNoCodemodeToolConflicts(tools);
+  }
   return {
     tools: tools.map(({ value }) => value),
     providers: (config.providers ?? []).map((value, i) =>
@@ -203,6 +209,23 @@ export function assertNoSkillToolConflicts(
   for (const tool of mcpTools) {
     if (reserved.has(tool.name)) {
       throw new Error(`MCP tool ${tool.name} conflicts with built-in skill tool "${tool.name}"`);
+    }
+  }
+}
+
+/** Refuse authored or MCP tools named `"codemode"` when built-in `codemode` is enabled. */
+export function assertNoCodemodeToolConflicts(
+  authoredTools: readonly { name: string }[],
+  mcpTools: readonly { name: string }[] = [],
+): void {
+  for (const tool of authoredTools) {
+    if (tool.name === CODEMODE_TOOL_NAME) {
+      throw new Error(`authored tool "${CODEMODE_TOOL_NAME}" conflicts with built-in codemode tool`);
+    }
+  }
+  for (const tool of mcpTools) {
+    if (tool.name === CODEMODE_TOOL_NAME) {
+      throw new Error(`MCP tool ${CODEMODE_TOOL_NAME} conflicts with built-in codemode tool`);
     }
   }
 }

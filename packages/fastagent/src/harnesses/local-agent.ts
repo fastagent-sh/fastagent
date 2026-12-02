@@ -20,7 +20,7 @@ import { type ServeProtocolsOptions, type Service, serveAgent } from "../service
 import { NOT_HOSTED } from "../serving-command.ts";
 import type { HarnessProvider } from "../harness.ts";
 import { isRemoteSandboxSetting, resolveCodingTools } from "./config.ts";
-import type { HarnessName, SandboxSetting } from "./define.ts";
+import type { CodemodeSetting, HarnessName, SandboxSetting } from "./define.ts";
 import type { ContextLayersInput } from "./layers.ts";
 import type { VerifyApprovalHook } from "../interrupts/index.ts";
 import {
@@ -99,6 +99,8 @@ export interface OpenAgentOptions {
    * `{ provider, mode, options }`, or a `SandboxProvider` instance).
    */
   sandbox?: SandboxSetting;
+  /** Opt-in QuickJS-WASM `codemode` override (`true`, `false`, or `CodemodeOptions`). */
+  codemode?: CodemodeSetting;
   /**
    * PostgreSQL database for instance sessions instead of `<root>/.state/agent.sqlite`, overriding
    * `secrets.FASTAGENT_DATABASE_URL`. Requires `name` to identify the instance.
@@ -176,6 +178,7 @@ export async function openAgent(definition: AgentDefinition, options: OpenAgentO
     ...(options.model === undefined ? {} : { model: options.model }),
     ...(options.harness === undefined ? {} : { harness: options.harness }),
     ...(options.sandbox === undefined ? {} : { sandbox: options.sandbox }),
+    ...(options.codemode === undefined ? {} : { codemode: options.codemode }),
     ...(options.database === undefined ? {} : { database: options.database }),
     ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
     ...(options.layers === undefined ? {} : { layers: options.layers }),

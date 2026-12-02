@@ -7,6 +7,8 @@ import {
   CODING_TOOL_NAMES,
   type ActiveSandboxMode,
   type AgentConfig,
+  type CodemodeOptions,
+  type CodemodeSetting,
   type CodingToolName,
   type CodingToolsConfig,
   type HarnessName,
@@ -37,6 +39,7 @@ const KEYS = [
   "harness",
   "sandbox",
   "codingTools",
+  "codemode",
   "maxSteps",
   "starters",
   "providers",
@@ -44,6 +47,21 @@ const KEYS = [
 ];
 const KEY_SET = new Set<string>(KEYS);
 const CODING_TOOL_SET = new Set<string>(CODING_TOOL_NAMES);
+const CODEMODE_OBJECT_KEYS = new Set<string>(["timeoutMs", "memoryLimitBytes", "maxOutputTokens", "inlineBudget"]);
+const MAX_CODEMODE_TIMEOUT_MS = 2_147_483_647;
+
+export const CODEMODE_TOOL_NAME = "codemode";
+const DEFAULT_CODEMODE_TIMEOUT_MS = 60_000;
+const DEFAULT_CODEMODE_MEMORY_LIMIT_BYTES = 64 * 1024 * 1024;
+const DEFAULT_CODEMODE_MAX_OUTPUT_TOKENS = 10_000;
+const DEFAULT_CODEMODE_INLINE_BUDGET = 3_000;
+
+export interface ResolvedCodemodeConfig {
+  readonly timeoutMs: number;
+  readonly memoryLimitBytes: number;
+  readonly maxOutputTokens: number;
+  readonly inlineBudget: number;
+}
 const ACTIVE_SANDBOX_MODES = ["workspace", "read-only"] as const satisfies readonly ActiveSandboxMode[];
 const ACTIVE_SANDBOX_MODE_SET = new Set<string>(ACTIVE_SANDBOX_MODES);
 const RESERVED_PROVIDER_NAMES = new Set<string>(["off", "workspace", "read-only"]);
@@ -307,6 +325,60 @@ export function resolveCodingTools(setting: CodingToolsConfig | undefined): read
   return setting;
 }
 
+function checkPositiveSafeInt(value: unknown, field: string, prefix: string, max?: number): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1 || (max !== undefined && value > max)) {
+    const cap = max === undefined ? "" : ` <= ${max}`;
+    throw new Error(`${prefix}codemode.${field} must be a positive integer${cap}`);
+  }
+  return value;
+}
+
+/** Parse and validate `codemode` setting (`override ?? configSetting`), returning `undefined` when disabled. */
+export function resolveCodemodeConfig(
+  configSetting: CodemodeSetting | undefined,
+  overrideSetting?: CodemodeSetting,
+  prefix = "",
+): ResolvedCodemodeConfig | undefined {
+  const effective = overrideSetting !== undefined ? overrideSetting : configSetting;
+  if (effective === undefined || effective === false) return undefined;
+  if (effective === true) {
+    return {
+      timeoutMs: DEFAULT_CODEMODE_TIMEOUT_MS,
+      memoryLimitBytes: DEFAULT_CODEMODE_MEMORY_LIMIT_BYTES,
+      maxOutputTokens: DEFAULT_CODEMODE_MAX_OUTPUT_TOKENS,
+      inlineBudget: DEFAULT_CODEMODE_INLINE_BUDGET,
+    };
+  }
+  if (!isPlainRecord(effective)) {
+    throw new Error(`${prefix}"codemode" must be a boolean or an options object`);
+  }
+  const unknownKey = Object.keys(effective).find((key) => !CODEMODE_OBJECT_KEYS.has(key));
+  if (unknownKey !== undefined) {
+    throw new Error(
+      `${prefix}codemode: unknown key "${unknownKey}" (allowed: timeoutMs, memoryLimitBytes, maxOutputTokens, inlineBudget)`,
+    );
+  }
+  const typed = effective as CodemodeOptions;
+  return {
+    timeoutMs:
+      typed.timeoutMs === undefined
+        ? DEFAULT_CODEMODE_TIMEOUT_MS
+        : checkPositiveSafeInt(typed.timeoutMs, "timeoutMs", prefix, MAX_CODEMODE_TIMEOUT_MS),
+    memoryLimitBytes:
+      typed.memoryLimitBytes === undefined
+        ? DEFAULT_CODEMODE_MEMORY_LIMIT_BYTES
+        : checkPositiveSafeInt(typed.memoryLimitBytes, "memoryLimitBytes", prefix),
+    maxOutputTokens:
+      typed.maxOutputTokens === undefined
+        ? DEFAULT_CODEMODE_MAX_OUTPUT_TOKENS
+        : checkPositiveSafeInt(typed.maxOutputTokens, "maxOutputTokens", prefix),
+    inlineBudget:
+      typed.inlineBudget === undefined
+        ? DEFAULT_CODEMODE_INLINE_BUDGET
+        : checkPositiveSafeInt(typed.inlineBudget, "inlineBudget", prefix),
+  };
+}
+
 function checkCodingTools(value: unknown, file: string): void {
   if (value === undefined || typeof value === "boolean") return;
   if (!Array.isArray(value)) {
@@ -375,7 +447,7 @@ export function checkProgramConfig(config: unknown, file: string): AgentConfig {
     throw new Error(`${file}: unknown key "${unknownKey}"${hint} (keys: ${KEYS.join(", ")})`);
   }
   const typed = config as AgentConfig;
-  const { model, harness, sandbox, codingTools, providers, mcpServers } = typed;
+  const { model, harness, sandbox, codingTools, codemode, providers, mcpServers } = typed;
   checkScalarConfigFields(typed, file);
   if (harness !== undefined) {
     if (typeof harness !== "string") {
@@ -387,6 +459,9 @@ export function checkProgramConfig(config: unknown, file: string): AgentConfig {
     parseSandboxSetting(sandbox, `${file}: `);
   }
   checkCodingTools(codingTools, file);
+  if (codemode !== undefined) {
+    resolveCodemodeConfig(codemode, undefined, `${file}: `);
+  }
   if (model !== undefined) modelRefOf(model, `${file}: /model`);
   if (providers !== undefined && !Array.isArray(providers)) throw new Error(`${file}: "providers" must be an array`);
   if (mcpServers !== undefined) declareServers(mcpServers, file);

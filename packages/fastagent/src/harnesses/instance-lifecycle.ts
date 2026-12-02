@@ -53,6 +53,7 @@ import { fastagentVersion } from "../version.ts";
 import {
   type BuiltDefinition,
   type Unfinished,
+  assertNoCodemodeToolConflicts,
   assertNoMcpToolConflicts,
   assertNoSkillToolConflicts,
   resolveDefaultModel,
@@ -67,8 +68,14 @@ import {
   storageKeyOf,
   trackInFlightClose,
 } from "./storage-lock-queue.ts";
-import { agentPresentation, applyHarnessCapabilities, resolveCodingTools, resolveHarnessSelection } from "./config.ts";
-import type { AgentConfig, HarnessName, SandboxMode, SandboxSetting } from "./define.ts";
+import {
+  agentPresentation,
+  applyHarnessCapabilities,
+  resolveCodemodeConfig,
+  resolveCodingTools,
+  resolveHarnessSelection,
+} from "./config.ts";
+import type { AgentConfig, CodemodeSetting, HarnessName, SandboxMode, SandboxSetting } from "./define.ts";
 import { resolveHarnessProvider } from "./harness-loader.ts";
 import { resolveSandboxProvider } from "./sandbox-loader.ts";
 import { mcpTools } from "./mcp.ts";
@@ -137,6 +144,8 @@ export interface OpenServingOptions {
   harness?: HarnessName | HarnessProvider;
   /** Unified sandbox override (`--sandbox` / `FASTAGENT_SANDBOX` / `fastagent.config.ts` / `SandboxProvider`). */
   sandbox?: SandboxSetting;
+  /** Opt-in QuickJS-WASM `codemode` override (`true`, `false`, or `CodemodeOptions`). */
+  codemode?: CodemodeSetting;
   /**
    * Where the Agent keeps its sessions. Default `"instance"`: the instance's `agent.sqlite`, or the PostgreSQL database
    * `FASTAGENT_DATABASE_URL` names, which one process holds at a time. `{ file }` opens a caller-owned SQLite file;
@@ -287,6 +296,10 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
   });
   const resolvedLayers = yield* Effect.try({
     try: () => normalizeContextLayers(options.layers, { baseDir: workdir }),
+    catch: (cause) => new PromiseFailure(cause),
+  });
+  const resolvedCodemode = yield* Effect.try({
+    try: () => resolveCodemodeConfig(config.codemode, options.codemode),
     catch: (cause) => new PromiseFailure(cause),
   });
   const mcpServers = yield* Effect.try({
@@ -619,10 +632,54 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
         const built = mcpTools(mcp.tools);
         assertNoMcpToolConflicts(liveSecrets.getCode(), built);
         assertNoSkillToolConflicts(skillTools, liveSecrets.getCode().tools, built);
+        if (resolvedCodemode !== undefined) {
+          assertNoCodemodeToolConflicts(liveSecrets.getCode().tools, built);
+        }
         return built;
       },
       catch: (cause) => new PromiseFailure(cause),
     });
+
+    const codemodeRuntime =
+      options.inspectOnly || resolvedCodemode === undefined
+        ? undefined
+        : yield* Effect.acquireRelease(
+            fromPromise(async () => {
+              const { createCodemodeRuntime, memoryCodemodeStore, postgresCodemodeStore, sqliteCodemodeStore } =
+                await import("./codemode.ts");
+              const codemodeStore =
+                chosen === "memory"
+                  ? memoryCodemodeStore()
+                  : chosen !== "instance"
+                    ? sqliteCodemodeStore(`${chosen.file}.codemode.sqlite`)
+                    : database !== undefined
+                      ? postgresCodemodeStore(database, place.name as string)
+                      : sqliteCodemodeStore(join(stateRoot, "codemode.sqlite"));
+              const runtime = createCodemodeRuntime({
+                config: resolvedCodemode,
+                store: codemodeStore,
+                isFenced: () => leaseFenceBroken || closeSignal.isClosing(),
+                codingTools,
+                ...(sandboxSession === undefined ? {} : { sandboxSession }),
+                getProcessEnv: () => liveSecrets.getProcessEnv(),
+                skillTools,
+                getAuthoredTools: () => liveSecrets.getCode().tools,
+                mcpTools: bridgedMcpTools,
+                getSessionAllowedTools: async (sessionId) => {
+                  if (currentRuntime === undefined) return undefined;
+                  const session = await currentRuntime.sessions.get(sessionId);
+                  return session.tools;
+                },
+                ...(traces?.context === undefined ? {} : { telemetry: traces.context as HarnessTelemetryContext }),
+              });
+              return { runtime, codemodeStore };
+            }),
+            ({ runtime, codemodeStore }) =>
+              release(async () => {
+                await runtime.close();
+                await codemodeStore.close();
+              }),
+          );
 
     const interruptCoordinator = yield* fromPromise(() =>
       createInterruptCoordinator({
@@ -635,12 +692,16 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
 
     const runtimeAgent = yield* Effect.acquireRelease(
       fromPromise(async () => {
+        const authoredToolsWithCodemode =
+          codemodeRuntime === undefined
+            ? liveSecrets.proxiedAuthoredTools
+            : [...liveSecrets.proxiedAuthoredTools, codemodeRuntime.runtime.tool];
         const inner = await provider.openAgent({
           storage,
           definition,
           code: {
             ...liveSecrets.getCode(),
-            tools: interruptCoordinator.wrapTools(liveSecrets.proxiedAuthoredTools),
+            tools: interruptCoordinator.wrapTools(authoredToolsWithCodemode),
           },
           skillTools,
           mcpTools: interruptCoordinator.wrapTools(bridgedMcpTools),
@@ -672,6 +733,9 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
               codingTools,
               hasSkillTool: skillTools.length > 0,
               layers: resolvedLayers,
+              ...(codemodeRuntime === undefined
+                ? {}
+                : { codemodeSection: () => codemodeRuntime.runtime.renderPromptSection() }),
             }),
           renderSystemPrompt: () =>
             renderDefinitionPrompt(dir, {
@@ -681,9 +745,13 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
               codingTools,
               hasSkillTool: skillTools.length > 0,
               layers: resolvedLayers,
+              ...(codemodeRuntime === undefined
+                ? {}
+                : { codemodeSection: () => codemodeRuntime.runtime.renderPromptSection() }),
             }),
         });
-        return interruptCoordinator.wrapAgent(inner);
+        const withCodemode = codemodeRuntime === undefined ? inner : codemodeRuntime.runtime.wrapAgent(inner);
+        return interruptCoordinator.wrapAgent(withCodemode);
       }),
       (agent) => release(() => agent.close()),
     );

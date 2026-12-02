@@ -62,6 +62,25 @@ const MUTANTS = [
     testFile: "test/unit/embedding/embedding-host.test.ts",
     testName: "re-verifies normalized args",
   },
+  {
+    id: "codemode-approval-gate",
+    description: "codemode QuickJS sandbox refuses to execute requiresApproval tools without top-level human approval",
+    file: "packages/fastagent/src/harnesses/codemode.ts",
+    find: 'function isApprovalGatedTool(tool: Pick<PortableTool, "requiresApproval">): boolean {\n  return tool.requiresApproval !== undefined;\n}',
+    replace:
+      'function isApprovalGatedTool(_tool: Pick<PortableTool, "requiresApproval">): boolean {\n  return false;\n}',
+    testFile: "test/unit/embedding/embedding-host.test.ts",
+    testName: "QuickJS-WASM codemode",
+  },
+  {
+    id: "codemode-session-allowlist",
+    description: "codemode QuickJS sandbox enforces per-session settings.tools allowlist",
+    file: "packages/fastagent/src/harnesses/codemode.ts",
+    find: "        if (allowedToolSet !== undefined && !allowedToolSet.has(entry.name)) {",
+    replace: "        if (false && allowedToolSet !== undefined && !allowedToolSet.has(entry.name)) {",
+    testFile: "test/unit/embedding/embedding-host.test.ts",
+    testName: "QuickJS-WASM codemode",
+  },
 ];
 
 let activeRestore = undefined;

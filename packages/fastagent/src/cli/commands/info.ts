@@ -10,7 +10,13 @@ import { enteredInstanceName, instanceName } from "../../instance-name.ts";
 import { type RemoteTargetFlags, resolveRemoteTarget } from "../deployment.ts";
 import { type InstanceFlags, enterInstance } from "../instance.ts";
 import { modelEnvironment } from "../../harnesses/models/environment.ts";
-import { agentPresentation, applyHarnessCapabilities, resolveCodingTools } from "../../harnesses/config.ts";
+import {
+  CODEMODE_TOOL_NAME,
+  agentPresentation,
+  applyHarnessCapabilities,
+  resolveCodemodeConfig,
+  resolveCodingTools,
+} from "../../harnesses/config.ts";
 import { codeSecrets, groupDeclaredSecrets } from "../../definition/definition.ts";
 import { buildDefinition, loadSourceDefinition, modelSpecFor } from "../../harnesses/assembly.ts";
 import { resolveHarnessProvider } from "../../harnesses/harness-loader.ts";
@@ -155,6 +161,11 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
     databaseUrl === undefined ? configEnv : { ...configEnv, [DATABASE_URL_ENV]: Redacted.value(databaseUrl) };
   const storagePlace = { stateRoot, env: storageEnv, ...(entered === undefined ? {} : { name: entered }) };
   const codingTools = [...resolveCodingTools(config.codingTools)];
+  const codemodeEnabled = resolveCodemodeConfig(config.codemode) !== undefined;
+  const reportedTools =
+    code === undefined
+      ? null
+      : [...code.tools.map(({ name }) => name), ...(codemodeEnabled ? [CODEMODE_TOOL_NAME] : [])];
   const commands = readCommands(agentDir, { codingTools, layers: resolvedLayers }).map(({ name, description }) => ({
     name,
     description: description ?? null,
@@ -194,8 +205,9 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
           modelError: modelError ?? null,
           thinkingLevel: effectiveThinkingLevel ?? null,
           maxSteps: effectiveMaxSteps ?? null,
+          codemode: codemodeEnabled,
           codingTools,
-          tools: code?.tools.map(({ name }) => name) ?? null,
+          tools: reportedTools,
           mcp,
           skills,
           skillWarnings: invalidSkills,
@@ -239,7 +251,7 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
   if (effectiveMaxSteps !== undefined) line("max steps", String(effectiveMaxSteps));
   const unbuilt = "(not built: a required secret has no value)";
   line("coding tools", codingTools.join(", ") || "(none)");
-  line("tools", code ? code.tools.map(({ name }) => name).join(", ") || "(none)" : unbuilt);
+  line("tools", reportedTools !== null ? reportedTools.join(", ") || "(none)" : unbuilt);
   line("mcp", mcp.map((server) => `${server.name} (${server.transport})`).join(", ") || "(none)");
   if (skills.length > 0 || invalidSkills.length > 0) {
     line("skills", skills.map(({ name: skillName }) => skillName).join(", ") || "(none)");

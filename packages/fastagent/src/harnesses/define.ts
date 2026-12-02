@@ -49,6 +49,21 @@ export interface SandboxConfigObject {
 /** Unified sandbox setting accepted in `fastagent.config.ts` and `openAgent({ sandbox })`. */
 export type SandboxSetting = SandboxSpec | SandboxConfigObject | SandboxProvider;
 
+/** Resource and prompt budgets for opt-in QuickJS-WASM `codemode` tool aggregation. */
+export interface CodemodeOptions {
+  /** Hard execution deadline (ms) per script (caps `@options.timeout_ms`). Default: `60_000`. */
+  readonly timeoutMs?: number;
+  /** Maximum heap bytes the QuickJS-WASM VM may allocate per execution. Default: `67_108_864` (64 MiB). */
+  readonly memoryLimitBytes?: number;
+  /** Default output token budget (`~4 chars/token`) before middle-truncation. Default: `10_000`. */
+  readonly maxOutputTokens?: number;
+  /** Estimated token budget for inlined TypeScript tool declarations in the system prompt. Default: `3_000`. */
+  readonly inlineBudget?: number;
+}
+
+/** Opt-in QuickJS-WASM `codemode` configuration (`true` for defaults, `false` to disable, or explicit budgets). */
+export type CodemodeSetting = boolean | CodemodeOptions;
+
 /** Model specification inside {@link defineOpenAICompatibleProvider}. */
 export interface OpenAICompatibleModelSpec {
   readonly id: string;
@@ -144,6 +159,8 @@ export interface AgentConfig {
   sandbox?: SandboxSetting;
   /** Built-in coding tools (`read`, `write`, `edit`, `bash`). Default `true`; pass `false` or a subset to restrict. */
   codingTools?: CodingToolsConfig;
+  /** Opt-in QuickJS-WASM `codemode` tool aggregation for batching/filtering read-only tool calls (`false` by default). */
+  codemode?: CodemodeSetting;
   /** Maximum model steps (tool rounds) per message turn before stopping `incomplete`. Positive integer; unset means unlimited. */
   maxSteps?: number;
   /** Example first messages a client may offer as drafts, up to six: `info().starters`. */
