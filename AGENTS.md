@@ -11,12 +11,8 @@ that API from outside the runtime: channels are not part of it.
   from `packages/fastagent/src/index.ts` (the package), `packages/client/src/agent-api.ts` (the Agent API),
   `packages/client/src/http/contract.ts` (the API over HTTP) and `packages/fastagent/src/cli/program.ts` (the CLI).
 - **The packages.** An npm workspace of four lockstep packages, each with an isolated dependency tree: `@fastagent-sh/client` (the cloud-agnostic Agent API, zero-Node-dep `connectAgent` / `connectAuth` HTTP client, stateless `./ui-stream`, `./ag-ui`, `./a2a` projections, and optional lazy `./agentcore` SigV4 client; it imports no runtime or static cloud SDK), `@fastagent-sh/fastagent` (the cloud runtime, PostgreSQL single-writer lease kit, `HarnessProvider` & `SandboxProvider` SDKs, local OS sandbox, CLI, and zero-runtime-dep adapter subpaths `./agentcore`, `./sandboxes/e2b`, `./sandboxes/vercel`, `./sandboxes/modal`, `./sandboxes/opensandbox`, `./sandboxes/cloudflare` with optional vendor `peerDependencies`), `create-fastagent` (thin `npm create fastagent@latest` scaffolder delegating to `@fastagent-sh/fastagent/run-cli`), and `@fastagent-sh/harness-dsh` (optional second server-grade runtime harness isolating `@deepseek-ai/dsh`'s dependency tree; loaded lazily by `@fastagent-sh/fastagent` so core carries zero `@deepseek-ai/*` dependencies). Zero-dependency adapters ship as isolated subpath exports on `@fastagent-sh/client` or `@fastagent-sh/fastagent` rather than standalone wrapper packages; standalone packages are reserved for distinct runtime environments, heavy non-optional dependency trees, or npm naming conventions. A package reaches another only by name, and in the repository reads its source through the `@fastagent-sh/source` export condition; `test/guards/package-boundary.test.ts` holds both package and directory boundaries.
-- `docs/` is for users and developers: product positioning (`docs/overview.md`), technical architecture
-  (`docs/architecture.md`), authoring, configuration, remote operations (`docs/remotes.md`), embedding, deployment,
-  and the Agent API contract (`docs/agent-api.md`). Docs stay user- and developer-facing and never include process
-  logs or design history.
-- When a doc and the code disagree, the code is right. Fix the doc or delete the passage. A change in what a user does
-  or sees updates its guide in the same PR. A CLI command's flags are its `--help`, generated from `packages/fastagent/src/cli/program.ts`.
+- `docs/` (and its `docs/zh-CN/` mirror) stays strictly user- and developer-facing (`docs/README.md` indexes every guide); never commit process logs or design history.
+- Code wins over docs. Update docs in the same PR as user-visible changes, and rewrite or restructure guides from the target goal whenever incremental edits outgrow the layout. CLI flags come from `--help` (`packages/fastagent/src/cli/program.ts`).
 - Do not commit design notes, plans, measurements or progress logs. They go in the PR description. Anything that
   stays true goes into the code: a name, a header, a test.
 - The Agent API is `packages/client/src/agent-api.ts` and `packages/client/src/http/contract.ts`; what it promises is `docs/agent-api.md`, and `test/harnesses/agent-api-conformance.ts` and `test/unit/agent-api/http-api.test.ts` enforce those promises across both `pi-durable` and `dsh` harnesses. Changing them is an explicit decision.
@@ -121,7 +117,7 @@ See [`test/README.md`](test/README.md) for the double inventory and suite index.
 FastAgent is a developer-experience product. Its promise is that an existing agent definition becomes a service
 without being rewritten. When the following conflict, the earlier one wins; name the trade-off when you break one.
 1. The author's velocity: fast `dev`/`start`, every failure actionable, `init` complete by default.
-2. Incremental change, for authors and for this code: migrate in place rather than rewrite.
+2. Zero-rewrite adoption for authors' folders; goal-backwards design for this repo — rewrite code or docs cleanly whenever patches outgrow the structure.
 3. Clarity: show the right complexity where the user meets it, with plain names and APIs.
 4. Re-evaluate assumptions as models, clouds and harnesses change. Do not stack complex abstractions on complex
    systems.
