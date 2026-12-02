@@ -103,6 +103,14 @@ interface VercelSandboxCreateParams {
   readonly source?: unknown;
   readonly mounts?: unknown;
   readonly credentials?: unknown;
+  /** Vercel API access token or OIDC JWT passed at top level to `@vercel/sandbox` `Sandbox.create`. */
+  readonly token?: string;
+  /** Vercel team / owner ID paired with `token` or `getAuthHeaders`. */
+  readonly teamId?: string;
+  /** Vercel project ID paired with `token` or `getAuthHeaders`. */
+  readonly projectId?: string;
+  /** Custom auth headers provider supported by `@vercel/sandbox` v5. */
+  readonly getAuthHeaders?: () => Promise<Record<string, string>>;
 }
 
 export interface VercelSandboxProviderOptions {
@@ -146,10 +154,51 @@ function classifyVercelError(error: unknown, path?: string): SandboxError {
     isUnavailable: (err) => {
       const status = (err as { status?: unknown }).status;
       return (
-        status === 401 || status === 403 || status === 503 || err.name === "APIError" || err.name === "StreamError"
+        status === 401 ||
+        status === 403 ||
+        status === 503 ||
+        err.name === "APIError" ||
+        err.name === "StreamError" ||
+        err.name === "LocalOidcContextError" ||
+        err.name === "VercelOidcContextError"
       );
     },
   });
+}
+
+function parseVercelOidcCredentials(token: string): {
+  readonly token: string;
+  readonly teamId: string;
+  readonly projectId: string;
+} {
+  const parts = token.split(".");
+  if (parts.length !== 3 || !parts[1]) {
+    throw new SandboxError(
+      "unavailable",
+      "Invalid VERCEL_OIDC_TOKEN: expected a Vercel OIDC JWT containing owner_id and project_id",
+    );
+  }
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as {
+      owner_id?: unknown;
+      project_id?: unknown;
+    };
+    if (
+      typeof payload.owner_id !== "string" ||
+      payload.owner_id.trim() === "" ||
+      typeof payload.project_id !== "string" ||
+      payload.project_id.trim() === ""
+    ) {
+      throw new Error("missing owner_id or project_id");
+    }
+    return { token, teamId: payload.owner_id, projectId: payload.project_id };
+  } catch (error) {
+    throw new SandboxError(
+      "unavailable",
+      `Invalid VERCEL_OIDC_TOKEN: expected a Vercel OIDC JWT containing owner_id and project_id (${error instanceof Error ? error.message : String(error)})`,
+      { cause: error },
+    );
+  }
 }
 
 function fileKindOf(stats: {
@@ -239,23 +288,26 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
                     : { ...baseTags };
               const nonEmpty = (value: string | undefined): string | undefined =>
                 value !== undefined && value.trim() !== "" ? value : undefined;
+              const explicitTopLevelAuth =
+                (nonEmpty(baseParams.token) !== undefined || typeof baseParams.getAuthHeaders === "function") &&
+                nonEmpty(baseParams.teamId) !== undefined &&
+                nonEmpty(baseParams.projectId) !== undefined;
               const vercelToken = nonEmpty(ctx.secrets?.VERCEL_TOKEN);
               const vercelTeamId = nonEmpty(ctx.secrets?.VERCEL_TEAM_ID);
               const vercelProjectId = nonEmpty(ctx.secrets?.VERCEL_PROJECT_ID);
               const vercelOidcToken = nonEmpty(ctx.secrets?.VERCEL_OIDC_TOKEN);
-              const inferredCredentials =
-                baseParams.credentials !== undefined
-                  ? baseParams.credentials
-                  : vercelToken !== undefined && vercelTeamId !== undefined && vercelProjectId !== undefined
-                    ? {
-                        token: vercelToken,
-                        teamId: vercelTeamId,
-                        projectId: vercelProjectId,
-                      }
-                    : vercelOidcToken !== undefined
-                      ? { token: vercelOidcToken }
-                      : undefined;
-              if (ctx.secrets !== undefined && inferredCredentials === undefined) {
+              const inferredAuth = explicitTopLevelAuth
+                ? undefined
+                : vercelToken !== undefined && vercelTeamId !== undefined && vercelProjectId !== undefined
+                  ? {
+                      token: vercelToken,
+                      teamId: vercelTeamId,
+                      projectId: vercelProjectId,
+                    }
+                  : vercelOidcToken !== undefined
+                    ? parseVercelOidcCredentials(vercelOidcToken)
+                    : undefined;
+              if (ctx.secrets !== undefined && !explicitTopLevelAuth && inferredAuth === undefined) {
                 throw new SandboxError(
                   "unavailable",
                   "Vercel SandboxProvider requires VERCEL_OIDC_TOKEN or (VERCEL_TOKEN, VERCEL_TEAM_ID, VERCEL_PROJECT_ID) (set them in .env, openAgent({ secrets }), or provider options; ambient host environment is not inherited)",
@@ -263,7 +315,7 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
               }
               const params: VercelSandboxCreateParams = {
                 ...baseParams,
-                ...(inferredCredentials === undefined ? {} : { credentials: inferredCredentials }),
+                ...(inferredAuth === undefined ? {} : inferredAuth),
                 ...(baseParams.env === undefined ? {} : { env: { ...baseParams.env } }),
                 tags,
               };

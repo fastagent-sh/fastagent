@@ -135,7 +135,6 @@ function waitForChange(
       cleanup();
       resolve();
     }, timeoutMs);
-    timer.unref?.();
     flow.waiters.add(onUpdate);
     signal?.addEventListener("abort", onAbort, { once: true });
   });

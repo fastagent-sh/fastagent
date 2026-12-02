@@ -738,4 +738,17 @@ describe("postgres-kit shared storage primitives", () => {
       await shared.close();
     }
   });
+
+  it("openPostgresDatabase validates input shape and formatPgErrorMessage flattens AggregateError", async () => {
+    const { formatPgErrorMessage } = await import("../../../packages/fastagent/src/postgres.ts");
+    expect(() => openPostgresDatabase("postgres://localhost/db" as never)).toThrow(
+      /openPostgresDatabase expects \{ url: string/,
+    );
+    expect(() => openPostgresDatabase({ url: "   " })).toThrow(/openPostgresDatabase expects \{ url: string/);
+    const agg = new AggregateError(
+      [new Error("connect ECONNREFUSED ::1:5432"), new Error("connect ECONNREFUSED 127.0.0.1:5432")],
+      "",
+    );
+    expect(formatPgErrorMessage(agg)).toBe("connect ECONNREFUSED ::1:5432; connect ECONNREFUSED 127.0.0.1:5432");
+  });
 });

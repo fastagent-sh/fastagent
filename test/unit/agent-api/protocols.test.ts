@@ -363,11 +363,7 @@ const stream = (...args) => {
       ? last.content.map((p) => (p && typeof p === "object" && "text" in p ? p.text : "")).join("")
       : "";
   if (last?.role === "toolResult") {
-    core.appendResponses([fauxAssistantMessage("RESULT:" + text)]);
-  } else if (text.startsWith("[fastagent:interrupt-resume]\\n")) {
-    const outIdx = text.indexOf("\\noutput:\\n");
-    const out = outIdx === -1 ? "" : text.slice(outIdx + "\\noutput:\\n".length).trim();
-    core.appendResponses([fauxAssistantMessage("RESUMED:" + out)]);
+    core.appendResponses([fauxAssistantMessage("RESUMED:" + text.trim())]);
   } else if (text.includes("deploy")) {
     core.appendResponses([fauxAssistantMessage([fauxToolCall("deploy_prod", { version: "v2.0" })], { stopReason: "toolUse" })]);
   } else {

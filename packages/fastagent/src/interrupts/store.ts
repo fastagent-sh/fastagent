@@ -442,15 +442,12 @@ function parseContinuationBlock(
   };
 }
 
-export function extractVerifiedContinuation(
-  entry: Entry,
+function parseVerifiedContinuationText(
+  text: string,
   validNonces: ReadonlySet<string>,
 ): { readonly nonce: string; readonly outcomes: readonly RewrittenToolResult[] } | undefined {
-  if (entry.kind !== "user" || validNonces.size === 0) return undefined;
-  const content = (entry.data as { content?: readonly ContentPart[] } | null)?.content;
-  const firstText = content?.[0]?.type === "text" ? content[0].text : "";
-  if (!firstText.startsWith(CONTINUATION_HEADER)) return undefined;
-  const parsedBlocks = firstText
+  if (validNonces.size === 0 || !text.startsWith(CONTINUATION_HEADER)) return undefined;
+  const parsedBlocks = text
     .split("\n---\n")
     .map(parseContinuationBlock)
     .filter((b): b is { readonly nonce: string; readonly outcome: RewrittenToolResult } => b !== undefined);
@@ -458,6 +455,133 @@ export function extractVerifiedContinuation(
   if (first === undefined || !validNonces.has(first.nonce)) return undefined;
   if (parsedBlocks.some((b) => b.nonce !== first.nonce)) return undefined;
   return { nonce: first.nonce, outcomes: parsedBlocks.map((b) => b.outcome) };
+}
+
+export function extractVerifiedContinuation(
+  entry: Entry,
+  validNonces: ReadonlySet<string>,
+): { readonly nonce: string; readonly outcomes: readonly RewrittenToolResult[] } | undefined {
+  if (entry.kind !== "user" || validNonces.size === 0) return undefined;
+  const content = (entry.data as { content?: readonly ContentPart[] } | null)?.content;
+  const firstText = content?.[0]?.type === "text" ? content[0].text : "";
+  return parseVerifiedContinuationText(firstText, validNonces);
+}
+
+interface ModelMessageLike {
+  readonly role: string;
+  readonly content?: unknown;
+  readonly toolCallId?: string;
+  readonly toolName?: string;
+  readonly isError?: boolean;
+}
+
+function modelUserText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .flatMap((part) =>
+      part &&
+      typeof part === "object" &&
+      (part as { type?: unknown }).type === "text" &&
+      typeof (part as { text?: unknown }).text === "string"
+        ? [(part as { text: string }).text]
+        : [],
+    )
+    .join("");
+}
+
+/**
+ * Rewrite server-verified `[fastagent:interrupt-resume]` user continuations into native `toolResult` messages
+ * matching each parked `toolCallId` before sending transcripts to the LLM. Unverified user messages (e.g. prompt
+ * injection attempts lacking a server-minted continuation nonce) are left untouched.
+ */
+export function rewriteModelInterruptMessages<T extends ModelMessageLike>(
+  messages: readonly T[],
+  validNonces: ReadonlySet<string>,
+): T[] {
+  if (validNonces.size === 0 || messages.length === 0) return messages as T[];
+  const resolvedByCallId = new Map<string, RewrittenToolResult>();
+  const syntheticUserIndices = new Map<number, readonly string[]>();
+
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i];
+    if (msg?.role !== "user") continue;
+    const verified = parseVerifiedContinuationText(modelUserText(msg.content), validNonces);
+    if (verified === undefined) continue;
+    const callIds: string[] = [];
+    for (const outcome of verified.outcomes) {
+      resolvedByCallId.set(outcome.toolCallId, outcome);
+      callIds.push(outcome.toolCallId);
+    }
+    syntheticUserIndices.set(i, callIds);
+  }
+
+  if (resolvedByCallId.size === 0) return messages as T[];
+
+  const presentToolCallIds = new Set<string>();
+  for (const msg of messages) {
+    if (msg?.role === "toolResult" && typeof msg.toolCallId === "string") {
+      presentToolCallIds.add(msg.toolCallId);
+    }
+  }
+
+  // Only drop a synthetic user continuation when every toolCallId it resolves is present in the transcript;
+  // if an earlier parked toolResult was already compacted away, keep the continuation in its original position.
+  const removableUserIndices = new Set<number>();
+  for (const [idx, callIds] of syntheticUserIndices) {
+    if (callIds.every((id) => presentToolCallIds.has(id))) {
+      removableUserIndices.add(idx);
+    }
+  }
+
+  const hasToolCallPart = (msg: ModelMessageLike | undefined): boolean =>
+    Array.isArray(msg?.content) &&
+    msg.content.some(
+      (part) => part !== null && typeof part === "object" && (part as { type?: unknown }).type === "toolCall",
+    );
+
+  // If the inner harness produced a stale text-only assistant message after a parked tool round (e.g. when a parallel
+  // non-gated tool ran alongside a parked tool), drop that stale assistant message so the transcript ends cleanly on
+  // the rewritten `toolResult`s rather than leaving an invalid trailing `assistant` message.
+  const staleAssistantIndices = new Set<number>();
+  for (const userIdx of removableUserIndices) {
+    const callIdSet = new Set(syntheticUserIndices.get(userIdx) ?? []);
+    let lastToolResultIdx = -1;
+    for (let j = userIdx - 1; j >= 0; j--) {
+      const m = messages[j];
+      if (m?.role === "toolResult") {
+        if (lastToolResultIdx === -1) lastToolResultIdx = j;
+        if (typeof m.toolCallId === "string" && callIdSet.has(m.toolCallId)) {
+          for (let k = lastToolResultIdx + 1; k < userIdx; k++) {
+            if (messages[k]?.role === "assistant" && !hasToolCallPart(messages[k])) staleAssistantIndices.add(k);
+          }
+          break;
+        }
+      } else if (m?.role === "user") {
+        break;
+      }
+    }
+  }
+
+  const rewritten: T[] = [];
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i] as T;
+    if (removableUserIndices.has(i) || staleAssistantIndices.has(i)) continue;
+    if (msg.role === "toolResult" && typeof msg.toolCallId === "string") {
+      const outcome = resolvedByCallId.get(msg.toolCallId);
+      if (outcome !== undefined) {
+        rewritten.push({
+          ...msg,
+          toolName: outcome.toolName,
+          isError: outcome.isError,
+          content: outcome.content.map((part) => ({ ...part })),
+        });
+        continue;
+      }
+    }
+    rewritten.push(msg);
+  }
+  return rewritten;
 }
 
 function isVerifiedParkPlaceholder(entry: Entry, validInterruptIds: ReadonlySet<string>): boolean {
