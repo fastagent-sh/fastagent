@@ -1,5 +1,5 @@
 /**
- * `@fastagent-sh/harness-dsh`: experimental DeepSeek Harness adapter for FastAgent.
+ * `@fastagent-sh/harness-dsh`: DeepSeek Harness server adapter for FastAgent.
  * Loaded lazily by `@fastagent-sh/fastagent` when `harness: "dsh"` is selected; exposes only the minimal runtime
  * entrypoints needed to open an agent and its stores without leaking internal bridge types.
  */

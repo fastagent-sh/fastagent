@@ -1,7 +1,7 @@
 {
   "name": "@fastagent-sh/harness-dsh",
   "version": "0.40.0",
-  "description": "Experimental DeepSeek Harness (@deepseek-ai/dsh) adapter implementing the FastAgent Agent API with OS sandboxing.",
+  "description": "DeepSeek Harness (@deepseek-ai/dsh) server adapter implementing the full FastAgent Agent API with shared SandboxProvider confinement.",
   "keywords": [
     "agent",
     "ai-agent",

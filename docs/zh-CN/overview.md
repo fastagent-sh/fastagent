@@ -81,7 +81,7 @@ my-agent/
 ## 当前边界
 
 - **单实例单写者：** 同一时刻只有一个进程拥有某个实例的存储写权限（通过 SQLite `EXCLUSIVE` 锁或 PostgreSQL 租约强制保障）。水平扩展应跨实例进行（例如按用户或租户拆分实例），而非让多个写进程同时挂载同一实例。在 PostgreSQL 下，滚动发版或流量漂移时，空闲实例会自动协作让渡租约给等待中的新副本，且绝不打断正在执行的对话步骤。
-- **实验性 DSH Harness：** `@fastagent-sh/harness-dsh` 提供完整的 Agent API 契约一致性与内核级 OS 沙箱，当前锁定上游预发布版本的 `@deepseek-ai/dsh`。
+- **双 Harness 契约一致（`pi-durable` 与 `dsh`）：** `@fastagent-sh/harness-dsh` 已通过 100% `agent-api-conformance.ts` 一致性测试，具备 SQLite/PostgreSQL 单写者租约与统一 `SandboxProvider` 隔离（当前锁定上游 1.0 前版本的 `@deepseek-ai/dsh`）。
 
 ## 下一步
 
