@@ -2,33 +2,20 @@
  * `fastagent interrupt <list|approve|deny|submit>`: inspect and resolve durable human-in-the-loop (HITL)
  * tool approvals and structured-input interrupts against a remote deployment, a running local serve, or local storage.
  */
-import {
-  AgentError,
-  type Json,
-  type Message,
-  type PendingInterrupt,
-  type ResolveInterruptRequest,
-} from "@fastagent-sh/client/agent-api";
+import type { Json, Message, PendingInterrupt, ResolveInterruptRequest } from "@fastagent-sh/client/agent-api";
 import type { RemoteTargetFlags } from "../deployment.ts";
-import { failStartup, failUsage } from "../fail.ts";
-import type { InstanceFlags } from "../instance.ts";
-import { withCliTargetAgent } from "../target-agent.ts";
+import { failStartup, failUsage, formatAgentRefusal } from "../fail.ts";
+import { type CliTargetAgentOptions, withCliTargetAgent } from "../target-agent.ts";
 
-export interface InterruptCommandOptions extends RemoteTargetFlags {
+export interface InterruptCommandOptions extends CliTargetAgentOptions {
   json?: boolean;
   session?: string;
   reason?: string;
   data?: string;
   wait?: string;
-  harness?: string;
-  sandbox?: string;
-  instance?: InstanceFlags;
 }
 
 const DEFAULT_RESOLVE_WAIT_SECONDS = 30;
-
-const refusal = (error: unknown) =>
-  error instanceof AgentError ? new Error(`${error.code}: ${error.message}`) : error;
 
 function parseWaitSeconds(raw: string | undefined): number {
   if (raw === undefined) return DEFAULT_RESOLVE_WAIT_SECONDS;
@@ -108,14 +95,16 @@ export async function runInterruptList(dirArg: string, opts: InterruptCommandOpt
     async ({ agent }) => {
       const interrupts: PendingInterrupt[] = [];
       if (filterSession !== undefined) {
-        const session = await agent.sessions.get(filterSession).catch((err: unknown) => failStartup(refusal(err)));
+        const session = await agent.sessions
+          .get(filterSession)
+          .catch((err: unknown) => failStartup(formatAgentRefusal(err)));
         if (session.interrupts !== undefined) interrupts.push(...session.interrupts);
       } else {
         let cursor: string | undefined;
         for (;;) {
           const page = await agent.sessions
             .list(cursor === undefined ? { limit: 100 } : { limit: 100, after: cursor })
-            .catch((err: unknown) => failStartup(refusal(err)));
+            .catch((err: unknown) => failStartup(formatAgentRefusal(err)));
           for (const session of page.data) {
             if (session.interrupts !== undefined && session.interrupts.length > 0) {
               interrupts.push(...session.interrupts);
@@ -189,7 +178,8 @@ async function resolveInterrupt(
       readOnly: false,
       onEmptyLocalStorage: () => failStartup(new Error(`not_found: Session ${request.sessionId} not found`)),
     },
-    async ({ agent }) => agent.messages.resolve(request, { wait }).catch((err: unknown) => failStartup(refusal(err))),
+    async ({ agent }) =>
+      agent.messages.resolve(request, { wait }).catch((err: unknown) => failStartup(formatAgentRefusal(err))),
   );
   reportResolveResult(message, opts);
 }

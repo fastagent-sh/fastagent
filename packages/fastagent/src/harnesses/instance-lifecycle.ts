@@ -67,7 +67,7 @@ import {
   storageKeyOf,
   trackInFlightClose,
 } from "./storage-lock-queue.ts";
-import { agentPresentation, resolveCodingTools, resolveHarnessSelection } from "./config.ts";
+import { agentPresentation, applyHarnessCapabilities, resolveCodingTools, resolveHarnessSelection } from "./config.ts";
 import type { AgentConfig, HarnessName, SandboxMode, SandboxSetting } from "./define.ts";
 import { resolveHarnessProvider } from "./harness-loader.ts";
 import { resolveSandboxProvider } from "./sandbox-loader.ts";
@@ -269,27 +269,12 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
   });
   const provider =
     validatedDirectProvider ?? (yield* fromPromise(() => resolveHarnessProvider(rawSelection.harness, projectDir)));
-  const requestedSandboxProvider: SandboxProvider | string | undefined =
-    rawSelection.sandboxProviderInstance ?? rawSelection.sandboxProvider;
   const selection = yield* Effect.try({
-    try: () => {
-      if (requestedSandboxProvider !== undefined && provider.supportsSandbox !== true) {
-        const label =
-          typeof requestedSandboxProvider === "string" ? requestedSandboxProvider : requestedSandboxProvider.name;
-        throw new Error(`sandbox (${JSON.stringify(label)}) is not supported by harness "${provider.name}"`);
-      }
-      if (rawSelection.sandbox !== undefined && provider.supportsSandbox !== true) {
-        throw new Error(
-          `sandbox (${JSON.stringify(rawSelection.sandbox)}) is not supported by harness "${provider.name}"`,
-        );
-      }
-      if (rawSelection.sandbox === undefined && provider.supportsSandbox === true) {
-        return { ...rawSelection, harness: provider.name, sandbox: "off" as const };
-      }
-      return rawSelection;
-    },
+    try: () => applyHarnessCapabilities(rawSelection, provider),
     catch: (cause) => new PromiseFailure(cause),
   });
+  const requestedSandboxProvider: SandboxProvider | string | undefined =
+    selection.sandboxProviderInstance ?? selection.sandboxProvider;
   const resolvedSandboxProvider: SandboxProvider | undefined =
     requestedSandboxProvider === undefined
       ? undefined

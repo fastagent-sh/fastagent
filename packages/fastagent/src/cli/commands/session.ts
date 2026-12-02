@@ -3,27 +3,18 @@
  * credential-free `SessionSnapshot` fixtures from a remote deployment, a running local serve, or local storage
  * without resuming unfinished turns, requiring `needs()` secrets, or creating database files on untouched directories.
  */
-import { AgentError } from "@fastagent-sh/client/agent-api";
 import { writeFileAtomic } from "../../atomic-write.ts";
 import { resolveOverridePath } from "../../paths.ts";
 import { readProcessEnv } from "../../process-env.ts";
-import type { RemoteTargetFlags } from "../deployment.ts";
-import { failStartup, failUsage } from "../fail.ts";
-import type { InstanceFlags } from "../instance.ts";
+import { failStartup, failUsage, formatAgentRefusal } from "../fail.ts";
 import { collectSecretValuesForRedaction, exportSessionSnapshot, summarizeUsage } from "../session-snapshot.ts";
-import { withCliTargetAgent } from "../target-agent.ts";
+import { type CliTargetAgentOptions, withCliTargetAgent } from "../target-agent.ts";
 
-export interface SessionCommandOptions extends RemoteTargetFlags {
+export interface SessionCommandOptions extends CliTargetAgentOptions {
   json?: boolean;
   limit?: string;
   output?: string;
-  harness?: string;
-  sandbox?: string;
-  instance?: InstanceFlags;
 }
-
-const refusal = (error: unknown) =>
-  error instanceof AgentError ? new Error(`${error.code}: ${error.message}`) : error;
 
 function parsePositiveLimit(raw: string | undefined): number | undefined {
   if (raw === undefined) return undefined;
@@ -49,7 +40,7 @@ export async function runSessionList(dirArg: string, opts: SessionCommandOptions
     async ({ agent }) => {
       const page = await agent.sessions
         .list(limit === undefined ? {} : { limit })
-        .catch((err: unknown) => failStartup(refusal(err)));
+        .catch((err: unknown) => failStartup(formatAgentRefusal(err)));
       if (opts.json) {
         console.log(JSON.stringify(page));
         return;
@@ -95,7 +86,7 @@ export async function runSessionExport(
       const declaredSecretNames = definition?.inputs.secrets.map((s) => s.name);
       const secretValues = collectSecretValuesForRedaction(readProcessEnv(), declaredSecretNames);
       const snapshot = await exportSessionSnapshot(agent, trimmedId, { secretValues }).catch((err: unknown) =>
-        failStartup(refusal(err)),
+        failStartup(formatAgentRefusal(err)),
       );
       const serialized = `${JSON.stringify(snapshot, null, 2)}\n`;
       if (outPath !== undefined) {

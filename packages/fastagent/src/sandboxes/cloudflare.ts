@@ -13,9 +13,6 @@ import { posix } from "node:path";
 import {
   SandboxError,
   type SandboxErrorCode,
-  type SandboxExecRequest,
-  type SandboxExecResult,
-  type SandboxFileInfo,
   type SandboxFileKind,
   type SandboxOpenContext,
   type SandboxProvider,
@@ -24,10 +21,15 @@ import {
 import { secretEquals } from "../http/secret.ts";
 import { readOptionalEnv } from "../process-env.ts";
 import {
+  type RemoteSandboxDriver,
+  assertRemotePosixPath,
   assertValidSandboxMode,
+  classifyCommonSandboxError,
+  createRemoteSandboxSession,
   createRemoteSessionLifecycle,
+  isCommonNotFoundError,
   loadOptionalSandboxPeer,
-  sliceReadBytes,
+  mapRemoteFileKind,
   stageRemoteWorkspace,
 } from "./shared.ts";
 
@@ -136,35 +138,7 @@ export interface CloudflareSandboxGatewayOptions {
   readonly shell?: readonly string[];
 }
 
-interface RemoteFsBackend {
-  readonly id: string;
-  stat(
-    remotePath: string,
-    signal?: AbortSignal,
-  ): Promise<{ readonly kind: SandboxFileKind; readonly size: number; readonly mtimeMs: number } | undefined>;
-  readBytes(remotePath: string, signal?: AbortSignal): Promise<Uint8Array>;
-  writeBytes(remotePath: string, content: string | Uint8Array, signal?: AbortSignal): Promise<void>;
-  listDir(
-    remotePath: string,
-    signal?: AbortSignal,
-  ): Promise<
-    readonly {
-      readonly name: string;
-      readonly kind: SandboxFileKind;
-      readonly size: number;
-      readonly mtimeMs: number;
-    }[]
-  >;
-  mkdir(remotePath: string, recursive: boolean, signal?: AbortSignal): Promise<void>;
-  remove(remotePath: string, recursive: boolean, force: boolean, signal?: AbortSignal): Promise<void>;
-  rename(sourcePath: string, destinationPath: string, signal?: AbortSignal): Promise<void>;
-  exec(params: {
-    readonly command: string | readonly string[];
-    readonly cwd: string;
-    readonly env: Record<string, string>;
-    readonly signal: AbortSignal;
-    readonly onOutput?: (chunk: { readonly stream: "stdout" | "stderr"; readonly text: string }) => void;
-  }): Promise<SandboxExecResult>;
+interface RemoteFsBackend extends RemoteSandboxDriver {
   destroy(): Promise<void>;
 }
 
@@ -181,46 +155,11 @@ const VALID_SANDBOX_ERROR_CODES: ReadonlySet<string> = new Set<SandboxErrorCode>
   "unknown",
 ]);
 
-function isNotFoundError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  const code = (error as { code?: unknown; status?: unknown }).code;
-  const status = (error as { status?: unknown }).status;
-  if (code === "ENOENT" || status === 404) return true;
-  return /\bENOENT\b|no such file|not found/i.test(error.message);
-}
-
 function classifyCloudflareError(error: unknown, path?: string): SandboxError {
-  if (error instanceof SandboxError) return error;
-  const err = error instanceof Error ? error : new Error(String(error));
-  const code = (err as { code?: unknown }).code;
-  let mapped: SandboxErrorCode = "unknown";
-  if (err.name === "AbortError" || code === "ABORT_ERR") {
-    mapped = "aborted";
-  } else if (err.name === "TimeoutError" || /timed?\s*out/i.test(err.message)) {
-    mapped = "timeout";
-  } else if (isNotFoundError(err)) {
-    mapped = "not_found";
-  } else if (code === "EISDIR" || /is a directory/i.test(err.message)) {
-    mapped = "is_directory";
-  } else if (code === "ENOTDIR" || /not a directory/i.test(err.message)) {
-    mapped = "not_directory";
-  } else if (code === "EACCES" || code === "EPERM" || code === "EROFS" || /permission denied/i.test(err.message)) {
-    mapped = "permission_denied";
-  } else if (code === "EINVAL" || err.name === "TypeError") {
-    mapped = "invalid";
-  } else if (err.name === "SandboxProtocolError" || code === "ENOTEMPTY") {
-    mapped = code === "ENOTEMPTY" ? "invalid" : "unavailable";
-  }
-  return new SandboxError(mapped, err.message, {
-    ...(path === undefined ? {} : { path }),
-    cause: err,
+  return classifyCommonSandboxError(error, path, {
+    isInvalid: (err) => err.name === "TypeError" || (err as { code?: unknown }).code === "ENOTEMPTY",
+    isUnavailable: (err) => err.name === "SandboxProtocolError",
   });
-}
-
-function mapFileKind(type: string | undefined): SandboxFileKind {
-  if (type === "directory" || type === "dir") return "directory";
-  if (type === "symlink") return "symlink";
-  return "file";
 }
 
 function toCommandArgv(command: string | readonly string[], shell: readonly string[]): string[] {
@@ -284,17 +223,18 @@ function createDirectContainerBackend(
 ): RemoteFsBackend {
   return {
     id: target.id,
+    statBeforeRead: false,
 
     async stat(remotePath, signal) {
       try {
         const st = await files.lstat(remotePath, signal === undefined ? undefined : { signal });
         return {
-          kind: mapFileKind(st.type),
+          kind: mapRemoteFileKind(st.type),
           size: typeof st.size === "bigint" ? Number(st.size) : st.size,
           mtimeMs: st.modifiedAt instanceof Date ? st.modifiedAt.getTime() : 0,
         };
       } catch (error) {
-        if (isNotFoundError(error)) return undefined;
+        if (isCommonNotFoundError(error)) return undefined;
         throw classifyCloudflareError(error, remotePath);
       }
     },
@@ -341,7 +281,7 @@ function createDirectContainerBackend(
           const st = await this.stat(childPath, signal);
           out.push({
             name: entry.name,
-            kind: st?.kind ?? mapFileKind(entry.type),
+            kind: st?.kind ?? mapRemoteFileKind(entry.type),
             size: st?.size ?? 0,
             mtimeMs: st?.mtimeMs ?? 0,
           });
@@ -779,6 +719,7 @@ async function createHttpGatewayBackend(options: {
 
   return {
     id: sessionId,
+    statBeforeRead: false,
 
     async stat(remotePath, signal) {
       const data = await postJson<{
@@ -925,15 +866,8 @@ export function createCloudflareSandboxProvider(options: CloudflareSandboxProvid
   const syncWorkspace = options.syncWorkspace ?? true;
   const destroyOnClose = options.destroyOnClose ?? true;
 
-  if (!posix.isAbsolute(remoteWorkdir)) {
-    throw new SandboxError("invalid", `Cloudflare Sandbox workdir must be an absolute POSIX path: ${remoteWorkdir}`);
-  }
-  if (!posix.isAbsolute(extraStageRoot)) {
-    throw new SandboxError(
-      "invalid",
-      `Cloudflare Sandbox extraStageRoot must be an absolute POSIX path: ${extraStageRoot}`,
-    );
-  }
+  assertRemotePosixPath("Cloudflare Sandbox", "workdir", remoteWorkdir);
+  assertRemotePosixPath("Cloudflare Sandbox", "extraStageRoot", extraStageRoot);
 
   return {
     name: "cloudflare",
@@ -990,108 +924,14 @@ export function createCloudflareSandboxProvider(options: CloudflareSandboxProvid
         });
         const lifecycle = createRemoteSessionLifecycle(destroyOnClose ? () => backend.destroy() : undefined);
 
-        return {
+        return createRemoteSandboxSession({
           id: `cloudflare:${backend.id}`,
-          workdir: router.workdir,
           mode: ctx.mode,
-
-          resolvePath(path: string, access: "read" | "write" = "read"): string {
-            return access === "write" ? router.resolveWrite(path).virtualPath : router.resolveRead(path).virtualPath;
-          },
-
-          async stat(path: string, signal?: AbortSignal): Promise<SandboxFileInfo | undefined> {
-            lifecycle.ensureOpen(signal, path);
-            const { virtualPath, remotePath } = router.resolveRead(path);
-            const st = await backend.stat(remotePath, signal);
-            if (st === undefined) return undefined;
-            return {
-              name: posix.basename(virtualPath),
-              path: virtualPath,
-              kind: st.kind,
-              size: st.size,
-              mtimeMs: st.mtimeMs,
-            };
-          },
-
-          async readBytes(
-            path: string,
-            readOpts?: { readonly offset?: number; readonly length?: number; readonly signal?: AbortSignal },
-          ): Promise<Uint8Array> {
-            lifecycle.ensureOpen(readOpts?.signal, path);
-            const { remotePath } = router.resolveRead(path);
-            const bytes = await backend.readBytes(remotePath, readOpts?.signal);
-            return sliceReadBytes(bytes, readOpts?.offset, readOpts?.length);
-          },
-
-          async writeBytes(path: string, content: string | Uint8Array, signal?: AbortSignal): Promise<void> {
-            lifecycle.ensureOpen(signal, path);
-            const { remotePath } = router.resolveWrite(path, "Write");
-            await backend.writeBytes(remotePath, content, signal);
-          },
-
-          async listDir(path: string, signal?: AbortSignal): Promise<readonly SandboxFileInfo[]> {
-            lifecycle.ensureOpen(signal, path);
-            const { virtualPath, remotePath } = router.resolveRead(path);
-            const entries = await backend.listDir(remotePath, signal);
-            return entries.map((entry) => ({
-              name: entry.name,
-              path: posix.join(virtualPath, entry.name),
-              kind: entry.kind,
-              size: entry.size,
-              mtimeMs: entry.mtimeMs,
-            }));
-          },
-
-          async mkdir(
-            path: string,
-            mkdirOpts?: { readonly recursive?: boolean; readonly signal?: AbortSignal },
-          ): Promise<void> {
-            lifecycle.ensureOpen(mkdirOpts?.signal, path);
-            const { remotePath } = router.resolveWrite(path, "Create directory");
-            await backend.mkdir(remotePath, mkdirOpts?.recursive ?? true, mkdirOpts?.signal);
-          },
-
-          async remove(
-            path: string,
-            rmOpts?: { readonly recursive?: boolean; readonly force?: boolean; readonly signal?: AbortSignal },
-          ): Promise<void> {
-            lifecycle.ensureOpen(rmOpts?.signal, path);
-            const { remotePath } = router.resolveWrite(path, "Remove");
-            await backend.remove(remotePath, rmOpts?.recursive === true, rmOpts?.force === true, rmOpts?.signal);
-          },
-
-          async rename(sourcePath: string, destinationPath: string, signal?: AbortSignal): Promise<void> {
-            lifecycle.ensureOpen(signal, sourcePath);
-            const src = router.resolveWrite(sourcePath, "Rename");
-            const dest = router.resolveWrite(destinationPath, "Rename");
-            await backend.rename(src.remotePath, dest.remotePath, signal);
-          },
-
-          async exec(request: SandboxExecRequest): Promise<SandboxExecResult> {
-            lifecycle.ensureOpen(request.signal);
-            if (ctx.mode === "read-only") {
-              throw new SandboxError("permission_denied", "Command execution denied: sandbox is in read-only mode");
-            }
-            const execCwd = router.resolveCwd(request.cwd);
-            const env: Record<string, string> = request.env === undefined ? {} : { ...request.env };
-            return lifecycle.runExec(
-              request,
-              (signal) =>
-                backend.exec({
-                  command: request.command,
-                  cwd: execCwd,
-                  env,
-                  signal,
-                  ...(request.onOutput === undefined ? {} : { onOutput: request.onOutput }),
-                }),
-              (error) => {
-                throw classifyCloudflareError(error);
-              },
-            );
-          },
-
-          close: () => lifecycle.close(),
-        };
+          router,
+          lifecycle,
+          driver: backend,
+          classifyError: classifyCloudflareError,
+        });
       } catch (error) {
         if (destroyOnClose) await backend.destroy().catch(() => undefined);
         throw classifyCloudflareError(error);

@@ -9,7 +9,7 @@ import { describeSecrets, missingSecrets } from "../../declared-secrets.ts";
 import { enteredInstanceName, instanceName } from "../../instance-name.ts";
 import { type InstanceFlags, enterInstance } from "../instance.ts";
 import { modelEnvironment } from "../../harnesses/models/environment.ts";
-import { agentPresentation, resolveCodingTools } from "../../harnesses/config.ts";
+import { agentPresentation, applyHarnessCapabilities, resolveCodingTools } from "../../harnesses/config.ts";
 import { codeSecrets, groupDeclaredSecrets } from "../../definition/definition.ts";
 import { buildDefinition, loadSourceDefinition, modelSpecFor } from "../../harnesses/assembly.ts";
 import { resolveHarnessProvider } from "../../harnesses/harness-loader.ts";
@@ -51,14 +51,12 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
         );
   const harnessSelection = (() => {
     if (resolvedProvider === undefined) return rawSelection;
-    if (rawSelection.sandbox !== undefined && resolvedProvider.supportsSandbox !== true) {
-      const message = `sandbox (${JSON.stringify(rawSelection.sandbox)}) is not supported by harness "${resolvedProvider.name}"`;
-      return opts.sandbox !== undefined ? failUsage(message) : failStartup(new Error(message));
+    try {
+      return applyHarnessCapabilities(rawSelection, resolvedProvider);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return opts.sandbox !== undefined ? failUsage(message) : failStartup(error);
     }
-    if (rawSelection.sandbox === undefined && resolvedProvider.supportsSandbox === true) {
-      return { harness: resolvedProvider.name, sandbox: "off" as const };
-    }
-    return rawSelection;
   })();
   const entered = instance.name ?? enteredInstanceName(configEnv);
   const name = instanceName(definition.name, entered);

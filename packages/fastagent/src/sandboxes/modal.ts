@@ -8,21 +8,22 @@
 import { posix } from "node:path";
 import {
   SandboxError,
-  type SandboxErrorCode,
-  type SandboxExecRequest,
-  type SandboxExecResult,
-  type SandboxFileInfo,
-  type SandboxFileKind,
   type SandboxOpenContext,
   type SandboxProvider,
   type SandboxSession,
   type StagedFile,
 } from "../harness.ts";
 import {
+  type RemoteSandboxDriver,
+  type RemoteStatInfo,
+  assertRemotePosixPath,
   assertValidSandboxMode,
+  classifyCommonSandboxError,
+  createRemoteSandboxSession,
   createRemoteSessionLifecycle,
+  isCommonNotFoundError,
   loadOptionalSandboxPeer,
-  sliceReadBytes,
+  mapRemoteFileKind,
   stageRemoteWorkspace,
 } from "./shared.ts";
 
@@ -158,75 +159,35 @@ async function loadModalClientConstructor(
   return mod.ModalClient;
 }
 
+const MODAL_NOT_FOUND_NAMES = new Set(["NotFoundError", "SandboxFilesystemNotFoundError"]);
+const MODAL_UNAVAILABLE_NAMES = new Set([
+  "ClientClosedError",
+  "SandboxPaused",
+  "ResourceExhaustedError",
+  "InternalFailure",
+]);
+
 function isNotFoundError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  const code = (error as { code?: unknown; status?: unknown }).code;
-  const status = (error as { status?: unknown }).status;
-  if (code === "ENOENT" || status === 404) return true;
-  if (error.name === "NotFoundError" || error.name === "SandboxFilesystemNotFoundError") return true;
-  return /\bnot found\b|no such file/i.test(error.message);
+  return isCommonNotFoundError(error, MODAL_NOT_FOUND_NAMES);
 }
 
 function classifyModalError(error: unknown, path?: string): SandboxError {
-  if (error instanceof SandboxError) return error;
-  const err = error instanceof Error ? error : new Error(String(error));
-  const code = (err as { code?: unknown }).code;
-  let mapped: SandboxErrorCode = "unknown";
-  if (err.name === "AbortError" || code === "ABORT_ERR") {
-    mapped = "aborted";
-  } else if (err.name === "TimeoutError" || err.name === "SandboxTimeoutError" || /timed?\s*out/i.test(err.message)) {
-    mapped = "timeout";
-  } else if (isNotFoundError(err)) {
-    mapped = "not_found";
-  } else if (
-    err.name === "SandboxFilesystemIsADirectoryError" ||
-    code === "EISDIR" ||
-    /is a directory/i.test(err.message)
-  ) {
-    mapped = "is_directory";
-  } else if (
-    err.name === "SandboxFilesystemNotADirectoryError" ||
-    code === "ENOTDIR" ||
-    /not a directory/i.test(err.message)
-  ) {
-    mapped = "not_directory";
-  } else if (
-    err.name === "SandboxFilesystemPermissionError" ||
-    code === "EACCES" ||
-    code === "EPERM" ||
-    /permission denied/i.test(err.message)
-  ) {
-    mapped = "permission_denied";
-  } else if (err.name === "InvalidError" || code === "EINVAL") {
-    mapped = "invalid";
-  } else if (
-    err.name === "ClientClosedError" ||
-    err.name === "SandboxPaused" ||
-    err.name === "ResourceExhaustedError" ||
-    err.name === "InternalFailure"
-  ) {
-    mapped = "unavailable";
-  }
-  return new SandboxError(mapped, err.message, {
-    ...(path === undefined ? {} : { path }),
-    cause: err,
+  return classifyCommonSandboxError(error, path, {
+    isTimeout: (err) => err.name === "SandboxTimeoutError",
+    isNotFound: isNotFoundError,
+    isDirectory: (err) => err.name === "SandboxFilesystemIsADirectoryError",
+    isNotDirectory: (err) => err.name === "SandboxFilesystemNotADirectoryError",
+    isPermissionDenied: (err) => err.name === "SandboxFilesystemPermissionError",
+    isInvalid: (err) => err.name === "InvalidError",
+    isUnavailable: (err) => MODAL_UNAVAILABLE_NAMES.has(err.name),
   });
 }
 
-function mapFileKind(type: string | undefined): SandboxFileKind {
-  if (type === "directory" || type === "dir") return "directory";
-  if (type === "symlink") return "symlink";
-  return "file";
-}
-
-function toSandboxFileInfo(entry: ModalFileInfoLike, virtualPath: string): SandboxFileInfo {
-  const mtimeMs = Number.isFinite(entry.modifiedTime) ? entry.modifiedTime * 1000 : 0;
+function toStatInfo(entry: ModalFileInfoLike): RemoteStatInfo {
   return {
-    name: entry.name || posix.basename(virtualPath),
-    path: virtualPath,
-    kind: mapFileKind(entry.type),
+    kind: mapRemoteFileKind(entry.type),
     size: typeof entry.size === "number" ? entry.size : 0,
-    mtimeMs,
+    mtimeMs: Number.isFinite(entry.modifiedTime) ? entry.modifiedTime * 1000 : 0,
   };
 }
 
@@ -297,12 +258,8 @@ export function createModalSandboxProvider(options: ModalSandboxProviderOptions 
   const syncWorkspace = options.syncWorkspace ?? true;
   const terminateOnClose = options.terminateOnClose ?? true;
 
-  if (!posix.isAbsolute(remoteWorkdir)) {
-    throw new SandboxError("invalid", `Modal workdir must be an absolute POSIX path: ${remoteWorkdir}`);
-  }
-  if (!posix.isAbsolute(extraStageRoot)) {
-    throw new SandboxError("invalid", `Modal extraStageRoot must be an absolute POSIX path: ${extraStageRoot}`);
-  }
+  assertRemotePosixPath("Modal", "workdir", remoteWorkdir);
+  assertRemotePosixPath("Modal", "extraStageRoot", extraStageRoot);
 
   return {
     name: "modal",
@@ -376,190 +333,105 @@ export function createModalSandboxProvider(options: ModalSandboxProviderOptions 
         });
         const lifecycle = createRemoteSessionLifecycle(teardown);
 
-        return {
+        const driver: RemoteSandboxDriver = {
           id: `modal:${sandbox.sandboxId}`,
-          workdir: router.workdir,
-          mode: ctx.mode,
 
-          resolvePath(path: string, access: "read" | "write" = "read"): string {
-            return access === "write" ? router.resolveWrite(path).virtualPath : router.resolveRead(path).virtualPath;
-          },
-
-          async stat(path: string, signal?: AbortSignal): Promise<SandboxFileInfo | undefined> {
-            lifecycle.ensureOpen(signal, path);
-            const { virtualPath, remotePath } = router.resolveRead(path);
+          async stat(remotePath) {
             try {
-              const info = await sandbox.filesystem.stat(remotePath);
-              return toSandboxFileInfo(info, virtualPath);
+              return toStatInfo(await sandbox.filesystem.stat(remotePath));
             } catch (error) {
               if (isNotFoundError(error)) return undefined;
-              throw classifyModalError(error, path);
+              throw error;
             }
           },
 
-          async readBytes(
-            path: string,
-            readOpts?: { readonly offset?: number; readonly length?: number; readonly signal?: AbortSignal },
-          ): Promise<Uint8Array> {
-            lifecycle.ensureOpen(readOpts?.signal, path);
-            const { remotePath } = router.resolveRead(path);
-            try {
-              const info = await sandbox.filesystem.stat(remotePath).catch((err: unknown) => {
-                if (isNotFoundError(err)) return undefined;
-                throw err;
-              });
-              if (info === undefined) {
-                throw new SandboxError("not_found", `File not found: ${path}`, { path });
-              }
-              if (mapFileKind(info.type) === "directory") {
-                throw new SandboxError("is_directory", `Cannot read directory: ${path}`, { path });
-              }
-              const bytes = await sandbox.filesystem.readBytes(remotePath);
-              return sliceReadBytes(bytes, readOpts?.offset, readOpts?.length);
-            } catch (error) {
-              throw classifyModalError(error, path);
-            }
-          },
+          readBytes: (remotePath) => sandbox.filesystem.readBytes(remotePath),
 
-          async writeBytes(path: string, content: string | Uint8Array, signal?: AbortSignal): Promise<void> {
-            lifecycle.ensureOpen(signal, path);
-            const { remotePath } = router.resolveWrite(path, "Write");
+          async writeBytes(remotePath, content) {
             const data = typeof content === "string" ? new TextEncoder().encode(content) : content;
-            try {
-              await sandbox.filesystem.writeBytes(data, remotePath);
-            } catch (error) {
-              throw classifyModalError(error, path);
-            }
+            await sandbox.filesystem.writeBytes(data, remotePath);
           },
 
-          async listDir(path: string, signal?: AbortSignal): Promise<readonly SandboxFileInfo[]> {
-            lifecycle.ensureOpen(signal, path);
-            const { virtualPath, remotePath } = router.resolveRead(path);
-            try {
-              const entries = await sandbox.filesystem.listFiles(remotePath);
-              return entries
-                .map((entry) => {
-                  const name = entry.name || posix.basename(entry.path);
-                  return toSandboxFileInfo(entry, posix.join(virtualPath, name));
-                })
-                .toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-            } catch (error) {
-              throw classifyModalError(error, path);
-            }
+          async listDir(remotePath) {
+            const entries = await sandbox.filesystem.listFiles(remotePath);
+            return entries.map((entry) => ({
+              name: entry.name || posix.basename(entry.path),
+              ...toStatInfo(entry),
+            }));
           },
 
-          async mkdir(
-            path: string,
-            mkdirOpts?: { readonly recursive?: boolean; readonly signal?: AbortSignal },
-          ): Promise<void> {
-            lifecycle.ensureOpen(mkdirOpts?.signal, path);
-            const { remotePath } = router.resolveWrite(path, "Create directory");
-            try {
-              await sandbox.filesystem.makeDirectory(remotePath, { createParents: mkdirOpts?.recursive ?? true });
-            } catch (error) {
-              throw classifyModalError(error, path);
-            }
-          },
+          mkdir: (remotePath, recursive) => sandbox.filesystem.makeDirectory(remotePath, { createParents: recursive }),
 
-          async remove(
-            path: string,
-            rmOpts?: { readonly recursive?: boolean; readonly force?: boolean; readonly signal?: AbortSignal },
-          ): Promise<void> {
-            lifecycle.ensureOpen(rmOpts?.signal, path);
-            const { remotePath } = router.resolveWrite(path, "Remove");
-            try {
-              const info = await sandbox.filesystem.stat(remotePath).catch((err: unknown) => {
-                if (isNotFoundError(err)) return undefined;
-                throw err;
+          async remove(remotePath, recursive, force) {
+            const info = await this.stat(remotePath);
+            if (info === undefined) {
+              if (force) return;
+              throw new SandboxError("not_found", `Path not found: ${remotePath}`, { path: remotePath });
+            }
+            if (info.kind === "directory" && !recursive) {
+              throw new SandboxError("is_directory", `Cannot remove directory without recursive: ${remotePath}`, {
+                path: remotePath,
               });
-              if (info === undefined) {
-                if (rmOpts?.force === true) return;
-                throw new SandboxError("not_found", `Path not found: ${path}`, { path });
-              }
-              if (mapFileKind(info.type) === "directory" && rmOpts?.recursive !== true) {
-                throw new SandboxError("is_directory", `Cannot remove directory without recursive: ${path}`, { path });
-              }
-              await sandbox.filesystem.remove(remotePath, { recursive: rmOpts?.recursive === true });
-            } catch (error) {
-              throw classifyModalError(error, path);
+            }
+            await sandbox.filesystem.remove(remotePath, { recursive });
+          },
+
+          async rename(sourcePath, destinationPath, signal) {
+            const destParent = posix.dirname(destinationPath);
+            if (destParent !== router.workdir) {
+              await sandbox.filesystem.makeDirectory(destParent, { createParents: true });
+            }
+            const proc = await sandbox.exec(["mv", "--", sourcePath, destinationPath], { mode: "text" });
+            const [, errText, exitCode] = await Promise.all([
+              drainModalStream(proc.stdout, signal, undefined),
+              drainModalStream(proc.stderr, signal, undefined),
+              waitForProcess(proc, signal),
+            ]);
+            if (exitCode !== 0) {
+              throw classifyModalError(
+                new Error(errText.trim() || `mv exited with code ${String(exitCode)}`),
+                sourcePath,
+              );
             }
           },
 
-          async rename(sourcePath: string, destinationPath: string, signal?: AbortSignal): Promise<void> {
-            lifecycle.ensureOpen(signal, sourcePath);
-            const src = router.resolveWrite(sourcePath, "Rename");
-            const dest = router.resolveWrite(destinationPath, "Rename");
-            try {
-              const destParent = posix.dirname(dest.remotePath);
-              if (destParent !== router.workdir) {
-                await sandbox.filesystem.makeDirectory(destParent, { createParents: true });
-              }
-              const proc = await sandbox.exec(["mv", "--", src.remotePath, dest.remotePath], { mode: "text" });
-              const [, errText, exitCode] = await Promise.all([
-                drainModalStream(proc.stdout, signal, undefined),
-                drainModalStream(proc.stderr, signal, undefined),
-                waitForProcess(proc, signal),
-              ]);
-              if (exitCode !== 0) {
-                throw classifyModalError(
-                  new Error(errText.trim() || `mv exited with code ${String(exitCode)}`),
-                  sourcePath,
-                );
-              }
-            } catch (error) {
-              throw classifyModalError(error, sourcePath);
-            }
-          },
-
-          async exec(request: SandboxExecRequest): Promise<SandboxExecResult> {
-            lifecycle.ensureOpen(request.signal);
-            if (ctx.mode === "read-only") {
-              throw new SandboxError("permission_denied", "Command execution denied: sandbox is in read-only mode");
-            }
-            const execCwd = router.resolveCwd(request.cwd);
+          async exec({ command, cwd, env, timeoutMs, signal, onOutput }) {
             let argv: string[];
-            if (typeof request.command === "string") {
-              argv = [...shell, request.command];
+            if (typeof command === "string") {
+              argv = [...shell, command];
             } else {
-              if (request.command.length === 0) {
+              if (command.length === 0) {
                 throw new SandboxError("invalid", "Command argv must not be empty");
               }
-              argv = [...request.command];
+              argv = [...command];
             }
-            const env: Record<string, string> = request.env === undefined ? {} : { ...request.env };
-
-            return lifecycle.runExec(
-              request,
-              async (signal) => {
-                const proc = await sandbox.exec(argv, {
-                  mode: "text",
-                  workdir: execCwd,
-                  env,
-                  ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
-                });
-                const onStdout =
-                  request.onOutput === undefined
-                    ? undefined
-                    : (text: string) => request.onOutput?.({ stream: "stdout", text });
-                const onStderr =
-                  request.onOutput === undefined
-                    ? undefined
-                    : (text: string) => request.onOutput?.({ stream: "stderr", text });
-                const [, , exitCode] = await Promise.all([
-                  drainModalStream(proc.stdout, signal, onStdout),
-                  drainModalStream(proc.stderr, signal, onStderr),
-                  waitForProcess(proc, signal),
-                ]);
-                return { exitCode };
-              },
-              (error) => {
-                throw classifyModalError(error);
-              },
-            );
+            const proc = await sandbox.exec(argv, {
+              mode: "text",
+              workdir: cwd,
+              env,
+              ...(timeoutMs === undefined ? {} : { timeoutMs }),
+            });
+            const onStdout =
+              onOutput === undefined ? undefined : (text: string) => onOutput({ stream: "stdout", text });
+            const onStderr =
+              onOutput === undefined ? undefined : (text: string) => onOutput({ stream: "stderr", text });
+            const [, , exitCode] = await Promise.all([
+              drainModalStream(proc.stdout, signal, onStdout),
+              drainModalStream(proc.stderr, signal, onStderr),
+              waitForProcess(proc, signal),
+            ]);
+            return { exitCode };
           },
-
-          close: () => lifecycle.close(),
         };
+
+        return createRemoteSandboxSession({
+          id: driver.id,
+          mode: ctx.mode,
+          router,
+          lifecycle,
+          driver,
+          classifyError: classifyModalError,
+        });
       } catch (error) {
         await teardown();
         throw classifyModalError(error);

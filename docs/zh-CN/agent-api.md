@@ -144,7 +144,7 @@ const msg = await agent.invoke(
 | `tool_started` | 工具调用启动（`toolCallId`、`name`、`args`） |
 | `tool_progress` | 工具进度状态行（`text`）与可选多行尾部输出（`output`） |
 | `interrupt_requested` | 持久化挂起请求 `PendingInterrupt`（`id`、`kind`、`toolName`、`summary` 及可选 `args` / `inputSchema`） |
-| `interrupt_resolved` | 挂起处理回执（`interruptId`、`messageId`、`resolution: "approved" \| "denied" \| "submitted" \| "canceled"`） |
+| `interrupt_resolved` | 挂起处理回执（`interruptId`、`messageId`、`outcome: InterruptOutcome`，含 `status: "approved" \| "denied" \| "submitted" \| "canceled" \| "superseded"`、`resolvedAt` 及可选 `resolvedBy` / `reason` / `supersededBy`） |
 | `retrying` | 退避重试通知（`attempt`、`maxAttempts`、`delayMs`、`reason`） |
 | `compaction_started`、`compaction_failed` | 上下文压缩触发原因（`manual` / `threshold` / `overflow`）或失败 `error` |
 | `done` | 终态 `Message` |

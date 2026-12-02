@@ -2,16 +2,10 @@
  * Remote `fastagent login` / `logout` / `login --check` over a deployed instance's Auth HTTP API (`--url` or `--remote`).
  * Reuses `cli/login-ui.ts` for provider/method selection, interactive `AuthApi` driving, and logout flow.
  */
-import {
-  type Agent,
-  AgentError,
-  type AuthApi,
-  type AuthMethod,
-  type AuthProviderStatus,
-} from "@fastagent-sh/client/agent-api";
+import type { Agent, AuthApi, AuthMethod, AuthProviderStatus } from "@fastagent-sh/client/agent-api";
 import { LoginRefused, SignInCancelled, type SignInOption } from "../harnesses/models/login.ts";
 import { type RemoteTargetFlags, resolveRemoteTarget } from "./deployment.ts";
-import { failStartup, failUsage } from "./fail.ts";
+import { failStartup, failUsage, formatAgentRefusal } from "./fail.ts";
 import type { InstanceFlags } from "./instance.ts";
 import {
   type LoginIO,
@@ -24,9 +18,6 @@ import {
   reportNeedChoice,
   terminalLoginIO,
 } from "./login-ui.ts";
-
-const refusal = (error: unknown) =>
-  error instanceof AgentError ? new Error(`${error.code}: ${error.message}`) : error;
 
 function targetFlag(opts: { url?: string; remote?: string }): string {
   if (opts.remote !== undefined) return `--remote ${opts.remote}`;
@@ -79,7 +70,7 @@ export async function runRemoteLogin(
   io: LoginIO = terminalLoginIO(),
 ): Promise<void> {
   const interactive = opts.input !== false && opts.json !== true && isInteractive();
-  const providers = await auth.providers().catch((error: unknown) => failStartup(refusal(error)));
+  const providers = await auth.providers().catch((error: unknown) => failStartup(formatAgentRefusal(error)));
   const offered = remoteSignInOptions(providers);
   if (offered.length === 0) {
     failStartup(new Error("this instance offers no providers with interactive login"));
@@ -147,7 +138,7 @@ export async function runRemoteLogin(
       console.error("[fastagent] login cancelled");
       process.exit(1);
     }
-    failStartup(refusal(error));
+    failStartup(formatAgentRefusal(error));
   }
 }
 
@@ -158,7 +149,7 @@ export async function runRemoteLogout(
   opts: { input?: boolean },
   io: LoginIO = terminalLoginIO(),
 ): Promise<void> {
-  const providers = await auth.providers().catch((error: unknown) => failStartup(refusal(error)));
+  const providers = await auth.providers().catch((error: unknown) => failStartup(formatAgentRefusal(error)));
   const stored = providers
     .filter((p): p is AuthProviderStatus & { stored: AuthMethod } => p.stored !== undefined)
     .map((p) => ({ id: p.provider, name: p.name, type: p.stored }));
@@ -168,7 +159,7 @@ export async function runRemoteLogout(
       stored,
       selectMessage: `Select provider to logout on ${label}:`,
       delete: async (providerId) =>
-        (await auth.logout(providerId).catch((error: unknown) => failStartup(refusal(error)))).removed,
+        (await auth.logout(providerId).catch((error: unknown) => failStartup(formatAgentRefusal(error)))).removed,
       removedMessage: (chosen) =>
         chosen.type === "oauth"
           ? `[fastagent] logged out of ${chosen.name} on ${label} — removed from instance storage`
@@ -195,7 +186,7 @@ export async function runRemoteLoginCheck(
     const slash = target.indexOf("/");
     const providerId = target.slice(0, slash);
     const modelId = target.slice(slash + 1);
-    const info = await agent.info().catch((error: unknown) => failStartup(refusal(error)));
+    const info = await agent.info().catch((error: unknown) => failStartup(formatAgentRefusal(error)));
     if (
       providerId === "" ||
       modelId === "" ||
@@ -205,7 +196,7 @@ export async function runRemoteLoginCheck(
     }
     providerNeedle = providerId.toLowerCase();
   }
-  const providers = await auth.providers().catch((error: unknown) => failStartup(refusal(error)));
+  const providers = await auth.providers().catch((error: unknown) => failStartup(formatAgentRefusal(error)));
   const found = providers.find(
     (p) => p.provider.toLowerCase() === providerNeedle || p.name.toLowerCase() === providerNeedle,
   );

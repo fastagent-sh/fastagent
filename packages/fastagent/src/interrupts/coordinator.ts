@@ -1014,20 +1014,7 @@ export async function createInterruptCoordinator(options: {
                     const replacement: StagedApprovalInterruptItem =
                       siblingCheck.kind === "supersede"
                         ? siblingCheck.replacement
-                        : {
-                            id: InterruptId.make(`int_${randomUUID()}`),
-                            kind: "approval",
-                            toolCallId: sibling.interrupt.toolCallId,
-                            toolName: sibling.interrupt.toolName,
-                            summary: sibling.interrupt.summary,
-                            ...(sibling.interrupt.args === undefined ? {} : { args: sibling.interrupt.args }),
-                            ...(sibling.interrupt.policy === undefined ? {} : { policy: sibling.interrupt.policy }),
-                            supersedes: sibling.interrupt.id,
-                            rawArgs: structuredClone(sibling.rawArgs) as Json,
-                            normalizedArgs: structuredClone(sibling.normalizedArgs) as Json,
-                            argsHash: sibling.argsHash,
-                            createdAt: Date.now(),
-                          };
+                        : createSupersedingApprovalItem(sibling, {}, Date.now());
                     const superseded = transitionSupersedeInterrupt({
                       state: finalState,
                       activeMsg: currentMsg,
@@ -1101,6 +1088,44 @@ function policiesEqual(a: ApprovalPolicyRef | undefined, b: ApprovalPolicyRef | 
   return a?.ruleId === b?.ruleId && a?.ruleVersion === b?.ruleVersion && a?.requiredRole === b?.requiredRole;
 }
 
+function createSupersedingApprovalItem(
+  targetItem: StoredApprovalInterruptItem,
+  overrides: {
+    readonly summary?: string;
+    readonly args?: Json | undefined;
+    readonly policy?: ApprovalPolicyRef | undefined;
+    readonly normalizedArgs?: Json;
+    readonly argsHash?: string;
+  } = {},
+  now: number = Date.now(),
+): StagedApprovalInterruptItem {
+  const { interrupt, rawArgs } = targetItem;
+  const nextSummary = overrides.summary ?? interrupt.summary;
+  const nextArgs = "args" in overrides ? overrides.args : interrupt.args;
+  const nextPolicy = "policy" in overrides ? overrides.policy : interrupt.policy;
+  const nextNormalized =
+    overrides.normalizedArgs !== undefined
+      ? overrides.normalizedArgs
+      : (structuredClone(targetItem.normalizedArgs) as Json);
+  const nextArgsHash =
+    overrides.argsHash ??
+    (overrides.normalizedArgs !== undefined ? hashNormalizedArgs(nextNormalized) : targetItem.argsHash);
+  return {
+    id: InterruptId.make(`int_${randomUUID()}`),
+    kind: "approval",
+    toolCallId: interrupt.toolCallId,
+    toolName: interrupt.toolName,
+    summary: nextSummary,
+    ...(nextArgs === undefined ? {} : { args: nextArgs }),
+    ...(nextPolicy === undefined ? {} : { policy: nextPolicy }),
+    supersedes: interrupt.id,
+    rawArgs: structuredClone(rawArgs) as Json,
+    normalizedArgs: nextNormalized,
+    argsHash: nextArgsHash,
+    createdAt: now,
+  };
+}
+
 async function verifyApprovalBeforeWake(params: {
   readonly sessionId: SessionId;
   readonly messageId: MessageId;
@@ -1113,36 +1138,8 @@ async function verifyApprovalBeforeWake(params: {
   const { interrupt, rawArgs } = targetItem;
   const tool = toolsByName.get(interrupt.toolName);
   const now = Date.now();
-
-  const buildReplacement = (
-    overrides: {
-      readonly summary?: string;
-      readonly args?: Json | undefined;
-      readonly policy?: ApprovalPolicyRef | undefined;
-      readonly normalizedArgs?: Json;
-      readonly argsHash?: string;
-    } = {},
-  ): StagedApprovalInterruptItem => {
-    const nextSummary = overrides.summary ?? interrupt.summary;
-    const nextArgs = "args" in overrides ? overrides.args : interrupt.args;
-    const nextPolicy = "policy" in overrides ? overrides.policy : interrupt.policy;
-    const nextNormalized = overrides.normalizedArgs ?? targetItem.normalizedArgs;
-    const nextArgsHash = overrides.argsHash ?? hashNormalizedArgs(nextNormalized);
-    return {
-      id: InterruptId.make(`int_${randomUUID()}`),
-      kind: "approval",
-      toolCallId: interrupt.toolCallId,
-      toolName: interrupt.toolName,
-      summary: nextSummary,
-      ...(nextArgs === undefined ? {} : { args: nextArgs }),
-      ...(nextPolicy === undefined ? {} : { policy: nextPolicy }),
-      supersedes: interrupt.id,
-      rawArgs: structuredClone(rawArgs) as Json,
-      normalizedArgs: nextNormalized,
-      argsHash: nextArgsHash,
-      createdAt: now,
-    };
-  };
+  const buildReplacement = (overrides?: Parameters<typeof createSupersedingApprovalItem>[1]) =>
+    createSupersedingApprovalItem(targetItem, overrides, now);
 
   let liveNormalizedArgs: Json = targetItem.normalizedArgs;
   let liveArgsHash = hashNormalizedArgs(liveNormalizedArgs);

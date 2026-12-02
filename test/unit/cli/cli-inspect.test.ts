@@ -494,4 +494,27 @@ describe("cli: session list/export", () => {
       await opened.agent.close();
     }
   });
+
+  it("applyHarnessCapabilities aligns run-plane and info-plane sandbox capability checks", async () => {
+    const { applyHarnessCapabilities, resolveHarnessSelection } = await import(
+      "../../../packages/fastagent/src/harnesses/config.ts"
+    );
+    const e2bSelection = resolveHarnessSelection({ harness: "custom", sandbox: "e2b" }, {}, {});
+    expect(() => applyHarnessCapabilities(e2bSelection, { name: "custom", supportsSandbox: false })).toThrow(
+      /sandbox \("e2b"\) is not supported by harness "custom"/,
+    );
+    expect(applyHarnessCapabilities(e2bSelection, { name: "custom", supportsSandbox: true })).toEqual({
+      harness: "custom",
+      sandbox: "workspace",
+      sandboxProvider: "e2b",
+    });
+    const plainSelection = resolveHarnessSelection({ harness: "custom" }, {}, {});
+    expect(applyHarnessCapabilities(plainSelection, { name: "custom", supportsSandbox: true })).toEqual({
+      harness: "custom",
+      sandbox: "off",
+    });
+    expect(applyHarnessCapabilities(plainSelection, { name: "custom", supportsSandbox: false })).toEqual({
+      harness: "custom",
+    });
+  });
 });

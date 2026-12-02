@@ -92,6 +92,47 @@ export function detectRuntime(
   return { runtime: "node", packageManager: "npm", hasLockfile: false };
 }
 
+const PROJECT_ROOT_MARKERS = [
+  "package.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+  "bun.lock",
+  "bun.lockb",
+  "package-lock.json",
+] as const;
+
+/** Format a package-add command for `packageManager` (`npm install <pkg>` vs `pnpm|yarn|bun add <pkg>`). */
+export function formatAddPackageCommand(packageManager: PackageManager, pkgArgs: string): string {
+  return packageManager === "npm" ? `npm install ${pkgArgs}` : `${packageManager} add ${pkgArgs}`;
+}
+
+function findNearestProjectRoot(searchRoots: readonly string[]): string | undefined {
+  for (const root of searchRoots) {
+    let cur = resolve(root);
+    while (true) {
+      if (PROJECT_ROOT_MARKERS.some((marker) => existsSync(join(cur, marker)))) return cur;
+      const parent = dirname(cur);
+      if (parent === cur) break;
+      cur = parent;
+    }
+  }
+  return searchRoots[0];
+}
+
+/** Detect the nearest project's package manager from `searchRoots` and format its package-add command. */
+export async function formatProjectInstallHint(
+  searchRoots: string | readonly string[],
+  pkgArgs: string,
+): Promise<string> {
+  const roots = typeof searchRoots === "string" ? [searchRoots] : searchRoots;
+  const projectRoot = findNearestProjectRoot(roots);
+  if (projectRoot !== undefined) {
+    const pkg = await readPackageJson(projectRoot).catch(() => ({}));
+    return formatAddPackageCommand(detectRuntime(projectRoot, pkg).packageManager, pkgArgs);
+  }
+  return formatAddPackageCommand(isBunRuntime() ? "bun" : "npm", pkgArgs);
+}
+
 /** Whether the current process is running under Bun (`process.versions.bun` is set only there). */
 export function isBunRuntime(versions: { readonly node: string; readonly bun?: string } = process.versions): boolean {
   return typeof versions.bun === "string";
