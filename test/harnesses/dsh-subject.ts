@@ -369,7 +369,7 @@ export function dshSubject(openStore: DshSubjectStore = sqliteIn, subjectOptions
       description: "Requests structured target region input from the caller",
       parameters: { type: "object", properties: {} } as const,
       execute: async (_args, api) => {
-        const input = (await api.requestInput?.({
+        const input = (await api.requestInput({
           prompt: "Choose deployment region",
           schema: {
             type: "object",
