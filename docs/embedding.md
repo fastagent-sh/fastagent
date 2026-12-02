@@ -242,11 +242,11 @@ const agent = await openAgent(coder, {
   root: "/var/lib/myapp/tenants/acme",
   secrets: { ANTHROPIC_API_KEY: vault.read("anthropic") },
   env: baseEnv(process.env),
-  sandbox: createE2bSandboxProvider({ template: "base", timeoutMs: 300_000 }),
+  sandbox: createE2bSandboxProvider({ apiKey: vault.read("e2b"), template: "base", timeoutMs: 300_000 }),
 });
 ```
 
-All `@fastagent-sh/fastagent/sandboxes/*` subpaths work identically across `pi-durable` and `dsh`, confine paths under the remote workspace, protect `.state` / `.fastagent`, stage `skills/` read-only, refuse mutations and `bash` in `sandbox: "read-only"`, and never forward host `process.env`. To wrap another sandbox vendor (such as Daytona or a custom microVM pool), implement `SandboxProvider` using `createRemotePathRouter`, `collectStageableFiles`, and `formatPosixCommand` from `@fastagent-sh/fastagent/harness`.
+All `@fastagent-sh/fastagent/sandboxes/*` subpaths work identically across `pi-durable` and `dsh`, confine paths under the remote workspace, protect `.state` / `.fastagent`, stage `skills/` read-only, refuse mutations and `bash` in `sandbox: "read-only"`, and never forward host `process.env`. Under `openAgent()`, control-plane sandbox credentials come strictly from explicit provider options (platform-shared infrastructure key) or `openAgent({ secrets })` (per-tenant BYOK), failing closed with `SandboxError("unavailable")` rather than falling back to ambient host `process.env` (pass `secrets: process.env` explicitly when running a single-tenant host such as Vercel OIDC). For Cloudflare Sandbox 1.0, prefer in-Worker `createContainer` / Service Bindings when co-located; when using `cloudflareSandboxWorkerHandler()` from Node/Bun, treat its `apiKey` as a private backend-to-Worker trust boundary and never expose it to browsers or untrusted tenants. To wrap another sandbox vendor (such as Daytona or a custom microVM pool), implement `SandboxProvider` using `createRemotePathRouter`, `collectStageableFiles`, and `formatPosixCommand` from `@fastagent-sh/fastagent/harness`.
 
 ## 5. Model discovery & rolling upgrades
 

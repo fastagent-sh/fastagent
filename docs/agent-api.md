@@ -140,7 +140,7 @@ Passing an `AbortSignal` (`signal`) stops your client wait or stream without can
 | `tool_started` | Tool invocation (`toolCallId`, `name`, `args`) |
 | `tool_progress` | Tool status line (`text`) and optional multi-line `output` tail |
 | `interrupt_requested` | Durable `PendingInterrupt` (`id`, `kind`, `toolName`, `summary`, optional `args` / `inputSchema`) |
-| `interrupt_resolved` | Resolution receipt (`interruptId`, `messageId`, `resolution: "approved" \| "denied" \| "submitted" \| "canceled"`) |
+| `interrupt_resolved` | Resolution receipt (`interruptId`, `messageId`, `outcome: InterruptOutcome` with `status: "approved" \| "denied" \| "submitted" \| "canceled" \| "superseded"`, `resolvedAt`, optional `resolvedBy` / `reason` / `supersededBy`) |
 | `retrying` | Backoff notice (`attempt`, `maxAttempts`, `delayMs`, `reason`) |
 | `compaction_started`, `compaction_failed` | Compaction trigger (`manual` / `threshold` / `overflow`) or failure `error` |
 | `done` | Terminal `Message` |

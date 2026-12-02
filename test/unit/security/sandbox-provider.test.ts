@@ -356,6 +356,20 @@ export default defineAgent({
     } finally {
       await remoteDefaultAgent.close();
     }
+
+    // Even when no matching secret is supplied in openAgent({ secrets: {} }), ctx.secrets stays defined as `{}`
+    // so cloud providers fail closed rather than falling back to ambient host process.env.
+    observedSecrets = undefined;
+    const emptySecretsAgent = await openAgent(definition, {
+      root: bareDir,
+      sandbox: spyingProvider,
+      secrets: {},
+    });
+    try {
+      expect(observedSecrets).toEqual({});
+    } finally {
+      await emptySecretsAgent.close();
+    }
   });
 
   it("closes owned sandboxSession if openDshAgent fails mid-startup", async () => {

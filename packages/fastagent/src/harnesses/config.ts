@@ -66,7 +66,10 @@ export function sandboxProviderSubpath(provider: SandboxProviderName | undefined
   return SANDBOX_PROVIDER_IDENTIFIER.test(provider) ? `@fastagent-sh/fastagent/sandboxes/${provider}` : undefined;
 }
 
-/** Optional vendor SDK package required by a built-in cloud sandbox provider name (if known). */
+/**
+ * Optional vendor SDK package required by a built-in cloud sandbox provider name (if known).
+ * Intentionally omits `"cloudflare"` because Cloudflare Worker HTTP gateway mode needs no local `@cloudflare/sandbox`.
+ */
 export function sandboxVendorPackage(provider: SandboxProviderName | undefined): string | undefined {
   switch (provider) {
     case "e2b":
@@ -225,6 +228,33 @@ function validateHarnessIdentifier(raw: string, prefix = ""): void {
 }
 
 /**
+ * Apply a loaded `HarnessProvider`'s capabilities to a resolved `HarnessSelection`:
+ * refuses any sandbox mode or sandbox provider when `supportsSandbox !== true`, and defaults `sandbox` to `"off"`
+ * when `supportsSandbox === true`. Shared by both the run plane (`openServing`) and observation plane (`fastagent info`).
+ */
+export function applyHarnessCapabilities(
+  selection: HarnessSelection,
+  provider: { readonly name: string; readonly supportsSandbox?: boolean },
+): HarnessSelection {
+  const requestedProvider = selection.sandboxProviderInstance ?? selection.sandboxProvider;
+  if (provider.supportsSandbox !== true) {
+    if (requestedProvider !== undefined) {
+      const label = typeof requestedProvider === "string" ? requestedProvider : requestedProvider.name;
+      throw new Error(`sandbox (${JSON.stringify(label)}) is not supported by harness "${provider.name}"`);
+    }
+    if (selection.sandbox !== undefined) {
+      throw new Error(`sandbox (${JSON.stringify(selection.sandbox)}) is not supported by harness "${provider.name}"`);
+    }
+    return { harness: provider.name as HarnessName };
+  }
+  return {
+    ...selection,
+    harness: provider.name as HarnessName,
+    sandbox: selection.sandbox ?? "off",
+  };
+}
+
+/**
  * Resolve the effective harness and unified sandbox posture with precedence:
  * explicit override (CLI flag / openAgent option) > environment (`FASTAGENT_HARNESS` / `FASTAGENT_SANDBOX`) >
  * `fastagent.config.ts` > defaults (`"pi-durable"`, `sandbox: "off"`).
@@ -247,35 +277,26 @@ export function resolveHarnessSelection(
   const rawSandbox: SandboxSetting | undefined = overrides.sandbox ?? (envSandbox || config.sandbox);
   const parsedSandbox = rawSandbox === undefined ? undefined : parseSandboxSetting(rawSandbox);
 
-  if (providerCapabilities !== undefined) {
-    if (!providerCapabilities.supportsSandbox) {
-      if (parsedSandbox !== undefined) {
-        const label = parsedSandbox.providerInstance?.name ?? parsedSandbox.providerName ?? parsedSandbox.mode;
-        throw new Error(`sandbox (${JSON.stringify(label)}) is not supported by harness "${harness}"`);
-      }
-      return { harness };
-    }
-    return {
-      harness,
-      sandbox: parsedSandbox?.mode ?? "off",
-      ...(parsedSandbox?.providerName === undefined ? {} : { sandboxProvider: parsedSandbox.providerName }),
-      ...(parsedSandbox?.providerInstance === undefined
-        ? {}
-        : { sandboxProviderInstance: parsedSandbox.providerInstance }),
-      ...(parsedSandbox?.providerOptions === undefined
-        ? {}
-        : { sandboxProviderOptions: parsedSandbox.providerOptions }),
-    };
-  }
-  const sandboxMode = parsedSandbox?.mode ?? (harness === "pi-durable" || harness === "dsh" ? "off" : undefined);
-  return {
+  const baseSelection: HarnessSelection = {
     harness,
-    ...(sandboxMode === undefined ? {} : { sandbox: sandboxMode }),
+    ...(parsedSandbox?.mode === undefined ? {} : { sandbox: parsedSandbox.mode }),
     ...(parsedSandbox?.providerName === undefined ? {} : { sandboxProvider: parsedSandbox.providerName }),
     ...(parsedSandbox?.providerInstance === undefined
       ? {}
       : { sandboxProviderInstance: parsedSandbox.providerInstance }),
     ...(parsedSandbox?.providerOptions === undefined ? {} : { sandboxProviderOptions: parsedSandbox.providerOptions }),
+  };
+
+  if (providerCapabilities !== undefined) {
+    return applyHarnessCapabilities(baseSelection, {
+      name: harness,
+      supportsSandbox: providerCapabilities.supportsSandbox,
+    });
+  }
+  const sandboxMode = baseSelection.sandbox ?? (harness === "pi-durable" || harness === "dsh" ? "off" : undefined);
+  return {
+    ...baseSelection,
+    ...(sandboxMode === undefined ? {} : { sandbox: sandboxMode }),
   };
 }
 

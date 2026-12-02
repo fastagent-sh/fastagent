@@ -8,20 +8,21 @@ import { posix } from "node:path";
 import {
   SandboxError,
   formatPosixCommand,
-  type SandboxErrorCode,
-  type SandboxExecRequest,
-  type SandboxExecResult,
-  type SandboxFileInfo,
-  type SandboxFileKind,
   type SandboxOpenContext,
   type SandboxProvider,
   type SandboxSession,
 } from "../harness.ts";
 import {
+  type RemoteSandboxDriver,
+  type RemoteStatInfo,
+  assertRemotePosixPath,
   assertValidSandboxMode,
+  classifyCommonSandboxError,
+  createRemoteSandboxSession,
   createRemoteSessionLifecycle,
+  isCommonNotFoundError,
   loadOptionalSandboxPeer,
-  sliceReadBytes,
+  mapRemoteFileKind,
   stageRemoteWorkspace,
 } from "./shared.ts";
 
@@ -144,13 +145,17 @@ async function loadE2bSandboxConstructor(
   return mod.Sandbox;
 }
 
+const E2B_NOT_FOUND_NAMES = new Set(["NotFoundError", "FileNotFoundError"]);
+const E2B_UNAVAILABLE_NAMES = new Set([
+  "AuthenticationError",
+  "SandboxNotFoundError",
+  "SandboxNotRunningError",
+  "SandboxUnreachableError",
+  "ServiceBusyError",
+]);
+
 function isNotFoundError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  const code = (error as { code?: unknown; status?: unknown }).code;
-  const status = (error as { status?: unknown }).status;
-  if (code === "ENOENT" || status === 404) return true;
-  if (error.name === "NotFoundError" || error.name === "FileNotFoundError") return true;
-  return /\bnot found\b|no such file/i.test(error.message);
+  return isCommonNotFoundError(error, E2B_NOT_FOUND_NAMES);
 }
 
 function isCommandExitError(error: unknown): error is Error & { readonly exitCode: number } {
@@ -164,50 +169,16 @@ function isCommandExitError(error: unknown): error is Error & { readonly exitCod
 }
 
 function classifyE2bError(error: unknown, path?: string): SandboxError {
-  if (error instanceof SandboxError) return error;
-  const err = error instanceof Error ? error : new Error(String(error));
-  const code = (err as { code?: unknown }).code;
-  let mapped: SandboxErrorCode = "unknown";
-  if (err.name === "AbortError" || code === "ABORT_ERR") {
-    mapped = "aborted";
-  } else if (err.name === "TimeoutError" || /timed?\s*out/i.test(err.message)) {
-    mapped = "timeout";
-  } else if (isNotFoundError(err)) {
-    mapped = "not_found";
-  } else if (code === "EISDIR" || /is a directory/i.test(err.message)) {
-    mapped = "is_directory";
-  } else if (code === "ENOTDIR" || /not a directory/i.test(err.message)) {
-    mapped = "not_directory";
-  } else if (code === "EACCES" || code === "EPERM" || /permission denied/i.test(err.message)) {
-    mapped = "permission_denied";
-  } else if (err.name === "InvalidArgumentError" || code === "EINVAL") {
-    mapped = "invalid";
-  } else if (
-    err.name === "AuthenticationError" ||
-    err.name === "SandboxNotFoundError" ||
-    err.name === "SandboxNotRunningError" ||
-    err.name === "SandboxUnreachableError" ||
-    err.name === "ServiceBusyError"
-  ) {
-    mapped = "unavailable";
-  }
-  return new SandboxError(mapped, err.message, {
-    ...(path === undefined ? {} : { path }),
-    cause: err,
+  return classifyCommonSandboxError(error, path, {
+    isNotFound: isNotFoundError,
+    isInvalid: (err) => err.name === "InvalidArgumentError",
+    isUnavailable: (err) => E2B_UNAVAILABLE_NAMES.has(err.name),
   });
 }
 
-function mapFileKind(type: string | undefined): SandboxFileKind {
-  if (type === "dir" || type === "directory") return "directory";
-  if (type === "symlink") return "symlink";
-  return "file";
-}
-
-function toSandboxFileInfo(entry: E2bEntryInfoLike, virtualPath: string): SandboxFileInfo {
+function toStatInfo(entry: E2bEntryInfoLike): RemoteStatInfo {
   return {
-    name: entry.name || posix.basename(virtualPath),
-    path: virtualPath,
-    kind: mapFileKind(entry.type),
+    kind: mapRemoteFileKind(entry.type),
     size: typeof entry.size === "number" ? entry.size : 0,
     mtimeMs: entry.modifiedTime instanceof Date ? entry.modifiedTime.getTime() : 0,
   };
@@ -235,12 +206,8 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
   const syncWorkspace = options.syncWorkspace ?? true;
   const killOnClose = options.killOnClose ?? true;
 
-  if (!posix.isAbsolute(remoteWorkdir)) {
-    throw new SandboxError("invalid", `E2B workdir must be an absolute POSIX path: ${remoteWorkdir}`);
-  }
-  if (!posix.isAbsolute(extraStageRoot)) {
-    throw new SandboxError("invalid", `E2B extraStageRoot must be an absolute POSIX path: ${extraStageRoot}`);
-  }
+  assertRemotePosixPath("E2B", "workdir", remoteWorkdir);
+  assertRemotePosixPath("E2B", "extraStageRoot", extraStageRoot);
 
   return {
     name: "e2b",
@@ -256,6 +223,12 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
               const SandboxCtor = await loadE2bSandboxConstructor([ctx.workdir, ...(ctx.extraReadableRoots ?? [])]);
               const resolvedApiKey = options.apiKey ?? ctx.secrets?.E2B_API_KEY;
               const resolvedDomain = options.domain ?? ctx.secrets?.E2B_DOMAIN;
+              if (ctx.secrets !== undefined && (resolvedApiKey === undefined || resolvedApiKey.trim() === "")) {
+                throw new SandboxError(
+                  "unavailable",
+                  "E2B SandboxProvider requires E2B_API_KEY (set it in .env, openAgent({ secrets }), or options.apiKey; ambient host environment is not inherited)",
+                );
+              }
               const createParams: E2bCreateParams = {
                 ...(options.template === undefined ? {} : { template: options.template }),
                 ...(resolvedApiKey === undefined ? {} : { apiKey: resolvedApiKey }),
@@ -291,201 +264,103 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
           uploadFiles: (staged) => uploadE2bStagedFiles(sandbox.files, staged),
         });
         const lifecycle = createRemoteSessionLifecycle(killOnClose ? () => sandbox.kill() : undefined);
+        const signalOpts = (signal?: AbortSignal): E2bRequestOpts | undefined =>
+          signal === undefined ? undefined : { signal };
 
-        return {
+        const driver: RemoteSandboxDriver = {
           id: `e2b:${sandbox.sandboxId}`,
-          workdir: router.workdir,
-          mode: ctx.mode,
 
-          resolvePath(path: string, access: "read" | "write" = "read"): string {
-            return access === "write" ? router.resolveWrite(path).virtualPath : router.resolveRead(path).virtualPath;
-          },
-
-          async stat(path: string, signal?: AbortSignal): Promise<SandboxFileInfo | undefined> {
-            lifecycle.ensureOpen(signal, path);
-            const { virtualPath, remotePath } = router.resolveRead(path);
+          async stat(remotePath, signal) {
             try {
-              const info = await sandbox.files.getInfo(remotePath, signal === undefined ? undefined : { signal });
-              return toSandboxFileInfo(info, virtualPath);
+              const info = await sandbox.files.getInfo(remotePath, signalOpts(signal));
+              return toStatInfo(info);
             } catch (error) {
               if (isNotFoundError(error)) return undefined;
-              throw classifyE2bError(error, path);
+              throw error;
             }
           },
 
-          async readBytes(
-            path: string,
-            readOpts?: { readonly offset?: number; readonly length?: number; readonly signal?: AbortSignal },
-          ): Promise<Uint8Array> {
-            lifecycle.ensureOpen(readOpts?.signal, path);
-            const { remotePath } = router.resolveRead(path);
-            try {
-              const info = await sandbox.files
-                .getInfo(remotePath, readOpts?.signal === undefined ? undefined : { signal: readOpts.signal })
-                .catch((err: unknown) => {
-                  if (isNotFoundError(err)) return undefined;
-                  throw err;
-                });
-              if (info === undefined) {
-                throw new SandboxError("not_found", `File not found: ${path}`, { path });
-              }
-              if (mapFileKind(info.type) === "directory") {
-                throw new SandboxError("is_directory", `Cannot read directory: ${path}`, { path });
-              }
-              const bytes = await sandbox.files.read(remotePath, {
-                format: "bytes",
-                ...(readOpts?.signal === undefined ? {} : { signal: readOpts.signal }),
-              });
-              return sliceReadBytes(bytes, readOpts?.offset, readOpts?.length);
-            } catch (error) {
-              throw classifyE2bError(error, path);
-            }
+          readBytes: (remotePath, signal) => sandbox.files.read(remotePath, { format: "bytes", ...signalOpts(signal) }),
+
+          async writeBytes(remotePath, content, signal) {
+            await sandbox.files.write(remotePath, content, signalOpts(signal));
           },
 
-          async writeBytes(path: string, content: string | Uint8Array, signal?: AbortSignal): Promise<void> {
-            lifecycle.ensureOpen(signal, path);
-            const { remotePath } = router.resolveWrite(path, "Write");
-            try {
-              await sandbox.files.write(remotePath, content, signal === undefined ? undefined : { signal });
-            } catch (error) {
-              throw classifyE2bError(error, path);
-            }
+          async listDir(remotePath, signal) {
+            const entries = await sandbox.files.list(remotePath, { depth: 1, ...signalOpts(signal) });
+            return entries.map((entry) => ({
+              name: entry.name || posix.basename(entry.path),
+              ...toStatInfo(entry),
+            }));
           },
 
-          async listDir(path: string, signal?: AbortSignal): Promise<readonly SandboxFileInfo[]> {
-            lifecycle.ensureOpen(signal, path);
-            const { virtualPath, remotePath } = router.resolveRead(path);
-            try {
-              const entries = await sandbox.files.list(remotePath, {
-                depth: 1,
-                ...(signal === undefined ? {} : { signal }),
-              });
-              return entries
-                .map((entry) => {
-                  const name = entry.name || posix.basename(entry.path);
-                  return toSandboxFileInfo(entry, posix.join(virtualPath, name));
-                })
-                .toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-            } catch (error) {
-              throw classifyE2bError(error, path);
-            }
-          },
-
-          async mkdir(
-            path: string,
-            mkdirOpts?: { readonly recursive?: boolean; readonly signal?: AbortSignal },
-          ): Promise<void> {
-            lifecycle.ensureOpen(mkdirOpts?.signal, path);
-            const { remotePath } = router.resolveWrite(path, "Create directory");
-            try {
-              if (mkdirOpts?.recursive === false) {
-                const parent = posix.dirname(remotePath);
-                if (parent !== remotePath) {
-                  try {
-                    await sandbox.files.getInfo(
-                      parent,
-                      mkdirOpts.signal === undefined ? undefined : { signal: mkdirOpts.signal },
-                    );
-                  } catch (err) {
-                    if (isNotFoundError(err)) {
-                      throw new SandboxError("not_found", `Parent directory not found: ${parent}`, { path });
-                    }
-                    throw err;
+          async mkdir(remotePath, recursive, signal) {
+            if (!recursive) {
+              const parent = posix.dirname(remotePath);
+              if (parent !== remotePath) {
+                try {
+                  await sandbox.files.getInfo(parent, signalOpts(signal));
+                } catch (err) {
+                  if (isNotFoundError(err)) {
+                    throw new SandboxError("not_found", `Parent directory not found: ${parent}`, { path: remotePath });
                   }
+                  throw err;
                 }
               }
-              await sandbox.files.makeDir(
-                remotePath,
-                mkdirOpts?.signal === undefined ? undefined : { signal: mkdirOpts.signal },
-              );
-            } catch (error) {
-              throw classifyE2bError(error, path);
             }
+            await sandbox.files.makeDir(remotePath, signalOpts(signal));
           },
 
-          async remove(
-            path: string,
-            rmOpts?: { readonly recursive?: boolean; readonly force?: boolean; readonly signal?: AbortSignal },
-          ): Promise<void> {
-            lifecycle.ensureOpen(rmOpts?.signal, path);
-            const { remotePath } = router.resolveWrite(path, "Remove");
-            try {
-              const info = await sandbox.files
-                .getInfo(remotePath, rmOpts?.signal === undefined ? undefined : { signal: rmOpts.signal })
-                .catch((err: unknown) => {
-                  if (isNotFoundError(err)) return undefined;
-                  throw err;
-                });
-              if (info === undefined) {
-                if (rmOpts?.force === true) return;
-                throw new SandboxError("not_found", `Path not found: ${path}`, { path });
-              }
-              if (mapFileKind(info.type) === "directory" && rmOpts?.recursive !== true) {
-                throw new SandboxError("is_directory", `Cannot remove directory without recursive: ${path}`, { path });
-              }
-              await sandbox.files.remove(
-                remotePath,
-                rmOpts?.signal === undefined ? undefined : { signal: rmOpts.signal },
-              );
-            } catch (error) {
-              throw classifyE2bError(error, path);
+          async remove(remotePath, recursive, force, signal) {
+            const info = await this.stat(remotePath, signal);
+            if (info === undefined) {
+              if (force) return;
+              throw new SandboxError("not_found", `Path not found: ${remotePath}`, { path: remotePath });
             }
+            if (info.kind === "directory" && !recursive) {
+              throw new SandboxError("is_directory", `Cannot remove directory without recursive: ${remotePath}`, {
+                path: remotePath,
+              });
+            }
+            await sandbox.files.remove(remotePath, signalOpts(signal));
           },
 
-          async rename(sourcePath: string, destinationPath: string, signal?: AbortSignal): Promise<void> {
-            lifecycle.ensureOpen(signal, sourcePath);
-            const src = router.resolveWrite(sourcePath, "Rename");
-            const dest = router.resolveWrite(destinationPath, "Rename");
-            try {
-              const destParent = posix.dirname(dest.remotePath);
-              if (destParent !== router.workdir) {
-                await sandbox.files.makeDir(destParent, signal === undefined ? undefined : { signal });
-              }
-              await sandbox.files.rename(
-                src.remotePath,
-                dest.remotePath,
-                signal === undefined ? undefined : { signal },
-              );
-            } catch (error) {
-              throw classifyE2bError(error, sourcePath);
+          async rename(sourcePath, destinationPath, signal) {
+            const destParent = posix.dirname(destinationPath);
+            if (destParent !== router.workdir) {
+              await sandbox.files.makeDir(destParent, signalOpts(signal));
             }
+            await sandbox.files.rename(sourcePath, destinationPath, signalOpts(signal));
           },
 
-          async exec(request: SandboxExecRequest): Promise<SandboxExecResult> {
-            lifecycle.ensureOpen(request.signal);
-            if (ctx.mode === "read-only") {
-              throw new SandboxError("permission_denied", "Command execution denied: sandbox is in read-only mode");
-            }
-            const execCwd = router.resolveCwd(request.cwd);
-            const commandString = formatPosixCommand(request.command);
-            const envs: Record<string, string> = request.env === undefined ? {} : { ...request.env };
-            return lifecycle.runExec(
-              request,
-              async (signal) => {
-                const result = await sandbox.commands.run(commandString, {
-                  cwd: execCwd,
-                  envs,
-                  shell,
-                  signal,
-                  ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
-                  onStdout: (text) => {
-                    if (text.length > 0) request.onOutput?.({ stream: "stdout", text });
-                  },
-                  onStderr: (text) => {
-                    if (text.length > 0) request.onOutput?.({ stream: "stderr", text });
-                  },
-                });
-                return { exitCode: result.exitCode };
+          async exec({ command, cwd, env, timeoutMs, signal, onOutput }) {
+            const result = await sandbox.commands.run(formatPosixCommand(command), {
+              cwd,
+              envs: env,
+              shell,
+              signal,
+              ...(timeoutMs === undefined ? {} : { timeoutMs }),
+              onStdout: (text) => {
+                if (text.length > 0) onOutput?.({ stream: "stdout", text });
               },
-              (error) => {
-                if (isCommandExitError(error)) return { exitCode: error.exitCode };
-                throw classifyE2bError(error);
+              onStderr: (text) => {
+                if (text.length > 0) onOutput?.({ stream: "stderr", text });
               },
-            );
+            });
+            return { exitCode: result.exitCode };
           },
 
-          close: () => lifecycle.close(),
+          recoverExecError: (error) => (isCommandExitError(error) ? { exitCode: error.exitCode } : undefined),
         };
+
+        return createRemoteSandboxSession({
+          id: driver.id,
+          mode: ctx.mode,
+          router,
+          lifecycle,
+          driver,
+          classifyError: classifyE2bError,
+        });
       } catch (error) {
         if (killOnClose) {
           await sandbox.kill().catch(() => undefined);

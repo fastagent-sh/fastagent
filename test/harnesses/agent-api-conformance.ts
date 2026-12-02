@@ -190,7 +190,13 @@ export function agentApiConformance(name: string, subject: AgentApiSubject): voi
       });
 
       it("expands a command for the model while its user entry holds the text as sent", async () => {
-        expect((await agent.info()).commands).toContainEqual({ name: "greet", description: "Greets someone" });
+        const info = await agent.info();
+        expect(info.commands).toContainEqual({ name: "greet", description: "Greets someone" });
+        expect(info.models.length).toBeGreaterThan(0);
+        for (const model of info.models) {
+          expect(model.thinkingLevels.length).toBeGreaterThan(0);
+          expect(model.thinkingLevels[0]).toBe("off");
+        }
         const sessionId = await newSession(agent);
         const command = await send({ sessionId, content: "/greet Bob" });
         expect((await ended(agent, command)).answer?.text).toBe("answer: hello Bob");

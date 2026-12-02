@@ -17,7 +17,7 @@ import { log } from "../../log.ts";
 import { resolveStateRoot } from "../../paths.ts";
 import { runInvokeJson, runInvokeStream } from "../invoke-stream.ts";
 import { reachOwner } from "../owner.ts";
-import { failStartup, failUsage } from "../fail.ts";
+import { failStartup, failUsage, formatAgentRefusal } from "../fail.ts";
 import { resolveRemoteTarget } from "../deployment.ts";
 import { type InstanceFlags, instanceInputs } from "../instance.ts";
 
@@ -41,10 +41,6 @@ export interface InvokeOptions {
   key?: string;
   instance?: InstanceFlags;
 }
-
-/** A refusal as the line an operator reads: its code, then what it says. */
-const refusal = (error: unknown) =>
-  error instanceof AgentError ? new Error(`${error.code}: ${error.message}`) : error;
 
 /** What to do about a model with no credential, where the answer came from. */
 const LOCAL_AUTH_HINT = "sign in with `fastagent login`, or set the provider's API key in .env";
@@ -168,14 +164,14 @@ async function invokeOverApi(
   console.error(`[fastagent] invoke: ${where}`);
   if (opts.last) {
     const page = await agent.sessions.list({ limit: 1 }).catch((error: unknown) => {
-      throw refusal(error);
+      throw formatAgentRefusal(error);
     });
     const latest = page.data[0];
     if (latest === undefined) {
       failUsage(`--last: no previous session found at ${where}; omit --last to start a new session`);
     }
     const sessionId = await remoteSession(agent, latest.id, opts.settings, where).catch((error: unknown) => {
-      throw refusal(error);
+      throw formatAgentRefusal(error);
     });
     const flags = opts.continueFlags ? opts.continueFlags(sessionId) : `--session ${sessionId}`;
     console.error(`[fastagent] session ${sessionId} (continue it with ${flags})`);
@@ -205,7 +201,7 @@ async function invokeOverApi(
     throw new Error(`--conversation is not supported by ${where}`);
   }
   const sessionId = await remoteSession(agent, opts.session, opts.settings, where).catch((error: unknown) => {
-    throw refusal(error);
+    throw formatAgentRefusal(error);
   });
   const flags = opts.continueFlags ? opts.continueFlags(sessionId) : `--session ${sessionId}`;
   console.error(`[fastagent] session ${sessionId} (continue it with ${flags})`);

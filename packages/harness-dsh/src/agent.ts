@@ -22,6 +22,7 @@ import { SessionProjectionRegistry } from "@deepseek-ai/dsh-session-projection";
 import { SystemPrompt } from "@deepseek-ai/dsh-system-prompt";
 import { NativeToolExecutor } from "@deepseek-ai/dsh-tool-executor-native";
 import { ToolsService } from "@deepseek-ai/dsh-tools";
+import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import {
   AgentError,
   type AgentErrorData,
@@ -41,7 +42,6 @@ import {
   type Session,
   SessionChanges,
   type SessionEvent,
-  type ThinkingLevel,
   type Usage,
   Wait,
   agentError,
@@ -90,7 +90,7 @@ import {
 import { leavableIterator, messageStream } from "@fastagent-sh/client/stream";
 import { bridgeDshRuntimeTool, validateFastAgentTool } from "./tools.ts";
 import type { DshAgent, DshEventStoreBackend, DshHarnessOptions, DshStoredMessage, DshStoredSession } from "./types.ts";
-import { DEFAULT_THINKING_LEVELS, makeAgentOptions } from "./validation.ts";
+import { makeAgentOptions } from "./validation.ts";
 
 /**
  * Open a FastAgent instance on the DSH harness.
@@ -279,7 +279,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
         modelId: model.id,
         ...(model.name ? { name: model.name } : {}),
         ...(model.contextWindow !== undefined ? { contextWindow: model.contextWindow } : {}),
-        thinkingLevels: model.reasoning ? [...DEFAULT_THINKING_LEVELS] : (["off"] as ThinkingLevel[]),
+        thinkingLevels: getSupportedThinkingLevels(model),
       }));
       return {
         name: options.name,

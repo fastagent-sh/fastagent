@@ -1657,6 +1657,74 @@ export default defineTool({
       rmSync(rootDsh, { recursive: true, force: true });
     }
   });
+
+  it("info().models[].thinkingLevels delegates to pi-ai getSupportedThinkingLevels (including max)", async () => {
+    const { createModels, createProvider, getSupportedThinkingLevels } = await import("@earendil-works/pi-ai");
+    const workdir = mkdtempSync(join(tmpdir(), "fa-dsh-thinking-"));
+    try {
+      const models = createModels();
+      const baseModel = {
+        api: "anthropic-messages",
+        provider: "anthropic",
+        baseUrl: "https://api.anthropic.com",
+        reasoning: true,
+        input: ["text"] as ("text" | "image")[],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 200_000,
+        maxTokens: 16_384,
+      };
+      const maxModel = {
+        ...baseModel,
+        id: "claude-opus-4-6",
+        name: "Claude Opus 4.6",
+        thinkingLevelMap: { max: "max" as const, minimal: null },
+      };
+      const standardReasoningModel = {
+        ...baseModel,
+        id: "reasoning-basic",
+        name: "Reasoning Basic",
+      };
+      const plainModel = {
+        ...baseModel,
+        id: "plain-fast",
+        name: "Plain Fast",
+        reasoning: false,
+      };
+      models.setProvider(
+        createProvider({
+          id: "anthropic",
+          auth: { apiKey: { name: "Anthropic", resolve: async () => ({ auth: {} }) } },
+          models: [maxModel, standardReasoningModel, plainModel],
+          api: {
+            stream: () => {
+              throw new Error("not invoked");
+            },
+            streamSimple: () => {
+              throw new Error("not invoked");
+            },
+          },
+        }),
+      );
+      const agent = await openDshAgent({ name: "thinking-check", workdir, models });
+      try {
+        const info = await agent.info();
+        const reportedMax = info.models.find((m) => m.modelId === "claude-opus-4-6");
+        const reportedBasic = info.models.find((m) => m.modelId === "reasoning-basic");
+        const reportedPlain = info.models.find((m) => m.modelId === "plain-fast");
+        expect(reportedMax?.thinkingLevels).toEqual(getSupportedThinkingLevels(maxModel));
+        expect(reportedMax?.thinkingLevels).toContain("max");
+        expect(reportedMax?.thinkingLevels).not.toContain("minimal");
+        expect(reportedBasic?.thinkingLevels).toEqual(getSupportedThinkingLevels(standardReasoningModel));
+        expect(reportedBasic?.thinkingLevels).not.toContain("xhigh");
+        expect(reportedPlain?.thinkingLevels).toEqual(getSupportedThinkingLevels(plainModel));
+        expect(reportedPlain?.thinkingLevels).toEqual(["off"]);
+      } finally {
+        await agent.close();
+      }
+    } finally {
+      rmSync(workdir, { recursive: true, force: true });
+    }
+  });
 });
 
 agentApiConformance("dsh (sqlite)", dshSubject());

@@ -20,7 +20,15 @@ import { INSTANCE_NAME_ENV, instanceName } from "../instance-name.ts";
 import { type McpDeclaration, declareMcp, literalCredentialAdvice, literalCredentials } from "../mcp/config.ts";
 import { DEPLOYED_ENV, exists } from "../paths.ts";
 import { loadRawProgramConfig } from "../program-config.ts";
-import { RUNTIME_FLOOR, belowFloor, detectRuntime, listsFastagent, listsPackage, readPackageJson } from "../runtime.ts";
+import {
+  RUNTIME_FLOOR,
+  belowFloor,
+  detectRuntime,
+  formatAddPackageCommand,
+  listsFastagent,
+  listsPackage,
+  readPackageJson,
+} from "../runtime.ts";
 import { DEFAULT_HTTP_PORT } from "../service.ts";
 import { buildContextPaths, checkKeptIgnoreFiles, shippedWithoutIgnoreFile } from "./build-context.ts";
 import { type ContainerInput, type ContainerTarget, DOCKER_TARGET, isGeneratedDockerfile } from "./container.ts";
@@ -163,7 +171,6 @@ async function gatherFacts(
           ? "yarn.lock"
           : "package-lock.json";
   const installCmd = `${packageManager} install`;
-  const addCmd = packageManager === "npm" ? "npm install" : `${packageManager} add`;
   if (!hasLockfile) {
     report.warn(
       `no ${lockfileName} — the image build resolves deps at build time (not reproducible). ` +
@@ -181,14 +188,14 @@ async function gatherFacts(
   if (requiredHarnessPkg !== undefined && !listsPackage(pkg, requiredHarnessPkg)) {
     report.warn(
       `fastagent.config.ts sets harness: "${harnessSelection.harness}", but package.json does not list ${requiredHarnessPkg} — ` +
-        `the container fails at start. Run \`${addCmd} ${requiredHarnessPkg}\` and commit the lockfile.`,
+        `the container fails at start. Run \`${formatAddPackageCommand(packageManager, requiredHarnessPkg)}\` and commit the lockfile.`,
     );
   }
   const requiredSandboxVendor = sandboxVendorPackage(harnessSelection.sandboxProvider);
   if (requiredSandboxVendor !== undefined && !listsPackage(pkg, requiredSandboxVendor)) {
     report.warn(
       `fastagent.config.ts selects cloud sandbox "${harnessSelection.sandboxProvider}", but package.json does not list ${requiredSandboxVendor} — ` +
-        `the container fails at start. Run \`${addCmd} ${requiredSandboxVendor}\` and commit the lockfile.`,
+        `the container fails at start. Run \`${formatAddPackageCommand(packageManager, requiredSandboxVendor)}\` and commit the lockfile.`,
     );
   }
   if (

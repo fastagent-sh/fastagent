@@ -1,5 +1,11 @@
+import { AgentError } from "@fastagent-sh/client/agent-api";
 import { McpError } from "../mcp-api.ts";
 import { findAgentDir, resolveAgentDir } from "../paths.ts";
+
+/** Format an `AgentError` refusal as a plain operator-facing `Error` (`<code>: <message>`). */
+export function formatAgentRefusal(error: unknown): unknown {
+  return error instanceof AgentError ? new Error(`${error.code}: ${error.message}`) : error;
+}
 
 /** stderr renders color: a color TTY, with Node's `hasColors()` carrying the NO_COLOR/TERM=dumb veto. */
 function stderrHasColors(): boolean {

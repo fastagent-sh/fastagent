@@ -42,8 +42,11 @@ export interface SandboxOpenContext {
   /** Whether `bash` is enabled in `codingTools`, requiring confined command execution to be usable. */
   readonly requiresShell: boolean;
   /**
-   * Scoped provider credentials picked strictly from the provider's declared `secretNames` allowlist.
-   * Never includes unrelated agent secrets (e.g. model keys or database URLs) and must never be forwarded to sandbox `exec` envs.
+   * Scoped provider control-plane credentials picked strictly from the provider's declared `secretNames` allowlist.
+   * Never includes unrelated agent secrets (e.g. model keys or database URLs) and must never be forwarded to sandbox
+   * `exec` envs. When defined (always passed by `openAgent`/CLI for providers declaring `secretNames`, even as `{}`),
+   * providers must fail closed on missing credentials rather than falling back to ambient host `process.env` or home
+   * config files; standalone `provider.open()` calls leaving `secrets` `undefined` may use SDK ambient defaults.
    */
   readonly secrets?: Readonly<Record<string, string>>;
 }

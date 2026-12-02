@@ -5,7 +5,7 @@
  */
 import { pathToFileURL } from "node:url";
 import type { SandboxProvider } from "../harness.ts";
-import { detectRuntime, readPackageJson, resolveFromProject } from "../runtime.ts";
+import { formatProjectInstallHint, resolveFromProject } from "../runtime.ts";
 import {
   isSandboxProvider,
   SANDBOX_PROVIDER_IDENTIFIER,
@@ -52,21 +52,6 @@ function extractSandboxProvider(
   throw new Error(`${specifier} does not export a valid SandboxProvider factory`);
 }
 
-async function formatInstallHint(projectDir: string, pkgArgs: string): Promise<string> {
-  const pkg = await readPackageJson(projectDir).catch(() => ({}));
-  const { packageManager } = detectRuntime(projectDir, pkg);
-  switch (packageManager) {
-    case "bun":
-      return `bun add ${pkgArgs}`;
-    case "pnpm":
-      return `pnpm add ${pkgArgs}`;
-    case "yarn":
-      return `yarn add ${pkgArgs}`;
-    case "npm":
-      return `npm install ${pkgArgs}`;
-  }
-}
-
 /** Resolve a direct `SandboxProvider` or lazy-load `@fastagent-sh/fastagent/sandboxes/<name>`. */
 export async function resolveSandboxProvider(
   provider: SandboxProviderName | SandboxProvider,
@@ -92,7 +77,7 @@ export async function resolveSandboxProvider(
   const missingPackageError = async (cause: unknown): Promise<Error> => {
     const vendorSdk = sandboxVendorPackage(provider);
     if (vendorSdk !== undefined) {
-      const installHint = await formatInstallHint(projectDir, vendorSdk);
+      const installHint = await formatProjectInstallHint(projectDir, vendorSdk);
       return new Error(
         `sandbox provider "${provider}" requires ${vendorSdk}. Install it in your project: ${installHint}`,
         { cause },

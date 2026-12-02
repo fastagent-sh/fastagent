@@ -9,20 +9,21 @@ import { posix } from "node:path";
 import { Writable } from "node:stream";
 import {
   SandboxError,
-  type SandboxErrorCode,
-  type SandboxExecRequest,
-  type SandboxExecResult,
-  type SandboxFileInfo,
   type SandboxFileKind,
   type SandboxOpenContext,
   type SandboxProvider,
   type SandboxSession,
 } from "../harness.ts";
 import {
+  type RemoteDirEntry,
+  type RemoteSandboxDriver,
+  assertRemotePosixPath,
   assertValidSandboxMode,
+  classifyCommonSandboxError,
+  createRemoteSandboxSession,
   createRemoteSessionLifecycle,
+  isCommonNotFoundError,
   loadOptionalSandboxPeer,
-  sliceReadBytes,
   stageRemoteWorkspace,
 } from "./shared.ts";
 
@@ -139,46 +140,15 @@ async function loadVercelSandboxConstructor(searchRoots: readonly string[] = [])
   return mod.Sandbox;
 }
 
-function isNotFoundError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  const code = (error as { code?: unknown; status?: unknown }).code;
-  const status = (error as { status?: unknown }).status;
-  if (code === "ENOENT" || status === 404) return true;
-  return /\bENOENT\b|no such file|not found/i.test(error.message);
-}
-
 function classifyVercelError(error: unknown, path?: string): SandboxError {
-  if (error instanceof SandboxError) return error;
-  const err = error instanceof Error ? error : new Error(String(error));
-  const code = (err as { code?: unknown; status?: unknown }).code;
-  const status = (err as { status?: unknown }).status;
-  let mapped: SandboxErrorCode = "unknown";
-  if (err.name === "AbortError" || code === "ABORT_ERR") {
-    mapped = "aborted";
-  } else if (err.name === "TimeoutError" || /timed?\s*out/i.test(err.message)) {
-    mapped = "timeout";
-  } else if (isNotFoundError(err)) {
-    mapped = "not_found";
-  } else if (code === "EISDIR" || /is a directory/i.test(err.message)) {
-    mapped = "is_directory";
-  } else if (code === "ENOTDIR" || /not a directory/i.test(err.message)) {
-    mapped = "not_directory";
-  } else if (code === "EACCES" || code === "EPERM" || code === "EROFS" || /permission denied/i.test(err.message)) {
-    mapped = "permission_denied";
-  } else if (code === "EINVAL" || status === 400) {
-    mapped = "invalid";
-  } else if (
-    status === 401 ||
-    status === 403 ||
-    status === 503 ||
-    err.name === "APIError" ||
-    err.name === "StreamError"
-  ) {
-    mapped = "unavailable";
-  }
-  return new SandboxError(mapped, err.message, {
-    ...(path === undefined ? {} : { path }),
-    cause: err,
+  return classifyCommonSandboxError(error, path, {
+    isInvalid: (err) => (err as { status?: unknown }).status === 400,
+    isUnavailable: (err) => {
+      const status = (err as { status?: unknown }).status;
+      return (
+        status === 401 || status === 403 || status === 503 || err.name === "APIError" || err.name === "StreamError"
+      );
+    },
   });
 }
 
@@ -244,15 +214,8 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
   const syncWorkspace = options.syncWorkspace ?? true;
   const stopOnClose = options.stopOnClose ?? true;
 
-  if (options.workdir !== undefined && !posix.isAbsolute(options.workdir)) {
-    throw new SandboxError("invalid", `Vercel Sandbox workdir must be an absolute POSIX path: ${options.workdir}`);
-  }
-  if (!posix.isAbsolute(extraStageRoot)) {
-    throw new SandboxError(
-      "invalid",
-      `Vercel Sandbox extraStageRoot must be an absolute POSIX path: ${extraStageRoot}`,
-    );
-  }
+  if (options.workdir !== undefined) assertRemotePosixPath("Vercel Sandbox", "workdir", options.workdir);
+  assertRemotePosixPath("Vercel Sandbox", "extraStageRoot", extraStageRoot);
 
   return {
     name: "vercel-sandbox",
@@ -274,20 +237,30 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
                   : "fastagentInstance" in baseTags || Object.keys(baseTags).length < 5
                     ? { ...baseTags, fastagentInstance: ctx.instanceName }
                     : { ...baseTags };
+              const nonEmpty = (value: string | undefined): string | undefined =>
+                value !== undefined && value.trim() !== "" ? value : undefined;
+              const vercelToken = nonEmpty(ctx.secrets?.VERCEL_TOKEN);
+              const vercelTeamId = nonEmpty(ctx.secrets?.VERCEL_TEAM_ID);
+              const vercelProjectId = nonEmpty(ctx.secrets?.VERCEL_PROJECT_ID);
+              const vercelOidcToken = nonEmpty(ctx.secrets?.VERCEL_OIDC_TOKEN);
               const inferredCredentials =
                 baseParams.credentials !== undefined
                   ? baseParams.credentials
-                  : ctx.secrets?.VERCEL_TOKEN !== undefined &&
-                      ctx.secrets.VERCEL_TEAM_ID !== undefined &&
-                      ctx.secrets.VERCEL_PROJECT_ID !== undefined
+                  : vercelToken !== undefined && vercelTeamId !== undefined && vercelProjectId !== undefined
                     ? {
-                        token: ctx.secrets.VERCEL_TOKEN,
-                        teamId: ctx.secrets.VERCEL_TEAM_ID,
-                        projectId: ctx.secrets.VERCEL_PROJECT_ID,
+                        token: vercelToken,
+                        teamId: vercelTeamId,
+                        projectId: vercelProjectId,
                       }
-                    : ctx.secrets?.VERCEL_OIDC_TOKEN !== undefined
-                      ? { token: ctx.secrets.VERCEL_OIDC_TOKEN }
+                    : vercelOidcToken !== undefined
+                      ? { token: vercelOidcToken }
                       : undefined;
+              if (ctx.secrets !== undefined && inferredCredentials === undefined) {
+                throw new SandboxError(
+                  "unavailable",
+                  "Vercel SandboxProvider requires VERCEL_OIDC_TOKEN or (VERCEL_TOKEN, VERCEL_TEAM_ID, VERCEL_PROJECT_ID) (set them in .env, openAgent({ secrets }), or provider options; ambient host environment is not inherited)",
+                );
+              }
               const params: VercelSandboxCreateParams = {
                 ...baseParams,
                 ...(inferredCredentials === undefined ? {} : { credentials: inferredCredentials }),
@@ -303,9 +276,7 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
 
       try {
         const remoteWorkdir = options.workdir ?? sandbox.cwd ?? DEFAULT_VERCEL_WORKDIR;
-        if (!posix.isAbsolute(remoteWorkdir)) {
-          throw new SandboxError("invalid", `Vercel Sandbox workdir must be an absolute POSIX path: ${remoteWorkdir}`);
-        }
+        assertRemotePosixPath("Vercel Sandbox", "workdir", remoteWorkdir);
         const router = await stageRemoteWorkspace({
           ctx,
           remoteWorkdir,
@@ -317,230 +288,121 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
           uploadFiles: (staged) => uploadStagedFiles(sandbox, staged),
         });
         const lifecycle = createRemoteSessionLifecycle(stopOnClose ? () => sandbox.stop() : undefined);
+        const signalOpts = (signal?: AbortSignal) => (signal === undefined ? undefined : { signal });
 
-        return {
+        const driver: RemoteSandboxDriver = {
           id: `vercel-sandbox:${sandbox.name}`,
-          workdir: router.workdir,
-          mode: ctx.mode,
 
-          resolvePath(path: string, access: "read" | "write" = "read"): string {
-            return access === "write" ? router.resolveWrite(path).virtualPath : router.resolveRead(path).virtualPath;
-          },
-
-          async stat(path: string, signal?: AbortSignal): Promise<SandboxFileInfo | undefined> {
-            lifecycle.ensureOpen(signal, path);
-            const { virtualPath, remotePath } = router.resolveRead(path);
+          async stat(remotePath, signal) {
             try {
-              const st = await sandbox.fs.lstat(remotePath, signal === undefined ? undefined : { signal });
+              const st = await sandbox.fs.lstat(remotePath, signalOpts(signal));
               const kind = fileKindOf(st);
               if (kind === undefined) {
-                throw new SandboxError("invalid", `Unsupported file type: ${path}`, { path });
+                throw new SandboxError("invalid", `Unsupported file type: ${remotePath}`, { path: remotePath });
               }
-              return {
-                name: posix.basename(virtualPath),
-                path: virtualPath,
-                kind,
-                size: st.size,
-                mtimeMs: st.mtimeMs,
-              };
+              return { kind, size: st.size, mtimeMs: st.mtimeMs };
             } catch (error) {
-              if (isNotFoundError(error)) return undefined;
-              throw classifyVercelError(error, path);
+              if (isCommonNotFoundError(error)) return undefined;
+              throw error;
             }
           },
 
-          async readBytes(
-            path: string,
-            readOpts?: { readonly offset?: number; readonly length?: number; readonly signal?: AbortSignal },
-          ): Promise<Uint8Array> {
-            lifecycle.ensureOpen(readOpts?.signal, path);
-            const { remotePath } = router.resolveRead(path);
-            try {
-              const st = await sandbox.fs
-                .lstat(remotePath, readOpts?.signal === undefined ? undefined : { signal: readOpts.signal })
-                .catch((err: unknown) => {
-                  if (isNotFoundError(err)) return undefined;
-                  throw err;
-                });
-              if (st === undefined) {
-                throw new SandboxError("not_found", `File not found: ${path}`, { path });
+          async readBytes(remotePath, signal) {
+            const raw = await sandbox.fs.readFile(remotePath, signalOpts(signal));
+            return raw instanceof Uint8Array ? raw : new Uint8Array(raw);
+          },
+
+          async writeBytes(remotePath, content, signal) {
+            const parent = posix.dirname(remotePath);
+            if (parent !== router.workdir) {
+              await sandbox.fs.mkdir(parent, { recursive: true, ...signalOpts(signal) });
+            }
+            await sandbox.fs.writeFile(remotePath, content, signalOpts(signal));
+          },
+
+          async listDir(remotePath, signal) {
+            const entries = await sandbox.fs.readdir(remotePath, { withFileTypes: true, ...signalOpts(signal) });
+            const out: RemoteDirEntry[] = [];
+            for (const entry of entries) {
+              const entryRemote = posix.join(remotePath, entry.name);
+              let st: VercelFsStatsLike;
+              try {
+                st = await sandbox.fs.lstat(entryRemote, signalOpts(signal));
+              } catch (err) {
+                if (isCommonNotFoundError(err)) continue;
+                throw err;
               }
-              if (st.isDirectory()) {
-                throw new SandboxError("is_directory", `Cannot read directory: ${path}`, { path });
+              const kind = fileKindOf(st) ?? fileKindOf(entry);
+              if (kind !== undefined) {
+                out.push({ name: entry.name, kind, size: st.size, mtimeMs: st.mtimeMs });
               }
-              const raw = await sandbox.fs.readFile(
-                remotePath,
-                readOpts?.signal === undefined ? undefined : { signal: readOpts.signal },
-              );
-              const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
-              return sliceReadBytes(bytes, readOpts?.offset, readOpts?.length);
-            } catch (error) {
-              throw classifyVercelError(error, path);
             }
+            return out;
           },
 
-          async writeBytes(path: string, content: string | Uint8Array, signal?: AbortSignal): Promise<void> {
-            lifecycle.ensureOpen(signal, path);
-            const { remotePath } = router.resolveWrite(path, "Write");
-            try {
-              const parent = posix.dirname(remotePath);
-              if (parent !== router.workdir) {
-                await sandbox.fs.mkdir(parent, {
-                  recursive: true,
-                  ...(signal === undefined ? {} : { signal }),
-                });
-              }
-              await sandbox.fs.writeFile(remotePath, content, signal === undefined ? undefined : { signal });
-            } catch (error) {
-              throw classifyVercelError(error, path);
-            }
+          async mkdir(remotePath, recursive, signal) {
+            await sandbox.fs.mkdir(remotePath, { recursive, ...signalOpts(signal) });
           },
 
-          async listDir(path: string, signal?: AbortSignal): Promise<readonly SandboxFileInfo[]> {
-            lifecycle.ensureOpen(signal, path);
-            const { virtualPath, remotePath } = router.resolveRead(path);
-            try {
-              const entries = await sandbox.fs.readdir(remotePath, {
-                withFileTypes: true,
-                ...(signal === undefined ? {} : { signal }),
-              });
-              const out: SandboxFileInfo[] = [];
-              for (const entry of entries) {
-                const entryRemote = posix.join(remotePath, entry.name);
-                let st: VercelFsStatsLike;
-                try {
-                  st = await sandbox.fs.lstat(entryRemote, signal === undefined ? undefined : { signal });
-                } catch (err) {
-                  if (isNotFoundError(err)) continue;
-                  throw err;
-                }
-                const kind = fileKindOf(st) ?? fileKindOf(entry);
-                if (kind !== undefined) {
-                  out.push({
-                    name: entry.name,
-                    path: posix.join(virtualPath, entry.name),
-                    kind,
-                    size: st.size,
-                    mtimeMs: st.mtimeMs,
-                  });
-                }
-              }
-              return out.toSorted((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-            } catch (error) {
-              throw classifyVercelError(error, path);
-            }
+          async remove(remotePath, recursive, force, signal) {
+            await sandbox.fs.rm(remotePath, { recursive, force, ...signalOpts(signal) });
           },
 
-          async mkdir(
-            path: string,
-            mkdirOpts?: { readonly recursive?: boolean; readonly signal?: AbortSignal },
-          ): Promise<void> {
-            lifecycle.ensureOpen(mkdirOpts?.signal, path);
-            const { remotePath } = router.resolveWrite(path, "Create directory");
-            try {
-              await sandbox.fs.mkdir(remotePath, {
-                recursive: mkdirOpts?.recursive ?? true,
-                ...(mkdirOpts?.signal === undefined ? {} : { signal: mkdirOpts.signal }),
-              });
-            } catch (error) {
-              throw classifyVercelError(error, path);
+          async rename(sourcePath, destinationPath, signal) {
+            const destParent = posix.dirname(destinationPath);
+            if (destParent !== router.workdir) {
+              await sandbox.fs.mkdir(destParent, { recursive: true, ...signalOpts(signal) });
             }
+            await sandbox.fs.rename(sourcePath, destinationPath, signalOpts(signal));
           },
 
-          async remove(
-            path: string,
-            rmOpts?: { readonly recursive?: boolean; readonly force?: boolean; readonly signal?: AbortSignal },
-          ): Promise<void> {
-            lifecycle.ensureOpen(rmOpts?.signal, path);
-            const { remotePath } = router.resolveWrite(path, "Remove");
-            try {
-              await sandbox.fs.rm(remotePath, {
-                recursive: rmOpts?.recursive ?? false,
-                force: rmOpts?.force ?? false,
-                ...(rmOpts?.signal === undefined ? {} : { signal: rmOpts.signal }),
-              });
-            } catch (error) {
-              throw classifyVercelError(error, path);
-            }
-          },
-
-          async rename(sourcePath: string, destinationPath: string, signal?: AbortSignal): Promise<void> {
-            lifecycle.ensureOpen(signal, sourcePath);
-            const src = router.resolveWrite(sourcePath, "Rename");
-            const dest = router.resolveWrite(destinationPath, "Rename");
-            try {
-              const destParent = posix.dirname(dest.remotePath);
-              if (destParent !== router.workdir) {
-                await sandbox.fs.mkdir(destParent, {
-                  recursive: true,
-                  ...(signal === undefined ? {} : { signal }),
-                });
-              }
-              await sandbox.fs.rename(src.remotePath, dest.remotePath, signal === undefined ? undefined : { signal });
-            } catch (error) {
-              throw classifyVercelError(error, sourcePath);
-            }
-          },
-
-          async exec(request: SandboxExecRequest): Promise<SandboxExecResult> {
-            lifecycle.ensureOpen(request.signal);
-            if (ctx.mode === "read-only") {
-              throw new SandboxError("permission_denied", "Command execution denied: sandbox is in read-only mode");
-            }
-            const execCwd = router.resolveCwd(request.cwd);
+          async exec({ command, cwd, env, timeoutMs, signal, onOutput }) {
             let cmd: string;
             let args: string[];
-            if (typeof request.command === "string") {
+            if (typeof command === "string") {
               cmd = "/bin/sh";
-              args = ["-c", request.command];
+              args = ["-c", command];
             } else {
-              if (request.command.length === 0) {
+              if (command.length === 0) {
                 throw new SandboxError("invalid", "Command argv must not be empty");
               }
-              cmd = request.command[0] as string;
-              args = [...request.command.slice(1)];
+              cmd = command[0] as string;
+              args = [...command.slice(1)];
             }
 
             const stdoutStream =
-              request.onOutput === undefined
-                ? undefined
-                : createChunkWritable((text) => request.onOutput?.({ stream: "stdout", text }));
+              onOutput === undefined ? undefined : createChunkWritable((text) => onOutput({ stream: "stdout", text }));
             const stderrStream =
-              request.onOutput === undefined
-                ? undefined
-                : createChunkWritable((text) => request.onOutput?.({ stream: "stderr", text }));
-            const env: Record<string, string> = request.env === undefined ? {} : { ...request.env };
-
-            return lifecycle.runExec(
-              request,
-              async (signal) => {
-                try {
-                  const finished = await sandbox.runCommand({
-                    cmd,
-                    args,
-                    cwd: execCwd,
-                    env,
-                    signal,
-                    ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
-                    ...(stdoutStream === undefined ? {} : { stdout: stdoutStream }),
-                    ...(stderrStream === undefined ? {} : { stderr: stderrStream }),
-                  });
-                  await Promise.all([finishWritable(stdoutStream), finishWritable(stderrStream)]);
-                  return { exitCode: finished.exitCode };
-                } catch (error) {
-                  stdoutStream?.destroy();
-                  stderrStream?.destroy();
-                  throw error;
-                }
-              },
-              (error) => {
-                throw classifyVercelError(error);
-              },
-            );
+              onOutput === undefined ? undefined : createChunkWritable((text) => onOutput({ stream: "stderr", text }));
+            try {
+              const finished = await sandbox.runCommand({
+                cmd,
+                args,
+                cwd,
+                env,
+                signal,
+                ...(timeoutMs === undefined ? {} : { timeoutMs }),
+                ...(stdoutStream === undefined ? {} : { stdout: stdoutStream }),
+                ...(stderrStream === undefined ? {} : { stderr: stderrStream }),
+              });
+              await Promise.all([finishWritable(stdoutStream), finishWritable(stderrStream)]);
+              return { exitCode: finished.exitCode };
+            } catch (error) {
+              stdoutStream?.destroy();
+              stderrStream?.destroy();
+              throw error;
+            }
           },
-
-          close: () => lifecycle.close(),
         };
+
+        return createRemoteSandboxSession({
+          id: driver.id,
+          mode: ctx.mode,
+          router,
+          lifecycle,
+          driver,
+          classifyError: classifyVercelError,
+        });
       } catch (error) {
         if (stopOnClose) {
           await sandbox.stop().catch(() => undefined);

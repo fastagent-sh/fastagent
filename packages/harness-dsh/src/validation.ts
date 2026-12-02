@@ -13,8 +13,6 @@ import {
 import type { AgentCommand } from "@fastagent-sh/fastagent/harness";
 import { IMAGE_REF_PREFIX } from "./llm-pi-ai.ts";
 
-export const DEFAULT_THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "minimal", "low", "medium", "high", "xhigh"];
-
 function expandCommandText(text: string, commands: readonly AgentCommand[]): string {
   if (!text.startsWith("/")) return text;
   const match = /^\/([^\s]+)(?:\s+([\s\S]*))?$/.exec(text);
