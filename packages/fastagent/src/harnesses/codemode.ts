@@ -598,7 +598,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
     },
     execute: async (rawArgs, api, context) => {
       const { code } = rawArgs as { readonly code: string };
-      const resolvedSessionId = await sessionIdOf(api, context).catch(() => context.sessionId);
+      const resolvedSessionId = await sessionIdOf(api, context);
       const executeBody = async () => {
         const outcome = await runScript(code, api, context, resolvedSessionId);
         return {

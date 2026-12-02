@@ -55,20 +55,16 @@ function assignUniqueJsNames<T extends { readonly name: string }>(
     let suffix = 2;
     while (used.has(candidate)) {
       candidate = `${base}_${suffix}`;
-      suffix++;
+      suffix += 1;
     }
     used.add(candidate);
     return { ...item, jsName: candidate };
   });
 }
 
-/**
- * Recursively extract property names and descriptions from a JSON Schema, following local `$ref` pointers
- * (`#/$defs/...`, `#/definitions/...`) once so MCP schemas placing models in `$defs` remain searchable.
- */
+/** Follow local `$ref` pointers (`#/$defs/...`) once so MCP schemas placing models in `$defs` stay searchable. */
 function extractSchemaSearchText(schema: unknown, root: unknown = schema, seen = new Set<object>()): string {
-  if (typeof schema !== "object" || schema === null) return "";
-  if (seen.has(schema)) return "";
+  if (typeof schema !== "object" || schema === null || seen.has(schema)) return "";
   seen.add(schema);
   const record = schema as Record<string, unknown>;
   const refResolved = typeof record.$ref === "string" ? resolveSchemaRef(record.$ref, root) : undefined;
@@ -193,10 +189,7 @@ const BM25_B = 0.75;
 const BM25_NAME_WEIGHT = 3;
 const BM25_NAMESPACE_WEIGHT = 0.5;
 
-/**
- * Pure Okapi BM25 tool search matching `pi`'s ranking model:
- * exact name/local-suffix match first, then query-term coverage, then BM25 score with name & local-suffix bonuses.
- */
+/** Okapi BM25 ranking: exact name/local-suffix match first, then query-term coverage, then BM25 score. */
 export function searchCodemodeCatalog(
   entries: readonly CatalogEntry[],
   query: string,
@@ -248,17 +241,20 @@ export function searchCodemodeCatalog(
     .flatMap((entry) => {
       const doc = entry.searchDoc;
       const norm = BM25_K1 * (1 - BM25_B + (BM25_B * doc.textLength) / avgLen);
-      let score = 0;
-      let covered = 0;
-      for (const term of queryTerms) {
-        const count = doc.textCounts.get(term) ?? 0;
-        const weight =
-          (doc.nameTerms.has(term) ? BM25_NAME_WEIGHT : 0) +
-          (doc.namespaceTerms.has(term) ? BM25_NAMESPACE_WEIGHT : 0) +
-          (count * (BM25_K1 + 1)) / (count + norm);
-        if (weight > 0) covered += 1;
-        score += (idf.get(term) ?? 0) * weight;
-      }
+      const { score, covered } = [...queryTerms].reduce(
+        (acc, term) => {
+          const count = doc.textCounts.get(term) ?? 0;
+          const weight =
+            (doc.nameTerms.has(term) ? BM25_NAME_WEIGHT : 0) +
+            (doc.namespaceTerms.has(term) ? BM25_NAMESPACE_WEIGHT : 0) +
+            (count * (BM25_K1 + 1)) / (count + norm);
+          return {
+            score: acc.score + (idf.get(term) ?? 0) * weight,
+            covered: acc.covered + (weight > 0 ? 1 : 0),
+          };
+        },
+        { score: 0, covered: 0 },
+      );
       if (score === 0) return [];
       const withBonus =
         doc.localNameTerms.length > 0 && doc.localNameTerms.every((t) => queryTerms.has(t))
@@ -276,7 +272,25 @@ export function searchCodemodeCatalog(
     }));
 }
 
-/** Pure renderer for the `<codemode>` system prompt section within `inlineBudget` tokens. */
+function selectWithinBudget(
+  queues: readonly (readonly { readonly name: string; readonly cost: number }[])[],
+  budget: number,
+): ReadonlySet<string> {
+  const chosen = new Set<string>();
+  let remaining = budget;
+  let cursors = queues.map((items) => ({ items, index: 0 })).filter(({ items }) => items.length > 0);
+  while (cursors.length > 0) {
+    cursors = cursors.flatMap(({ items, index }) => {
+      const current = items[index];
+      if (current === undefined || current.cost > remaining) return [];
+      remaining -= current.cost;
+      chosen.add(current.name);
+      return index + 1 < items.length ? [{ items, index: index + 1 }] : [];
+    });
+  }
+  return chosen;
+}
+
 export function renderCodemodePromptSection(
   entries: readonly CatalogEntry[],
   inlineBudget: number,
@@ -297,52 +311,45 @@ export function renderCodemodePromptSection(
         const heading =
           entry.jsName === entry.name ? `### \`${entry.jsName}\`` : `### \`${entry.jsName}\` (\`${entry.name}\`)`;
         const section = `${heading}\n${entry.sample.trim()}`;
-        return { name: entry.name, section, cost: Math.ceil(section.length / CHARS_PER_TOKEN) };
+        return { name: entry.name, cost: Math.ceil(section.length / CHARS_PER_TOKEN) };
       })
       .toSorted((a, b) => a.cost - b.cost || a.name.localeCompare(b.name)),
   );
+  const shown = selectWithinBudget(queues, inlineBudget);
 
-  const shown = new Set<string>();
-  let remaining = inlineBudget;
-  let active = queues.map((q) => [...q]).filter((q) => q.length > 0);
-  while (active.length > 0) {
-    active = active.filter((queue) => {
-      const next = queue[0];
-      if (next === undefined || next.cost > remaining) return false;
-      remaining -= next.cost;
-      shown.add(next.name);
-      queue.shift();
-      return queue.length > 0;
-    });
-  }
+  const callableBlocks =
+    callable.length === 0
+      ? []
+      : [
+          "Tools callable inside `codemode` scripts (`await tools.<name>(args)`):",
+          ...(shown.size < callable.length
+            ? [
+                "Additional tools are omitted for brevity; discover them with `await searchTools(query)` or `await describeTool(name)`.",
+              ]
+            : []),
+          ...orderedKeys.flatMap((key) => {
+            const visible = (grouped.get(key) ?? []).filter((entry) => shown.has(entry.name));
+            return [
+              ...(key !== "" ? [`## ${key}\nMCP server "${key}" tools.`] : []),
+              ...visible.map((entry) => {
+                const heading =
+                  entry.jsName === entry.name
+                    ? `### \`${entry.jsName}\``
+                    : `### \`${entry.jsName}\` (\`${entry.name}\`)`;
+                return `${heading}\n${entry.sample.trim()}`;
+              }),
+            ];
+          }),
+        ];
 
-  const blocks: string[] = [];
-  if (callable.length > 0) {
-    blocks.push("Tools callable inside `codemode` scripts (`await tools.<name>(args)`):");
-    if (shown.size < callable.length) {
-      blocks.push(
-        "Additional tools are omitted for brevity; discover them with `await searchTools(query)` or `await describeTool(name)`.",
-      );
-    }
-    for (const key of orderedKeys) {
-      const groupEntries = grouped.get(key) ?? [];
-      if (key !== "") {
-        blocks.push(`## ${key}\nMCP server "${key}" tools.`);
-      }
-      for (const entry of groupEntries) {
-        if (!shown.has(entry.name)) continue;
-        const heading =
-          entry.jsName === entry.name ? `### \`${entry.jsName}\`` : `### \`${entry.jsName}\` (\`${entry.name}\`)`;
-        blocks.push(`${heading}\n${entry.sample.trim()}`);
-      }
-    }
-  }
-  if (gatedNames.length > 0) {
-    blocks.push(
-      `Approval-gated tools excluded from \`codemode\` (call directly as top-level tool calls): ${gatedNames.map((n) => `\`${n}\``).join(", ")}.`,
-    );
-  }
-  return blocks.join("\n\n");
+  const gatedBlocks =
+    gatedNames.length === 0
+      ? []
+      : [
+          `Approval-gated tools excluded from \`codemode\` (call directly as top-level tool calls): ${gatedNames.map((n) => `\`${n}\``).join(", ")}.`,
+        ];
+
+  return [...callableBlocks, ...gatedBlocks].join("\n\n");
 }
 
 function valueToText(value: unknown): string {
@@ -369,7 +376,6 @@ function formatErrorBlock(
   return `Script error:\n${head}\n\n${callSummary}`;
 }
 
-/** Pure formatter turning a QuickJS `CodemodeResult` into bounded model-facing text. */
 export function formatCodemodeResult(
   result: CodemodeResult,
   options: { readonly wallMs: number; readonly maxOutputTokens: number },
@@ -388,7 +394,7 @@ export function formatCodemodeResult(
     .map((item) => item.text);
   const omittedImages = rawItems.filter((item) => item.type === "image").length;
 
-  const sections: string[] = [
+  const sections: readonly string[] = [
     ...textItems.map((item, idx) =>
       textItems.length > 1 ? `==> text ${idx + 1}/${textItems.length} <==\n${item.text}` : item.text,
     ),
@@ -425,43 +431,45 @@ export function applyCodemodeStoreWrites(
   current: Readonly<Record<string, unknown>>,
   writes: CodemodeStoreDelta,
 ): Record<string, unknown> {
-  const next: Record<string, unknown> = { ...current };
-  for (const delKey of writes.delete) delete next[delKey];
-  for (const [k, v] of Object.entries(writes.set)) next[k] = v;
-  return next;
+  const deleted = new Set(writes.delete);
+  return {
+    ...Object.fromEntries(Object.entries(current).filter(([key]) => !deleted.has(key))),
+    ...writes.set,
+  };
 }
 
-/**
- * Fold historical `codemode` `tool_result` `details.storeWrites` deltas in chronological order to
- * reconstruct the exact point-in-time `store()` state as of a rewound `forkFrom.entryId`.
- */
+function extractStoreDelta(
+  entry: { readonly kind: string; readonly data: unknown },
+  codemodeToolName: string,
+): CodemodeStoreDelta | undefined {
+  if (entry.kind !== "tool_result" || typeof entry.data !== "object" || entry.data === null) return undefined;
+  const data = entry.data as {
+    readonly toolName?: unknown;
+    readonly isError?: unknown;
+    readonly details?: unknown;
+  };
+  if (data.toolName !== codemodeToolName || data.isError === true) return undefined;
+  if (typeof data.details !== "object" || data.details === null) return undefined;
+  const rawWrites = (data.details as { readonly storeWrites?: unknown }).storeWrites;
+  if (typeof rawWrites !== "object" || rawWrites === null) return undefined;
+  const candidate = rawWrites as { readonly set?: unknown; readonly delete?: unknown };
+  const setObj =
+    typeof candidate.set === "object" && candidate.set !== null && !Array.isArray(candidate.set)
+      ? (candidate.set as Readonly<Record<string, unknown>>)
+      : {};
+  const delList = Array.isArray(candidate.delete)
+    ? candidate.delete.filter((k): k is string => typeof k === "string")
+    : [];
+  return Object.keys(setObj).length > 0 || delList.length > 0 ? { set: setObj, delete: delList } : undefined;
+}
+
+/** Reconstruct point-in-time `store()` state as of a rewound `forkFrom.entryId` by folding chronological `storeWrites`. */
 export function reconstructStoreFromEntries(
   entries: readonly { readonly kind: string; readonly data: unknown }[],
   codemodeToolName: string,
 ): Record<string, unknown> {
-  let state: Record<string, unknown> = {};
-  for (const entry of entries) {
-    if (entry.kind !== "tool_result" || typeof entry.data !== "object" || entry.data === null) continue;
-    const data = entry.data as {
-      readonly toolName?: unknown;
-      readonly isError?: unknown;
-      readonly details?: unknown;
-    };
-    if (data.toolName !== codemodeToolName || data.isError === true) continue;
-    if (typeof data.details !== "object" || data.details === null) continue;
-    const rawWrites = (data.details as { readonly storeWrites?: unknown }).storeWrites;
-    if (typeof rawWrites !== "object" || rawWrites === null) continue;
-    const candidate = rawWrites as { readonly set?: unknown; readonly delete?: unknown };
-    const setObj =
-      typeof candidate.set === "object" && candidate.set !== null && !Array.isArray(candidate.set)
-        ? (candidate.set as Record<string, unknown>)
-        : {};
-    const delList = Array.isArray(candidate.delete)
-      ? candidate.delete.filter((k): k is string => typeof k === "string")
-      : [];
-    if (Object.keys(setObj).length > 0 || delList.length > 0) {
-      state = applyCodemodeStoreWrites(state, { set: setObj, delete: delList });
-    }
-  }
-  return state;
+  return entries.reduce<Record<string, unknown>>((state, entry) => {
+    const delta = extractStoreDelta(entry, codemodeToolName);
+    return delta === undefined ? state : applyCodemodeStoreWrites(state, delta);
+  }, {});
 }

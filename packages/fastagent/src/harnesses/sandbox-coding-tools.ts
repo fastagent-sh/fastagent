@@ -4,7 +4,7 @@
  */
 import { CODING_TOOL_NAMES, type CodingToolName } from "./define.ts";
 import { SandboxError, type SandboxSession } from "./sandbox.ts";
-import type { PortableTool, ToolInvocationApi } from "./tool.ts";
+import type { PortableTool, ToolExecutionContext, ToolInvocationApi, ToolResult } from "./tool.ts";
 
 const CODING_TOOL_SET: ReadonlySet<string> = new Set(CODING_TOOL_NAMES);
 const MAX_READ_BYTES = 1024 * 1024;
@@ -22,7 +22,6 @@ export const BASH_STRUCTURED_OUTPUT_SCHEMA = {
 
 export interface SandboxCodingToolsContext {
   readonly session: SandboxSession;
-  /** Sanitized environment variables for `bash` commands. */
   readonly env?: Readonly<Record<string, string>> | (() => Readonly<Record<string, string>>);
 }
 
@@ -34,18 +33,17 @@ export function resolveEnabledCodingTools(
   if (!Array.isArray(config)) {
     throw new Error("codingTools must be a boolean or an array of tool names");
   }
-  const seen = new Set<CodingToolName>();
-  const out: CodingToolName[] = [];
-  for (const name of config) {
-    if (!CODING_TOOL_SET.has(name)) {
-      throw new Error(`Unknown coding tool "${String(name)}"; expected one of: ${CODING_TOOL_NAMES.join(", ")}`);
-    }
-    if (!seen.has(name)) {
-      seen.add(name);
-      out.push(name);
-    }
+  const unknown = config.find((name) => !CODING_TOOL_SET.has(name));
+  if (unknown !== undefined) {
+    throw new Error(`Unknown coding tool "${String(unknown)}"; expected one of: ${CODING_TOOL_NAMES.join(", ")}`);
   }
-  return out;
+  return [...new Set(config)];
+}
+
+function asObjectRecord(value: unknown): Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Readonly<Record<string, unknown>>)
+    : {};
 }
 
 function makeReadTool(session: SandboxSession): PortableTool {
@@ -61,12 +59,9 @@ function makeReadTool(session: SandboxSession): PortableTool {
       },
       required: ["path"],
     },
-    execute: (async (
-      args: { path: string; offset?: number; limit?: number },
-      _api: ToolInvocationApi,
-      execCtx: { abortSignal?: AbortSignal },
-    ) => {
-      if (typeof args?.path !== "string" || args.path.trim() === "") {
+    execute: async (rawArgs: unknown, _api: ToolInvocationApi, execCtx: ToolExecutionContext): Promise<ToolResult> => {
+      const args = asObjectRecord(rawArgs);
+      if (typeof args.path !== "string" || args.path.trim() === "") {
         return { isError: true, output: [{ type: "text", text: 'read requires a non-empty string "path"' }] };
       }
       try {
@@ -89,8 +84,7 @@ function makeReadTool(session: SandboxSession): PortableTool {
         const bytes = await session.readBytes(args.path, {
           ...(execCtx.abortSignal === undefined ? {} : { signal: execCtx.abortSignal }),
         });
-        const content = new TextDecoder("utf-8").decode(bytes);
-        const lines = content.split(/\r?\n/);
+        const lines = new TextDecoder("utf-8").decode(bytes).split(/\r?\n/);
         const start = typeof args.offset === "number" && args.offset > 1 ? Math.floor(args.offset) - 1 : 0;
         const end = typeof args.limit === "number" && args.limit > 0 ? start + Math.floor(args.limit) : lines.length;
         return { output: [{ type: "text", text: lines.slice(start, end).join("\n") }] };
@@ -100,7 +94,7 @@ function makeReadTool(session: SandboxSession): PortableTool {
           output: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
         };
       }
-    }) as PortableTool["execute"],
+    },
   };
 }
 
@@ -116,18 +110,15 @@ function makeWriteTool(session: SandboxSession): PortableTool {
       },
       required: ["path", "content"],
     },
-    execute: (async (
-      args: { path: string; content: string },
-      _api: ToolInvocationApi,
-      execCtx: { abortSignal?: AbortSignal },
-    ) => {
+    execute: async (rawArgs: unknown, _api: ToolInvocationApi, execCtx: ToolExecutionContext): Promise<ToolResult> => {
       if (session.mode === "read-only") {
         return {
           isError: true,
           output: [{ type: "text", text: "Write denied: sandbox is in read-only mode" }],
         };
       }
-      if (typeof args?.path !== "string" || typeof args?.content !== "string") {
+      const args = asObjectRecord(rawArgs);
+      if (typeof args.path !== "string" || typeof args.content !== "string") {
         return { isError: true, output: [{ type: "text", text: 'write requires string "path" and "content"' }] };
       }
       try {
@@ -139,7 +130,7 @@ function makeWriteTool(session: SandboxSession): PortableTool {
           output: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
         };
       }
-    }) as PortableTool["execute"],
+    },
   };
 }
 
@@ -156,18 +147,15 @@ function makeEditTool(session: SandboxSession): PortableTool {
       },
       required: ["path", "oldText", "newText"],
     },
-    execute: (async (
-      args: { path: string; oldText: string; newText: string },
-      _api: ToolInvocationApi,
-      execCtx: { abortSignal?: AbortSignal },
-    ) => {
+    execute: async (rawArgs: unknown, _api: ToolInvocationApi, execCtx: ToolExecutionContext): Promise<ToolResult> => {
       if (session.mode === "read-only") {
         return {
           isError: true,
           output: [{ type: "text", text: "Edit denied: sandbox is in read-only mode" }],
         };
       }
-      if (typeof args?.path !== "string" || typeof args?.oldText !== "string" || typeof args?.newText !== "string") {
+      const args = asObjectRecord(rawArgs);
+      if (typeof args.path !== "string" || typeof args.oldText !== "string" || typeof args.newText !== "string") {
         return {
           isError: true,
           output: [{ type: "text", text: 'edit requires string "path", "oldText", and "newText"' }],
@@ -202,7 +190,7 @@ function makeEditTool(session: SandboxSession): PortableTool {
           output: [{ type: "text", text: normalized }],
         };
       }
-    }) as PortableTool["execute"],
+    },
   };
 }
 
@@ -218,12 +206,9 @@ function makeBashTool(ctx: SandboxCodingToolsContext): PortableTool {
       },
       required: ["command"],
     },
-    execute: (async (
-      args: { command: string; timeoutMs?: number },
-      api: ToolInvocationApi,
-      execCtx: { abortSignal?: AbortSignal },
-    ) => {
-      if (typeof args?.command !== "string" || args.command.trim().length === 0) {
+    execute: async (rawArgs: unknown, api: ToolInvocationApi, execCtx: ToolExecutionContext): Promise<ToolResult> => {
+      const args = asObjectRecord(rawArgs);
+      if (typeof args.command !== "string" || args.command.trim().length === 0) {
         return { isError: true, output: [{ type: "text", text: "Command must be a non-empty string" }] };
       }
       const timeoutMs = args.timeoutMs ?? 30_000;
@@ -303,7 +288,7 @@ function makeBashTool(ctx: SandboxCodingToolsContext): PortableTool {
           output: [{ type: "text", text: combined.length > 0 ? `${combined}${suffix}\n${msg}` : msg }],
         };
       }
-    }) as PortableTool["execute"],
+    },
   };
 }
 
@@ -311,12 +296,16 @@ export function buildSandboxCodingTools(
   enabled: readonly CodingToolName[],
   ctx: SandboxCodingToolsContext,
 ): PortableTool[] {
-  const tools: PortableTool[] = [];
-  for (const name of enabled) {
-    if (name === "read") tools.push(makeReadTool(ctx.session));
-    else if (name === "write") tools.push(makeWriteTool(ctx.session));
-    else if (name === "edit") tools.push(makeEditTool(ctx.session));
-    else if (name === "bash") tools.push(makeBashTool(ctx));
-  }
-  return tools;
+  return enabled.map((name) => {
+    switch (name) {
+      case "read":
+        return makeReadTool(ctx.session);
+      case "write":
+        return makeWriteTool(ctx.session);
+      case "edit":
+        return makeEditTool(ctx.session);
+      default:
+        return makeBashTool(ctx);
+    }
+  });
 }
