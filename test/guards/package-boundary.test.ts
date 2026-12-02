@@ -293,7 +293,7 @@ describe("harness neutrality: core entries stay free of static harness imports",
     }
   });
 
-  it("@fastagent-sh/fastagent root entry lazily loads optional heavy subsystems (MCP client, pg, OTLP telemetry)", () => {
+  it("@fastagent-sh/fastagent root entry lazily loads optional heavy subsystems (MCP client, pg, OTLP telemetry, codemode)", () => {
     const entry = resolve(srcOf("fastagent"), "index.ts");
     const reached = [...staticPackageGraph(entry)].map(packageOf);
     const forbidden = new Set([
@@ -301,6 +301,7 @@ describe("harness neutrality: core entries stay free of static harness imports",
       "pg",
       "pg-connection-string",
       "@earendil-works/pi-telemetry",
+      "@earendil-works/pi-codemode",
     ]);
     expect(reached.filter((pkg) => forbidden.has(pkg))).toEqual([]);
   });

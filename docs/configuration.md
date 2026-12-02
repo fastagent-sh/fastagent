@@ -42,6 +42,7 @@ All fields are optional; unknown keys fail startup immediately.
 | `harness` | `"pi-durable"` | Runtime harness: `"pi-durable"` or `"dsh"` (requires `@fastagent-sh/harness-dsh`) |
 | `sandbox` | `"off"` | Unified sandbox across `pi-durable` and `dsh`: `"off"`, `"workspace"`, `"read-only"`, `"e2b"`, `"vercel:read-only"`, `{ provider, mode, options }`, or a `SandboxProvider` instance (cloud names resolve lazily from `@fastagent-sh/fastagent/sandboxes/<name>`) |
 | `codingTools` | `true` | Built-in `read`, `write`, `edit`, `bash`: `true`, `false`, or an explicit subset such as `["read"]` |
+| `codemode` | `false` | Opt-in QuickJS-WASM `codemode` tool aggregation across `pi-durable` and `dsh` (`true`, `false`, or `{ timeoutMs?, memoryLimitBytes?, maxOutputTokens?, inlineBudget? }`); batches/filters non-interactive calls while refusing `requiresApproval` and `api.requestInput` tools |
 | `maxSteps` | unlimited | Maximum model steps (tool rounds) per message turn before stopping `incomplete` (positive integer; overridable per session) |
 | `starters` | none | Up to 6 example first messages exposed in `info().starters` |
 | `providers` | `[]` | Custom model providers or gateways (`createProvider`, optionally wrapped in `needs()`) |

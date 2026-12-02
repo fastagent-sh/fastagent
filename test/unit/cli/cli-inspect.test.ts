@@ -553,4 +553,15 @@ describe("cli: session list/export", () => {
       await opened.close();
     }
   });
+
+  it("reports `codemode` in `fastagent info --json` and human output when enabled", async () => {
+    const dir = await agentWorkspace("fa-info-codemode-", {
+      "fastagent.config.ts": "export default { codemode: true, codingTools: false };\n",
+    });
+    const asJson = await runInProcess(["-C", dir, "info", "--json"], undefined, withoutModel());
+    expect(asJson.code, asJson.stderr).toBe(0);
+    const parsed = JSON.parse(asJson.stdout) as { codemode: boolean; tools: string[] };
+    expect(parsed.codemode).toBe(true);
+    expect(parsed.tools).toEqual(["codemode"]);
+  });
 });

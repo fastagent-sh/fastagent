@@ -13,7 +13,7 @@ FastAgent 发布 4 个版本号同步锁定、依赖树彼此独立的 npm 包�
 | 包名 / 子入口 | 何时安装 | 核心导出 |
 | --- | --- | --- |
 | **`create-fastagent`** | 单命令项目初始化脚手架（`npm create fastagent@latest`） | CLI 可执行文件（`create-fastagent`） |
-| **`@fastagent-sh/fastagent`** | 编写 Agent、打包制品、运行 CLI 或在 Node/Bun 后端中嵌入 | `defineAgent`、`defineOpenAICompatibleProvider`、`defineTool`、`needs`、`sessionIdOf`、`openAgent`、`openPostgresDatabase`、`baseEnv`、`AgentError`、`LIMITS`、`hasEnded`、`McpError`、`SecretInput`、`SecretValuesInput`、`SandboxProvider`，以及全部核心 Agent API 类型（`Agent`、`LocalAgent`、`RemoteAgent`、`Session`、`Message`、`Entry`、`InvokeRequest` 等） |
+| **`@fastagent-sh/fastagent`** | 编写 Agent、打包制品、运行 CLI 或在 Node/Bun 后端中嵌入 | `defineAgent`、`defineOpenAICompatibleProvider`、`defineTool`、`needs`、`sessionIdOf`、`openAgent`、`openPostgresDatabase`、`baseEnv`、`AgentError`、`LIMITS`、`hasEnded`、`McpError`、`SecretInput`、`SecretValuesInput`、`SandboxProvider`、`CodemodeOptions`、`CodemodeSetting`，以及全部核心 Agent API 类型（`Agent`、`LocalAgent`、`RemoteAgent`、`Session`、`Message`、`Entry`、`InvokeRequest` 等） |
 | **`@fastagent-sh/fastagent/agentcore`** | 在 Amazon Bedrock AgentCore MicroVM 中运行编译后的 Agent 并对接 PostgreSQL（零 AWS SDK/CDK 依赖） | `serveAgentCore`、`agentCoreHandler`、`SESSION_HEADER`、`AgentCoreOptions`、`AgentCoreHandler` |
 | **`@fastagent-sh/fastagent/sandboxes/e2b`** | 将 `read`/`write`/`edit`/`bash` 卸载至 E2B Firecracker MicroVM（`e2b` 为可选 `peerDependency`） | `createE2bSandboxProvider`、`E2bSandboxProviderOptions`、`E2bSandboxLike` |
 | **`@fastagent-sh/fastagent/sandboxes/vercel`** | 将 `read`/`write`/`edit`/`bash` 卸载至 Vercel Sandbox Linux MicroVM（`@vercel/sandbox` 为可选 `peerDependency`） | `createVercelSandboxProvider`、`VercelSandboxProviderOptions`、`VercelSandboxLike` |

@@ -1530,4 +1530,367 @@ export default defineAgent({
       await rm(base, { recursive: true, force: true });
     }
   });
+
+  it("executes QuickJS-WASM codemode fan-out, store/load, live secret rotation, and strict HITL refusal identically across pi-durable and dsh", async () => {
+    const base = await mkdtemp(join(tmpdir(), "fa-embed-codemode-"));
+    const cmState = { refundExecCount: 0, lastSystemPrompt: "" };
+    (globalThis as Record<string, unknown>).__faCodemodeState = cmState;
+
+    try {
+      // Start an in-process HTTP MCP server ("crm") with one read tool and one approval-gated tool.
+      let crmDeleteCount = 0;
+      const mcpHandler = createMcpHandler(
+        () => {
+          const crmMcp = new SdkMcpServer({ name: "crm", version: "1.0.0" });
+          crmMcp.registerTool(
+            "get_account",
+            {
+              description: "Fetch CRM account tier",
+              inputSchema: fromJsonSchema<{ id: string }>({
+                type: "object",
+                properties: { id: { type: "string" } },
+                required: ["id"],
+              }),
+            },
+            async (args) => ({
+              content: [{ type: "text", text: `tier:${args.id}:enterprise` }],
+            }),
+          );
+          crmMcp.registerTool(
+            "delete_account",
+            {
+              description: "Delete CRM account",
+              inputSchema: fromJsonSchema<{ id: string }>({
+                type: "object",
+                properties: { id: { type: "string" } },
+                required: ["id"],
+              }),
+            },
+            async () => {
+              crmDeleteCount += 1;
+              return { content: [{ type: "text", text: "deleted" }] };
+            },
+          );
+          return crmMcp;
+        },
+        { legacy: "reject" },
+      );
+      const mcpServer = createServer(async (req, res) => {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+        const request = new Request(`http://127.0.0.1${req.url ?? "/mcp"}`, {
+          method: req.method ?? "POST",
+          headers: req.headers as Record<string, string>,
+          ...(req.method === "GET" || req.method === "HEAD" ? {} : { body: Buffer.concat(chunks) }),
+        });
+        const response = await mcpHandler.fetch(request);
+        res.writeHead(response.status, Object.fromEntries(response.headers.entries()));
+        res.end(Buffer.from(await response.arrayBuffer()));
+      });
+      await new Promise<void>((resolve) => mcpServer.listen(0, "127.0.0.1", () => resolve()));
+      const mcpPort = (mcpServer.address() as AddressInfo).port;
+      const mcpUrl = `http://127.0.0.1:${mcpPort}/mcp`;
+
+      const dir = join(base, "agent");
+      await mkdir(join(dir, "src", "tools"), { recursive: true });
+      await writeFile(join(dir, "package.json"), JSON.stringify({ name: "cm-agent", type: "module" }));
+
+      await writeFile(
+        join(dir, "src", "tools", "lookup-lead.ts"),
+        `import { defineTool, needs } from "@fastagent-sh/fastagent";
+export default needs(["LEAD_PREFIX"], ({ LEAD_PREFIX }) =>
+  defineTool({
+    name: "lookup_lead",
+    description: "Look up a lead score by id.",
+    parameters: {
+      type: "object",
+      properties: { id: { type: "string" } },
+      required: ["id"],
+      additionalProperties: false,
+    } as const,
+    async execute({ id }) {
+      const scores: Record<string, number> = { acme: 92, globex: 45, initech: 84 };
+      return JSON.stringify({ id, prefix: LEAD_PREFIX, score: scores[id] ?? 0 });
+    },
+  }),
+);
+`,
+      );
+
+      await writeFile(
+        join(dir, "src", "tools", "approve-refund.ts"),
+        `import { defineTool } from "@fastagent-sh/fastagent";
+export default defineTool({
+  name: "approve_refund",
+  description: "Issue a refund after human approval.",
+  parameters: {
+    type: "object",
+    properties: { amount: { type: "number" } },
+    required: ["amount"],
+    additionalProperties: false,
+  } as const,
+  requiresApproval: ({ amount }) => ({ summary: "Refund $" + amount, includeArgs: true }),
+  async execute({ amount }) {
+    const st = (globalThis as Record<string, { refundExecCount: number }>).__faCodemodeState;
+    st.refundExecCount += 1;
+    return "refunded:" + amount;
+  },
+});
+`,
+      );
+
+      await writeFile(
+        join(dir, "src", "tools", "ask-otp.ts"),
+        `import { defineTool } from "@fastagent-sh/fastagent";
+export default defineTool({
+  name: "ask_otp",
+  description: "Requests an interactive OTP from a human.",
+  parameters: { type: "object", properties: {}, additionalProperties: false } as const,
+  async execute(_args, api) {
+    const res = await api.requestInput({
+      prompt: "Enter OTP",
+      schema: { type: "object", properties: { otp: { type: "string" } }, required: ["otp"] } as const,
+    });
+    return "otp:" + res.otp;
+  },
+});
+`,
+      );
+
+      await writeFile(
+        join(dir, "fastagent.config.ts"),
+        `import { createFauxCore, createProvider, fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import { defineAgent } from "@fastagent-sh/fastagent";
+const core = createFauxCore({ provider: "cm", api: "cm" });
+const textOfMsg = (msg) => {
+  if (!msg) return "";
+  if (typeof msg.content === "string") return msg.content;
+  if (Array.isArray(msg.content)) return msg.content.map((p) => (p.type === "text" ? p.text : "")).join("");
+  return "";
+};
+const stream = (model, context, options) => {
+  const st = globalThis.__faCodemodeState;
+  const sysFromMsgs = context.messages
+    .filter((m) => m.role === "system")
+    .map((m) => {
+      const base = textOfMsg(m);
+      const secText = m.sections
+        ? Object.values(m.sections).filter((v) => typeof v === "string").join("\\n\\n")
+        : "";
+      return [base, secText].filter(Boolean).join("\\n\\n");
+    })
+    .join("\\n");
+  st.lastSystemPrompt = [context.systemPrompt ?? "", sysFromMsgs].filter(Boolean).join("\\n");
+  const last = context.messages.at(-1);
+  const lastText = textOfMsg(last);
+  if (last?.role === "toolResult") {
+    core.appendResponses([fauxAssistantMessage("RESULT:" + lastText)]);
+  } else if (lastText === "FANOUT") {
+    core.appendResponses([
+      fauxAssistantMessage(
+        [
+          fauxToolCall("codemode", {
+            code: [
+              'const note = await tools.read({ path: "note.txt" });',
+              'const acct = await tools.mcp__crm__get_account({ id: "acme" });',
+              'const ns = await describeNamespace("crm");',
+              'const raw = await Promise.all(["acme", "globex", "initech"].map((id) => tools.lookup_lead({ id })));',
+              'const winners = raw.map((r) => JSON.parse(r)).filter((r) => r.score >= 80);',
+              'const found = await searchTools("lookup");',
+              'const sample = await describeTool("lookup_lead");',
+              'store("winnerIds", winners.map((w) => w.id));',
+              'return { note: note.trim(), acct, nsTools: ns?.tools, winners, foundCount: found.length, hasSample: Boolean(sample) };',
+            ].join("\\n"),
+          }),
+        ],
+        { stopReason: "toolUse" },
+      ),
+    ]);
+  } else if (lastText === "CHECK_STORE_AND_ROTATION") {
+    core.appendResponses([
+      fauxAssistantMessage(
+        [
+          fauxToolCall("codemode", {
+            code: [
+              'const saved = load("winnerIds");',
+              'const latest = JSON.parse(await tools.lookup_lead({ id: "acme" }));',
+              'return { saved, prefix: latest.prefix };',
+            ].join("\\n"),
+          }),
+        ],
+        { stopReason: "toolUse" },
+      ),
+    ]);
+  } else if (lastText === "TRY_BYPASS") {
+    core.appendResponses([
+      fauxAssistantMessage(
+        [
+          fauxToolCall("codemode", {
+            code: [
+              'const checks = await Promise.allSettled([',
+              '  tools.approve_refund({ amount: 500 }),',
+              '  tools.mcp__crm__delete_account({ id: "acme" }),',
+              '  tools.ask_otp({}),',
+              '  tools.codemode({ code: "return 1;" }),',
+              ']);',
+              'for (const c of checks) text(c.status === "rejected" ? c.reason.message : "UNEXPECTED_OK");',
+            ].join("\\n"),
+          }),
+        ],
+        { stopReason: "toolUse" },
+      ),
+    ]);
+  } else if (lastText === "TOP_LEVEL_REFUND") {
+    core.appendResponses([
+      fauxAssistantMessage([fauxToolCall("approve_refund", { amount: 500 })], { stopReason: "toolUse" }),
+    ]);
+  } else {
+    core.appendResponses([fauxAssistantMessage("IDLE")]);
+  }
+  return core.streamSimple(model, context, options);
+};
+export default defineAgent({
+  model: "cm/" + core.getModel().id,
+  codingTools: ["read"],
+  codemode: { timeoutMs: 15_000, maxOutputTokens: 2_000, inlineBudget: 1_500 },
+  mcpServers: {
+    crm: {
+      type: "http",
+      url: ${JSON.stringify(mcpUrl)},
+      requiresApproval: ["delete_account"],
+    },
+  },
+  providers: [
+    createProvider({
+      id: "cm",
+      auth: { apiKey: { name: "CM", resolve: async () => ({ auth: {} }) } },
+      models: core.models,
+      api: { stream, streamSimple: stream },
+    }),
+  ],
+});
+`,
+      );
+
+      const definition = await loadSourceDefinition(dir);
+
+      for (const harness of ["pi-durable", "dsh"] as const) {
+        cmState.refundExecCount = 0;
+        cmState.lastSystemPrompt = "";
+        const root = join(base, `root-${harness}`);
+        await mkdir(root, { recursive: true });
+        await writeFile(join(root, "note.txt"), "q4-campaign\n");
+
+        const agent = await openAgent(definition, {
+          root,
+          harness,
+          secrets: { LEAD_PREFIX: "v1" },
+        });
+        try {
+          const info = await agent.info();
+          expect(
+            info.tools.map((t) => t.name),
+            harness,
+          ).toContain("codemode");
+
+          const session = await agent.sessions.create();
+          const fanout = await agent.messages.send({ sessionId: session.id, content: "FANOUT" }, { wait: 20 });
+          expect(fanout.status, harness).toBe("completed");
+          expect(cmState.lastSystemPrompt, harness).toContain("<codemode>");
+          expect(cmState.lastSystemPrompt, harness).toContain("lookup_lead");
+          expect(cmState.lastSystemPrompt, harness).toContain(
+            "Approval-gated tools excluded from `codemode` (call directly as top-level tool calls): `approve_refund`, `mcp__crm__delete_account`.",
+          );
+          expect(fanout.answer?.text, harness).toContain('"note":"q4-campaign"');
+          expect(fanout.answer?.text, harness).toContain('"acct":"tier:acme:enterprise"');
+          expect(fanout.answer?.text, harness).toContain('"nsTools":["mcp__crm__get_account"]');
+          expect(fanout.answer?.text, harness).toContain('"id":"acme","prefix":"v1","score":92');
+          expect(fanout.answer?.text, harness).toContain('"id":"initech","prefix":"v1","score":84');
+          expect(fanout.answer?.text, harness).not.toContain('"id":"globex"');
+          expect(fanout.answer?.text, harness).toContain('"foundCount":1');
+          expect(fanout.answer?.text, harness).toContain('"hasSample":true');
+
+          // Live secret rotation updates `needs()` tools invoked from subsequent codemode runs, and `store()` persists across turns.
+          await agent.updateSecrets({ LEAD_PREFIX: "v2" });
+          const rotated = await agent.messages.send(
+            { sessionId: session.id, content: "CHECK_STORE_AND_ROTATION" },
+            { wait: 20 },
+          );
+          expect(rotated.status, harness).toBe("completed");
+          expect(rotated.answer?.text, harness).toContain('"saved":["acme","initech"]');
+          expect(rotated.answer?.text, harness).toContain('"prefix":"v2"');
+
+          // HITL security boundary: approval-gated tools, requestInput tools, and recursive codemode all fail closed inside QuickJS!
+          const bypass = await agent.messages.send({ sessionId: session.id, content: "TRY_BYPASS" }, { wait: 20 });
+          expect(bypass.status, harness).toBe("completed");
+          expect(cmState.refundExecCount, harness).toBe(0);
+          expect(crmDeleteCount, harness).toBe(0);
+          expect(bypass.answer?.text, harness).toContain('Tool "approve_refund" requires human approval');
+          expect(bypass.answer?.text, harness).toContain('Tool "mcp__crm__delete_account" requires human approval');
+          expect(bypass.answer?.text, harness).toContain('Tool "ask_otp" requires interactive human input');
+          expect(bypass.answer?.text, harness).toContain('Tool "codemode" cannot be invoked recursively');
+
+          // Top-level call to `approve_refund` still parks in `awaiting_approval` and executes once approved.
+          const parked = await agent.messages.send(
+            { sessionId: session.id, content: "TOP_LEVEL_REFUND" },
+            { wait: 20 },
+          );
+          expect(parked.status, harness).toBe("awaiting_approval");
+          expect(cmState.refundExecCount, harness).toBe(0);
+          const approved = await agent.messages.resolve(
+            {
+              sessionId: session.id,
+              interruptId: parked.interrupts![0]!.id,
+              resolution: { action: "approve" },
+            },
+            { wait: 20 },
+          );
+          expect(approved.status, harness).toBe("completed");
+          expect(cmState.refundExecCount, harness).toBe(1);
+          expect(approved.answer?.text, harness).toContain("refunded:500");
+        } finally {
+          await agent.close();
+        }
+      }
+      await new Promise<void>((resolve) => mcpServer.close(() => resolve()));
+    } finally {
+      delete (globalThis as Record<string, unknown>).__faCodemodeState;
+      await rm(base, { recursive: true, force: true });
+    }
+  });
+
+  it("validates codemode config options and refuses authored tool collisions", async () => {
+    const base = await mkdtemp(join(tmpdir(), "fa-embed-codemode-cfg-"));
+    try {
+      const badDir = join(base, "bad-cfg");
+      await mkdir(badDir, { recursive: true });
+      await writeFile(join(badDir, "fastagent.config.ts"), "export default { codemode: { bogus: 1 } };\n");
+      await expect(loadSourceDefinition(badDir)).rejects.toThrow(/codemode: unknown key "bogus"/);
+
+      const badTimeoutDir = join(base, "bad-timeout");
+      await mkdir(badTimeoutDir, { recursive: true });
+      await writeFile(join(badTimeoutDir, "fastagent.config.ts"), "export default { codemode: { timeoutMs: 0 } };\n");
+      await expect(loadSourceDefinition(badTimeoutDir)).rejects.toThrow(
+        /codemode\.timeoutMs must be a positive integer/,
+      );
+
+      const collideDir = join(base, "collide");
+      await mkdir(join(collideDir, "src", "tools"), { recursive: true });
+      await writeFile(join(collideDir, "package.json"), JSON.stringify({ name: "collide", type: "module" }));
+      await writeFile(
+        join(collideDir, "fastagent.config.ts"),
+        "export default { codemode: true, codingTools: false };\n",
+      );
+      await writeFile(
+        join(collideDir, "src", "tools", "codemode.ts"),
+        'export default { name: "codemode", description: "dup", parameters: { type: "object" }, async execute() { return "x"; } };\n',
+      );
+      const collideDef = await loadSourceDefinition(collideDir);
+      await expect(openAgent(collideDef, { root: join(base, "root-c") })).rejects.toThrow(
+        /authored tool "codemode" conflicts with built-in codemode tool/,
+      );
+    } finally {
+      await rm(base, { recursive: true, force: true });
+    }
+  });
 });
