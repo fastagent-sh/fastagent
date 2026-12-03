@@ -1,6 +1,6 @@
 # FastAgent
 
-> The zero-DSL TypeScript runtime for production AI agents ("Next.js / Hono for AI agents"). Author in AAIF open standards (`AGENTS.md`, `SYSTEM.md`, `skills/<name>/SKILL.md`, `.mcp.json`) and typed TypeScript tools (`defineTool` with Standard JSON Schema v1), compile into immutable SemVer ESM npm packages (`fastagent build`), and run embedded in Node/Bun & PostgreSQL or scale-to-zero on any cloud with crash-proof sessions, `$0`-idle human-in-the-loop approvals (`requiresApproval`, `api.requestInput`, `verifyApproval`), QuickJS-WASM `codemode` tool batching, OS/cloud MicroVM sandboxes, and stateless `UIMessageStream` v1 / `AG-UI 1.0` / `A2A 1.0` projections.
+> The TypeScript framework for durable AI agents. Built with coding agents, shipped as SemVer ESM npm packages (`fastagent build`) — embed in Node, Bun & PostgreSQL (`openAgent`) or scale to zero on any cloud behind one contract (Agent API), with crash-proof sessions, `$0`-idle human-in-the-loop approvals (`requiresApproval`, `api.requestInput`, `verifyApproval`), QuickJS-WASM `codemode` tool batching, OS/cloud MicroVM sandboxes, and stateless `UIMessageStream` v1 / `AG-UI 1.0` / `A2A 1.0` projections.
 
 Key facts:
 

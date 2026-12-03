@@ -1,5 +1,7 @@
 import { resolve } from "node:path";
 import { serve } from "@hono/node-server";
+import { agUiHandler } from "@fastagent-sh/client/ag-ui";
+import { uiMessageStreamHandler } from "@fastagent-sh/client/ui-stream";
 import {
   AgentError,
   baseEnv,
@@ -95,6 +97,12 @@ function getTenantEntry(tenantId: string): TenantEntry {
     },
     env: baseEnv(process.env),
     ...(process.env.FASTAGENT_MODEL ? { model: process.env.FASTAGENT_MODEL } : {}),
+    verifyApproval: ({ responder, policy }) => {
+      if (policy?.requiredRole === "workspace-admin" && responder !== "role:workspace-admin") {
+        return { ok: false, reason: "Workspace admin role required to approve billing changes", mode: "reject" };
+      }
+      return { ok: true };
+    },
   })
     .then((agent) => {
       if (tenants.get(tenantId)?.pending === pending) {
@@ -213,6 +221,26 @@ app.get("/api/sessions/:sessionId/events", async (c) => {
   } finally {
     if (!streamAttached) entry.activeStreams -= 1;
   }
+});
+
+// Stateless @ai-sdk/react `useChat()` endpoint scoped to the authenticated tenant
+app.post("/api/chat", async (c) => {
+  const tenantId = tenantFromHeader(c.req.header("x-tenant-id"));
+  if (!tenantId) return c.json({ error: "missing or invalid x-tenant-id header" }, 401);
+  const agent = await getTenantAgent(tenantId);
+  return uiMessageStreamHandler(agent, {
+    resolveTarget: () => ({ conversation: `copilot:${tenantId}:default` }),
+  })(c.req.raw);
+});
+
+// Stateless AG-UI 1.0 SSE endpoint (including durable HITL approval interrupts & resume)
+app.post("/api/ag-ui", async (c) => {
+  const tenantId = tenantFromHeader(c.req.header("x-tenant-id"));
+  if (!tenantId) return c.json({ error: "missing or invalid x-tenant-id header" }, 401);
+  const agent = await getTenantAgent(tenantId);
+  return agUiHandler(agent, {
+    resolveTarget: (_req, input) => ({ conversation: `copilot:${tenantId}:${input.threadId}` }),
+  })(c.req.raw);
 });
 
 const port = Number(process.env.PORT ?? 3000);

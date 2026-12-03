@@ -37,23 +37,23 @@
   <text x="430" y="29" text-anchor="middle" class="title"><tspan class="mark" font-size="16">F</tspan> ~/incident-agent</text>
   <line x1="1" y1="46" x2="859" y2="46" stroke="#1e2522" stroke-width="1"/>
 
-  <text class="l a1" x="20" y="80"><tspan class="cm"># 1. write in Markdown &amp; TypeScript (checked into Git)</tspan></text>
+  <text class="l a1" x="20" y="80"><tspan class="cm"># 1. build with coding agents (zero DSL, checked into Git)</tspan></text>
   <text class="l a2" x="20" y="106"><tspan class="tp">❯ </tspan><tspan class="txt">claude </tspan><tspan class="am">"read fastagent-sh/fastagent docs/ai-start.md, build an incident agent"</tspan></text>
   <text class="l a3" x="20" y="132"><tspan class="ok">✓ </tspan><tspan class="txt">wrote SYSTEM.md · </tspan><tspan class="dir">skills/</tspan><tspan class="txt"> · </tspan><tspan class="dir">src/tools/</tspan><tspan class="txt"> · </tspan><tspan class="acc">fastagent.config.ts</tspan></text>
 
-  <text class="l a4" x="20" y="170"><tspan class="cm"># 2. run locally with durable sessions &amp; MCP tools</tspan></text>
-  <text class="l a5" x="20" y="196"><tspan class="tp">❯ </tspan><tspan class="txt">fastagent dev</tspan></text>
-  <text class="l a6" x="20" y="222"><tspan class="dim">[fastagent] ready · </tspan><tspan class="txt">SYSTEM.md · skills · 3 tools · sentry MCP · Agent API (/v1)</tspan></text>
-  <text class="l a7" x="20" y="248"><tspan class="dim">[fastagent] </tspan><tspan class="txt">durable SQLite</tspan><tspan class="dim"> (Postgres in prod · --harness dsh sandbox) — </tspan><tspan class="ok">:8787</tspan></text>
+  <text class="l a4" x="20" y="170"><tspan class="cm"># 2. run locally with durable sessions, codemode &amp; shared sandboxes</tspan></text>
+  <text class="l a5" x="20" y="196"><tspan class="tp">❯ </tspan><tspan class="txt">fastagent dev --protocols all</tspan></text>
+  <text class="l a6" x="20" y="222"><tspan class="dim">[fastagent] ready · </tspan><tspan class="txt">codemode · 3 tools · sentry MCP · Agent API + AG-UI 1.0</tspan></text>
+  <text class="l a7" x="20" y="248"><tspan class="dim">[fastagent] </tspan><tspan class="txt">durable SQLite</tspan><tspan class="dim"> (Postgres in prod · OS &amp; cloud MicroVM sandboxes) — </tspan><tspan class="ok">:8787</tspan></text>
 
-  <text class="l a8" x="20" y="286"><tspan class="cm"># 3. invoke via CLI, embedded SDK, or idempotent webhook</tspan></text>
+  <text class="l a8" x="20" y="286"><tspan class="cm"># 3. $0-idle human approvals &amp; idempotent webhooks</tspan></text>
   <text class="l a9" x="20" y="312"><tspan class="tp">❯ </tspan><tspan class="txt">fastagent invoke --conversation inc-415 </tspan><tspan class="am">"503 spike on /api/checkout"</tspan></text>
-  <text class="l a10" x="20" y="338"><tspan class="bl">[tool]      </tspan><tspan class="dim">▸ </tspan><tspan class="bl">probe_service</tspan><tspan class="dim"> { url: "https://api.acme.dev/health" }</tspan></text>
-  <text class="l a11" x="20" y="364"><tspan class="dim">[agent]     </tspan><tspan class="ok">✓ </tspan><tspan class="txt">Root cause: DB pool exhausted after deploy #842 </tspan><tspan class="dim">(1.8s)</tspan></text>
-  <text class="l a12" x="20" y="390"><tspan class="pu">[http]      </tspan><tspan class="dim">▸ </tspan><tspan class="pu">POST /v1/invoke</tspan><tspan class="txt">  conversation="inc-415" </tspan><tspan class="dim">whenBusy="steer"</tspan></text>
-  <text class="l a13" x="20" y="416"><tspan class="dim">[agent]     </tspan><tspan class="ok">✓ </tspan><tspan class="txt">completed · steered active run &amp; RCA posted </tspan><tspan class="dim">(2.1s)</tspan></text>
+  <text class="l a10" x="20" y="338"><tspan class="bl">[codemode]  </tspan><tspan class="dim">▸ </tspan><tspan class="bl">probe_service + recent_commits</tspan><tspan class="dim"> → deploy #842 exhausted DB pool</tspan></text>
+  <text class="l a11" x="20" y="364"><tspan class="am">[approval]  </tspan><tspan class="dim">⏸ </tspan><tspan class="am">rollback_deploy</tspan><tspan class="txt"> { release: "#841" } </tspan><tspan class="dim">— awaiting_approval ($0 idle)</tspan></text>
+  <text class="l a12" x="20" y="390"><tspan class="pu">❯ </tspan><tspan class="txt">fastagent interrupt approve int_415 --session ses_9a</tspan></text>
+  <text class="l a13" x="20" y="416"><tspan class="dim">[agent]     </tspan><tspan class="ok">✓ </tspan><tspan class="txt">completed · verified authority, rolled back #841 &amp; posted RCA </tspan><tspan class="dim">(1.9s)</tspan></text>
 
-  <text class="l a14" x="20" y="454"><tspan class="cm"># 4. self-host with Docker or deploy to Fly.io, Railway, or any cloud</tspan></text>
-  <text class="l a15" x="20" y="480"><tspan class="tp">❯ </tspan><tspan class="txt">fastagent deploy init fly &amp;&amp; fastagent deploy check</tspan></text>
-  <text class="l a16" x="20" y="506"><tspan class="ok">✓ </tspan><tspan class="txt">wrote Dockerfile · .dockerignore · fly.toml — no secrets leaked</tspan></text>
+  <text class="l a14" x="20" y="454"><tspan class="cm"># 4. package as SemVer npm artifact &amp; gate container builds</tspan></text>
+  <text class="l a15" x="20" y="480"><tspan class="tp">❯ </tspan><tspan class="txt">fastagent build --json &amp;&amp; fastagent deploy check --json</tspan></text>
+  <text class="l a16" x="20" y="506"><tspan class="ok">✓ </tspan><tspan class="txt">emitted dist/ npm package (SHA-256) · zero leaked secrets</tspan></text>
 </svg>

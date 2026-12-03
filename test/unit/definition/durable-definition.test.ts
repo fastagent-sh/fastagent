@@ -944,8 +944,16 @@ describe("repository examples load and execute their tools end-to-end", () => {
   it("loads every example agent directory with expected tools, codingTools, and secrets", async () => {
     const specs = [
       { dir: "examples/pr-review-agent", secrets: {}, tools: ["fetch_github_pr"] },
-      { dir: "examples/incident-triage-agent", secrets: {}, tools: ["probe_endpoint", "recent_commits"] },
-      { dir: "examples/saas-copilot/agent", secrets: { TENANT_ID: "acme" }, tools: ["get_workspace_metrics"] },
+      {
+        dir: "examples/incident-triage-agent",
+        secrets: {},
+        tools: ["probe_endpoint", "recent_commits", "rollback_service"],
+      },
+      {
+        dir: "examples/saas-copilot/agent",
+        secrets: { TENANT_ID: "acme" },
+        tools: ["get_workspace_metrics", "upgrade_workspace_plan"],
+      },
       { dir: "examples/deep-research-agent", secrets: {}, tools: ["github_releases", "search_hacker_news"] },
     ];
     for (const spec of specs) {

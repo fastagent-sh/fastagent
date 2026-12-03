@@ -1,14 +1,16 @@
 ---
 title: Overview
-description: "The zero-DSL TypeScript runtime for production AI agents: turn coding-agent folders into durable, approval-gated services or embed directly in Node/Bun & PostgreSQL."
+description: "The TypeScript framework for durable AI agents: built with coding agents, shipped as npm packages — embed in Node, Bun & Postgres or scale to zero on any cloud."
 status: current
 ---
 
 # Overview
 
-**The Next.js / Hono for production AI agents.**
+**The TypeScript framework for durable AI agents.**
 
-Teams today build agents with both **human engineers and coding agents** (Claude Code, Codex, Cursor, Pi). Visual no-code canvases and proprietary graph DSLs break Git/PR workflows, while stitching raw LLM SDKs together forces you to hand-roll weeks of crash recovery, SSE reconnection, human-in-the-loop approvals, secret hygiene, and sandboxed shell execution.
+Built with coding agents, shipped as npm packages — embed in Node, Bun & Postgres or scale to zero on any cloud.
+
+Think **Next.js or Hono, built for AI agents**. Teams today build agents with both **human engineers and coding agents** (Claude Code, Codex, Cursor, Pi). Visual no-code canvases and proprietary graph DSLs break Git/PR workflows, while stitching raw LLM SDKs together forces you to hand-roll weeks of crash recovery, SSE reconnection, human-in-the-loop approvals, secret hygiene, and sandboxed shell execution.
 
 FastAgent turns an open-standard directory (`SYSTEM.md`, `AGENTS.md`, `skills/`, `.mcp.json`, typed TypeScript tools) into an immutable SemVer npm package (`fastagent build`) backed by a durable, single-writer production runtime—embedded inside your Node/Bun & PostgreSQL app or running scale-to-zero on any cloud behind one contract, the [Agent API](agent-api.md).
 

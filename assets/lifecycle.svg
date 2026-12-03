@@ -40,16 +40,16 @@
 
   <!-- STEP 1: WRITE & MAINTAIN -->
   <rect x="24" y="84" width="224" height="296" rx="10" fill="url(#card)" stroke="#222c29" stroke-width="1"/>
-  <text x="40" y="110" class="kicker">01 · WRITE &amp; MAINTAIN</text>
-  <text x="40" y="130" class="heading">Humans + Coding Agents</text>
-  <text x="40" y="148" class="sub">Zero DSL. Markdown &amp; TypeScript.</text>
+  <text x="40" y="110" class="kicker">01 · BUILD WITH AGENTS</text>
+  <text x="40" y="130" class="heading">Engineers + Coding Agents</text>
+  <text x="40" y="148" class="sub">Open standards · Zero DSL</text>
   <line x1="40" y1="162" x2="232" y2="162" stroke="#1e2724" stroke-width="1"/>
 
   <g class="mono item">
     <text x="40" y="188"><tspan fill="#2dd4bf">▸</tspan> SYSTEM.md · AGENTS.md</text>
-    <text x="40" y="214"><tspan fill="#6aa5f8">▸</tspan> skills/ · prompts/</text>
-    <text x="40" y="240"><tspan fill="#e0bd68">▸</tspan> src/tools/ (defineTool)</text>
-    <text x="40" y="266"><tspan fill="#b795f5">▸</tspan> fastagent.config.ts</text>
+    <text x="40" y="214"><tspan fill="#6aa5f8">▸</tspan> skills/ · .mcp.json</text>
+    <text x="40" y="240"><tspan fill="#e0bd68">▸</tspan> defineTool + approvals</text>
+    <text x="40" y="266"><tspan fill="#b795f5">▸</tspan> codemode · layers</text>
   </g>
 
   <rect x="40" y="292" width="192" height="72" rx="7" fill="#090c0b" stroke="#1d2623"/>
@@ -88,25 +88,25 @@
   <!-- STEP 3: RUN & SCALE (3 stacked cards) -->
   <!-- Card 3A: Embedded Multi-Tenant -->
   <rect x="564" y="84" width="272" height="90" rx="10" fill="url(#card)" stroke="#1e3d38" stroke-width="1"/>
-  <text x="580" y="106" class="heading" font-size="14">Embed in Your Node.js App</text>
-  <text x="580" y="124" class="sub">Next.js · Hono · Express · Fastify</text>
+  <text x="580" y="106" class="heading" font-size="14">Embed in Node.js &amp; Bun</text>
+  <text x="580" y="124" class="sub">Next.js · Hono · Express · AG-UI 1.0</text>
   <rect x="580" y="136" width="240" height="24" rx="5" fill="#102925"/>
   <text x="700" y="152" text-anchor="middle" class="mono badge-txt" fill="#2dd4bf">1 PG pool (20) → 1,000 tenants</text>
 
   <!-- Card 3B: Self-Host & Sleep When Idle -->
   <rect x="564" y="187" width="272" height="90" rx="10" fill="url(#card)" stroke="#1f3147" stroke-width="1"/>
-  <text x="580" y="209" class="heading" font-size="14">Self-Host · Sleep When Idle</text>
-  <text x="580" y="227" class="sub">Docker · Compose · Fly.io · Railway</text>
+  <text x="580" y="209" class="heading" font-size="14">Scale-to-Zero &amp; Stateless PG</text>
+  <text x="580" y="227" class="sub">Fly.io · Railway · K8s · $0-idle HITL</text>
   <rect x="580" y="239" width="240" height="24" rx="5" fill="#101f33"/>
   <text x="700" y="255" text-anchor="middle" class="mono badge-txt" fill="#6aa5f8">~98% less idle compute vs 24/7*</text>
 
-  <!-- Card 3C: Per-User AWS MicroVMs -->
+  <!-- Card 3C: Cloud Sandboxes & AgentCore -->
   <rect x="564" y="290" width="272" height="90" rx="10" fill="url(#card)" stroke="#312447" stroke-width="1"/>
-  <text x="580" y="312" class="heading" font-size="14">Per-User AWS MicroVMs</text>
-  <text x="580" y="330" class="sub">Sandboxed Cloud Containers + Postgres</text>
+  <text x="580" y="312" class="heading" font-size="14">Cloud MicroVMs &amp; AgentCore</text>
+  <text x="580" y="330" class="sub">E2B · Vercel · Modal · AWS AgentCore</text>
   <rect x="580" y="342" width="240" height="24" rx="5" fill="#1e1530"/>
-  <text x="700" y="358" text-anchor="middle" class="mono badge-txt" fill="#b795f5">0 always-on servers · isolated VMs</text>
+  <text x="700" y="358" text-anchor="middle" class="mono badge-txt" fill="#b795f5">Isolated VMs · HIPAA / SOC 2 ready</text>
 
   <!-- Footer footnote -->
-  <text x="24" y="408" class="dim">*Illustrative event-driven workload: 20 runs/day × 1 min (~10 active hrs/mo vs 720 always-on hrs/mo). Every target exposes Agent API (/v1).</text>
+  <text x="24" y="408" class="dim">*Illustrative event-driven workload: 20 runs/day × 1 min (~10 active hrs/mo vs 720 always-on hrs/mo). Every target speaks Agent API (/v1), AG-UI &amp; A2A.</text>
 </svg>

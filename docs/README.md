@@ -8,7 +8,7 @@ status: current
 
 **English** · [简体中文](zh-CN/README.md)
 
-FastAgent is the zero-DSL TypeScript runtime for production AI agents—built for both engineers and coding agents. Author agents in open standards (`AGENTS.md`, `SYSTEM.md`, `skills/`, `.mcp.json`, typed TypeScript tools), compile into SemVer npm packages (`fastagent build`), and run embedded in Node/Bun & PostgreSQL or scale-to-zero on any cloud behind one Agent API.
+FastAgent is the TypeScript framework for durable AI agents. Built with coding agents and shipped as SemVer npm packages (`fastagent build`), it embeds directly in Node, Bun & PostgreSQL or scales to zero on any cloud behind one Agent API.
 
 ## Start here
 

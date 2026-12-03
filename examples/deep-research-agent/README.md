@@ -2,7 +2,7 @@
 
 A long-running research agent that queries live Hacker News discussions and GitHub releases, writes cited Markdown reports to the workspace, and runs on a schedule over scale-to-zero `POST /v1/invoke`:
 
-- **Real external data, zero extra SDKs:** `search_hacker_news` (public Algolia HN API) and `github_releases` (GitHub REST API with optional `GITHUB_TOKEN` via `needs()`).
+- **Real external data + `codemode` fan-out:** `search_hacker_news` (Algolia HN API) and `github_releases` (GitHub REST API with optional `GITHUB_TOKEN` via `needs()`) fan out concurrently and filter in QuickJS-WASM (`codemode: true`) before entering model context.
 - **Prompt templates + skills:** Run `/daily-brief` (`prompts/daily-brief.md`) to trigger the full multi-step research workflow formatted by `skills/synthesis-report/SKILL.md`.
 - **Crash-resilient & steerable:** Long research runs survive restarts and can be steered mid-run over the Agent API.
 

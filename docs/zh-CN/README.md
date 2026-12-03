@@ -8,7 +8,7 @@ status: current
 
 [English](../README.md) · **简体中文**
 
-FastAgent 是面向生产环境的零 DSL TypeScript AI Agent 运行时——同时为人类工程师与 Coding Agent 而生。使用开放标准（`AGENTS.md`、`SYSTEM.md`、`skills/`、`.mcp.json` 与强类型 TypeScript 工具）编写，通过 `fastagent build` 编译为 SemVer npm 软件包，以统一的 Agent API 嵌入 Node/Bun 与 PostgreSQL 后端或按需缩容部署至任意云端。
+FastAgent 是构建持久化 AI Agent 的 TypeScript 框架。与 Coding Agent 协同开发，通过 `fastagent build` 按标准 SemVer npm 包交付——以统一的 Agent API 零侵入嵌入 Node/Bun 与 PostgreSQL 后端，或以 `$0` 休眠部署至任意云端。
 
 ## 从这里开始
 

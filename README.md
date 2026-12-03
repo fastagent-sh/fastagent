@@ -1,15 +1,16 @@
 <p align="center">
-  <a href="https://github.com/fastagent-sh/fastagent"><img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/hero.png" alt="FastAgent — Production TypeScript runtime for AI agents." width="860"></a>
+  <a href="https://github.com/fastagent-sh/fastagent"><img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/hero.png" alt="FastAgent — The TypeScript framework for durable AI agents." width="860"></a>
 </p>
 
-<h3 align="center">The Next.js / Hono for production AI agents.</h3>
+<h3 align="center">The TypeScript framework for durable AI agents.</h3>
 
 <p align="center">
   <strong>English</strong> · <a href="https://github.com/fastagent-sh/fastagent/blob/main/README.zh-CN.md">简体中文</a>
 </p>
 
 <p align="center">
-  Turn an open-standard folder (<code>AGENTS.md</code>, <code>SKILL.md</code>, <code>.mcp.json</code>, TypeScript tools) into an immutable SemVer npm package with <strong>crash-proof Postgres/SQLite sessions</strong>, <strong><code>$0</code>-idle human approvals</strong>, <strong>QuickJS-WASM <code>codemode</code></strong>, and <strong>OS or cloud MicroVM sandboxes</strong>—embedded in <strong>Node/Bun</strong> or scale-to-zero on any cloud.
+  Built with coding agents, shipped as npm packages — embed in <strong>Node, Bun &amp; Postgres</strong> or <strong>scale to zero on any cloud</strong>.<br>
+  Crash-proof sessions, <strong><code>$0</code>-idle human approvals</strong>, <strong>QuickJS-WASM <code>codemode</code></strong>, and <strong>OS or cloud MicroVM sandboxes</strong> out of the box.
 </p>
 
 <p align="center">
@@ -38,7 +39,7 @@
 
 ## Why FastAgent?
 
-Modern engineering teams build agents with **both engineers and coding agents** (Claude Code, Codex, Cursor, Pi). Visual canvases and proprietary graph DSLs break Git/PR workflows, while raw LLM SDKs leave you hand-building crash recovery, approval state machines, SSE cursors, secret hygiene, and sandboxing.
+Think **Next.js or Hono, built for AI agents** — open-standard files in Git that both engineers and coding agents (Claude Code, Codex, Cursor, Pi) can write, type-check, package, and ship. Visual canvases and proprietary graph DSLs break Git/PR workflows, while raw LLM SDKs leave you hand-building crash recovery, approval state machines, SSE cursors, secret hygiene, and sandboxing.
 
 | Production pain point | Built into FastAgent |
 | --- | --- |
@@ -198,10 +199,10 @@ Clone a complete working agent from [`examples/`](https://github.com/fastagent-s
 
 | Example | Topology | Highlights |
 | --- | --- | --- |
-| [**Multi-Tenant SaaS Copilot**](https://github.com/fastagent-sh/fastagent/tree/main/examples/saas-copilot) | Embedded (Hono + PostgreSQL) | Shared `openPostgresDatabase()`, `codingTools: false`, resumable SSE |
+| [**Multi-Tenant SaaS Copilot**](https://github.com/fastagent-sh/fastagent/tree/main/examples/saas-copilot) | Embedded (Hono + PostgreSQL) | Shared `openPostgresDatabase()`, `verifyApproval`, `useChat()` (`ui-stream`) & `AG-UI 1.0`, resumable SSE |
+| [**Sleep-When-Idle AI SRE**](https://github.com/fastagent-sh/fastagent/tree/main/examples/incident-triage-agent) | Fly.io + Alert Webhooks | `codemode` diagnostic fan-out, `$0`-idle `requiresApproval` rollback gate, mid-run `steer` |
 | [**Sandboxed PR Review Agent**](https://github.com/fastagent-sh/fastagent/tree/main/examples/pr-review-agent) | Self-hosted + GitHub Actions | `read-only` OS sandbox, per-PR `conversation`, idempotent webhook retries |
-| [**Sleep-When-Idle AI SRE**](https://github.com/fastagent-sh/fastagent/tree/main/examples/incident-triage-agent) | Fly.io + Alert Webhooks | Scale-to-zero `POST /v1/invoke`, mid-run `steer`, MCP servers |
-| [**Deep Research & Daily Brief**](https://github.com/fastagent-sh/fastagent/tree/main/examples/deep-research-agent) | Self-hosted + External Cron | Crash-resilient multi-step runs, slash prompt templates |
+| [**Deep Research & Daily Brief**](https://github.com/fastagent-sh/fastagent/tree/main/examples/deep-research-agent) | Self-hosted + External Cron | `codemode` multi-source fan-out & filtering, `/daily-brief` prompt template, durable crash recovery |
 
 ## Packages & documentation
 

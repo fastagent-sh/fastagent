@@ -1,15 +1,16 @@
 <p align="center">
-  <a href="https://github.com/fastagent-sh/fastagent"><img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/hero.png" alt="FastAgent — 面向生产 AI Agent 的 TypeScript 运行时。" width="860"></a>
+  <a href="https://github.com/fastagent-sh/fastagent"><img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/hero.png" alt="FastAgent — 构建持久化 AI Agent 的 TypeScript 框架。" width="860"></a>
 </p>
 
-<h3 align="center">AI Agent 世界的 Next.js / Hono。</h3>
+<h3 align="center">构建持久化 AI Agent 的 TypeScript 框架。</h3>
 
 <p align="center">
   <a href="https://github.com/fastagent-sh/fastagent/blob/main/README.md">English</a> · <strong>简体中文</strong>
 </p>
 
 <p align="center">
-  将开放标准目录（<code>AGENTS.md</code>、<code>SKILL.md</code>、<code>.mcp.json</code>、TypeScript 工具）编译为不可变 SemVer npm 软件包，内置<strong>防崩溃 Postgres/SQLite 会话</strong>、<strong><code>$0</code> 休眠人工审批</strong>、<strong>QuickJS-WASM <code>codemode</code></strong> 与<strong>本地 OS / 云端 MicroVM 沙箱</strong>——零侵入嵌入 <strong>Node/Bun</strong> 或按需缩容部署至任意云端。
+  与 Coding Agent 协同开发，按标准 npm 包交付——零侵入嵌入 <strong>Node/Bun 与 Postgres</strong>，或以 <strong><code>$0</code> 休眠部署至任意云端</strong>。<br>
+  开箱内置防崩溃会话、<strong><code>$0</code> 休眠人工审批</strong>、<strong>QuickJS-WASM <code>codemode</code></strong> 与<strong>本地 OS / 云端 MicroVM 沙箱</strong>。
 </p>
 
 <p align="center">
@@ -38,7 +39,7 @@
 
 ## 为什么选择 FastAgent？
 
-现代工程团队同时使用**人类工程师与 Coding Agent**（Claude Code、Codex、Cursor、Pi）构建 Agent。可视化画布与私有图 DSL 破坏了 Git/PR 审查闭环，而裸调 LLM SDK 则需要耗费数周手写崩溃恢复、人工审批状态机、SSE 断线续传、密钥防泄漏与命令沙箱。
+就像 **AI Agent 领域的 Next.js / Hono**——直接用 Git 里的开放标准文件组织代码，让人类工程师与 Coding Agent（Claude Code、Codex、Cursor、Pi）无缝协同开发、类型检查、打包并上线。可视化画布与私有图 DSL 破坏了 Git/PR 审查闭环，而裸调 LLM SDK 则需要耗费数周手写崩溃恢复、人工审批状态机、SSE 断线续传、密钥防泄漏与命令沙箱。
 
 | 生产落地痛点 | FastAgent 开箱内建能力 |
 | --- | --- |
@@ -198,10 +199,10 @@ export const POST = agUiHandler(agent);
 
 | 示例项目 | 运行拓扑 | 关键特性 |
 | --- | --- | --- |
-| [**多租户 SaaS Copilot**](https://github.com/fastagent-sh/fastagent/tree/main/examples/saas-copilot) | 进程内嵌入（Hono + PostgreSQL） | 共享 `openPostgresDatabase()`、`codingTools: false`、可续传 SSE |
+| [**多租户 SaaS Copilot**](https://github.com/fastagent-sh/fastagent/tree/main/examples/saas-copilot) | 进程内嵌入（Hono + PostgreSQL） | 共享 `openPostgresDatabase()`、`verifyApproval`、`useChat()`（`ui-stream`）与 `AG-UI 1.0`、可续传 SSE |
+| [**按需唤醒 AI SRE**](https://github.com/fastagent-sh/fastagent/tree/main/examples/incident-triage-agent) | Fly.io + 告警 Webhook | `codemode` 并发诊断、`$0` 休眠 `requiresApproval` 回滚门禁、运行中 `steer` |
 | [**沙箱化 PR 审查 Agent**](https://github.com/fastagent-sh/fastagent/tree/main/examples/pr-review-agent) | 自托管 + GitHub Actions | 只读 OS 沙箱、按 PR 映射 `conversation`、幂等重试 |
-| [**按需唤醒 AI SRE**](https://github.com/fastagent-sh/fastagent/tree/main/examples/incident-triage-agent) | Fly.io + 告警 Webhook | Scale-to-Zero `POST /v1/invoke`、运行中 `steer`、MCP 服务器 |
-| [**深度调研与每日简报**](https://github.com/fastagent-sh/fastagent/tree/main/examples/deep-research-agent) | 自托管 + 外部 Cron | 防崩溃长程运行、斜杠提示词模板 |
+| [**深度调研与每日简报**](https://github.com/fastagent-sh/fastagent/tree/main/examples/deep-research-agent) | 自托管 + 外部 Cron | `codemode` 多源扇出裁剪、`/daily-brief` 模板、防崩溃长程运行 |
 
 ## 软件包与文档导航
 

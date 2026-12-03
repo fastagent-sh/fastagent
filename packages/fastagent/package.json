@@ -1,7 +1,7 @@
 {
   "name": "@fastagent-sh/fastagent",
   "version": "0.41.1",
-  "description": "Production TypeScript runtime for AI agents: zero-DSL Markdown & TypeScript compiled into SemVer npm packages, durable Postgres/SQLite sessions, $0-idle human approvals, OS & cloud sandboxes, and MCP.",
+  "description": "The TypeScript framework for durable AI agents: built with coding agents, shipped as npm packages — embed in Node, Bun & Postgres or scale to zero on any cloud.",
   "keywords": [
     "ai-agent",
     "ai-agents",

@@ -3,8 +3,8 @@
 An on-call triage agent built for webhook-driven alerting (Sentry, Datadog, PagerDuty) on scale-to-zero infrastructure:
 
 - **Alert-storm safe:** `webhook-trigger.ts` calls `POST /v1/invoke` with `conversation: "incident:<id>"`, `idempotencyKey: "<alert-event-id>"`, and `whenBusy: "steer"` so duplicate webhooks never re-run and follow-up signals steer an active investigation.
-- **Hardened against untrusted alert payloads:** `codingTools: false` disables built-in shell/file access; the agent only runs explicit typed tools (`probe_endpoint`, `recent_commits`) and optional `mcpServers`.
-- **Zero idle cost:** Deploy to Fly.io (`fastagent deploy init fly`) or Railway; `POST /v1/invoke` wakes the container on alert and lets it suspend once triage settles.
+- **Single-turn `codemode` diagnostics + `$0`-idle human approval:** Read-only probes (`probe_endpoint`, `recent_commits`) batch concurrently in QuickJS-WASM (`codemode: true`), while `rollback_service` uses `requiresApproval` to park durably at `$0` idle compute until an on-call engineer approves via `fastagent interrupt approve` or `AG-UI 1.0`.
+- **Hardened against untrusted alert payloads:** `codingTools: false` disables built-in shell/file access.
 
 ## Run locally
 

@@ -1,14 +1,16 @@
 ---
 title: 产品概览
-description: "面向生产 AI Agent 的零 DSL TypeScript 运行时：将 Coding Agent 编写的开放标准目录 5 分钟变为带审批门禁的持久化服务，或零侵入嵌入 Node/Bun 与 PostgreSQL。"
+description: "构建持久化 AI Agent 的 TypeScript 框架：与 Coding Agent 协同开发，按标准 npm 包交付——零侵入嵌入 Node/Bun 与 Postgres，或以 $0 休眠部署至任意云端。"
 status: current
 ---
 
 # 产品概览
 
-**AI Agent 世界的 Next.js / Hono。**
+**构建持久化 AI Agent 的 TypeScript 框架。**
 
-现代团队同时依靠**人类工程师与 Coding Agent**（Claude Code、Codex、Cursor、Pi）构建 Agent。可视化低代码画布和私有图 DSL 会割裂 Git/PR 协作，而直接裸写底层 LLM SDK 又迫使团队耗费数周手搓崩溃恢复、SSE 断线续传、人工审批状态机、密钥防泄漏与命令沙箱。
+与 Coding Agent 协同开发，按标准 npm 包交付——零侵入嵌入 Node/Bun 与 Postgres，或以 `$0` 休眠部署至任意云端。
+
+就像 **AI Agent 领域的 Next.js / Hono**。现代团队同时依靠**人类工程师与 Coding Agent**（Claude Code、Codex、Cursor、Pi）构建 Agent。可视化低代码画布和私有图 DSL 会割裂 Git/PR 协作，而直接裸写底层 LLM SDK 又迫使团队耗费数周手搓崩溃恢复、SSE 断线续传、人工审批状态机、密钥防泄漏与命令沙箱。
 
 FastAgent 将符合开放标准的文件夹（`SYSTEM.md`、`AGENTS.md`、`skills/`、`.mcp.json`、强类型 TypeScript 工具）通过 `fastagent build` 编译为不可变的 SemVer npm 软件包，并在单一契约 [Agent API](agent-api.md) 背后提供单写安全的生产运行时——可直接嵌入现有 Node/Bun 与 PostgreSQL 后端，也可在任意云平台上实现空闲 `$0` 缩容部署。
 

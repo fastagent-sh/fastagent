@@ -2,9 +2,9 @@
 
 Embeds FastAgent inside a B2B SaaS backend while keeping your own authentication, tenancy, and routes:
 
-- **Strict tenant isolation:** Each tenant gets its own `openAgent()` instance (`TENANT_ID` injected via `needs()`), with `codingTools: false` so the model can only call your explicit typed tools (`get_workspace_metrics`).
+- **Strict tenant isolation + `verifyApproval`:** Each tenant gets its own `openAgent()` instance (`TENANT_ID` injected via `needs()`), with `codingTools: false`, explicit typed tools (`get_workspace_metrics`, approval-gated `upgrade_workspace_plan`), and `verifyApproval` enforcing `workspace-admin` authority on wake.
 - **One shared PostgreSQL pool:** Set `FASTAGENT_DATABASE_URL` to share a single `openPostgresDatabase()` pool across all tenant instances in one Node process (falls back to per-tenant SQLite locally).
-- **Gapless resumable SSE:** `GET /api/sessions/:sessionId/events?after=<entryId>` replays missed entries, delivers the live snapshot, and resumes streaming seamlessly after browser refreshes or drops.
+- **Ready for `useChat()` & `AG-UI 1.0`:** Exposes `/api/chat` (`@fastagent-sh/client/ui-stream`), `/api/ag-ui` (`@fastagent-sh/client/ag-ui` with HITL interrupt & resume), and resumable `/api/sessions/:sessionId/events?after=<entryId>`.
 
 ## Run
 
