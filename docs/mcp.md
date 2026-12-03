@@ -1,19 +1,46 @@
 ---
 title: MCP Servers
-description: "Connect external tools from local stdio or remote Streamable HTTP MCP servers with safe secret interpolation, timeouts, and environment isolation."
+description: "Connect external tools from local stdio or remote Streamable HTTP MCP servers with secret interpolation, live rotation, human-in-the-loop approvals, and progressive gateway patterns."
 status: current
 ---
 
 # MCP Servers
 
-Connect external tools from any local **stdio** or remote **Streamable HTTP** Model Context Protocol (MCP) server by declaring it in a project-root `.mcp.json` (or `mcp.json`) file or under `mcpServers` in `fastagent.config.ts`. Each discovered tool is exposed to the model as `mcp__<server>__<tool>` on both `pi-durable` and `dsh`.
+Connect external tools from any local **stdio** or remote **Streamable HTTP** Model Context Protocol (MCP) server by declaring it in `.mcp.json` / `mcp.json`, in `fastagent.config.ts` (`mcpServers`), or through runtime [`layers`](configuration.md#runtime-context-layers). Discovered tools appear as `mcp__<server>__<tool>` identically across `pi-durable` and `dsh`.
 
-Project-root `.mcp.json` / `mcp.json` is bundled into `dist/` by `fastagent build` and checked by `fastagent deploy check` identically to `fastagent.config.ts`. Editor dotfiles (`.cursor/mcp.json`, `.vscode/mcp.json`) and home-directory configs remain ignored so your agent's tool set is always self-contained and reproducible across containers.
+Project-root `.mcp.json` / `mcp.json` is bundled into `dist/` by `fastagent build` and audited by `fastagent deploy check`. Editor dotfiles (`.cursor/mcp.json`, `.vscode/mcp.json`) and home-directory configs are ignored so builds remain self-contained across containers.
 
-**Supported:** MCP protocol `2026-07-28`, tools returning text or JSON results, over **stdio** or **Streamable HTTP** with custom headers.
-**Not supported:** MCP OAuth flows, resources, prompts, sampling, elicitation, legacy HTTP+SSE, older protocol versions, or live tool-list hot reload (reopen the agent to pick up newly added tools).
+**Supported:** MCP protocol `2026-07-28`, tools returning text or JSON results, over **stdio** or **Streamable HTTP** (`type: "http"` or `"streamable-http"`).
+**Out of scope:** Built-in MCP OAuth vaults, resources, prompts, sampling, elicitation, legacy HTTP+SSE, or live tool-list hot reload.
 
-## Local servers (stdio)
+## 1. Remote Streamable HTTP servers & capability gateways
+
+Connect remote SaaS MCP endpoints or progressive multi-source capability gateways (such as 4-meta-tool `discover` / `inspect` / `call` / `get_call` catalogs with scoped tokens) using `${VAR}` secret interpolation:
+
+```ts
+import { defineAgent } from "@fastagent-sh/fastagent";
+
+export default defineAgent({
+  model: "anthropic/claude-sonnet-4-6",
+  codemode: true, // optional: scripts discover MCP tools via describeNamespace("catalog") / searchTools()
+  mcpServers: {
+    catalog: {
+      type: "http", // "streamable-http" is also accepted in .mcp.json & mcpServers
+      url: "https://mcp.catalog.example.com/mcp",
+      headers: {
+        Authorization: "Bearer ${CATALOG_SCOPED_TOKEN}",
+      },
+      requiresApproval: ["send_outreach", "update_crm_record"], // gate mutating tools
+    },
+  },
+});
+```
+
+- **HTTPS & no redirects:** Non-loopback URLs require `https://`. Redirects are refused so `Authorization` headers can never leak across hosts.
+- **Secret interpolation & live rotation:** `${NAME}` placeholders resolve strictly from instance secrets (`.env` locally, host env in containers, or `openAgent({ secrets })`). Calling `await agent.updateSecrets(nextSecrets)` updates HTTP MCP request headers in place with zero connection drops.
+- **Auth errors:** HTTP `401` / `403` fails startup visibly with `McpError("authorization_required")`.
+
+## 2. Local servers (`stdio`)
 
 ```ts
 import { defineAgent } from "@fastagent-sh/fastagent";
@@ -21,52 +48,26 @@ import { defineAgent } from "@fastagent-sh/fastagent";
 export default defineAgent({
   model: "openai/gpt-5.5",
   mcpServers: {
-    project: {
+    filesystem: {
       command: "npx",
       args: ["-y", "@modelcontextprotocol/server-filesystem", "/srv/project"],
       env: { LOG_LEVEL: "info" },
+      requiresApproval: ["write_file", "move_file"],
     },
   },
 });
 ```
 
-- Pass `requiresApproval: true` (all tools on that server) or `requiresApproval: ["merge_pr", "delete_issue"]` (specific tool names) on any stdio or HTTP server declaration to require human approval via `messages.resolve` before execution.
-- Starts in the instance's working directory without invoking a shell. FastAgent does not auto-install binaries: use `npx -y`, add the package to `package.json`, or install it in your container's `Dockerfile`.
-- Receives only a minimal base environment (`PATH`, `HOME`, temp, locale) plus its declared `env`—never ambient host secrets.
-- A relative or local executable path must live under `assets/` so `fastagent build` bundles it into `dist/`.
+- Starts in the instance's working directory without a shell (`npx -y`, a dependency in `package.json`, an executable installed in your `Dockerfile`, or a relative binary under `assets/`).
+- Receives only a minimal sanitized base environment (`PATH`, `HOME`, temp, locale) plus its declared `env`—never ambient host secrets.
+- During `agent.updateSecrets()`, only `stdio` servers whose resolved `command`, `args`, or `env` actually changed are restarted.
 
-## Remote servers (Streamable HTTP)
+## 3. Human approvals & `codemode` interaction
 
-Set `type: "http"` (or `"streamable-http"` in `.mcp.json` / `mcpServers` for cross-client compatibility):
+- **`requiresApproval`:** Set `requiresApproval: true` (all tools on that server) or `requiresApproval: ["tool_a", "tool_b"]` (specific MCP tool names) to pause turns durably in `awaiting_approval` until resolved via `messages.resolve` ([Human-in-the-loop governance](human-in-the-loop.md)).
+- **`codemode` grouping:** When [`codemode`](configuration.md#codemode-tool-aggregation) is enabled, non-approval MCP tools are grouped under namespace `<server>` (`await describeNamespace("catalog")`, `await searchTools("query", { namespace: "catalog" })`), while approval-gated MCP tools are automatically excluded from scripts and enforced as top-level calls.
 
-```ts
-import { defineAgent } from "@fastagent-sh/fastagent";
+## 4. Timeouts & failure handling
 
-export default defineAgent({
-  model: "openai/gpt-5.5",
-  mcpServers: {
-    internal: {
-      type: "http",
-      url: "https://mcp.example.com/mcp",
-      headers: {
-        Authorization: "Bearer ${SERVICE_TOKEN}",
-      },
-    },
-  },
-});
-```
-
-- **HTTPS required** for non-loopback URLs. Redirects are refused so your declared headers can never leak to another host.
-- **Secret interpolation:** `${NAME}` placeholders in `command`, `args`, `env`, and `headers` resolve from instance secrets (`.env`, container env, or `openAgent({ secrets })`). Missing variables fail startup immediately; never hardcode tokens in `fastagent.config.ts`.
-- **Auth errors:** HTTP `401` or `403` fails startup with `McpError("authorization_required")`.
-- **Proxies:** Standard `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` apply automatically.
-
-Run `fastagent info` to inspect declared MCP servers and any secrets they require.
-
-## Timeouts & failure handling
-
-- **Timeouts:** Protocol probe times out at 15 s, initial connection at 30 s, and each request or tool call at 60 s.
-- **Cancellation:** Canceling a session forwards cancellation to the MCP server (whether it stops immediately depends on the server).
-- **Crash recovery:** An MCP tool call interrupted by a restart is reported as interrupted rather than automatically re-executed.
-- **Unsupported payloads:** Non-text/non-JSON tool outputs surface as visible tool errors.
-- **Idempotent startup:** The client may probe a server during negotiation before full connection; avoid irreversible side effects during server initialization.
+- **Timeouts:** Protocol probe `15 s`, initial connection `30 s`, per-tool call `60 s` (`McpError("EraNegotiationFailed")` surfaces clearly as `"MCP protocol version mismatch between client and server"`).
+- **Cancellation & crash recovery:** `sessions.cancel` forwards cancellation to the MCP server; MCP calls interrupted by a process crash are reported as interrupted (`replay: "unsafe"`) rather than blindly re-executed.

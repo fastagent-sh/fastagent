@@ -21,7 +21,7 @@ fastagent <command> --help     # 由源码生成的权威参数与示例
 | `dev` | 本地热重载服务（`--no-watch` 关闭文件监听） |
 | `build` | 执行类型检查并将 Agent 编译打包至 `dist/`（`--no-check`、`--json`） |
 | `start` | 以生产姿态运行编译后的 `dist/`；拒绝缺失或陈旧构建 |
-| `info` | 只读检查本地或远程（`--remote` / `--url`）解析后的 Harness、沙箱（`--json` 分别输出解析后的 `sandbox` 模式与 `sandboxProvider` 后端名）、模型、工具、MCP 服务器、命令、密钥与存储（`--json`） |
+| `info` | 只读检查本地或远程（`--remote` / `--url`）解析后的 Harness、沙箱（`--json` 分别输出解析后的 `sandbox` 模式与 `sandboxProvider` 后端名）、`codemode`、模型、工具、MCP 服务器、命令、密钥与存储（`--json`） |
 | `models [search]` | 列出可用 `provider/modelId`（`-g` 仅内置模型；`--json`） |
 
 ### 调用、认证与远程管理

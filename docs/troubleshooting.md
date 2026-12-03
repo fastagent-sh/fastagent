@@ -1,102 +1,76 @@
 ---
 title: Troubleshooting
-description: "Quick fixes for common FastAgent setup, local development, OS sandbox, remote authentication, and deployment issues."
+description: "Quick fixes for FastAgent setup, pnpm builds, local OS & cloud sandboxes, HITL exit codes, MCP negotiation, remote auth, and container deployments."
 status: current
 ---
 
 # Troubleshooting
 
-Look up the error message or symptom below. When filing an issue, include the output of `fastagent info --json`.
+Look up the exact symptom or error message below. When filing an issue, include `npx @fastagent-sh/fastagent info --json`.
 
-## Setup & development
+## Setup & package managers
 
 ### `missing model`
 
-**Why:** No default model is configured and there is no interactive terminal to ask.
-**Fix:** Set a model explicitly (run `fastagent models [search]` to see valid `provider/modelId` specs):
-
-```bash
-fastagent dev --model provider/modelId           # one run
-FASTAGENT_MODEL=provider/modelId fastagent dev   # shell or container
-# or set `model` in fastagent.config.ts          # permanent default
-```
+**Why:** No default model is configured and no interactive terminal is attached.
+**Fix:** Run `fastagent models [search]` and pass `--model provider/modelId`, set `FASTAGENT_MODEL`, or set `model` in `fastagent.config.ts`.
 
 ### `auth: (none found)`
 
-**Why:** The selected provider has no credentials for this agent. Local credentials are stored per agent in `.fastagent/auth.json` (plus `~/.fastagent/auth.json` for `fastagent login -g`).
-**Fix:** Run `fastagent login` in the agent directory, or add the provider's API key (such as `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`) to `.env`.
+**Why:** The selected model provider has no local or environment credential.
+**Fix:** Run `fastagent login` in the agent directory, or add the provider's API key (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, …) to `.env`.
 
-### A tool fails to load
+### `pnpm` warns `Packages awaiting approval: protobufjs`
 
-**Why:** `Cannot find package`, `Unexpected token 'export'`, or a refusal naming a file under `src/tools/`.
+**Why:** `pnpm` v10–12 blocks transitive postinstall scripts by default; `fastagent init` passes `--config.strict-dep-builds=false` automatically so fresh scaffolds succeed (`protobufjs` runs pure JS without its optional postinstall).
+**Fix:** Safe to ignore, or run `pnpm approve-builds` if you want to silence the notice in your workspace.
+
+### A tool in `src/tools/` fails to load
+
 **Fix:**
-- Run `npm install` and verify `package.json` has `"type": "module"`.
-- Put only portable tool modules with default exports directly inside `src/tools/`. Move helper modules outside `src/tools/` (for example into `lib/`).
-- Use `.ts` extensions on relative imports (`../lib/helper.ts`) and `import type` for type-only imports.
+- Ensure `package.json` sets `"type": "module"`.
+- Keep only `defineTool(...)` modules (default-exported) directly inside `src/tools/`; move shared helpers to `lib/`.
+- Use `.ts` extensions on relative imports (`../../lib/helper.ts`) and `import type` for types.
 
-### `Invalid schema for function '...'`
+## Local development & HITL pauses
 
-**Why:** Some model providers (notably OpenAI) only accept a narrow set of JSON Schema `format` values (`date-time`, `date`, `email`, `uuid`, …) and reject others like `format: "uri"`.
-**Fix:** Replace unsupported string formats with a regex pattern (`pattern: "^https?://\\S+$"` in JSON Schema, or `z.string().regex(/^https?:\/\/\S+$/)` in Zod).
+### `fastagent invoke` exits with code `2` and prints `next: fastagent interrupt ...`
 
-### Port already in use
-
-**Fix:** Pass `--port 8788` (or set `PORT=8788` for `fastagent start`).
+**Why:** A tool triggered [`requiresApproval` or `api.requestInput()`](human-in-the-loop.md). By design, `invoke` never hangs waiting on a terminal—locally, via `dev`, or over `--remote` / `--url`.
+**Fix:** Run the printed `fastagent interrupt approve|deny|submit ...` command (or inspect `fastagent interrupt list`).
 
 ### `the storage ... is held by another process`
 
-**Why:** Only one process can own an instance's SQLite file (or PostgreSQL lease) at a time. Another `fastagent dev`, `fastagent start`, or standalone `fastagent invoke` currently holds it.
-**Fix:** Stop the other process—or keep `fastagent dev` running so `fastagent invoke` connects to it automatically over its Agent API.
+**Why:** Single-writer safety allows only one process to hold an instance's SQLite lock or PostgreSQL lease at a time.
+**Fix:** Stop the other `start` / standalone process—or leave `fastagent dev` running so local `fastagent invoke` forwards through it automatically.
 
-## Local development
+## Sandboxes & MCP servers
 
-### `dev` does not pick up a change
+### Local OS sandbox refuses to start
 
-- Edits to `SYSTEM.md`, `AGENTS.md`, `skills/`, and `prompts/` apply automatically on the next message.
-- Edits to `src/`, `fastagent.config.ts`, `.mcp.json`, `package.json`, and `.env` restart the worker cleanly once active turns finish.
-- Files outside `src/` (such as `lib/`) are not watched—restart `fastagent dev` manually after editing them.
+**Why:** When `sandbox: "workspace"` or `"read-only"` is active with `bash`, FastAgent fails closed if the host OS cannot enforce kernel confinement (for example inside an unprivileged Linux container lacking user namespaces for `bwrap` and without `landlock-run`, or on Windows).
+**Fix:** Inside containers, rely on container isolation (`--sandbox off`, the default) or offload to a [cloud `SandboxProvider`](sandboxes.md) (`--sandbox e2b`, `--sandbox vercel`); on Linux hosts, install `bubblewrap` (`bwrap`).
 
-### `busy` error on send
+### Cloud `SandboxProvider` fails with `requires <SECRET_NAME>`
 
-**Why:** The session's queue is full (`details.reason: "queue_full"`), the process hit capacity (`"capacity"`), or the request specified `whenBusy: "reject"` while a turn was running (`"running"`).
-**Fix:** Use separate sessions for independent work, or send with `whenBusy: "queue"` or `"steer"`.
+**Why:** Under `openAgent()` and CLI runs, cloud sandboxes (`e2b`, `vercel`, `modal`, `opensandbox`, `cloudflare`) fail closed instead of inheriting ambient host `process.env` or `~/.modal.toml` credentials across tenants.
+**Fix:** Pass the credential explicitly in `.env` (CLI), `openAgent({ secrets })` (per-tenant BYOK), or provider `options` (shared platform key). On single-tenant Vercel hosts using OIDC (`VERCEL_OIDC_TOKEN`), pass `secrets: process.env` explicitly if desired.
 
-### Proxy or corporate network errors
+### `MCP protocol version mismatch between client and server`
 
-**Fix:** Set `HTTPS_PROXY` (and `HTTP_PROXY` / `NO_PROXY`) in your shell or `.env`. Loopback addresses bypass proxies automatically; add custom LAN addresses to `NO_PROXY`.
+**Why:** FastAgent's MCP client speaks MCP revision `2026-07-28` (`ERA_NEGOTIATION_FAILED` against legacy SSE-only or outdated stdio servers).
+**Fix:** Upgrade the MCP server SDK (`@modelcontextprotocol/server@^2.4.0` or compatible Streamable HTTP / stdio server).
 
-## Harnesses & OS sandboxing
+## Remote auth & deployments
 
-### `harness "dsh" requires @fastagent-sh/harness-dsh`
+### `unauthorized` vs `auth_required`
 
-**Why:** `@fastagent-sh/harness-dsh` is an optional package loaded lazily so core stays lightweight.
-**Fix:** Install it in your agent directory:
+- **`unauthorized` (HTTP 401):** Missing/invalid **server** `FASTAGENT_API_KEY` (`--key` / `remotes.json`)—or `verifyApproval` rejected an unauthorized HITL `responder`.
+- **`auth_required` (in `message.error`):** The FastAgent server accepted your request, but its **upstream model provider** has no valid credential. Set the provider key on the host or run `fastagent login <provider> --remote <name>`.
 
-```bash
-npm install @fastagent-sh/harness-dsh
-```
+### `persistent storage is not mounted at /data`
 
-### OS sandbox refuses to start
-
-**Why:** When `sandbox: "workspace"` or `"read-only"` is enabled with `bash`, startup fails closed if the host OS cannot enforce confinement (for example inside a restricted Linux container without `bwrap` / user namespaces, nested macOS Seatbelt, or Windows without a remote cloud `sandbox`).
-**Fix:** Install `bubblewrap` (`bwrap`) on a supported Linux host, configure a cloud/remote `sandbox` (e.g. `--sandbox e2b`), rely on container isolation with `--sandbox off`, or disable `bash` via `codingTools: ["read"]` or `codingTools: false`.
-
-## Remotes & remote auth
-
-### `unauthorized` vs `auth_required` on a remote call
-
-- **`unauthorized` (HTTP 401):** Your **server API key** (`FASTAGENT_API_KEY`, `--key`, or `apiKey` in `remotes.json`) was missing or rejected by the FastAgent server.
-- **`auth_required` (in `message.error`):** The FastAgent server accepted your request, but the **model provider** inside the deployment has no valid credential. Set the provider's API key on the host or run `fastagent login <provider> --remote <name>`.
-
-## Deployment
-
-### Sessions disappear after a redeploy
-
-**Why:** Instance state is being written to ephemeral container storage.
-**Fix:** Mount a persistent volume at `/data` (the generated container's `FASTAGENT_ROOT`) or set `FASTAGENT_DATABASE_URL` to PostgreSQL.
-
-### `deploy init` or `deploy check` fails, or the container exits on boot
-
-- **`persistent storage is not mounted at /data`:** Attach a persistent volume at `/data` (`-v <name>-data:/data`). Generated containers (`FASTAGENT_DEPLOYED=1`) always require a mounted `/data` volume for working files and the deployment lease, even when sessions are stored in PostgreSQL via `FASTAGENT_DATABASE_URL`.
-- **`FASTAGENT_NAME is required for a deployment`:** Ensure your `Dockerfile` sets `ENV FASTAGENT_NAME=<name>` (or pass it in container env).
-- **Build context leak reported:** Your `.dockerignore` is missing or does not exclude `.env*`, `.fastagent/`, `.state/`, or `.fastagent/`. Update `.dockerignore` or run `fastagent deploy init <target> --force` to regenerate the FastAgent-managed file.
+**Why:** Deployed containers (`FASTAGENT_DEPLOYED=1`) require `/data` whenever SQLite is used **or** local workspace `codingTools` are enabled (`sandbox: "off" | "workspace" | "read-only"`).
+**Fix:**
+- Either attach a persistent volume at `/data` (`-v my-agent-data:/data`), **or**
+- For **stateless PostgreSQL containers** (Kubernetes / Cloud Run / ECS with zero volumes), set `FASTAGENT_DATABASE_URL` + `FASTAGENT_NAME` **and** either set `codingTools: false` or configure a remote cloud `sandbox` (`FASTAGENT_SANDBOX=e2b` / `vercel` / `modal` / `opensandbox` / `cloudflare`) ([Deploy — Track 1](deploy.md#track-1-stateless-postgresql-containers-kubernetes-cloud-run-ecs)).

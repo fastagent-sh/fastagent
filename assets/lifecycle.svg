@@ -1,112 +1,131 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 428" width="860" height="428" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Helvetica,Arial,sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 444" width="860" height="444" fill="none">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0b0e0d"/>
-      <stop offset="100%" stop-color="#070908"/>
-    </linearGradient>
-    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#121716"/>
-      <stop offset="100%" stop-color="#0d1110"/>
-    </linearGradient>
-    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#465954"/>
+    <pattern id="bezelDots" width="8" height="8" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.2" fill="#4a2038"/>
+    </pattern>
+    <pattern id="crimsonHatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-55)">
+      <rect width="8" height="8" fill="#ff2e63"/>
+      <rect width="3" height="8" fill="#09080c" fill-opacity="0.28"/>
+    </pattern>
+    <marker id="arrowCrimson" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#ff2e63"/>
     </marker>
-    <marker id="arrowTeal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2dd4bf"/>
+    <marker id="arrowLine" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#888296"/>
     </marker>
   </defs>
 
   <style>
-    .mono { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
-    .kicker { font-size: 11px; font-weight: 700; letter-spacing: 1.4px; fill: #2dd4bf; }
-    .heading { font-size: 15px; font-weight: 700; fill: #f1f4f7; }
-    .sub { font-size: 12px; fill: #8b9692; }
-    .item { font-size: 12px; fill: #d5dcd9; }
-    .dim { font-size: 11px; fill: #7c8884; }
-    .box-label { font-size: 10.5px; fill: #7c8884; }
-    .badge-txt { font-size: 10.5px; font-weight: 600; }
+    .ui { font-family: 'Chakra Petch', 'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
   </style>
 
-  <!-- Outer Frame -->
-  <rect x="1" y="1" width="858" height="426" rx="12" fill="url(#bg)" stroke="#1e2624" stroke-width="1"/>
+  <!-- Deep Void Frame (#09080c --bg-deep) with Top Milled Accent Strip -->
+  <rect x="0.5" y="0.5" width="859" height="443" fill="#09080c" stroke="#ffffff" stroke-opacity="0.14"/>
+  <rect x="1" y="1" width="858" height="52" fill="#131118"/>
+  <line x1="1" y1="53" x2="859" y2="53" stroke="#ffffff" stroke-opacity="0.13"/>
+  <rect x="0.5" y="0.5" width="76" height="2" fill="#ff2e63"/>
 
-  <!-- Top Header -->
-  <text x="24" y="32" class="kicker">AGENT SOFTWARE ENGINEERING LIFECYCLE</text>
-  <text x="836" y="32" text-anchor="end" class="dim mono">Git → npm package → any scale</text>
-  <line x1="24" y1="46" x2="836" y2="46" stroke="#1a2220" stroke-width="1"/>
+  <!-- Header: BrandMark + Architecture Title -->
+  <g transform="translate(24, 17) scale(0.76)">
+    <polygon points="0,0 26,0 21,6 0,6" fill="#ffffff"/>
+    <polygon points="0,9 19,9 14,15 0,15" fill="#ffffff" opacity="0.72"/>
+    <polygon points="0,18 9,18 6,22 0,22" fill="#ff2e63"/>
+  </g>
+  <text x="52" y="32.5" class="ui" font-size="16" font-weight="700" letter-spacing="-0.3" fill="#ffffff">Production Agent Architecture</text>
+  <text x="836" y="32" text-anchor="end" class="mono" font-size="12" fill="#888296">Any model · Any stack · Any cloud</text>
 
-  <!-- Column 3 Kicker for consistent visual rhythm -->
-  <text x="564" y="72" class="kicker">03 · RUN &amp; SCALE (ONE AGENT API)</text>
+  <!-- Subtle Background CAD Grid Lines -->
+  <line x1="268" y1="54" x2="268" y2="396" stroke="#2e283b" stroke-width="1" stroke-dasharray="3 3" opacity="0.55"/>
+  <line x1="540" y1="54" x2="540" y2="396" stroke="#2e283b" stroke-width="1" stroke-dasharray="3 3" opacity="0.55"/>
 
-  <!-- STEP 1: WRITE & MAINTAIN -->
-  <rect x="24" y="84" width="224" height="296" rx="10" fill="url(#card)" stroke="#222c29" stroke-width="1"/>
-  <text x="40" y="110" class="kicker">01 · WRITE &amp; MAINTAIN</text>
-  <text x="40" y="130" class="heading">Humans + Coding Agents</text>
-  <text x="40" y="148" class="sub">Zero DSL. Markdown &amp; TypeScript.</text>
-  <line x1="40" y1="162" x2="232" y2="162" stroke="#1e2724" stroke-width="1"/>
+  <!-- COLUMN 1: ChamferPanel — Define & Govern -->
+  <g transform="translate(24, 74)">
+    <polygon points="0,0 202,0 224,22 224,310 0,310" fill="#131118" stroke="#ffffff" stroke-opacity="0.13"/>
+    <rect x="0" y="0" width="56" height="2" fill="#ff2e63"/>
+    <text x="18" y="32" class="ui" font-size="17" font-weight="600" fill="#ffffff">Define &amp; Govern</text>
+    <text x="18" y="52" class="ui" font-size="12.5" fill="#888296">Plain files &amp; typed TypeScript</text>
 
-  <g class="mono item">
-    <text x="40" y="188"><tspan fill="#2dd4bf">▸</tspan> SYSTEM.md · AGENTS.md</text>
-    <text x="40" y="214"><tspan fill="#6aa5f8">▸</tspan> skills/ · prompts/</text>
-    <text x="40" y="240"><tspan fill="#e0bd68">▸</tspan> src/tools/ (defineTool)</text>
-    <text x="40" y="266"><tspan fill="#b795f5">▸</tspan> fastagent.config.ts</text>
+    <!-- Recessed Spec Window -->
+    <rect x="16" y="68" width="192" height="148" fill="#060508" stroke="#ffffff" stroke-opacity="0.11"/>
+    <g class="mono" font-size="11.2">
+      <text x="26" y="94"><tspan fill="#ff2e63">▸ </tspan><tspan fill="#ffffff">SYSTEM.md · AGENTS.md</tspan></text>
+      <text x="26" y="120"><tspan fill="#7de2ff">▸ </tspan><tspan fill="#c7c4d1">skills/ · .mcp.json</tspan></text>
+      <text x="26" y="146"><tspan fill="#fbbf24">▸ </tspan><tspan fill="#c7c4d1">defineTool + HITL</tspan></text>
+      <text x="26" y="172"><tspan fill="#34d399">▸ </tspan><tspan fill="#c7c4d1">sandbox · codemode</tspan></text>
+      <text x="26" y="198"><tspan fill="#888296">▸ </tspan><tspan fill="#888296">runtime layers</tspan></text>
+    </g>
+
+    <!-- Bottom Matte Callout -->
+    <rect x="16" y="230" width="192" height="62" fill="#100e15" stroke="#ffffff" stroke-opacity="0.1"/>
+    <text x="26" y="254" class="mono" font-size="11.2" fill="#ffffff">Zero graph boilerplate</text>
+    <text x="26" y="274" class="mono" font-size="10.5" fill="#888296">OpenAI · Anthropic · Gemini</text>
   </g>
 
-  <rect x="40" y="292" width="192" height="72" rx="7" fill="#090c0b" stroke="#1d2623"/>
-  <text x="52" y="312" class="box-label mono">AI-native &amp; CI CLI</text>
-  <text x="52" y="332" class="mono" font-size="11" fill="#d5dcd9">fastagent info --json</text>
-  <text x="52" y="350" class="mono" font-size="11" fill="#8b9692">Exit codes 0 / 1 / 2 · tsc</text>
+  <!-- Connector 1 -> 2 -->
+  <line x1="248" y1="229" x2="288" y2="229" stroke="#ff2e63" stroke-width="1.5" marker-end="url(#arrowCrimson)"/>
+  <text x="268" y="218" text-anchor="middle" class="mono" font-size="10.5" fill="#ff2e63">build</text>
 
-  <!-- Arrow 1 -> 2 -->
-  <line x1="248" y1="232" x2="288" y2="232" stroke="#2dd4bf" stroke-width="1.5" marker-end="url(#arrowTeal)"/>
-  <text x="268" y="220" text-anchor="middle" class="mono" font-size="10" fill="#2dd4bf">build</text>
+  <!-- COLUMN 2: ChamferPanel — Verify & Package -->
+  <g transform="translate(294, 74)">
+    <polygon points="0,0 202,0 224,22 224,310 0,310" fill="#131118" stroke="#ffffff" stroke-opacity="0.13"/>
+    <rect x="0" y="0" width="56" height="2" fill="#ff2e63"/>
+    <text x="18" y="32" class="ui" font-size="17" font-weight="600" fill="#ffffff">Verify &amp; Package</text>
+    <text x="18" y="52" class="ui" font-size="12.5" fill="#888296">Immutable ESM artifact</text>
 
-  <!-- STEP 2: BUILD & CI GATE -->
-  <rect x="292" y="84" width="224" height="296" rx="10" fill="url(#card)" stroke="#222c29" stroke-width="1"/>
-  <text x="308" y="110" class="kicker">02 · PACKAGE &amp; CI GATE</text>
-  <text x="308" y="130" class="heading">Immutable npm Artifact</text>
-  <text x="308" y="148" class="sub">Version, publish &amp; roll back.</text>
-  <line x1="308" y1="162" x2="500" y2="162" stroke="#1e2724" stroke-width="1"/>
+    <!-- Recessed Artifact Checks -->
+    <rect x="16" y="68" width="192" height="148" fill="#060508" stroke="#ffffff" stroke-opacity="0.11"/>
+    <g class="mono" font-size="11.2">
+      <text x="26" y="94"><tspan fill="#34d399">✓ </tspan><tspan fill="#ffffff">dist/index.js + .d.ts</tspan></text>
+      <text x="26" y="120"><tspan fill="#34d399">✓ </tspan><tspan fill="#c7c4d1">build.json (SHA-256)</tspan></text>
+      <text x="26" y="146"><tspan fill="#34d399">✓ </tspan><tspan fill="#c7c4d1">needs() secret gate</tspan></text>
+      <text x="26" y="172"><tspan fill="#34d399">✓ </tspan><tspan fill="#c7c4d1">deploy check --json</tspan></text>
+      <text x="26" y="198"><tspan fill="#34d399">✓ </tspan><tspan fill="#7de2ff">@acme/agent@1.4.2</tspan></text>
+    </g>
 
-  <g class="mono item">
-    <text x="308" y="188"><tspan fill="#7ecf8a">✓</tspan> dist/index.js + .d.ts</text>
-    <text x="308" y="214"><tspan fill="#7ecf8a">✓</tspan> package.json (peerDeps)</text>
-    <text x="308" y="240"><tspan fill="#7ecf8a">✓</tspan> build.json (SHA-256)</text>
-    <text x="308" y="266"><tspan fill="#7ecf8a">✓</tspan> deploy check (no leaks)</text>
+    <!-- Industrial Hatched Security Bar -->
+    <rect x="16" y="230" width="192" height="62" fill="#100e15" stroke="#ffffff" stroke-opacity="0.1"/>
+    <rect x="28" y="244" width="168" height="7" rx="1" fill="url(#crimsonHatch)"/>
+    <text x="28" y="274" class="mono" font-size="11.5" fill="#ffffff">0 ambient env leaks</text>
   </g>
 
-  <rect x="308" y="292" width="192" height="72" rx="7" fill="#090c0b" stroke="#1d2623"/>
-  <text x="320" y="312" class="box-label mono">SemVer distribution</text>
-  <text x="320" y="332" class="mono" font-size="11" fill="#e0bd68">@acme/copilot@1.4.2</text>
-  <text x="320" y="350" class="mono" font-size="11" fill="#8b9692">npm publish or workspace</text>
+  <!-- Branching Orthogonal Connectors 2 -> 3 -->
+  <path d="M 518 229 L 540 229 L 540 121 L 560 121" fill="none" stroke="#888296" stroke-width="1.4" marker-end="url(#arrowLine)"/>
+  <line x1="518" y1="229" x2="560" y2="229" stroke="#ff2e63" stroke-width="1.5" marker-end="url(#arrowCrimson)"/>
+  <path d="M 518 229 L 540 229 L 540 337 L 560 337" fill="none" stroke="#888296" stroke-width="1.4" marker-end="url(#arrowLine)"/>
 
-  <!-- Branch Arrows 2 -> 3 -->
-  <path d="M 516 232 L 538 232 L 538 129 L 560 129" fill="none" stroke="#465954" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <line x1="516" y1="232" x2="560" y2="232" stroke="#2dd4bf" stroke-width="1.5" marker-end="url(#arrowTeal)"/>
-  <path d="M 516 232 L 538 232 L 538 335 L 560 335" fill="none" stroke="#465954" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <!-- COLUMN 3: Three Chamfered Deployment Modes -->
+  <!-- Card 3A: Embed It in Your App -->
+  <g transform="translate(566, 74)">
+    <polygon points="0,0 252,0 270,18 270,94 0,94" fill="#131118" stroke="#ffffff" stroke-opacity="0.14"/>
+    <rect x="0" y="0" width="48" height="2" fill="#ff2e63"/>
+    <text x="16" y="27" class="ui" font-size="15.5" font-weight="600" fill="#ffffff">Embed It in Your App</text>
+    <text x="16" y="47" class="ui" font-size="12" fill="#c7c4d1">openAgent() in-process · SQLite or Postgres</text>
+    <rect x="16" y="59" width="238" height="23" fill="#060508" stroke="#ffffff" stroke-opacity="0.1"/>
+    <text x="26" y="74.5" class="mono" font-size="11" fill="#7de2ff">Node.js · Bun · Next.js · Hono</text>
+  </g>
 
-  <!-- STEP 3: RUN & SCALE (3 stacked cards) -->
-  <!-- Card 3A: Embedded Multi-Tenant -->
-  <rect x="564" y="84" width="272" height="90" rx="10" fill="url(#card)" stroke="#1e3d38" stroke-width="1"/>
-  <text x="580" y="106" class="heading" font-size="14">Embed in Your Node.js App</text>
-  <text x="580" y="124" class="sub">Next.js · Hono · Express · Fastify</text>
-  <rect x="580" y="136" width="240" height="24" rx="5" fill="#102925"/>
-  <text x="700" y="152" text-anchor="middle" class="mono badge-txt" fill="#2dd4bf">1 PG pool (20) → 1,000 tenants</text>
+  <!-- Card 3B: Self-Host Over HTTP for Any Stack -->
+  <g transform="translate(566, 182)">
+    <polygon points="0,0 252,0 270,18 270,94 0,94" fill="#131118" stroke="#ffffff" stroke-opacity="0.22"/>
+    <rect x="0" y="0" width="48" height="2" fill="#ff2e63"/>
+    <text x="16" y="27" class="ui" font-size="15.5" font-weight="600" fill="#ffffff">Self-Host Over HTTP</text>
+    <text x="16" y="47" class="ui" font-size="12" fill="#c7c4d1">Docker &amp; on-prem for any tech stack</text>
+    <rect x="16" y="59" width="238" height="23" fill="#060508" stroke="#ffffff" stroke-opacity="0.1"/>
+    <text x="24" y="74.5" class="mono" font-size="10.6" fill="#34d399">Agent API · useChat · AG-UI · A2A</text>
+  </g>
 
-  <!-- Card 3B: Self-Host & Sleep When Idle -->
-  <rect x="564" y="187" width="272" height="90" rx="10" fill="url(#card)" stroke="#1f3147" stroke-width="1"/>
-  <text x="580" y="209" class="heading" font-size="14">Self-Host · Sleep When Idle</text>
-  <text x="580" y="227" class="sub">Docker · Compose · Fly.io · Railway</text>
-  <rect x="580" y="239" width="240" height="24" rx="5" fill="#101f33"/>
-  <text x="700" y="255" text-anchor="middle" class="mono badge-txt" fill="#6aa5f8">~98% less idle compute vs 24/7*</text>
+  <!-- Card 3C: Scale to Zero on Any Cloud -->
+  <g transform="translate(566, 290)">
+    <polygon points="0,0 252,0 270,18 270,94 0,94" fill="#131118" stroke="#ffffff" stroke-opacity="0.14"/>
+    <rect x="0" y="0" width="48" height="2" fill="#ff2e63"/>
+    <text x="16" y="27" class="ui" font-size="15.5" font-weight="600" fill="#ffffff">Scale to Zero on Any Cloud</text>
+    <text x="16" y="47" class="ui" font-size="12" fill="#c7c4d1">$0-idle HITL pause · cloud MicroVM sandboxes</text>
+    <rect x="16" y="59" width="238" height="23" fill="#060508" stroke="#ffffff" stroke-opacity="0.1"/>
+    <text x="24" y="74.5" class="mono" font-size="10.6" fill="#ff2e63">Fly.io · Cloud Run · AgentCore</text>
+  </g>
 
-  <!-- Card 3C: Per-User AWS MicroVMs -->
-  <rect x="564" y="290" width="272" height="90" rx="10" fill="url(#card)" stroke="#312447" stroke-width="1"/>
-  <text x="580" y="312" class="heading" font-size="14">Per-User AWS MicroVMs</text>
-  <text x="580" y="330" class="sub">Sandboxed Cloud Containers + Postgres</text>
-  <rect x="580" y="342" width="240" height="24" rx="5" fill="#1e1530"/>
-  <text x="700" y="358" text-anchor="middle" class="mono badge-txt" fill="#b795f5">0 always-on servers · isolated VMs</text>
-
-  <!-- Footer footnote -->
-  <text x="24" y="408" class="dim">*Illustrative event-driven workload: 20 runs/day × 1 min (~10 active hrs/mo vs 720 always-on hrs/mo). Every target exposes Agent API (/v1).</text>
+  <!-- Footer Architectural Guarantees -->
+  <line x1="24" y1="402" x2="836" y2="402" stroke="#ffffff" stroke-opacity="0.1"/>
+  <text x="24" y="424" class="mono" font-size="11.5" fill="#888296">Single-writer lease fencing · gapless SSE replay (?after=) · OpenTelemetry tracing across every target</text>
 </svg>

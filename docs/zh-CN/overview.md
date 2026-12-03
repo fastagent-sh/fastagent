@@ -1,92 +1,74 @@
 ---
 title: 产品概览
-description: "面向生产级 AI Agent 的 TypeScript 运行时：用 Markdown、Skills、强类型工具和 MCP 编写，打包为 npm 制品，嵌入 Node.js、Docker 自托管或部署到任意云。"
+description: "用 TypeScript 交付持久化、生产级的 AI Agent：开箱内置人工审批、隔离沙箱、Agent Skills 与 MCP 及断点续传流——支持嵌入自有应用、通过 HTTP 私有化服务任意技术栈，或在任意云端按需缩容至零。"
 status: current
 ---
 
 # 产品概览
 
-**几分钟内，把文件夹里的 AI Agent 交付到生产环境。**
+**用 TypeScript 交付持久化、生产级的 AI Agent。**
 
-FastAgent 是面向嵌入式、后台运行和自托管 AI Agent 的开源 TypeScript & Node.js 运行时。使用 Markdown（`SYSTEM.md`、`AGENTS.md`、`skills/`）、强类型 TypeScript 工具（`defineTool`）与 MCP 服务器编写 Agent——天然适配工程师与 Coding Agent 共同维护。通过 `fastagent build` 编译为版本化 npm 制品后，即可直接嵌入 Next.js、Hono、Express 或 Fastify（保留原有鉴权与数据库）、使用 Docker 自托管，或部署到 Fly.io、Railway 与任意云平台，全部统一在同一个 Agent API 之下。
+开箱内置人工审批、隔离沙箱、Agent Skills 与 MCP 及断点续传流。支持嵌入自有应用、通过 HTTP 私有化服务任意技术栈，或在任意云端按需缩容至零。
 
-## FastAgent 解决的生产级问题
+FastAgent 是**服务端生产级 Agent 基础设施**——专为交付真实线上后端与云服务设计，**而非**玩具级 Demo 循环、本地命令行 Coding Agent 或桌面聊天客户端。不同于绑定单一模型与公有云的黑盒托管平台，也无需编写繁琐的状态机图（Graph DSL）或维护额外消息队列，FastAgent 将符合开放标准的目录（`SYSTEM.md`、`AGENTS.md`、`skills/`、`.mcp.json`、强类型 TypeScript 工具）编译为确定性生产服务，并在统一契约 [Agent API](agent-api.md) 背后提供跨任意技术栈与任意云端的单写安全运行时。
 
-1. **直接嵌入现有应用，无需重写技术栈。** 通过 `openAgent()` 将 Agent 直接放入 Next.js、Hono、Express 或 Fastify，或将其标准 Fetch Handler 挂载到现有路由旁。应用完整保留自己的用户认证、租户模型与 PostgreSQL 数据库，无需单独维护一套 Python 服务。
-2. **扛住崩溃、断连与重试的后台运行能力。** 已接收的消息在返回确认前即持久化到 SQLite 或 PostgreSQL，并具备单写者安全隔离。发布部署或进程重启后长任务自动恢复，SSE 流可从最后一条持久化记录（`after`）断点续传，重试的 Webhook 绝不重复执行（`Idempotency-Key`），空闲容器可自动休眠并按需唤醒（`POST /v1/invoke`）。
-3. **超越提示词护栏的真实生产安全。** 密钥紧邻使用代码声明（`needs()`），支持运行中热轮换（`agent.updateSecrets()`），部署前由 `fastagent deploy check` 拦截镜像泄漏，且绝不透传到子 Shell 环境。可按需启用纯工具模式（`codingTools: false`）、本地 OS 沙箱（`--sandbox workspace|read-only`）、可插拔云端沙箱（`SandboxProvider`）或容器隔离，并通过 OpenTelemetry 导出不含提示词和回复正文的链路追踪。
-4. **从本地笔记本迁移到任意基础设施，调用代码零修改。** 远端调用方**只需安装 `@fastagent-sh/client`**（零 Node.js 依赖），通过 [Agent API](agent-api.md) 或其无状态协议投影（`@fastagent-sh/client/ui-stream`、`/ag-ui`、`/a2a`）接入。你可以随时从本地 SQLite 迁往 Docker、Fly.io、Railway 或共享 PostgreSQL，或切换模型、沙箱与 Harness（`pi-durable` ↔ `dsh`），业务代码一行不用改。
+## 两条即开即用的生产切入路径
 
-## Agent 项目目录结构
+1. **Coding Agent 写目录，5 分钟变持久化生产服务（Zero DSL）。** 纯 Markdown 指令、AAIF `Agent Skills`、`.mcp.json` 与 `defineTool` 经 `fastagent build` 编译为版本化 ESM 包，自带确定性 `--json` CI 门禁（`fastagent deploy check`）、崩溃自动恢复、幂等 `POST /v1/invoke` Webhook、`$0` 算力休眠的[人类在环审批](human-in-the-loop.md)、可选 QuickJS-WASM [`codemode`](configuration.md#codemode-工具聚合) 并发裁剪，以及[本地 OS 或云端 MicroVM 沙箱](sandboxes.md)。
+2. **零侵入嵌入现有 Node/Bun 与 PostgreSQL 后端（`openAgent()`）。** 直接挂载进 Next.js、Hono、Express 或 Fastify，复用现有用户鉴权、VPC 与 `pg` 连接池（`openPostgresDatabase()` 单次查询合并续租多达 500 个租户租约并支持滚动发布空闲让渡）——无需维护独立 Python 服务，无需引入第二套会话数据库。
 
-任何包含 AAIF 开放标准 `AGENTS.md`、`skills/<name>/SKILL.md` 或 `.mcp.json` 的目录均可零配置直接运行与构建。需要强类型运行时配置或进程内 TypeScript 工具时，再按需添加 `fastagent.config.ts` 与 `src/tools/`：
+## Agent 目录结构
+
+包含 AAIF 开放标准 `AGENTS.md`、`skills/<name>/SKILL.md` 或 `.mcp.json` 的任意目录均可直接运行和打包；按需添加 `fastagent.config.ts` 与 `src/tools/`：
 
 ```text
 my-agent/
-├── AGENTS.md             # AAIF 开放标准常驻指令（每条消息自动重新读取）
-├── SYSTEM.md             # 可选的独立系统提示词（每条消息自动重新读取）
-├── .mcp.json             # 可选的 AAIF MCP 服务器声明（支持 stdio、http / streamable-http 与 ${VAR} 密钥占位符）
-├── fastagent.config.ts   # 可选的 defineAgent({ model, harness, sandbox, codingTools, providers, mcpServers, starters })
-├── package.json          # 纯 Markdown/MCP Agent 可省略；包含 TypeScript 代码时必填
-├── skills/               # 可选的 AAIF Agent Skills（skills/<name>/SKILL.md），支持渐进式按需加载与 /skill:<name> 调用
-├── prompts/              # 可选的提示词模板（prompts/<name>.md），可通过 /<name> 调用
-├── src/tools/            # 可选的进程内 TypeScript 工具（基于 defineTool 与 Standard JSON Schema v1）
-├── .env                  # 已加入 .gitignore 的本地密钥（复制自 .env.example），绝不进入构建产物或镜像
-└── .fastagent/           # 已加入 .gitignore 的本地运行时实例（dev/、start/）
+├── AGENTS.md             # AAIF 开放标准常驻规则（每条消息实时重读）
+├── SYSTEM.md             # 可选系统提示词（每条消息实时重读）
+├── .mcp.json             # 可选 AAIF MCP 服务器声明（stdio 或 Streamable HTTP，支持 ${VAR} 密钥）
+├── fastagent.config.ts   # 可选 defineAgent({ model, harness, sandbox, codingTools, codemode, providers, mcpServers, starters })
+├── package.json          # 编译 fastagent.config.ts 或 src/tools/ 时需要
+├── skills/               # 可选 AAIF Agent Skills（skills/<name>/SKILL.md），按需渐进加载或通过 /skill:<name> 调用
+├── prompts/              # 可选提示词模板（prompts/<name>.md），通过 /<name> 调用
+├── src/tools/            # 可选强类型工具（defineTool、requiresApproval、api.requestInput、needs()）
+├── .env                  # Git 忽略的本地密钥（绝不进入 dist/ 与容器镜像）
+└── .fastagent/           # Git 忽略的本地运行实例目录（dev/、start/）
 ```
 
-源码层遵循开放标准（`AGENTS.md`、`Agent Skills`、`MCP`，以及 TypeScript 工具参数的 Standard JSON Schema v1）。`fastagent init` 会将该目录初始化为独立的 Git 仓库；修改提示词、`AGENTS.md`、Skills 与模板无需重启，在下一条消息即刻生效。面向 CI 门禁、容器部署与 Node.js 应用嵌入时，`fastagent build` 会将目录打包为标准的 SemVer ESM npm 制品（`dist/`）。
+## 四轴正交架构（`契约 × Harness × 沙箱 × 宿主`）
 
-## 核心概念
+任意切换任一维度，Agent 源码与调用方代码均零改动：
 
-| 概念 | 含义 |
-| --- | --- |
-| **Agent（定义）** | 由提示词、Skills、工具、Provider 与配置编译而成的不可变程序制品。 |
-| **Instance（实例）** | Agent 的一个运行副本，拥有独立工作目录、密钥与持久化存储（SQLite 或 PostgreSQL）。 |
-| **Session（会话）** | 实例内的一段持久化对话，保存历史记录、会话配置（`model`、`thinkingLevel`、`instructions`、`tools`）、用量统计与实时执行状态。 |
-| **Conversation（命名对话）** | 传给 `POST /v1/invoke` 或 `fastagent invoke --conversation` 的调用方自定义名称（例如 `"pr-fastagent-1140"` 或 `"incident:inc-415"`），自动映射并复用对应会话。 |
-| **Message（消息）** | 调用方向会话提交的一次请求。一旦接收，即使经历重启也会收敛到唯一终态（`completed`、`incomplete`、`failed` 或 `canceled`）。 |
-| **Entry（记录条目）** | 会话历史中的一条持久化记录（`user`、`assistant`、`tool_result`、`compaction`）。 |
-| **Tool（工具）** | 模型可调用的强类型动作——包括内置编码工具（`read`、`write`、`edit`、`bash`）、自定义 TypeScript 工具（`defineTool`）或 [MCP 服务器工具](mcp.md)。 |
-| **Skill（技能）** | 位于 `skills/<name>/SKILL.md` 的可复用操作指令，可按需加载或通过 `/skill:<name>` 显式触发。 |
-| **Remote（远程端点）** | 保存在 `~/.config/fastagent/remotes.json` 的线上 HTTP 部署地址，供 `fastagent --remote` 使用。 |
-
-## 运行与部署方式
-
-| 模式 | 使用方式 | 存储 |
+| 维度 | 内置选项 | 核心保障 |
 | --- | --- | --- |
-| **本地开发** | `fastagent dev`、`fastagent invoke` | 本地 SQLite（`.fastagent/dev/.state/`） |
-| **应用内嵌入** | `openAgent(definition, { root, secrets, env })` | 本地 SQLite 或 PostgreSQL（独占或通过 `openPostgresDatabase` 共享连接池） |
-| **容器自托管 / 托管云** | `fastagent deploy init docker\|compose\|fly\|railway` | 挂载卷 `/data` 或 `FASTAGENT_DATABASE_URL`（PostgreSQL） |
+| **1. 通信契约** | [Agent API](agent-api.md)（`@fastagent-sh/client`）+ 无状态 [`ui-stream`、`AG-UI 1.0`、`A2A 1.0`](protocols.md) | 零 Node 依赖客户端；幂等发送、SSE 游标续传（`after`）、原生 HITL 中断与恢复 |
+| **2. 运行时 Harness** | `pi-durable` *（默认）* 或 `@fastagent-sh/harness-dsh`（`--harness dsh`） | 100% 通过一致性套件；独立表命名空间（`durable_*` vs `dsh_*`），共享凭据与会话映射 |
+| **3. 执行沙箱** | `"off"` *（容器默认）*、`codingTools: false`、本地 OS（`workspace` / `read-only`）或 [5 大云端 MicroVM](sandboxes.md)（`e2b`、`vercel`、`modal`、`opensandbox`、`cloudflare`） | Fail-closed 内核限制；子进程环境清洗；`.env*` 与控制面凭据绝不进入沙箱 |
+| **4. 状态与宿主** | 本地 SQLite 或共享 PostgreSQL；进程内 `openAgent()`、无状态 PG 容器、Fly.io / Railway 缩容或 [AWS Bedrock AgentCore](deploy.md#轨道-3amazon-bedrock-agentcore-微虚拟机) | 单写租约栅栏、`agent.updateSecrets()` 在线热轮换、运行时 [`layers`](configuration.md#运行时上下文层layers) 叠加、零内容 OTLP 追踪 |
 
-### 场景选型速查
+## 生产拓扑选型矩阵
 
-| 产品场景 | 推荐拓扑 | 核心匹配原因 |
+| 业务场景 | 推荐拓扑 | 选型理由 |
 | --- | --- | --- |
-| **B2B SaaS 侧边栏助手**（无需用户跑 `bash`） | 嵌入式 `openAgent()` + 共享 `openPostgresDatabase()`（`codingTools: false`） | 复用现有鉴权与 Postgres 连接池，自带池级批量续约与多副本空闲协作让渡 |
-| **每用户云端工作站 / AI 员工**（需执行代码与 `bash`） | 按需休眠沙箱容器（`--sandbox workspace` 或自定义 `SandboxProvider`）+ 共享 PostgreSQL（`FASTAGENT_DATABASE_URL`） | 双 Harness（`pi-durable` / `dsh`）通用的隔离执行环境，会话状态与单写者租约保存在共享 PostgreSQL 中 |
-| **低频后台自动化员工**（PR 审查、AI SRE、每日简报） | Fly.io / Railway 空闲休眠容器 + `POST /v1/invoke` + 可选本地 OS 沙箱（`--sandbox read-only`） | Webhook/定时触发间隙自动休眠到零、幂等防重试、限制 shell 与文件访问权限 |
-| **企业多团队 Agent 平台** | 各团队用 `fastagent build` 发布版本化 npm 包，平台团队在单一 Node 宿主统一托管 | 通过 `peerDependencies` 共享运行时、统一鉴权与追踪、标准 SemVer 秒级回滚 |
+| **B2B SaaS 产品内嵌助手** | `openAgent()` + 共享 `openPostgresDatabase()` + `codingTools: false` + [`ui-stream` / `AG-UI 1.0`](protocols.md) | 复用现有鉴权与 Postgres 池（单查询合并 500 租户心跳），零额外微服务 |
+| **后台运维 / GTM / 深度调研 Agent** | Scale-to-Zero 容器（Fly.io / Railway）或无状态 PG 容器 + `POST /v1/invoke` + `codemode: true` + `requiresApproval` | 触发间隙与等待人工审批期间 `$0` 算力休眠；多跳只读查询在 QuickJS-WASM 内单轮聚合并过滤 |
+| **多租户云端编码 / Shell 助手** | 免本地目录 `openAgent()` + PostgreSQL + 云端 `sandbox`（`"e2b"` / `"vercel"` / `"modal"`） | 将文件与命令卸载至租户级隔离 MicroVM，宿主机无状态、零密钥暴露 |
+| **强合规企业负载**（HIPAA / SOC 2 / FedRAMP） | `@fastagent-sh/fastagent/agentcore` + `@fastagent-sh/client/agentcore`（SigV4）+ Aurora/RDS PostgreSQL | 基于 AWS IAM SigV4 的会话级专属 MicroVM 隔离，零业务代码重写 |
 
-## FastAgent 刻意留给外部应用的职责
+## 清晰的生态边界
 
-| 职责 | 为什么放在 FastAgent 之外 |
+FastAgent 坚守精简运行时窄腰定位：
+
+| 职责领域 | 对接方式 |
 | --- | --- |
-| **聊天平台接入器** | Slack、Telegram、Discord 与 Web UI 属于 Agent API 的外部调用方，而非运行时插件。 |
-| **终端用户鉴权与计费** | 一个 API Key 控制整个实例；你的业务应用完整保留用户登录、多租户与路由控制权。 |
-| **多租户实例缓存与路由** | FastAgent 聚焦单实例数据面，提供 `openPostgresDatabase()`、池级批量续约、协作式空闲让渡与 `ready()` / `busy()` / `closed` 信号；宿主应用掌握租户密钥解析、粘性路由、活跃流计数与缓存驱逐策略（见[嵌入应用](embedding.md#在单进程中通过一个-postgresql-连接池托管多租户实例)）。 |
-| **静态 DAG 工作流与定时调度器** | 由 Agent 自主决定工具调用步骤；定时任务与事件驱动工作通过外部调度器单次调用 `POST /v1/invoke` 触发（GitHub Actions、Cloud Scheduler、EventBridge、Webhook）。 |
-| **固定形态的 UI** | 可基于 `@fastagent-sh/client`（`sessions.events` 与 `messages.stream`）自由构建任何 Web、移动端或原生客户端界面。 |
-
-## 当前边界
-
-- **单实例单写者：** 同一时刻只有一个进程拥有某个实例的存储写权限（通过 SQLite `EXCLUSIVE` 锁或 PostgreSQL 租约强制保障）。水平扩展应跨实例进行（例如按用户或租户拆分实例），而非让多个写进程同时挂载同一实例。在 PostgreSQL 下，滚动发版或流量漂移时，空闲实例会自动协作让渡租约给等待中的新副本，且绝不打断正在执行的对话步骤。
-- **双 Harness 契约一致（`pi-durable` 与 `dsh`）：** `@fastagent-sh/harness-dsh` 已通过 100% `agent-api-conformance.ts` 一致性测试，具备 SQLite/PostgreSQL 单写者租约与统一 `SandboxProvider` 隔离（当前锁定上游 1.0 前版本的 `@deepseek-ai/dsh`）。
+| **聊天渠道与交互界面** | Slack、飞书、Telegram、React `useChat()` 以及跨云统一审批收件箱（`kage`）作为外部客户端通过 `@fastagent-sh/client` 或 [`AG-UI 1.0`](protocols.md) 接入，绝不塞入运行时内核。 |
+| **外部商业数据与 SaaS 目录** | 通过 `.mcp.json` 或运行时 `layers` 对接远程渐进式 HTTP [MCP 网关](mcp.md)（如带作用域 Token 的 4 元工具目录服务），不在运行时内置第三方 OAuth 金库。 |
+| **团队与工作空间（`Team -> Workspace`）继承** | 控制面将团队与工作空间的规则、技能、默认模型与 MCP 服务器算平为只读有序 [`layers`](configuration.md#运行时上下文层layers) 注入 `openAgent({ layers })`，内核不感知 Org/RBAC 表。 |
+| **终端用户鉴权与计费** | 单个 FastAgent 实例代表一个信任域；宿主应用或云控制面负责用户身份认证、会话归属校验与计费。 |
 
 ## 下一步
 
-- 浏览生产级[示例项目](../../examples/README.md)（PR 审查、AI SRE 告警排查、多租户 SaaS Copilot、深度调研）。
-- 跟随[快速上手](quickstart.md)在 5 分钟内搭建并运行第一个 Agent。
-- 阅读[打包、分发与 CI/CD](packaging-and-ci.md)，了解如何编译版本化 npm 制品与设置 CI 门禁。
-- 阅读[技术架构](architecture.md)，深入理解包边界、双 Harness、存储隔离与安全机制。
-- 将[Agent 开发指南](ai-start.md)交给 Coding Agent 或亲自按步骤完成端到端构建与部署。
+- 5 分钟创建并体验审批门禁：[快速上手](quickstart.md)
+- 让 Coding Agent 自动完成开发与门禁校验：[Agent 开发指南](ai-start.md)
+- 配置 `$0` 休眠人工审批与 `verifyApproval`：[人类在环治理（HITL）](human-in-the-loop.md)
+- 嵌入 Node/Bun 后端或部署至容器与 AgentCore：[嵌入指南](embedding.md) · [部署指南](deploy.md)

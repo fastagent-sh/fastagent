@@ -8,6 +8,10 @@
     "fastagent",
     "dsh",
     "deepseek-harness",
+    "typescript",
+    "postgresql",
+    "human-in-the-loop",
+    "codemode",
     "sandbox"
   ],
   "license": "MIT",

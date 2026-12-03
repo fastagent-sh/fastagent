@@ -1,19 +1,46 @@
 ---
 title: MCP 服务器
-description: "接入本地 stdio 或远程 Streamable HTTP MCP 工具服务器，支持安全的密钥占位符替换、超时控制与环境隔离。"
+description: "接入本地 stdio 或远程 Streamable HTTP MCP 工具服务器：支持密钥安全插值、在线热轮换、人类在环审批门禁与渐进式能力网关对接。"
 status: current
 ---
 
 # MCP 服务器
 
-在项目根目录的 `.mcp.json`（或 `mcp.json`）文件，或 `fastagent.config.ts` 的 `mcpServers` 中声明任意本地 **stdio** 或远程 **Streamable HTTP** Model Context Protocol（MCP）服务器即可接入外部工具。发现的每个工具在 `pi-durable` 和 `dsh` 上都会以 `mcp__<server>__<tool>` 暴露给模型。
+通过在项目根目录 `.mcp.json` / `mcp.json`、`fastagent.config.ts`（`mcpServers`）或运行时 [`layers`](configuration.md#运行时上下文层layers) 中声明，即可接入任意本地 **stdio** 或远程 **Streamable HTTP** Model Context Protocol（MCP）服务器。发现的工具在 `pi-durable` 与 `dsh` 上统一暴露为 `mcp__<server>__<tool>`。
 
-项目根目录的 `.mcp.json` / `mcp.json` 会由 `fastagent build` 自动打入 `dist/`，并以与 `fastagent.config.ts` 完全一致的规则接受 `fastagent deploy check` 密钥门禁校验。编辑器配置（`.cursor/mcp.json`、`.vscode/mcp.json`）和用户主目录配置仍会被忽略，确保 Agent 工具集在容器间自包含、可复现。
+项目根目录的 `.mcp.json` / `mcp.json` 会由 `fastagent build` 打包进 `dist/` 并接受 `fastagent deploy check` 审计；编辑器私有配置（`.cursor/mcp.json`、`.vscode/mcp.json`）与主目录配置会被忽略，确保构建产物跨容器完全自包含。
 
-**支持范围：** MCP 协议 `2026-07-28`，返回文本或 JSON 结果的工具，基于 **stdio** 或带自定义请求头的 **Streamable HTTP**。
-**暂不支持：** MCP OAuth 流程、resources、prompts、sampling、elicitation、旧版 HTTP+SSE、更早协议版本，以及工具列表热重载（新增工具需重新打开实例）。
+**支持范围：** MCP 协议版本 `2026-07-28`，返回文本或 JSON 结果的工具，传输层支持 **stdio** 与 **Streamable HTTP**（`type: "http"` 或 `"streamable-http"`）。
+**不包含：** 内置 MCP OAuth 金库、resources、prompts、sampling、elicitation、旧版 HTTP+SSE 及工具列表实时热更新。
 
-## 本地服务器（stdio）
+## 1. 远程 Streamable HTTP 服务器与能力网关
+
+使用 `${VAR}` 密钥占位符对接远程 SaaS MCP 端点或渐进式多源能力网关（例如带作用域 Token 的 4 元工具 `discover` / `inspect` / `call` / `get_call` 目录网关）：
+
+```ts
+import { defineAgent } from "@fastagent-sh/fastagent";
+
+export default defineAgent({
+  model: "anthropic/claude-sonnet-4-6",
+  codemode: true, // 可选：脚本可通过 describeNamespace("catalog") / searchTools() 检索工具
+  mcpServers: {
+    catalog: {
+      type: "http", // .mcp.json 与 mcpServers 中同样支持 "streamable-http"
+      url: "https://mcp.catalog.example.com/mcp",
+      headers: {
+        Authorization: "Bearer ${CATALOG_SCOPED_TOKEN}",
+      },
+      requiresApproval: ["send_outreach", "update_crm_record"], // 为高危写工具加装人工审批
+    },
+  },
+});
+```
+
+- **强制 HTTPS 与禁止重定向：** 非回环地址必须使用 `https://`，且拒绝 HTTP 重定向，防止 `Authorization` 头跨域名泄漏。
+- **密钥插值与在线热轮换：** `${NAME}` 严格从实例密钥源（本地 `.env`、容器环境变量或 `openAgent({ secrets })`）解析；调用 `await agent.updateSecrets(nextSecrets)` 会原地更新 HTTP 请求头，不断开现有连接。
+- **鉴权失败：** HTTP `401` / `403` 会在启动时显式抛出 `McpError("authorization_required")`。
+
+## 2. 本地服务器（`stdio`）
 
 ```ts
 import { defineAgent } from "@fastagent-sh/fastagent";
@@ -21,52 +48,25 @@ import { defineAgent } from "@fastagent-sh/fastagent";
 export default defineAgent({
   model: "openai/gpt-5.5",
   mcpServers: {
-    project: {
+    filesystem: {
       command: "npx",
       args: ["-y", "@modelcontextprotocol/server-filesystem", "/srv/project"],
       env: { LOG_LEVEL: "info" },
+      requiresApproval: ["write_file", "move_file"],
     },
   },
 });
 ```
 
-- 在任意 stdio 或 HTTP 服务器声明中设置 `requiresApproval: true`（拦截该服务全部工具）或 `requiresApproval: ["merge_pr", "delete_issue"]`（拦截指定工具），即可在调用前自动进入持久化人工审批挂起，等待 `messages.resolve` 放行。
-- 在实例工作目录直接启动，不经过 Shell。FastAgent 不会自动安装二进制：请使用 `npx -y`、将包加入 `package.json` 或在容器 `Dockerfile` 中预装。
-- 仅接收最小基础环境（`PATH`、`HOME`、临时目录、locale）与显式声明的 `env`，绝不继承宿主机环境密钥。
-- 若使用相对路径指向本地可执行文件，必须将其放在 `assets/` 下，以便 `fastagent build` 一并打包进 `dist/`。
+- 在实例工作目录下不经 Shell 直接启动，仅接收最小清洗基础环境（`PATH`、`HOME`、临时目录、语言区域）与显式声明的 `env`，绝不继承宿主机杂项密钥。
+- 执行 `agent.updateSecrets()` 时，仅当某个 `stdio` 服务器解析后的命令、参数或 `env` 值发生变化时才会平滑重启该子进程。
 
-## 远程服务器（Streamable HTTP）
+## 3. 人工审批与 `codemode` 协同
 
-将 `type` 设为 `"http"`（在 `.mcp.json` 或 `mcpServers` 中也兼容 `"streamable-http"` 别名）：
+- **`requiresApproval`：** 设置 `requiresApproval: true`（整服全部工具）或 `requiresApproval: ["tool_a", "tool_b"]`（指定工具名），调用前会持久化挂起至 `awaiting_approval`（见[人类在环治理](human-in-the-loop.md)）。
+- **`codemode` 命名空间：** 开启 [`codemode`](configuration.md#codemode-工具聚合) 后，非审批 MCP 工具自动归入 `<server>` 命名空间（支持 `await describeNamespace("catalog")` 与 `await searchTools("query", { namespace: "catalog" })`），带审批门禁的 MCP 工具自动从脚本可调面剔除并强制走顶层审批调用。
 
-```ts
-import { defineAgent } from "@fastagent-sh/fastagent";
+## 4. 超时与错误处理
 
-export default defineAgent({
-  model: "openai/gpt-5.5",
-  mcpServers: {
-    internal: {
-      type: "http",
-      url: "https://mcp.example.com/mcp",
-      headers: {
-        Authorization: "Bearer ${SERVICE_TOKEN}",
-      },
-    },
-  },
-});
-```
-
-- **非回环地址强制 HTTPS。** 拒绝 HTTP 重定向，防止声明的请求头泄漏到其他主机。
-- **密钥占位符替换：** `command`、`args`、`env` 与 `headers` 中的 `${NAME}` 占位符从实例密钥中解析（`.env`、容器环境变量或 `openAgent({ secrets })`）。缺少变量会在启动时立即失败；切勿在 `fastagent.config.ts` 中硬编码 Token。
-- **鉴权错误：** HTTP `401` 或 `403` 会导致启动失败并抛出 `McpError("authorization_required")`。
-- **代理支持：** 自动遵循标准 `HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PROXY`。
-
-运行 `fastagent info` 可检查已声明的 MCP 服务器及其所需的全部密钥。
-
-## 超时与故障处理
-
-- **超时时间：** 协议探测超时 15s，初始连接超时 30s，单次请求或工具调用超时 60s。
-- **取消传播：** 取消会话会将取消信号转发给 MCP 服务器（是否立即停止取决于服务器实现）。
-- **崩溃恢复：** 因重启而中断的 MCP 工具调用会被如实报告为已中断，而不会盲目自动重跑。
-- **不支持的返回格式：** 非文本/非 JSON 的工具输出会作为可见的工具错误返回。
-- **幂等启动：** 客户端可能在协议协商阶段对服务器进行探测；请避免在服务器初始化阶段触发不可逆副作用。
+- **超时：** 协议探测 `15 s`、初始连接 `30 s`、单次工具调用 `60 s`（协议版本不兼容 `ERA_NEGOTIATION_FAILED` 会清晰报告为 `"MCP protocol version mismatch between client and server"`）。
+- **取消与崩溃恢复：** `sessions.cancel` 会向 MCP 服务器转发取消信号；进程崩溃中断的 MCP 调用标记为 `replay: "unsafe"`，重启后显式报告中断而非盲目重放。

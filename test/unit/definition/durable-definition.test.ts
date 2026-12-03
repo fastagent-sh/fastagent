@@ -944,8 +944,16 @@ describe("repository examples load and execute their tools end-to-end", () => {
   it("loads every example agent directory with expected tools, codingTools, and secrets", async () => {
     const specs = [
       { dir: "examples/pr-review-agent", secrets: {}, tools: ["fetch_github_pr"] },
-      { dir: "examples/incident-triage-agent", secrets: {}, tools: ["probe_endpoint", "recent_commits"] },
-      { dir: "examples/saas-copilot/agent", secrets: { TENANT_ID: "acme" }, tools: ["get_workspace_metrics"] },
+      {
+        dir: "examples/incident-triage-agent",
+        secrets: {},
+        tools: ["probe_endpoint", "recent_commits", "rollback_service"],
+      },
+      {
+        dir: "examples/saas-copilot/agent",
+        secrets: { TENANT_ID: "acme" },
+        tools: ["get_workspace_metrics", "upgrade_workspace_plan"],
+      },
       { dir: "examples/deep-research-agent", secrets: {}, tools: ["github_releases", "search_hacker_news"] },
     ];
     for (const spec of specs) {
@@ -996,5 +1004,38 @@ describe("repository examples load and execute their tools end-to-end", () => {
       url: "https://127.0.0.1/admin",
     });
     expect(JSON.parse(blocked.text)).toMatchObject({ ok: false, error: expect.stringContaining("not permitted") });
+  });
+
+  it("enforces requiresApproval metadata on example mutating tools and catches rollback webhook network failures", async () => {
+    const saasDef = await loadSourceDefinition(join(repoRoot, "examples/saas-copilot/agent"));
+    const saasBuilt = buildDefinition(saasDef, { TENANT_ID: "acme" });
+    const upgradeTool = saasBuilt.tools.find((t) => t.name === "upgrade_workspace_plan");
+    expect(upgradeTool?.requiresApproval).toBeTypeOf("function");
+    if (typeof upgradeTool?.requiresApproval === "function") {
+      expect(await upgradeTool.requiresApproval({ targetPlan: "Enterprise", seats: 25 })).toEqual({
+        summary: "Approve upgrading workspace acme to Enterprise (25 seats)",
+        includeArgs: true,
+        policy: {
+          ruleId: "workspace-plan-upgrade",
+          ruleVersion: "v1",
+          requiredRole: "workspace-admin",
+        },
+      });
+    }
+
+    const triageDef = await loadSourceDefinition(join(repoRoot, "examples/incident-triage-agent"));
+    const triageBuilt = buildDefinition(triageDef, { DEPLOY_WEBHOOK_URL: "http://127.0.0.1:1/unreachable" });
+    const rollbackTool = triageBuilt.tools.find((t) => t.name === "rollback_service");
+    expect(rollbackTool).toBeDefined();
+    const res = await rollbackTool!.execute(
+      { service: "checkout-api", targetRelease: "v1.4.1", reason: "DB pool leak" },
+      { output: () => {}, executeTool: async () => ({}) },
+      { sessionId: "ses_test" },
+    );
+    expect(res.isError).toBe(true);
+    expect(res.output?.[0]).toEqual({
+      type: "text",
+      text: expect.stringContaining("Rollback webhook request failed:"),
+    });
   });
 });

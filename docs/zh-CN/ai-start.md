@@ -1,57 +1,54 @@
 ---
 title: 使用 FastAgent 开发 Agent
-description: "从想法到经过测试并成功部署的持久化 Agent 服务——面向人类开发者与 Coding Agent 的端到端实操指南。"
+description: "专为 Coding Agent（Claude Code、Codex、Cursor、Pi）与人类工程师编写的端到端实战手册：从目录初始化、工具与审批编写、单测到生产构建与防泄漏校验。"
 status: current
 ---
 
 # 使用 FastAgent 开发 Agent
 
-本指南带你把一个 Agent 从构想落地为经过测试、成功部署的持久化服务，每一步都配有可执行的验收检查。无论是由人类开发者亲自操作，还是交给 Coding Agent 代为构建，流程完全一致。
+本手册适用于 **Coding Agent**（Claude Code、Codex、Cursor、Pi）与人类工程师。每一步都配有确定性、非阻塞的 CLI 检查命令（`exit 0` 通过，`exit 1` 运行或校验失败，`exit 2` 缺少参数或需人类介入）。
 
 ```text
-define scope → init → prompt, skill, tool → typecheck & unit test → live invoke
-  → deploy check & deploy → verify & report
+划分职责与边界 → 初始化 / 接管目录 → 提示词、技能、工具与配置 → 工具单测
+  → info & build --json → 实时 invoke 与中断验证 → deploy check --json
 ```
 
-## 1. 明确各类职责的归属位置
+## 1. 明确文件职责映射
 
-先与项目负责人确认 Agent 的目标、允许执行的操作、外部联系范围与审批规则。如果目录中已存在 Agent（包含 `fastagent.config.ts`），请直接复用。
+切勿手写多余框架胶水代码；若当前目录已存在 `fastagent.config.ts`、`AGENTS.md` 或 `SYSTEM.md`，直接复用。
 
-| 职责 | 归属位置 |
-| --- | --- |
-| 目标、常驻规则、审批边界 | `SYSTEM.md` |
-| Agent 处理的项目事实数据 | 项目自身的文件，通过工具按需读取 |
-| 可复用操作流程 | `skills/<name>/SKILL.md` |
-| 精确的强类型操作与外部 API 调用 | `src/tools/<name>.ts` |
-| 模型、Harness、沙箱、编码工具、Provider、MCP 服务器 | `fastagent.config.ts` |
-| 业务记录与用户数据 | 你自己的业务数据库；会话历史不是业务数据库 |
+| 关注点 | 对应文件 | 规则 |
+| --- | --- | --- |
+| 角色定位、目标、审批边界 | `SYSTEM.md` 与 `AGENTS.md` | 每轮实时重读；严禁硬编码密钥 |
+| 可复用业务作业流程 | `skills/<name>/SKILL.md` | 遵循 AAIF frontmatter（`name` 与目录同名，`description` ≤ 1024 字符）；按需渐进加载 |
+| 斜杠提示词模板 | `prompts/<name>.md` | 消息以 `/<name>` 开头时自动展开 |
+| 进程内强类型工具 | `src/tools/<name>.ts` | 默认导出 `defineTool(...)`（有密钥时包裹在 `needs([...], fn)` 中）；共享辅助函数放在 `lib/`，不要直接放进 `src/tools/` |
+| 外部 MCP 工具服务器 | `.mcp.json` 或 `fastagent.config.ts` | 请求头与环境变量使用 `${SECRET_NAME}` 占位符；写操作工具加 `requiresApproval` |
+| 运行时配置 | `fastagent.config.ts` | 默认导出 `defineAgent({ model, harness, sandbox, codingTools, codemode, providers, mcpServers, starters })` |
 
-让 Agent 自主决定工具调用步骤；仅当产品明确要求固定顺序编排时，才把刚性多步流水线放在宿主应用中。
+### 提前选定隔离与工具批处理模式
 
-**选择正确的隔离姿态：** 默认（`sandbox: "off"`）面向容器与 MicroVM 部署，以容器本身作为隔离边界。需要宿主机内限制（本地开发或只读分析）时，可在 `pi-durable` 或 `dsh` 任意 Harness 上设置 `sandbox: "workspace"` 或 `"read-only"`（macOS 使用 `sandbox-exec`，Linux 使用 `bwrap`）；多租户嵌入式后端可关闭内置编码工具（`codingTools: false`）或接入远端 `sandbox`（`sandbox: "e2b"` / `SandboxProvider`）。
+- **纯业务工具 / 内嵌 SaaS 助手：** 设置 `codingTools: false`。
+- **本地只读分析或开发限制：** 设置 `codingTools: ["read", "bash"]` 与 `sandbox: "read-only"`（或 `"workspace"`）。
+- **多租户不可信代码执行：** 卸载至云端微虚拟机（`sandbox: "e2b"` / `"vercel"` / `"modal"` / `"opensandbox"` / `"cloudflare"`）。
+- **多跳数据扇出与本地过滤：** 设置 `codemode: true`，让模型在 QuickJS-WASM 沙箱内单轮并发查询并裁剪 JSON，而将带 `requiresApproval` 的写工具留在顶层执行。
 
-## 2. 创建或初始化 Agent 项目
+## 2. 创建或接管项目目录
 
 ```bash
-npm create fastagent@latest my-agent   # 或：npm i -g @fastagent-sh/fastagent && fastagent init my-agent
+npm create fastagent@latest my-agent -- --no-input
 cd my-agent
 ```
 
-若目录中已有 `SYSTEM.md`、`skills/` 或 `src/tools/`，可直接在该目录运行 `fastagent init` 就地补齐配置与依赖（保留原有文件；可先运行 `fastagent info --json` 确认已有技能已被识别）。若要在现有应用仓库中接入 Agent，请使用独立子目录（例如 `fastagent init agents/support`），避免修改宿主应用配置。若 `npm install` 中途失败，直接重跑同一 `fastagent init` 命令即可安全续跑；在已就绪的项目中重复运行不会产生任何修改。
-
-后续步骤保持在 Agent 目录内执行：在 Agent 目录中，全局 `fastagent` 会自动委托给项目本地安装的版本。若未全局安装，请使用 `npx @fastagent-sh/fastagent <command>`（切勿使用 `npx fastagent`，那是另一个无关包）。
-
-## 3. 配置 TypeScript
-
-工具、辅助函数与测试统一使用 TypeScript 编写。Node ≥ 22.22 与 Bun ≥ 1.4.4 均原生执行 TypeScript，因此需要注意：
-- 导入相对模块时带上 `.ts` 扩展名（`../lib/batches.ts`），导入纯类型时使用 `import type`；
-- 避免使用不可擦除语法（`enum`、`namespace`、构造函数参数属性、装饰器、JSX）。
-
-```bash
-npm install --save-dev typescript@^7.0.2 @types/node@22
-npm pkg set 'scripts.typecheck=tsc --noEmit' 'scripts.test=node --test test/*.test.ts'
-mkdir -p lib test skills/review-batches src/tools
-```
+- 原位接管现有目录：`npx @fastagent-sh/fastagent init . --no-input`（完整保留已有 `AGENTS.md`、`SYSTEM.md`、`skills/`、`.mcp.json` 与 `src/`）。
+- 始终通过 `npx @fastagent-sh/fastagent <cmd>` 或 `pnpm exec fastagent <cmd>` 调用 CLI（切勿运行无关包 `npx fastagent`）。
+- 相对路径导入必须保留 `.ts` 后缀（`../../lib/batches.ts`），纯类型导入使用 `import type`（仅使用可擦除 TypeScript 语法：不使用 `enum`、`namespace` 或构造函数参数属性）。
+- 安装 TypeScript 与 Node 类型，用于离线类型检查与零额外依赖的 `node:test` 单测：
+  ```bash
+  npm install --save-dev typescript @types/node
+  npm pkg set 'scripts.typecheck=tsc --noEmit' 'scripts.test=node --test test/*.test.ts'
+  mkdir -p lib test skills/review-batches src/tools
+  ```
 
 **`tsconfig.json`**
 
@@ -72,20 +69,111 @@ mkdir -p lib test skills/review-batches src/tools
 }
 ```
 
-## 4. 添加提示词、技能与可移植工具
+## 3. 编写配置、技能与工具
 
-下面是一个完全离线的完整示例：用于规划提案评审批次的 Agent。
+### `fastagent.config.ts`（含自定义 OpenAI 兼容网关与 `codemode`）
+
+```ts
+import { defineAgent, defineOpenAICompatibleProvider, needs } from "@fastagent-sh/fastagent";
+
+export default defineAgent({
+  model: "anthropic/claude-sonnet-4-6",
+  codingTools: false,
+  codemode: true, // 可选：开启非交互工具的 QuickJS-WASM 批处理裁剪
+  starters: ["Audit open enterprise renewals"],
+  // 可选：接入 vLLM / Ollama / LiteLLM 兼容网关（无需直接依赖 @earendil-works/pi-ai）
+  providers: [
+    needs(["INTERNAL_GW_KEY"], ({ INTERNAL_GW_KEY }) =>
+      defineOpenAICompatibleProvider({
+        id: "internal-gw",
+        baseUrl: "https://llm.internal.example.com/v1",
+        apiKey: INTERNAL_GW_KEY,
+        models: [{ id: "qwen-coder-32b", contextWindow: 131072, maxTokens: 8192 }],
+      }),
+    ),
+  ],
+});
+```
+
+*（对接本机免鉴权网关如 `http://127.0.0.1:11434/v1` 时，直接省略 `apiKey` 与 `needs()` 即可。）*
+
+### `src/tools/`（`defineTool`、`needs()`、`requiresApproval` 与 `api.requestInput`）
+
+1. **带 `needs()` 密钥声明的只读工具**（既可直接调用，也可在 `codemode` 脚本内并发调用）：
+   ```ts
+   // src/tools/lookup-account.ts
+   import { defineTool, needs } from "@fastagent-sh/fastagent";
+
+   export default needs(["CRM_API_KEY"], ({ CRM_API_KEY }) =>
+     defineTool({
+       name: "lookup_account",
+       description: "Fetch account ARR and renewal date by account ID.",
+       parameters: {
+         type: "object",
+         properties: { accountId: { type: "string" } },
+         required: ["accountId"],
+         additionalProperties: false,
+       } as const,
+       async execute({ accountId }) {
+         return JSON.stringify({ accountId, arrUsd: 48_000, keyLoaded: CRM_API_KEY.length > 0 });
+       },
+     }),
+   );
+   ```
+
+2. **带 `requiresApproval` 或 `api.requestInput()` 的写操作 / 交互工具**（`ToolExecutionApi.requestInput` 为必填方法，直接调用无需 `?.`）：
+   ```ts
+   // src/tools/apply-discount.ts
+   import { defineTool } from "@fastagent-sh/fastagent";
+
+   export default defineTool({
+     name: "apply_discount",
+     description: "Apply a renewal discount percentage to an account.",
+     parameters: {
+       type: "object",
+       properties: {
+         accountId: { type: "string" },
+         percent: { type: "number", minimum: 1, maximum: 50 },
+       },
+       required: ["accountId", "percent"],
+       additionalProperties: false,
+     } as const,
+     requiresApproval: ({ accountId, percent }) =>
+       percent > 15
+         ? {
+             summary: `Approve ${percent}% discount for ${accountId}`,
+             includeArgs: true,
+             policy: { ruleId: "renewal-discount", ruleVersion: "v1", requiredRole: "revops" },
+           }
+         : false,
+     async execute({ accountId, percent }, api) {
+       if (percent > 30) {
+         const note = await api.requestInput({
+           prompt: "Provide executive deal-desk justification",
+           schema: {
+             type: "object",
+             properties: { justification: { type: "string" } },
+             required: ["justification"],
+             additionalProperties: false,
+           } as const,
+         });
+         return `Applied ${percent}% to ${accountId} (${note.justification})`;
+       }
+       return `Applied ${percent}% to ${accountId}`;
+     },
+   });
+   ```
+
+## 4. 完整离线自检演练与工具单测（`ToolInvocationApi`）
+
+以下是一套零外部凭据依赖的完整演练文件（`SYSTEM.md` + `SKILL.md` + `lib/` 纯函数 + `defineTool` + 基于 `node:test` 与 `ToolInvocationApi` 的单元测试）：
 
 **`SYSTEM.md`**
 
 ```markdown
 # Review assistant
 
-Help the owner review project proposals in manageable batches. Choose relevant sources and methods,
-separate evidence from assumptions, and retain the owner's decisions in the agreed working notes.
-Use review-batches when planning a review and plan-batches for the batch count.
-Ask before sending messages, publishing changes, or spending money. Record pending approvals instead
-of treating silence as permission.
+Help the owner review project proposals in manageable batches. Separate evidence from assumptions, use `review-batches` when planning a review, and call `plan-batches` for exact batch counts.
 ```
 
 **`skills/review-batches/SKILL.md`**
@@ -96,8 +184,7 @@ name: review-batches
 description: Plan manageable batches when the owner asks to review a set of proposals.
 ---
 
-Confirm which proposals are in scope and the owner's preferred batch size. Use plan-batches for the
-count. Group related proposals, explain uncertain evidence, and present a draft plan for approval.
+Confirm which proposals are in scope and the preferred batch size. Call `plan-batches` for the count, group related proposals, and present a draft plan before any external action.
 ```
 
 **`lib/batches.ts`**
@@ -124,96 +211,67 @@ export default defineTool({
       size: { type: "integer", minimum: 1 },
     },
     required: ["items", "size"],
+    additionalProperties: false,
   } as const,
   execute: async ({ items, size }) => JSON.stringify({ batches: batchCount(items, size) }),
 });
 ```
 
-来自 `@fastagent-sh/fastagent` 的 `defineTool` 在 `pi-durable` 和 `dsh` 上行为完全一致，支持原生 JSON Schema（`as const`）或 Zod v4（或任意 Standard JSON Schema v1 库）。参数在 `execute` 运行前自动校验。需要密钥的工具用 `needs(["NAME"], (secrets) => defineTool(...))` 包裹。共享辅助模块请放在 `src/` 之外（此处放在 `lib/`）。
-
 **`test/batches.test.ts`**
+
+*（对包装了 `needs([...], fn)` 的工具如上文的 `lookup-account.ts`，测试中先调用 `lookupFactory.build({ CRM_API_KEY: "test-key" })` 即可获得 `PortableTool`。）*
 
 ```ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { ToolInvocationApi } from "@fastagent-sh/fastagent";
 import { batchCount } from "../lib/batches.ts";
 import planBatches from "../src/tools/plan-batches.ts";
 
+const stubApi: ToolInvocationApi = {
+  output: () => {},
+  executeTool: async () => ({}),
+};
+
 test("batch planning calculates counts, and the tool answers with them", async () => {
   assert.equal(batchCount(5, 2), 3);
-  // This tool uses neither the harness api nor context.
-  const result = await planBatches.execute({ items: 5, size: 2 }, {} as never, {} as never);
+  const result = await planBatches.execute({ items: 5, size: 2 }, stubApi, { sessionId: "ses_test" });
   assert.deepEqual(result.output, [{ type: "text", text: '{"batches":3}' }]);
 });
 ```
 
-在无需模型和任何密钥的情况下离线验证：
+## 5. 按顺序执行确定性验证门禁
+
+交付前依次运行以下命令：
 
 ```bash
+# 1. 对 src/、lib/、test/ 与 fastagent.config.ts 执行类型检查
 npm run typecheck
+
+# 2. 运行离线工具单测
 npm test
-fastagent info --json      # 列出 plan-batches 工具与 /skill:review-batches
+
+# 3. 只读检查工具、技能、MCP 服务器、codemode 状态与缺失密钥
+npx @fastagent-sh/fastagent info --json
+
+# 4. 编译并输出不可变 SemVer 制品至 dist/
+npx @fastagent-sh/fastagent build --json
+
+# 5. 非阻塞检查模型提供商认证就绪状态
+npx @fastagent-sh/fastagent login anthropic/claude-sonnet-4-6 --check --json
 ```
 
-如果想确认类型检查确实生效，可以临时把 `test/batches.test.ts` 中的 `batchCount(5, 2)` 改为 `batchCount("5", 2)`，验证 `npm run typecheck` 失败后再恢复。
+- **切勿要求人类在对话中粘贴密钥。** 若 `info --json` 提示存在 `unsetSecrets` 或 `login --check --json` 返回退出码 `1`（`not_ready`），引导用户在自己的终端写入 `.env` 或执行 `npx @fastagent-sh/fastagent login`，随后重新运行 `--check`。
+- 凭据就绪后执行在线冒烟验证（若命中 `requiresApproval` 或 `requestInput`，`invoke` 会立即以退出码 `2` 返回并输出 `{ "type": "unfinished", ... }`，通过 `fastagent interrupt approve|submit` 处理）：
+  ```bash
+  npx @fastagent-sh/fastagent invoke --no-input --json "Look up acc_1"
+  ```
 
-## 5. 发送一条真实模型消息
-
-与负责人选定模型提供商与模型 ID，并用 `fastagent login <provider/model-id> --check` 检查就绪状态（就绪时退出码为 `0`）：
-
-- **账号登录（OAuth）：** `fastagent login <provider> --method account --json` 会返回供负责人在自己终端运行的 `terminal_command` 以及完成后的验证命令 `check_command`。
-- **API Key：** `fastagent login <provider> --method api-key --json` 会指明需要负责人填入的环境变量名及 `.env` 文件路径。
-
-**切勿让负责人在 Agent 对话框中粘贴任何密钥**，并确保密钥不出现在提交、Issue 或日志中。
-
-在 `fastagent.config.ts` 中写入 `model: "provider/model-id"`，然后执行一次真实调用：
+## 6. 生成部署配置与防泄漏门禁
 
 ```bash
-fastagent invoke "Use plan-batches for 5 proposals at 2 per batch. Do not send anything."
+npx @fastagent-sh/fastagent deploy init docker
+npx @fastagent-sh/fastagent deploy check --json   # 若 .env*、.fastagent/ 或 .state/ 可能打入镜像则以 exit 1 阻断
 ```
 
-这会发起真实模型请求（可能产生费用）。最终回答输出到 `stdout`，工具调用与会话信息输出到 `stderr`。仅当消息以 `completed` 结束时退出码才为 `0`。请同时检查回答内容与工具调用轨迹，而非只看退出码。可搭配 `--json` 获取结构化 NDJSON 事件，`--session <id>` 续接会话，或 `--conversation <name>` 复用命名对话。
-
-日常迭代请运行 `fastagent dev`：提示词、`AGENTS.md`、技能与模板的修改在下一条消息即刻生效，`src/` 的改动会优雅重启工作进程。若修改了 `src/` 之外的文件（如 `lib/`），需手动重启 `dev`。
-
-## 6. 嵌入到业务应用（可选）
-
-运行 `fastagent build` 编译 Agent，用 `openAgent(definition, { root, secrets, env })` 打开实例，并通过 [Agent API](agent-api.md)（`sessions.create`、`messages.send`、`messages.stream` 或 `invoke`）调用。应用保留完整的认证、租户隔离与业务数据管理权。详见[嵌入应用](embedding.md)。
-
-## 7. 检查并部署上线
-
-与负责人确定部署平台并阅读[部署指南](deploy.md)。
-
-```bash
-fastagent deploy init docker   # 或 compose、fly、railway
-fastagent deploy check         # 校验定义可正常加载，且未泄漏本地密钥或状态
-```
-
-由负责人通过宿主平台的密钥管理或环境文件注入运行时密钥（`FASTAGENT_API_KEY`、模型 API Key、`needs` 声明的密钥）——切勿通过聊天记录传递。线上实例也可使用 `fastagent login <provider> --url <url>` 远程完成模型提供商认证（持久化存储在实例存储中）。
-
-验证线上部署：
-
-```bash
-fastagent invoke --url https://<your-host> "hello"
-```
-
-也可以保存为命名远程端点（`fastagent remote add prod https://<your-host> --key '$PROD_AGENT_KEY'`），随后在 `invoke`、`login` 与 `logout` 中统一使用 `--remote prod`（见[远程实例与客户端](remotes.md)）。
-
-部署后各类数据的持久化边界：
-
-| 数据 | 持久化方式 |
-| --- | --- |
-| 提示词、技能、代码 | 打包进容器镜像；随新版本部署更新 |
-| 会话、命名对话、远程认证凭证 | 持久化卷 `/data`（SQLite）或 PostgreSQL（`FASTAGENT_DATABASE_URL`） |
-| 业务记录与外部副作用 | 你自己的数据库或外部系统；工具的外部副作用应容忍重试 |
-
-## 8. 汇报验证清单
-
-| 检查项 | 证明了什么 | 不能证明什么 |
-| --- | --- | --- |
-| `npm run typecheck`、`npm test`、`fastagent info --json` | 类型安全、工具逻辑、定义装配正确 | 真实模型表现 |
-| `fastagent invoke` | 模型调用、工具 Schema 与执行路径畅通 | 线上部署配置 |
-| `fastagent deploy check` | 构建上下文无本地密钥或状态泄漏 | 线上宿主机网络连通性 |
-| `fastagent invoke --url` / `--remote` | 线上服务通过 Agent API 正常响应 | 所有下游外部副作用 |
-
-如实汇报实际执行的命令、结果、待负责人完成的剩余操作以及未验证项。确保 `.env*` 与 `.fastagent/` 未被提交，并关闭启动过的临时进程。
+生产部署详见[部署指南](deploy.md)，接入前端与多智能体网络详见[前端与多智能体协议](protocols.md)。

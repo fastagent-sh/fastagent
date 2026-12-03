@@ -1,106 +1,119 @@
 ---
 title: Quickstart
-description: "Go from zero to a working, durable FastAgent service with a typed TypeScript tool in five minutes."
+description: "Go from zero to a durable, approval-gated FastAgent service compiled into an npm artifact in five minutes."
 status: current
 ---
 
 # Quickstart
 
-In five minutes you will create an agent, add a typed TypeScript tool, run it locally with live reload, and serve a production build over the Agent API.
+In five minutes you will scaffold an agent, sign in to a model provider, add a typed TypeScript tool with human-in-the-loop approval, run locally with live reload, and compile a production `dist/` artifact.
 
 **Prerequisite:** Node ≥ 22.22 (Node 24/26 LTS recommended) or Bun ≥ 1.4.4.
 
-> **Calling a remote agent only?** Browser apps, React frontends (`useChat`, `AG-UI`), Edge Workers, and backend callers need **only `npm i @fastagent-sh/client`** (zero Node.js dependencies; never install `@fastagent-sh/fastagent` on callers).
+> **Calling a deployed agent from a UI or Edge route?** Install **only `npm i @fastagent-sh/client`** (zero Node.js dependencies; never install `@fastagent-sh/fastagent` on callers).
 
-## 1. Create or initialize your agent
+## 1. Scaffold or adopt an agent folder
 
 ```bash
-npm create fastagent@latest my-agent   # or: pnpm create fastagent / bun create fastagent
+npm create fastagent@latest my-agent
+# or: pnpm create fastagent@latest my-agent
+# or: bun create fastagent my-agent
 cd my-agent
 ```
 
-Already have `AGENTS.md`, `SYSTEM.md`, `skills/`, or `.mcp.json` in the current directory, or adding an agent inside an existing application?
+Already have `AGENTS.md`, `SYSTEM.md`, `skills/`, or `.mcp.json`? Run `npm create fastagent@latest` inside that folder (or `npm create fastagent@latest agents/support` inside a monorepo) to adopt it in place without overwriting your files.
+
+> **CLI tip:** Inside an agent project, run commands via `npx @fastagent-sh/fastagent <cmd>`, `pnpm exec fastagent <cmd>`, or install `npm i -g @fastagent-sh/fastagent` globally (which auto-forwards to each project's local version). Never run `npx fastagent` (an unrelated npm package).
+
+## 2. Configure credentials & default model
+
+Sign in interactively (or set `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` in `.env`):
 
 ```bash
-npm create fastagent@latest                  # initialize or resume in the current directory (preserves existing files)
-npm create fastagent@latest agents/support   # add an agent in a child directory of an existing app
+npx @fastagent-sh/fastagent login
 ```
 
-> Prefer a global CLI? Install `npm i -g @fastagent-sh/fastagent` (which automatically delegates to each project's local version), or run `npx @fastagent-sh/fastagent <command>` (never `npx fastagent`, which is an unrelated package) or the project's `npm run dev` / `build` / `start` scripts.
-
-For a fresh directory, `init` creates a git repository with a starter prompt (`SYSTEM.md`), configuration (`fastagent.config.ts`), `package.json`, and `.gitignore` (keeping `.env*` and `.fastagent/` out of version control). For an existing agent directory (`AGENTS.md`, `SYSTEM.md`, `.mcp.json`, `skills/`, or `src/tools/`), it preserves your files, adds missing setup, and verifies dependencies—run `fastagent info --json` to confirm your skills and tools are detected.
-
-## 2. Send your first message
-
-```bash
-fastagent invoke "Summarize SYSTEM.md in one sentence"
-```
-
-On the first run in a terminal, FastAgent walks you through choosing a model and signing in, then prints the `model` line to save in `fastagent.config.ts`. Running without a terminal? Pass `--model provider/model-id`. Use `fastagent models` to browse available models.
-
-## 3. Add a typed TypeScript tool
-
-Create `src/tools/reverse.ts`. FastAgent loads every file in `src/tools/` automatically—no manual registration required. `defineTool` works on both `pi-durable` and `dsh` harnesses and accepts plain JSON Schema (`as const`) or Zod v4 (or any Standard JSON Schema v1 library):
+Set your default `model` in `fastagent.config.ts` (run `npx @fastagent-sh/fastagent models` to browse `provider/modelId` specs):
 
 ```ts
-// src/tools/reverse.ts
-import { defineTool } from "@fastagent-sh/fastagent";
+// fastagent.config.ts
+import { defineAgent } from "@fastagent-sh/fastagent";
 
-export default defineTool({
-  name: "reverse",
-  description: "Reverse a string.",
-  parameters: {
-    type: "object",
-    properties: {
-      text: { type: "string", description: "Text to reverse" },
-    },
-    required: ["text"],
-  } as const,
-  execute: async ({ text }) => [...text].reverse().join(""),
+export default defineAgent({
+  model: "anthropic/claude-sonnet-4-6",
+  codingTools: false, // set `true` or `["read", "bash"]` when the agent works on files
 });
 ```
 
-Call it right away:
+Verify your first durable turn:
 
 ```bash
-fastagent invoke "Reverse the word hello with the reverse tool"
+npx @fastagent-sh/fastagent invoke "Summarize SYSTEM.md in one sentence"
 ```
 
-Mention custom tools in `SYSTEM.md` so the model knows when to use them. If a tool needs an API key or config value, declare it with [`needs()`](configuration.md#declare-secrets-in-code).
+## 3. Add a typed tool with `$0`-idle human approval
 
-## 4. Run locally with live reload
+Create `src/tools/send-credit.ts`. Every file in `src/tools/` is discovered automatically—no manual registration needed. `defineTool` works identically across `pi-durable` and `dsh` and accepts JSON Schema (`as const`) or Standard JSON Schema v1 (Zod v4, Valibot, ArkType, Effect Schema):
 
-```bash
-fastagent dev
+```ts
+// src/tools/send-credit.ts
+import { defineTool } from "@fastagent-sh/fastagent";
+
+export default defineTool({
+  name: "send_credit",
+  description: "Grant promotional account credit in USD to a customer.",
+  parameters: {
+    type: "object",
+    properties: {
+      email: { type: "string" },
+      usd: { type: "number", minimum: 1 },
+    },
+    required: ["email", "usd"],
+    additionalProperties: false,
+  } as const,
+  requiresApproval: ({ email, usd }) =>
+    usd > 25 ? { summary: `Approve $${usd} credit for ${email}`, includeArgs: true } : false,
+  async execute({ email, usd }) {
+    return `Credited $${usd} to ${email}`;
+  },
+});
 ```
 
-`dev` serves your agent locally at `http://127.0.0.1:8787`:
-- Edits to `SYSTEM.md`, `AGENTS.md`, `skills/`, and `prompts/` apply on the next message—no restart.
-- Edits to `src/`, `fastagent.config.ts`, `package.json`, or `.env` restart cleanly once active turns finish.
-- Conversations persist across every restart.
-
-In a second terminal, `fastagent invoke` connects automatically to the running `dev` server so both share the same sessions. Set `FASTAGENT_API_KEY` in `.env` to also call it over HTTP (`POST /v1/invoke`, `/v1/sessions`, or `connectAgent()` from `@fastagent-sh/client`).
-
-## 5. Build and run for production
+Trigger a credit above `$25`:
 
 ```bash
-fastagent build
-fastagent start
+npx @fastagent-sh/fastagent invoke --conversation demo "Grant $50 credit to ada@example.com using send_credit"
 ```
 
-`fastagent build` type-checks and compiles your agent into `dist/`. `fastagent start` serves that compiled build in production posture (no file watching, structured `info` logs).
-
-Need local OS sandboxing around built-in coding tools (`read`, `write`, `edit`, `bash`) on macOS or Linux? Pass `--sandbox workspace` or `--sandbox read-only` on either `pi-durable` or `dsh`, or install `@fastagent-sh/harness-dsh` to evaluate the DeepSeek Harness loop:
+Because `$50 > $25`, `invoke` parks the turn durably (`exit 2`, `$0` idle compute) and prints the exact `fastagent interrupt approve` command to `stderr`. Approve it to resume and finish the turn:
 
 ```bash
-fastagent dev --sandbox read-only
-npm i @fastagent-sh/harness-dsh && fastagent dev --harness dsh
+npx @fastagent-sh/fastagent interrupt list
+npx @fastagent-sh/fastagent interrupt approve <int_id> --session <ses_id>
+```
+
+## 4. Iterate locally with `dev`
+
+```bash
+npm run dev
+```
+
+`fastagent dev` serves the [Agent API](agent-api.md) locally at `http://127.0.0.1:8787`:
+- Edits to `SYSTEM.md`, `AGENTS.md`, `skills/`, and `prompts/` apply on the very next message with no restart.
+- Edits to `src/`, `fastagent.config.ts`, `.mcp.json`, `package.json`, or `.env` restart cleanly after active turns finish.
+- Set `FASTAGENT_API_KEY` in `.env` (and optional `--protocols all`) to connect `@fastagent-sh/client`, `useChat()`, or `AG-UI 1.0` UIs directly.
+
+## 5. Compile & verify for production
+
+```bash
+npm run build                                    # type-checks and emits immutable SemVer package in dist/
+npx @fastagent-sh/fastagent start                # serves compiled dist/ in production posture
 ```
 
 ## Where to go next
 
-- **Build a real agent step by step (or let your coding agent build it):** [Agent development guide](ai-start.md)
-- **Understand how FastAgent works under the hood:** [Technical architecture](architecture.md)
-- **Call your agent from code or HTTP:** [Agent API](agent-api.md) · [Embedding](embedding.md)
-- **Ship to production:** [Deploy](deploy.md)
-- **Operate deployed agents remotely:** [Remotes & clients](remotes.md)
+- **Let a coding agent build & test your agent:** [Agent development guide](ai-start.md)
+- **Configure custom gateways, `codemode`, secrets & `layers`:** [Configuration](configuration.md)
+- **Confine shell & file tools in OS or cloud sandboxes:** [Sandboxes & isolation](sandboxes.md)
+- **Connect React `useChat()`, `AG-UI 1.0`, or `A2A 1.0`:** [Frontend & multi-agent protocols](protocols.md)
+- **Embed in Node/Bun & Postgres or deploy containers / AgentCore:** [Embedding](embedding.md) · [Deploy](deploy.md)

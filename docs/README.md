@@ -1,6 +1,6 @@
 ---
 title: Documentation
-description: "FastAgent documentation: product overview, technical architecture, packaging and CI/CD, configuration, remote operations, embedding, deployment, and API reference."
+description: "FastAgent documentation: overview, quickstart, coding-agent playbook, human-in-the-loop governance, sandboxes, configuration, MCP, protocols, embedding, deployment, and API reference."
 status: current
 ---
 
@@ -8,49 +8,42 @@ status: current
 
 **English** · [简体中文](zh-CN/README.md)
 
-FastAgent is the open-source TypeScript cloud runtime for production AI agents. Write agents in Markdown (`SYSTEM.md`, `AGENTS.md`, `skills/`), typed TypeScript tools, and MCP — package as versioned npm artifacts, embed in your app, self-host with Docker, or deploy to Fly.io, Railway, and any cloud.
+FastAgent lets you ship durable, production-grade AI agents in TypeScript — built for real backend and cloud services, not toy loops, local CLI coding agents, or chat clients. Built-in human-in-the-loop approvals, isolated sandboxes, agent skills & MCP, and resumable streams. Embed it in your app, self-host over HTTP for any stack, or scale to zero on any cloud.
 
 ## Start here
 
 | Goal | Guide |
 | --- | --- |
-| Understand what FastAgent is, what it solves, and where it fits | [Overview](overview.md) |
-| Build and run your first agent in five minutes | [Quickstart](quickstart.md) |
-| Explore production examples (`pr-review-agent`, `incident-triage-agent`, `saas-copilot`, `deep-research-agent`) | [Examples](../examples/README.md) |
-| Package an agent as a versioned npm artifact & gate releases in CI | [Packaging, Distribution & CI/CD](packaging-and-ci.md) |
-| Follow the end-to-end build workflow (for humans and coding agents) | [Agent development guide](ai-start.md) |
+| Understand what FastAgent solves, its two core wedges, and topology choices | [Overview](overview.md) |
+| Scaffold, run, gate with human approval, and build an agent in 5 minutes | [Quickstart](quickstart.md) |
+| Give a coding agent (Claude Code, Codex, Cursor, Pi) a complete build playbook | [Agent development guide](ai-start.md) |
+| Explore working production agents (`saas-copilot`, `pr-review-agent`, `incident-triage-agent`, `deep-research-agent`) | [Examples](../examples/README.md) |
 
-## Architecture & contract
-
-| Goal | Guide |
-| --- | --- |
-| Understand system layers, packages, dual harnesses, storage, and security | [Technical architecture](architecture.md) |
-| Learn sessions, messages, `POST /v1/invoke`, streaming, remote auth, and errors | [Agent API](agent-api.md) |
-
-## Build & configure
+## Author, govern & isolate
 
 | Goal | Guide |
 | --- | --- |
-| Configure models, harnesses, OS sandboxing, tools, secrets, storage, and traces | [Configuration](configuration.md) |
-| Connect stdio and Streamable HTTP MCP tool servers | [MCP servers](mcp.md) |
+| Configure models, custom gateways, `codemode`, `needs()` secrets, runtime `layers` (`layer.json`), PostgreSQL, and OTLP traces | [Configuration](configuration.md) |
+| Pause at `$0` compute for human approvals & structured input, and re-verify authority on wake (`verifyApproval`) | [Human-in-the-loop governance](human-in-the-loop.md) |
+| Confine `read`, `write`, `edit`, and `bash` via local OS sandboxes or cloud MicroVMs (`E2B`, `Vercel`, `Modal`, `OpenSandbox`, `Cloudflare`) | [Sandboxes & isolation](sandboxes.md) |
+| Connect local `stdio` and remote Streamable HTTP MCP tool servers | [MCP servers](mcp.md) |
+| Compile SemVer npm artifacts (`dist/`), unit-test tools, and gate CI/CD pipelines | [Packaging, Distribution & CI/CD](packaging-and-ci.md) |
 
-## Connect & operate
-
-| Goal | Guide |
-| --- | --- |
-| Save remotes, call deployments, and log in remotely | [Remotes & clients](remotes.md) |
-| Look up every `fastagent` command, flag, and exit code | [CLI reference](cli.md) |
-
-## Embed & deploy
+## Embed, connect & deploy
 
 | Goal | Guide |
 | --- | --- |
-| Embed an agent in your own Node or Bun backend | [Embedding](embedding.md) |
-| Deploy a container to Docker, Compose, Fly.io, Railway, or any host | [Deploy](deploy.md) |
+| Embed `openAgent()` inside Next.js, Hono, Express, or Fastify sharing your auth and PostgreSQL pool | [Embedding](embedding.md) |
+| Connect `@ai-sdk/react` `useChat()`, `AG-UI 1.0` (CopilotKit / `kage`), and `A2A 1.0` agent meshes | [Frontend & multi-agent protocols](protocols.md) |
+| Ship stateless PostgreSQL containers, scale-to-zero Fly.io / Railway / Docker services, or AWS Bedrock AgentCore MicroVMs | [Deploy](deploy.md) |
+| Save remote endpoints, operate live deployments, and authenticate providers remotely | [Remotes & clients](remotes.md) |
 
-## Reference & support
+## Architecture & reference
 
 | Goal | Guide |
 | --- | --- |
-| Inspect public npm packages and TypeScript entry points | [API reference](api-reference.md) |
-| Diagnose common setup, harness, remote, and deployment issues | [Troubleshooting](troubleshooting.md) |
+| Understand the 4-axis architecture, dual harnesses (`pi-durable` & `dsh`), single-writer fencing, and security boundaries | [Technical architecture](architecture.md) |
+| Learn sessions, messages, `POST /v1/invoke`, streaming, interrupts, remote auth, and HTTP routes | [Agent API](agent-api.md) |
+| Look up every `fastagent` CLI command, flag, and exit code | [CLI reference](cli.md) |
+| Inspect all 4 npm packages and 20 subpath TypeScript entrypoints | [API reference](api-reference.md) |
+| Diagnose setup, sandbox, HITL, remote auth, and container deployment issues | [Troubleshooting](troubleshooting.md) |

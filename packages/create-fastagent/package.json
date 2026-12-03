@@ -6,7 +6,10 @@
     "fastagent",
     "create-fastagent",
     "ai-agent",
+    "agent-runtime",
     "typescript",
+    "bun",
+    "human-in-the-loop",
     "agents.md",
     "agent-skills",
     "mcp"

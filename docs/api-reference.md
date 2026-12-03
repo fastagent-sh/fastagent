@@ -46,12 +46,15 @@ FastAgent publishes four version-locked npm packages with isolated dependency tr
 
 | Task | Guide |
 | --- | --- |
-| Call sessions, messages, `POST /v1/invoke`, streaming, or remote auth | [Agent API](agent-api.md) |
+| Call sessions, messages, `POST /v1/invoke`, streaming, interrupts, or remote auth | [Agent API](agent-api.md) |
+| Pause at `$0` compute for human approvals / input & enforce `verifyApproval` | [Human-in-the-loop governance](human-in-the-loop.md) |
+| Isolate `read`/`write`/`edit`/`bash` in OS sandboxes or cloud MicroVMs | [Sandboxes & isolation](sandboxes.md) |
+| Connect `useChat()`, `AG-UI 1.0`, or `A2A 1.0` clients | [Frontend & multi-agent protocols](protocols.md) |
 | Package as a versioned npm artifact & gate releases in CI | [Packaging, Distribution & CI/CD](packaging-and-ci.md) |
-| Configure models, tools, `needs`, OS sandboxing, PostgreSQL, and traces | [Configuration](configuration.md) |
+| Configure models, `codemode`, `needs`, `layers` (`layer.json`), PostgreSQL, and traces | [Configuration](configuration.md) |
 | Embed `openAgent`, `openPostgresDatabase`, and `service.fetch` | [Embedding](embedding.md) |
 | Manage saved remotes, remote login, and client SDKs | [Remotes & clients](remotes.md) |
-| Deploy on Docker, Compose, Fly.io, Railway, or any container host | [Deploy](deploy.md) |
+| Deploy stateless PG containers, Fly.io / Railway, or AWS Bedrock AgentCore | [Deploy](deploy.md) |
 | Understand system architecture and isolation boundaries | [Technical architecture](architecture.md) |
 
 FastAgent is pre-1.0. The [Agent API](agent-api.md) is the stable contract at the center of all packages.

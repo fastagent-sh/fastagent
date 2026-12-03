@@ -1,29 +1,88 @@
-<svg width="1280" height="400" viewBox="0 0 1280 400" xmlns="http://www.w3.org/2000/svg">
+<svg width="1280" height="420" viewBox="0 0 1280 420" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="ink" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c4c9d0"/></linearGradient>
-    <linearGradient id="pagebg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0a0b0d"/><stop offset="1" stop-color="#08090b"/></linearGradient>
-    <radialGradient id="pagesheen" cx="0.5" cy="0" r="0.9"><stop offset="0" stop-color="#ffffff" stop-opacity="0.05"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>
-    <linearGradient id="word" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c2c7cf"/></linearGradient>
+    <pattern id="bezelDots" width="8" height="8" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.2" fill="#4a2038"/>
+    </pattern>
+    <pattern id="bezelMill" width="8.5" height="8.5" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+      <line x1="0" y1="0" x2="0" y2="8.5" stroke="#ffffff" stroke-opacity="0.03" stroke-width="1"/>
+    </pattern>
+    <pattern id="crimsonHatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-55)">
+      <rect width="8" height="8" fill="#ff2e63"/>
+      <rect width="3" height="8" fill="#09080c" fill-opacity="0.28"/>
+    </pattern>
+    <clipPath id="rightBezelClip">
+      <polygon points="1004,44 1216,44 1244,72 1244,344 1032,344 1004,316"/>
+    </clipPath>
   </defs>
 
-  <rect width="1280" height="400" fill="url(#pagebg)"/>
-  <rect width="1280" height="400" fill="url(#pagesheen)"/>
+  <!-- Base Atmospheric Surface (#131118 --bg-surface) -->
+  <rect width="1280" height="420" fill="#131118"/>
 
-  <g transform="translate(1000,352) scale(2.0)" fill="#ffffff">
-    <g transform="skewX(-5)">
-      <g opacity="0.02" transform="translate(-52,0)"><text font-family="Newsreader" font-size="200" font-weight="700" font-style="italic" fill="url(#ink)">F</text></g>
-      <g opacity="0.03" transform="translate(-27,0)"><text font-family="Newsreader" font-size="200" font-weight="700" font-style="italic" fill="url(#ink)">F</text></g>
-      <g opacity="0.05"><text font-family="Newsreader" font-size="200" font-weight="700" font-style="italic" fill="url(#ink)">F</text></g>
-    </g>
+  <!-- Architectural CAD Crosshairs & Chamfered Monolith Sculpture (right atmospheric field) -->
+  <g opacity="0.88">
+    <line x1="760" y1="68" x2="1248" y2="68" stroke="#2e283b" stroke-width="1" opacity="0.55"/>
+    <line x1="760" y1="344" x2="1248" y2="344" stroke="#2e283b" stroke-width="1" opacity="0.55"/>
+    <line x1="1004" y1="20" x2="1004" y2="380" stroke="#2e283b" stroke-width="1" opacity="0.45"/>
+    <line x1="1164" y1="20" x2="1164" y2="380" stroke="#2e283b" stroke-width="1" opacity="0.3"/>
+
+    <polygon points="864,68 1192,68 1236,112 1156,192 820,192 864,148" fill="#1f1b28"/>
+    <polygon points="832,210 1178,210 1126,262 1168,304 878,304 798,252" fill="#2e283b" opacity="0.62"/>
+    <polygon points="920,320 1188,320 1164,344 896,344" fill="#1f1b28"/>
   </g>
 
-  <g transform="translate(84,188) skewX(-5)">
-      <g opacity="0.16" transform="translate(-30,0)"><text font-family="Newsreader" font-size="115" font-weight="700" font-style="italic" fill="url(#ink)">F</text></g>
-      <g opacity="0.34" transform="translate(-16,0)"><text font-family="Newsreader" font-size="115" font-weight="700" font-style="italic" fill="url(#ink)">F</text></g>
-      <text font-family="Newsreader" font-size="115" font-weight="700" font-style="italic" fill="url(#ink)">F</text>
-    </g>
-  <text x="142" y="188" font-family="Newsreader" font-size="96" font-weight="700" font-style="italic" fill="url(#word)">astAgent</text>
+  <!-- Milled Micro-Dot Bezel Accent Monolith (top-right architectural detail) -->
+  <g clip-path="url(#rightBezelClip)" opacity="0.78">
+    <rect x="1004" y="44" width="240" height="300" fill="#191522"/>
+    <rect x="1004" y="44" width="240" height="300" fill="url(#bezelDots)"/>
+    <rect x="1004" y="44" width="240" height="300" fill="url(#bezelMill)"/>
+  </g>
+  <polygon points="1024,64 1218,64 1226,72 1226,324 1032,324 1024,316" fill="#060508" fill-opacity="0.9" stroke="#ffffff" stroke-opacity="0.12"/>
+  <rect x="1024" y="64" width="56" height="2" fill="#ff2e63"/>
+  <g font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="11.2">
+    <text x="1042" y="96" fill="#888296">// runtime guarantees</text>
+    <text x="1042" y="122" fill="#34d399">✓ <tspan fill="#c7c4d1">single-writer lease</tspan></text>
+    <text x="1042" y="146" fill="#34d399">✓ <tspan fill="#c7c4d1">$0-idle HITL pause</tspan></text>
+    <text x="1042" y="170" fill="#34d399">✓ <tspan fill="#c7c4d1">OS &amp; cloud sandboxes</tspan></text>
+    <text x="1042" y="194" fill="#34d399">✓ <tspan fill="#c7c4d1">skills/ · MCP · codemode</tspan></text>
+    <text x="1042" y="218" fill="#34d399">✓ <tspan fill="#7de2ff">useChat · AG-UI · A2A</tspan></text>
+    <line x1="1042" y1="240" x2="1208" y2="240" stroke="#ffffff" stroke-opacity="0.1"/>
+    <rect x="1042" y="256" width="166" height="8" rx="1" fill="url(#crimsonHatch)"/>
+    <text x="1042" y="286" fill="#ffffff" font-weight="500">0 leaked secrets</text>
+    <text x="1042" y="305" fill="#888296">SQLite · PostgreSQL</text>
+  </g>
 
-  <text x="88" y="250" font-family="Archivo" font-size="34" font-weight="700" fill="#f4f5f7">The TypeScript runtime for production AI agents.</text>
-  <text x="88" y="294" font-family="Archivo" font-size="22" font-weight="400" fill="#868b93">Markdown, skills, typed tools &amp; MCP &#8212; embed in your app, self-host, or deploy to any cloud.</text>
+  <!-- Top-left Architectural Crimson Index Bar -->
+  <rect x="76" y="54" width="72" height="2" fill="#ff2e63"/>
+
+  <!-- Official FastAgent BrandMark (3-polygon chamfered F + Chakra Petch bold wordmark) -->
+  <g transform="translate(76, 84)">
+    <g transform="translate(0, 6) scale(1.95)">
+      <polygon points="0,0 26,0 21,6 0,6" fill="#ffffff"/>
+      <polygon points="0,9 19,9 14,15 0,15" fill="#ffffff" opacity="0.72"/>
+      <polygon points="0,18 9,18 6,22 0,22" fill="#ff2e63"/>
+    </g>
+    <text x="68" y="45" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="52" font-weight="700" letter-spacing="-1.5" fill="#ffffff">FastAgent</text>
+  </g>
+
+  <!-- Primary Display Headline (F6 Chakra Petch 600) -->
+  <text x="76" y="206" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="35" font-weight="600" letter-spacing="-0.7" fill="#ffffff">Ship durable, production-grade AI agents in TypeScript.</text>
+
+  <!-- Supporting Two-Line Value Proposition -->
+  <text x="76" y="254" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="18.8" font-weight="400" fill="#c7c4d1">Built-in human-in-the-loop approvals, isolated sandboxes, agent skills &amp; MCP, and resumable streams.</text>
+  <text x="76" y="285" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="18.8" font-weight="400" fill="#888296">Embed it in your app, self-host over HTTP for any stack, or scale to zero on any cloud.</text>
+
+  <!-- Recessed Command Bar Pill -->
+  <g transform="translate(76, 316)">
+    <polygon points="0,0 426,0 436,10 436,42 0,42" fill="#060508" stroke="#ffffff" stroke-opacity="0.16"/>
+    <rect x="0" y="0" width="3" height="42" fill="#ff2e63"/>
+    <text x="18" y="26" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="14.5">
+      <tspan fill="#ff2e63">$</tspan>
+      <tspan fill="#ffffff"> npm create fastagent@latest </tspan>
+      <tspan fill="#7de2ff">my-agent</tspan>
+    </text>
+  </g>
+
+  <!-- Signature Architectural 45° HorizonStep (#09080c --bg-deep) -->
+  <polygon points="0,420 0,388 836,388 868,420 1280,420" fill="#09080c"/>
+  <polyline points="0,388 836,388 868,420" fill="none" stroke="#ffffff" stroke-opacity="0.11" stroke-width="1"/>
 </svg>
