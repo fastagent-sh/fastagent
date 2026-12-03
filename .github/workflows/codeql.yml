@@ -10,6 +10,10 @@ on:
   schedule:
     - cron: '0 3 * * 1' # weekly, Monday 03:00 UTC
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
