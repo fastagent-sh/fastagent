@@ -24,7 +24,7 @@
   </g>
   <text x="141" y="174" font-family="Newsreader" font-size="94" font-weight="700" font-style="italic" fill="url(#word)">astAgent</text>
 
-  <text x="88" y="236" font-family="Archivo" font-size="33" font-weight="700" fill="#f4f5f7">The production TypeScript framework for durable AI agents.</text>
-  <text x="88" y="279" font-family="Archivo" font-size="20" font-weight="400" fill="#9ba3ae">Human-in-the-loop approvals, isolated sandboxes, native MCP &amp; skills, and resumable streams.</text>
-  <text x="88" y="310" font-family="Archivo" font-size="20" font-weight="400" fill="#7d848e">Embed in your app, self-host anywhere, or scale to zero across any stack and cloud.</text>
+  <text x="88" y="236" font-family="Archivo" font-size="33" font-weight="700" fill="#f4f5f7">Ship durable, production-grade AI agents in TypeScript.</text>
+  <text x="88" y="279" font-family="Archivo" font-size="20" font-weight="400" fill="#9ba3ae">Built-in human-in-the-loop approvals, isolated sandboxes, agent skills &amp; MCP, and resumable streams.</text>
+  <text x="88" y="310" font-family="Archivo" font-size="20" font-weight="400" fill="#7d848e">Embed it in your app, self-host over HTTP for any stack, or scale to zero on any cloud.</text>
 </svg>

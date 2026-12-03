@@ -8,7 +8,7 @@ status: current
 
 **English** · [简体中文](zh-CN/README.md)
 
-FastAgent is the production TypeScript framework for durable AI agents — built for real backend and cloud services, not toy loops, local CLI coding agents, or chat clients. It ships human-in-the-loop approvals, isolated sandboxes, native MCP & skills, and resumable streams — ready to embed in your app, self-host anywhere, or scale to zero across any stack and cloud.
+FastAgent lets you ship durable, production-grade AI agents in TypeScript — built for real backend and cloud services, not toy loops, local CLI coding agents, or chat clients. Built-in human-in-the-loop approvals, isolated sandboxes, agent skills & MCP, and resumable streams. Embed it in your app, self-host over HTTP for any stack, or scale to zero on any cloud.
 
 ## Start here
 

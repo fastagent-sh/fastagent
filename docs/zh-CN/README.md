@@ -8,7 +8,7 @@ status: current
 
 [English](../README.md) · **简体中文**
 
-FastAgent 是构建持久化 AI Agent 的生产级 TypeScript 框架——专为真实后端与云服务打造，而非玩具级 Demo、本地命令行 Coding Agent 或桌面聊天客户端。内置人工审批、隔离沙箱、原生 MCP 与 Skills 及断点续传流，支持嵌入自有应用、私有化自托管，或跨任意技术栈与云端按需缩容至零。
+FastAgent 让你用 TypeScript 交付持久化、生产级的 AI Agent——专为真实后端与云服务打造，而非玩具级 Demo、本地命令行 Coding Agent 或桌面聊天客户端。开箱内置人工审批、隔离沙箱、Agent Skills 与 MCP 及断点续传流。支持嵌入自有应用、通过 HTTP 私有化服务任意技术栈，或在任意云端按需缩容至零。
 
 ## 从这里开始
 

@@ -1,6 +1,6 @@
 # FastAgent
 
-> The production TypeScript framework for durable AI agents. Human-in-the-loop approvals (`requiresApproval`, `api.requestInput`, `verifyApproval`), isolated local OS & cloud MicroVM sandboxes, native MCP & AAIF `skills/` (plus QuickJS-WASM `codemode` tool batching), and resumable HTTP/SSE streams (`UIMessageStream` v1, `AG-UI 1.0`, `A2A 1.0`). Built for real backend and cloud services — not toy loops, local CLI coding agents, or chat clients. Embed in your app (`openAgent`), self-host anywhere, or scale to zero across any stack and cloud.
+> Ship durable, production-grade AI agents in TypeScript. Built-in human-in-the-loop approvals (`requiresApproval`, `api.requestInput`, `verifyApproval`), isolated local OS & cloud MicroVM sandboxes, agent skills (`SKILL.md`) & MCP (plus QuickJS-WASM `codemode` tool batching), and resumable HTTP/SSE streams (`UIMessageStream` v1, `AG-UI 1.0`, `A2A 1.0`). Server-grade agent infrastructure — not toy loops, local CLI coding agents, or chat clients. Embed it in your app (`openAgent`), self-host over HTTP for any stack, or scale to zero on any cloud.
 
 Key facts:
 

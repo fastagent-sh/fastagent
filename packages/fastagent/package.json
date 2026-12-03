@@ -1,7 +1,7 @@
 {
   "name": "@fastagent-sh/fastagent",
   "version": "0.41.1",
-  "description": "The production TypeScript framework for durable AI agents. Human-in-the-loop approvals, isolated sandboxes, native MCP & skills, and resumable streams — embed in your app, self-host anywhere, or scale to zero across any stack and cloud.",
+  "description": "Ship durable, production-grade AI agents in TypeScript. Built-in human-in-the-loop approvals, isolated sandboxes, agent skills & MCP, and resumable streams — embed it in your app, self-host over HTTP for any stack, or scale to zero on any cloud.",
   "keywords": [
     "ai-agent",
     "ai-agents",

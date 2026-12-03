@@ -1,14 +1,14 @@
 ---
 title: Overview
-description: "The production TypeScript framework for durable AI agents: human-in-the-loop approvals, isolated sandboxes, native MCP & skills, and resumable streams — embed in your app, self-host anywhere, or scale to zero across any stack and cloud."
+description: "Ship durable, production-grade AI agents in TypeScript. Built-in human-in-the-loop approvals, isolated sandboxes, agent skills & MCP, and resumable streams — embed it in your app, self-host over HTTP for any stack, or scale to zero on any cloud."
 status: current
 ---
 
 # Overview
 
-**The production TypeScript framework for durable AI agents.**
+**Ship durable, production-grade AI agents in TypeScript.**
 
-Human-in-the-loop approvals, isolated sandboxes, native MCP & skills, and resumable streams. Embed in your app, self-host anywhere, or scale to zero across any stack and cloud.
+Built-in human-in-the-loop approvals, isolated sandboxes, agent skills & MCP, and resumable streams. Embed it in your app, self-host over HTTP for any stack, or scale to zero on any cloud.
 
 FastAgent is **server-grade agent infrastructure** — built for real backend applications and cloud services, **not** weekend toy loops, laptop CLI coding agents, or desktop chat clients. Unlike closed vendor clouds that lock you into one model and host, or heavy state-machine graph DSLs (`StateGraph` boilerplate + external queues), FastAgent turns an open-standard directory (`SYSTEM.md`, `AGENTS.md`, `skills/`, `.mcp.json`, typed TypeScript tools) into a deterministic production service behind one contract, the [Agent API](agent-api.md).
 

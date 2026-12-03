@@ -1,16 +1,16 @@
 <p align="center">
-  <a href="https://github.com/fastagent-sh/fastagent"><img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/hero.png" alt="FastAgent — 构建持久化 AI Agent 的生产级 TypeScript 框架。" width="860"></a>
+  <a href="https://github.com/fastagent-sh/fastagent"><img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/hero.png" alt="FastAgent — 用 TypeScript 交付持久化、生产级的 AI Agent。" width="860"></a>
 </p>
 
-<h3 align="center">构建持久化 AI Agent 的生产级 TypeScript 框架。</h3>
+<h3 align="center">用 TypeScript 交付持久化、生产级的 AI Agent。</h3>
 
 <p align="center">
   <a href="https://github.com/fastagent-sh/fastagent/blob/main/README.md">English</a> · <strong>简体中文</strong>
 </p>
 
 <p align="center">
-  内置<strong>人工审批</strong>、<strong>隔离沙箱</strong>、<strong>原生 MCP 与 Skills</strong> 及<strong>断点续传流</strong>。<br>
-  支持嵌入自有应用、私有化自托管，或跨任意技术栈与云端按需缩容至零。
+  开箱内置<strong>人工审批</strong>、<strong>隔离沙箱</strong>、<strong>Agent Skills 与 MCP</strong> 及<strong>断点续传流</strong>。<br>
+  支持嵌入自有应用、通过 HTTP 私有化服务任意技术栈，或在任意云端按需缩容至零。
 </p>
 
 <p align="center">

@@ -1,16 +1,16 @@
 <p align="center">
-  <a href="https://github.com/fastagent-sh/fastagent"><img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/hero.png" alt="FastAgent — The production TypeScript framework for durable AI agents." width="860"></a>
+  <a href="https://github.com/fastagent-sh/fastagent"><img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/hero.png" alt="FastAgent — Ship durable, production-grade AI agents in TypeScript." width="860"></a>
 </p>
 
-<h3 align="center">The production TypeScript framework for durable AI agents.</h3>
+<h3 align="center">Ship durable, production-grade AI agents in TypeScript.</h3>
 
 <p align="center">
   <strong>English</strong> · <a href="https://github.com/fastagent-sh/fastagent/blob/main/README.zh-CN.md">简体中文</a>
 </p>
 
 <p align="center">
-  <strong>Human-in-the-loop approvals</strong>, <strong>isolated sandboxes</strong>, <strong>native MCP &amp; skills</strong>, and <strong>resumable streams</strong>.<br>
-  Embed in your app, self-host anywhere, or scale to zero across any stack and cloud.
+  Built-in <strong>human-in-the-loop approvals</strong>, <strong>isolated sandboxes</strong>, <strong>agent skills &amp; MCP</strong>, and <strong>resumable streams</strong>.<br>
+  Embed it in your app, self-host over HTTP for any stack, or scale to zero on any cloud.
 </p>
 
 <p align="center">
