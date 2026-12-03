@@ -1,136 +1,160 @@
 ---
 title: Deploy
-description: "Ship your FastAgent to Docker, Docker Compose, Fly.io, Railway, or any container host—with built-in secret leak checks and scale-to-zero support."
+description: "Deploy FastAgent along three production tracks: stateless PostgreSQL containers (Kubernetes / Cloud Run / ECS), scale-to-zero containers (Fly.io / Railway / Docker), and Amazon Bedrock AgentCore MicroVMs."
 status: current
 ---
 
 # Deploy
 
-Take your agent to production on any container host or serverless runtime. FastAgent scaffolds clean, editable deployment files once and hands execution off to each platform's own CLI—no lock-in, no hidden magic.
+Ship the same compiled FastAgent artifact across standard container orchestrators, scale-to-zero PaaS hosts, or regulated AWS MicroVMs—behind the identical [Agent API](agent-api.md) and zero-leak CI gates.
 
-## Pick a target
+## Pick your deployment track
 
-| Target | Best for | Prepare | Deploy |
-| --- | --- | --- | --- |
-| **Docker / any container host** | Self-hosted VM, Kubernetes, ECS, Cloud Run | `fastagent deploy init docker` | `docker build` / `docker run` |
-| **Docker Compose** | Single-server VPS with persistent volume | `fastagent deploy init compose` | `docker compose up -d --build` |
-| **Fly.io** | Managed single-machine scale-to-zero HTTP | `fastagent deploy init fly` | `fly launch --copy-config --ha=false --no-deploy` → `fly deploy --ha=false` |
-| **Railway** | Simple PaaS with volume & App Sleeping | `fastagent deploy init railway` | `railway init` → `railway volume add --mount-path /data` → `railway up` |
+| Track | Best for | State & filesystem |
+| --- | --- | --- |
+| **[Track 1: Stateless PostgreSQL containers](#track-1-stateless-postgresql-containers-kubernetes-cloud-run-ecs)** | Kubernetes, Cloud Run, AWS ECS/Fargate, multi-agent fleets | `FASTAGENT_DATABASE_URL` + `FASTAGENT_NAME`; **no `/data` volume required** when `codingTools: false` or using a [cloud sandbox](sandboxes.md) |
+| **[Track 2: Scale-to-zero single-instance containers](#track-2-scale-to-zero-containers-flyio-railway-docker-compose)** | Background ops, PR review, AI SRE, self-hosted VPS | Fly.io (`suspend`), Railway (App Sleeping), Docker, or Compose (`/data` volume or PostgreSQL) woken via `POST /v1/invoke` |
+| **[Track 3: Amazon Bedrock AgentCore MicroVMs](#track-3-amazon-bedrock-agentcore-microvms)** | Regulated enterprise workloads (HIPAA, SOC 2, FedRAMP, IAM SigV4) | `@fastagent-sh/fastagent/agentcore` per-session MicroVMs + PostgreSQL + `@fastagent-sh/client/agentcore` |
 
-> **One replica per instance:** A single instance's SQLite volume or PostgreSQL lease is owned by one process at a time. Scale horizontally by running separate instances.
+## Pre-deploy CI gate (`fastagent deploy check`)
 
-## Pre-deploy checklist
+Before building or pushing any image, gate CI with deterministic read-only checks:
 
-1. **Test the production build locally:**
-   ```bash
-   fastagent build
-   fastagent start --root "$(mktemp -d)" --env-file prod.env
-   ```
-2. **Ensure a default model is set** in `fastagent.config.ts` (`model`) or via `FASTAGENT_MODEL` on the host.
-3. **Prepare runtime secrets:** `FASTAGENT_API_KEY` (to mount `/v1`), any secrets declared with `needs()`, and either provider API keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, …) or remote sign-in after deploy via [`fastagent login --remote`](remotes.md#remote-model-provider-authentication).
-4. **Gate CI with `fastagent deploy check`:** Verifies that the agent loads cleanly and the build context leaks no local `.env*`, `.fastagent/`, or `.state/` files (`exit 0` safe, `exit 1` blocked; supports `--json`):
-   ```bash
-   fastagent deploy check && fly deploy --ha=false
-   ```
+```bash
+npx @fastagent-sh/fastagent info --json
+npx @fastagent-sh/fastagent build --json
+npx @fastagent-sh/fastagent deploy check --json   # exits 1 if .env*, .fastagent/, or .state/ could enter Docker build context
+```
 
-## Docker
+---
 
-Generated Dockerfiles target **Node 24** by default, or **Bun** (`oven/bun`) automatically when `bun.lock`/`bun.lockb` or `"packageManager": "bun@…"` is present in the agent directory.
+## Track 1: Stateless PostgreSQL containers (Kubernetes / Cloud Run / ECS)
+
+When sessions live in PostgreSQL (`FASTAGENT_DATABASE_URL`) and the agent either disables local coding tools (`codingTools: false`) or offloads them to a [cloud `SandboxProvider`](sandboxes.md#3-cloud-microvm-sandboxes-fastagent-shfastagentsandboxes) (`FASTAGENT_SANDBOX=e2b` / `vercel` / `modal` / `opensandbox` / `cloudflare`), **no persistent `/data` disk volume is needed**:
 
 ```bash
 fastagent deploy init docker
-docker build --pull -t my-agent .
-docker run -d --name my-agent --restart unless-stopped \
-  -v my-agent-data:/data \
-  --env-file prod.env \
+fastagent deploy check
+docker build --pull -t my-agent:1.0.0 .
+
+# Run completely statelessly against PostgreSQL (zero volume mounts!)
+docker run -d --name my-agent \
+  -e FASTAGENT_DATABASE_URL="postgres://user:pass@pg.internal:5432/agents?sslmode=require" \
+  -e FASTAGENT_NAME="billing-agent-prod" \
+  -e FASTAGENT_API_KEY="$FASTAGENT_API_KEY" \
+  -e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" \
   -p 8787:8787 \
-  my-agent
+  my-agent:1.0.0
 ```
 
-## Docker Compose
+- **Rolling deploys with zero split-brain:** During a Kubernetes or ECS rolling replacement, the new pod waits up to 35 s while the old pod cooperatively yields its idle PostgreSQL lease (or finishes its in-flight turn before handing off).
+- **Local workspace tools need `/data`:** If local `codingTools` (`read`/`write`/`edit`/`bash` with `sandbox: "off" | "workspace" | "read-only"`) are enabled, mount a persistent volume at `/data` even when `FASTAGENT_DATABASE_URL` is set so workspace files persist.
 
-```bash
-fastagent deploy init compose
-```
+---
 
-Writes `Dockerfile`, `.dockerignore`, and `compose.yml` (mounts `/data`, reads optional `prod.env`, probes `GET /health`). Put runtime secrets in `prod.env` (excluded by `.dockerignore`) and start:
+## Track 2: Scale-to-zero containers (Fly.io / Railway / Docker / Compose)
 
-```bash
-docker compose up -d --build
-```
+`fastagent deploy init <target>` scaffolds clean, editable deployment files once (`Dockerfile`, `.dockerignore`, plus `fly.toml` or `compose.yml`) for Node 24 or Bun (auto-detected from `packageManager` and lockfiles).
 
-## Fly.io
-
-Fly.io defaults to two replicas, which would contend for `/data`. `fastagent deploy init fly` writes a `fly.toml` configured for scale-to-zero (`auto_stop_machines = "suspend"`, `min_machines_running = 0`), a `/data` volume mount, and a `GET /health` probe:
+### Fly.io (`auto_stop_machines = "suspend"`)
 
 ```bash
 fastagent deploy init fly
+fastagent deploy check
 fly launch --copy-config --ha=false --no-deploy
-fly secrets set FASTAGENT_API_KEY=<key> <MODEL_API_KEY>=<value>
+fly secrets set FASTAGENT_API_KEY="$(openssl rand -hex 32)" ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY"
 fly deploy --ha=false
 ```
 
-Because Fly Proxy suspends machines when no HTTP connections are open, keep requests open while turns run (`POST /v1/invoke` with `wait` or `stream: true`, `messages.stream`, or `messages.send` with `wait`), or set `min_machines_running = 1` if you rely on fire-and-forget background turns.
+`fly.toml` configures **1 machine** (`--ha=false`), a `/data` volume, `GET /health` readiness checks, and `min_machines_running = 0` with `suspend`. While a turn parks on a [human-in-the-loop interrupt](human-in-the-loop.md) (`awaiting_approval` / `input_required`), the HTTP response settles and Fly suspends the machine at **$0 compute** until `messages.resolve` wakes it.
 
-## Railway
+### Railway & Docker Compose
 
 ```bash
+# Railway (1 replica, attach /data volume or set FASTAGENT_DATABASE_URL, enable App Sleeping)
 fastagent deploy init railway
+
+# Single-server VPS with persistent /data volume
+fastagent deploy init compose
+docker compose up -d --build
 ```
 
-Writes `Dockerfile` (`EXPOSE 8787`) and `.dockerignore`, and prints the Railway steps:
+### Waking scale-to-zero services from webhooks & cron
+
+Drive scheduled or webhook triggers with a single `POST /v1/invoke` request carrying `Idempotency-Key` and `wait` (up to `600` seconds) or `"stream": true`:
 
 ```bash
-railway init
-railway volume add --mount-path /data
-railway variables --set FASTAGENT_API_KEY=<key> --set <MODEL_API_KEY>=<value>
-railway up
-```
-
-In Railway service settings, keep **1 replica**, enable **Serverless (App Sleeping)** if you want scale-to-zero, and set the healthcheck path to `/health`.
-
-## Scale-to-zero, scheduled jobs, and webhooks
-
-Drive recurring jobs or event-driven triggers (Cloud Scheduler, EventBridge, GitHub Actions, Railway Cron, webhooks) with a single `POST /v1/invoke` call carrying an `Idempotency-Key`, an optional caller-named `conversation`, and `wait` (up to `600` seconds) or `"stream": true`. The platform wakes the container, holds it awake until the turn settles, and suspends it cleanly afterward:
-
-```bash
-curl -s https://<your-host>/v1/invoke \
+curl -s https://my-agent.fly.dev/v1/invoke \
   -H "Authorization: Bearer $FASTAGENT_API_KEY" \
   -H "Content-Type: application/json" \
-  -H "Idempotency-Key: daily-$(date +%F)" \
-  -d '{"conversation": "daily-digest", "content": "/daily-digest", "whenBusy": "reject", "wait": 300}'
+  -H "Idempotency-Key: triage-$(date +%F-%H)" \
+  -d '{"conversation": "ops-triage", "content": "/triage", "whenBusy": "steer", "wait": 300}'
 ```
 
-## Verify & operate your deployment
+---
+
+## Track 3: Amazon Bedrock AgentCore MicroVMs
+
+Deploy compiled FastAgent artifacts into per-session **Amazon Bedrock AgentCore** MicroVMs for regulated AWS environments (HIPAA, SOC 2, FedRAMP, VPC PrivateLink, IAM SigV4) with zero AWS SDK bloat in `@fastagent-sh/fastagent` or `@fastagent-sh/client`.
+
+### 1. MicroVM server entrypoint (`@fastagent-sh/fastagent/agentcore`)
+
+AgentCore routes each `runtimeSessionId` to a dedicated isolated MicroVM on port `8080` (`GET /ping` returning `Healthy` / `HealthyBusy` from `agent.busy()`, and `POST /invocations`). Back sessions with Amazon Aurora / RDS PostgreSQL so state survives MicroVM recycling:
+
+```ts
+// server.ts (inside your AgentCore container image)
+import { openPostgresDatabase } from "@fastagent-sh/fastagent";
+import { serveAgentCore } from "@fastagent-sh/fastagent/agentcore";
+import agentDefinition from "./dist/index.js";
+
+const db = openPostgresDatabase({ url: process.env.DATABASE_URL! }, { max: 5 });
+
+await serveAgentCore(agentDefinition, {
+  database: db,
+  // Optional async secret loader (e.g. AWS Secrets Manager / SSM Parameter Store)
+  values: async () => ({
+    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY!,
+  }),
+});
+```
+
+*(Need a custom HTTP server wrapper? Use `agentCoreHandler(definition, options)` to get `{ fetch, close }` directly.)*
+
+### 2. IAM SigV4 caller (`@fastagent-sh/client/agentcore`)
+
+Callers install `@fastagent-sh/client` plus optional peer `@aws-sdk/client-bedrock-agentcore` and get a standard `RemoteAgent` implementing the full Agent API (streaming, `invoke`, HITL `messages.resolve`, and remote provider OAuth via `connectAgentCoreAuth`):
 
 ```bash
-# Save as a named remote
-fastagent remote add prod https://<your-host> --key '$PROD_AGENT_KEY'
+npm install @fastagent-sh/client @aws-sdk/client-bedrock-agentcore
+```
 
-# Smoke-test over the Agent API
-fastagent invoke --remote prod "hello"
+```ts
+import { connectAgentCore, connectAgentCoreAuth } from "@fastagent-sh/client/agentcore";
 
-# Optionally sign in to an OAuth provider remotely (stored durably on /data or PostgreSQL)
+const connection = {
+  runtimeArn: "arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/my-agent-rt",
+  // 33–256 alphanumeric / '-' / '_' chars; each sessionId maps to its own isolated MicroVM & instance
+  sessionId: "tenant-acme-workspace-prod-session-0001",
+  qualifier: "prod", // optional; defaults to DEFAULT
+};
+
+const agent = connectAgentCore(connection);
+const reply = await agent.invoke({ content: "Run compliance check" }, { wait: 120 });
+
+// Optional: manage provider credentials inside that AgentCore instance
+const auth = connectAgentCoreAuth(connection);
+const providers = await auth.providers();
+```
+
+---
+
+## Operate & rotate credentials on live deployments
+
+```bash
+fastagent remote add prod https://my-agent.example.com --key '$PROD_AGENT_KEY' --default
+fastagent info --remote prod
+fastagent invoke --remote prod "status check"
 fastagent login openai-codex --remote prod
 ```
 
-Rotate `FASTAGENT_API_KEY` with zero downtime by setting `FASTAGENT_API_KEY=new,old`, updating callers, and removing `old`.
-
-## Container details & file ownership
-
-The generated `Dockerfile` detects `npm`, `pnpm`, `yarn`, or `bun` (from `packageManager` and lockfiles, enabling `corepack` for `pnpm`/`yarn`), installs dependencies, runs `fastagent build`, exposes port `8787`, sets `FASTAGENT_DEPLOYED=1`, `FASTAGENT_NAME=<agent>`, and `FASTAGENT_ROOT=/data`, and runs `fastagent start`. By default (`sandbox: "off"`), container and MicroVM deployments treat the container itself as the isolation boundary with zero extra OS dependencies. If you explicitly configure `sandbox: "workspace"` or `"read-only"` with `bash` enabled, FastAgent probes local OS sandbox availability asynchronously at startup (requiring `bwrap` with user namespaces or `landlock-run` on Linux) and fails closed if unavailable; in unprivileged containers, prefer offloading via a cloud/remote `sandbox` (e.g. `sandbox: "e2b"`), removing `"bash"` from `codingTools`, or relying on container isolation with `sandbox: "off"`.
-
-The generated `.dockerignore` excludes `.env`, `*.env`, `.state/`, `.fastagent/`, and `node_modules`.
-
-- **Platform configs (`compose.yml`, `fly.toml`)** are written once and never overwritten.
-- **`Dockerfile` and `.dockerignore`** carry a `# Generated by` marker on line 1. Delete that line to take permanent ownership, or run `fastagent deploy init <target> --force` to regenerate only FastAgent-managed files.
-
-**Persistent volume layout:**
-
-```text
-/data/
-├── .state/           # SQLite sessions, durable credentials, conversation mappings (unless using PostgreSQL)
-└── .deployment/      # single-writer lease and owning agent identity — do not delete
-```
-
-To store sessions, durable credentials, and conversation mappings in managed PostgreSQL instead of `/data/.state/`, pass `FASTAGENT_DATABASE_URL` ([Sessions in PostgreSQL](configuration.md#sessions-in-postgresql)).
+Rotate `FASTAGENT_API_KEY` with zero downtime by setting `FASTAGENT_API_KEY=new_key,old_key`, updating callers, and removing `old_key`.

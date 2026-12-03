@@ -1,6 +1,6 @@
 # @fastagent-sh/harness-dsh
 
-Run any [FastAgent](https://github.com/fastagent-sh/fastagent) on [DeepSeek Harness (`@deepseek-ai/dsh`)](https://github.com/deepseek-ai/deepseek-harness) with full Agent API parity and shared `SandboxProvider` confinement (local OS `sandbox-exec` / `bwrap` or any pluggable remote `SandboxProvider`)—with zero changes to your prompt, skills, portable tools, or callers.
+Run any [FastAgent](https://github.com/fastagent-sh/fastagent) on [DeepSeek Harness (`@deepseek-ai/dsh`)](https://github.com/deepseek-ai/deepseek-harness) with 100% Agent API conformance parity, shared `SandboxProvider` confinement (local OS or cloud microVMs), durable HITL interrupts, and QuickJS-WASM `codemode`—with zero changes to your prompts, skills, tools, or callers.
 
 ## Install
 
@@ -18,21 +18,18 @@ import { defineAgent } from "@fastagent-sh/fastagent";
 export default defineAgent({
   model: "anthropic/claude-sonnet-4-6",
   harness: "dsh",
-  sandbox: "workspace", // "off" (default) | "workspace" | "read-only"
+  sandbox: "workspace", // "off" (default) | "workspace" | "read-only" | "e2b" | "vercel" | ...
   codingTools: true,
+  codemode: true,
 });
 ```
 
-Or override per CLI command:
+Or override per CLI command or `openAgent()` call:
 
 ```bash
-fastagent dev --harness dsh
 fastagent dev --harness dsh --sandbox read-only
 fastagent invoke "summarize this repo" --harness dsh
-fastagent start --harness dsh
 ```
-
-Or programmatically via `openAgent()`:
 
 ```ts
 import { baseEnv, openAgent } from "@fastagent-sh/fastagent";
@@ -47,14 +44,10 @@ const agent = await openAgent(myAgent, {
 });
 ```
 
-## What stays the same (and what differs)
+## Full contract & storage parity
 
-- **Same Agent API:** Streaming, `steer` / `queue` / `reject`, idempotency, cancellation, forking, compaction, attachments, usage, context layers, approval wake re-verification, OTLP traces, and crash recovery pass 100% of `agent-api-conformance.ts`.
-- **Same storage:** Shares your SQLite file or PostgreSQL database in its own table namespace (`dsh_*`) without touching `pi-durable` sessions, while sharing durable credentials and conversation mappings.
-- **100% portable assets:** `SYSTEM.md`, `AGENTS.md`, `skills/`, `prompts/`, `.mcp.json`, `src/tools/` (`defineTool` or Standard JSON Schema v1 tool objects), and `mcpServers` run identically without single-harness shims.
+- **Same Agent API:** Streaming, `steer` / `queue` / `reject`, idempotency, cancellation, historical rewind `forkFrom`, compaction, attachments, usage, runtime `layers`, durable HITL approvals & `verifyApproval`, `codemode` (including durable `store()` / `load()`), OTLP traces, and crash recovery pass 100% of `agent-api-conformance.ts`.
+- **Same storage:** Shares your SQLite file or PostgreSQL database in its own table namespace (`dsh_*`) without touching `pi-durable` sessions, while sharing durable credentials, interrupt records, and conversation mappings.
+- **100% portable assets:** `SYSTEM.md`, `AGENTS.md`, `skills/`, `prompts/`, `.mcp.json`, `src/tools/`, and `mcpServers` run identically across `pi-durable` and `dsh`.
 
-## Upstream version note
-
-Pins `@deepseek-ai/dsh@0.2.2-rc.5` while upstream matures toward a 1.0 release.
-
-See [Configuration](https://github.com/fastagent-sh/fastagent/blob/main/docs/configuration.md#harness-and-sandbox-selection) and [Technical architecture](https://github.com/fastagent-sh/fastagent/blob/main/docs/architecture.md).
+Pins `@deepseek-ai/dsh@0.2.2-rc.5` while upstream matures toward 1.0. See [Configuration](https://github.com/fastagent-sh/fastagent/blob/main/docs/configuration.md) and [Sandboxes & Isolation](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md).

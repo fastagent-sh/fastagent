@@ -1,107 +1,119 @@
 ---
 title: 快速上手
-description: "5 分钟从零创建一个带强类型 TypeScript 工具、可持久化运行的 FastAgent 服务。"
+description: "5 分钟从零创建、登录、编写带人工审批门禁的强类型工具，并编译运行生产级 FastAgent 服务。"
 status: current
 ---
 
 # 快速上手
 
-在 5 分钟内，你将完成创建 Agent、添加强类型 TypeScript 工具、本地热重载运行，以及以生产模式通过 Agent API 对外提供服务。
+只需 5 分钟，你将完成 Agent 脚手架初始化、模型登录、添加带人类在环审批的强类型 TypeScript 工具、本地热重载运行以及生产包编译。
 
-**前提条件：** Node ≥ 22.22（推荐 Node 24/26 LTS）或 Bun ≥ 1.4.4。
+**环境要求：** Node ≥ 22.22（推荐 Node 24/26 LTS）或 Bun ≥ 1.4.4。
 
-> **只需要调用已部署的远程 Agent？** 浏览器应用、React 前端（`useChat`、`AG-UI`）、Edge Worker 与业务微服务**只需安装 `npm i @fastagent-sh/client`**（零 Node.js 依赖，调用方无需安装 `@fastagent-sh/fastagent`）。
+> **仅从前端或边缘函数调用远端 Agent？** 只需安装 **`npm i @fastagent-sh/client`**（零 Node.js 依赖；切勿在调用端安装 `@fastagent-sh/fastagent`）。
 
-## 1. 创建或初始化你的 Agent
+## 1. 创建或接管 Agent 目录
 
 ```bash
-npm create fastagent@latest my-agent   # 或：pnpm create fastagent / bun create fastagent
+npm create fastagent@latest my-agent
+# 或：pnpm create fastagent@latest my-agent
+# 或：bun create fastagent my-agent
 cd my-agent
 ```
 
-如果当前目录已有 `AGENTS.md`、`SYSTEM.md`、`skills/` 或 `.mcp.json`，或在现有应用仓库里新增一个 Agent：
+已有包含 `AGENTS.md`、`SYSTEM.md`、`skills/` 或 `.mcp.json` 的目录？直接在该目录执行 `npm create fastagent@latest`（或在现有应用内执行 `npm create fastagent@latest agents/support`），即可原位保留原有文件并补齐项目配置。
+
+> **CLI 提示：** 在项目目录内通过 `npx @fastagent-sh/fastagent <cmd>`、`pnpm exec fastagent <cmd>` 调用，或全局安装 `npm i -g @fastagent-sh/fastagent`（会自动转发到项目本地版本）。切勿运行 `npx fastagent`（同名无关包）。
+
+## 2. 登录模型提供商并配置默认模型
+
+完成一次登录（或在 `.env` 中配置 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`）：
 
 ```bash
-npm create fastagent@latest                  # 初始化或断点续跑当前目录（保留已有文件）
-npm create fastagent@latest agents/support   # 在现有应用的子目录中创建 Agent
+npx @fastagent-sh/fastagent login
 ```
 
-> 习惯全局 CLI？可安装 `npm i -g @fastagent-sh/fastagent`（在项目内会自动委托给本地安装的版本），或使用 `npx @fastagent-sh/fastagent <command>`（切勿使用 `npx fastagent`，那是另一个无关的包）及项目内的 `npm run dev` / `build` / `start` 脚本。
-
-对于全新目录，`init` 会初始化独立 Git 仓库并生成初始提示词（`SYSTEM.md`）、配置文件（`fastagent.config.ts`）、`package.json` 以及 `.gitignore`（确保 `.env*` 和 `.fastagent/` 不会进入版本控制）。对于已有 Agent 目录（`AGENTS.md`、`SYSTEM.md`、`.mcp.json`、`skills/` 或 `src/tools/`），它会保留你的原有文件、仅补齐缺失配置并检查依赖——可先运行 `fastagent info --json` 确认已有技能和工具已被识别。
-
-## 2. 发送第一条消息
-
-```bash
-fastagent invoke "Summarize SYSTEM.md in one sentence"
-```
-
-首次在终端运行时，FastAgent 会引导你选择模型并完成登录认证，随后打印可直接写入 `fastagent.config.ts` 的 `model` 配置行。在非交互环境下运行？传入 `--model provider/model-id` 即可。使用 `fastagent models` 可浏览可用模型列表。
-
-## 3. 添加一个强类型 TypeScript 工具
-
-新建 `src/tools/reverse.ts`。FastAgent 会自动加载 `src/tools/` 下的所有文件，无需手动注册。`defineTool` 在 `pi-durable` 与 `dsh` 两种 Harness 上表现完全一致，支持原生 JSON Schema（`as const`）或 Zod v4（或任意 Standard JSON Schema v1 库）：
+在 `fastagent.config.ts` 中设置默认 `model`（可用 `npx @fastagent-sh/fastagent models` 搜索支持的 `provider/modelId`）：
 
 ```ts
-// src/tools/reverse.ts
-import { defineTool } from "@fastagent-sh/fastagent";
+// fastagent.config.ts
+import { defineAgent } from "@fastagent-sh/fastagent";
 
-export default defineTool({
-  name: "reverse",
-  description: "Reverse a string.",
-  parameters: {
-    type: "object",
-    properties: {
-      text: { type: "string", description: "Text to reverse" },
-    },
-    required: ["text"],
-  } as const,
-  execute: async ({ text }) => [...text].reverse().join(""),
+export default defineAgent({
+  model: "anthropic/claude-sonnet-4-6",
+  codingTools: false, // 需要操作工作区文件时设为 `true` 或 `["read", "bash"]`
 });
 ```
 
-立刻测试调用：
+发送第一条持久化消息：
 
 ```bash
-fastagent invoke "Reverse the word hello with the reverse tool"
+npx @fastagent-sh/fastagent invoke "Summarize SYSTEM.md in one sentence"
 ```
 
-记得在 `SYSTEM.md` 中提及你的自定义工具，让模型明确何时调用它。如果工具需要 API Key 或配置值，请使用 [`needs()`](configuration.md#在代码中声明密钥) 声明。
+## 3. 添加带 `$0` 休眠审批的强类型工具
 
-## 4. 本地热重载运行
+新建 `src/tools/send-credit.ts`。`src/tools/` 下的文件会自动发现加载，`defineTool` 同时兼容 `pi-durable` 与 `dsh`，支持 JSON Schema（`as const`）或任意 Standard JSON Schema v1（Zod v4、Valibot、ArkType、Effect Schema）：
 
-```bash
-fastagent dev
+```ts
+// src/tools/send-credit.ts
+import { defineTool } from "@fastagent-sh/fastagent";
+
+export default defineTool({
+  name: "send_credit",
+  description: "Grant promotional account credit in USD to a customer.",
+  parameters: {
+    type: "object",
+    properties: {
+      email: { type: "string" },
+      usd: { type: "number", minimum: 1 },
+    },
+    required: ["email", "usd"],
+    additionalProperties: false,
+  } as const,
+  requiresApproval: ({ email, usd }) =>
+    usd > 25 ? { summary: `Approve $${usd} credit for ${email}`, includeArgs: true } : false,
+  async execute({ email, usd }) {
+    return `Credited $${usd} to ${email}`;
+  },
+});
 ```
 
-`dev` 会在 `http://127.0.0.1:8787` 启动本地服务：
-- 修改 `SYSTEM.md`、`AGENTS.md`、`skills/` 和 `prompts/` 会在下一条消息立即生效，无需重启。
-- 修改 `src/`、`fastagent.config.ts`、`package.json` 或 `.env` 会在当前活跃轮次结束后优雅重启。
-- 对话历史在每次重启后均完整保留。
-
-在第二个终端中执行 `fastagent invoke` 时，它会自动连接到正在运行的 `dev` 服务并共享同一份会话。如果在 `.env` 中配置了 `FASTAGENT_API_KEY`，还可以直接通过 HTTP 调用（`POST /v1/invoke`、`/v1/sessions` 或使用 `@fastagent-sh/client` 的 `connectAgent()`）。
-
-## 5. 编译并以生产模式运行
+触发一笔超过 `$25` 的额度发放：
 
 ```bash
-fastagent build
-fastagent start
+npx @fastagent-sh/fastagent invoke --conversation demo "Grant $50 credit to ada@example.com using send_credit"
 ```
 
-`fastagent build` 会执行类型检查并将 Agent 编译打包至 `dist/`。`fastagent start` 以生产姿态运行编译产物（关闭文件监听，输出结构化 `info` 日志）。
-
-需要在 macOS 或 Linux 上为内置编码工具（`read`、`write`、`edit`、`bash`）开启本地 OS 沙箱？在 `pi-durable` 或 `dsh` 上直接追加 `--sandbox workspace` 或 `--sandbox read-only`；如需切换至 DeepSeek Harness 执行循环，可安装 `@fastagent-sh/harness-dsh` 并追加 `--harness dsh`：
+由于 `$50 > $25`，`invoke` 会将轮次持久化挂起并以退出码 `2` 立即返回，在 `stderr` 打印精确的恢复命令。执行批准命令即可唤醒并完成该轮次：
 
 ```bash
-fastagent dev --sandbox read-only
-npm i @fastagent-sh/harness-dsh && fastagent dev --harness dsh
+npx @fastagent-sh/fastagent interrupt list
+npx @fastagent-sh/fastagent interrupt approve <int_id> --session <ses_id>
+```
+
+## 4. 本地热重载开发（`dev`）
+
+```bash
+npm run dev
+```
+
+`fastagent dev` 在 `http://127.0.0.1:8787` 启动本地 [Agent API](agent-api.md) 服务：
+- 修改 `SYSTEM.md`、`AGENTS.md`、`skills/` 和 `prompts/` 下一条消息立即生效，无需重启；
+- 修改 `src/`、`fastagent.config.ts`、`.mcp.json`、`package.json` 或 `.env` 会在当前活跃轮次结束后平滑重启；
+- 在 `.env` 中设置 `FASTAGENT_API_KEY`（可配合 `--protocols all`），即可直接用 `@fastagent-sh/client`、`useChat()` 或 `AG-UI 1.0` 前端联调。
+
+## 5. 生产编译与启动
+
+```bash
+npm run build                                    # 类型检查并原子输出不可变 SemVer 包至 dist/
+npx @fastagent-sh/fastagent start                # 以生产模式启动编译后的 dist/ 制品
 ```
 
 ## 下一步
 
-- **按步骤构建真实生产 Agent（或交给 Coding Agent 搭建）：** [Agent 开发指南](ai-start.md)
-- **打包为 npm 制品并接入 CI/CD：** [打包、分发与 CI/CD](packaging-and-ci.md)
-- **深入了解底层原理：** [技术架构](architecture.md)
-- **从代码或 HTTP 调用：** [Agent API](agent-api.md) · [嵌入应用](embedding.md)
-- **发布上线：** [部署指南](deploy.md)
-- **远程调用与认证运维：** [远程实例与客户端](remotes.md)
+- **交给 Coding Agent 自动开发与验证：** [Agent 开发指南](ai-start.md)
+- **配置自定义模型网关、`codemode`、密钥与 `layers`：** [配置指南](configuration.md)
+- **在本地 OS 或云端微虚拟机沙箱中隔离工具：** [沙箱与执行隔离](sandboxes.md)
+- **接入 React `useChat()`、`AG-UI 1.0` 或 `A2A 1.0`：** [前端与多智能体协议](protocols.md)
+- **嵌入 Node/Bun 后端或部署容器 / AgentCore：** [嵌入指南](embedding.md) · [部署指南](deploy.md)

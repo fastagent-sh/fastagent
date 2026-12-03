@@ -1,87 +1,65 @@
 ---
-title: 远程实例与客户端
-description: "运维已部署的 FastAgent 实例：保存命名 HTTP 端点、通过 CLI 远程调用与登录，以及从任意后端或边缘函数接入。"
+title: 远端与客户端
+description: "在 remotes.json 中保存远端部署端点，通过 CLI 远程巡检、调用、审批与登录，并使用零依赖 @fastagent-sh/client 连接 HTTP 或 AWS AgentCore 服务。"
 status: current
 ---
 
-# 远程实例与客户端
+# 远端与客户端
 
-当 Agent 上线到 Docker、Fly.io、Railway 或自有云环境后，日常运维通常需要三件事：跨环境的快捷 CLI 访问、免重部署的远程模型提供商登录，以及面向业务应用与 Webhook 的零依赖客户端。
+通过 `~/.config/fastagent/remotes.json` 在终端统一管理多套线上部署，并在任意 Node、Bun、Deno、浏览器 BFF 或边缘函数中使用零 Node.js 依赖的 `@fastagent-sh/client` 发起调用。
 
-FastAgent 通过 `~/.config/fastagent/remotes.json` 与同一份 [Agent API](agent-api.md) 统一解决这三件事。
+## 1. 保存命名远端（`fastagent remote`）
 
-## 1. 保存部署端点（`fastagent remote`）
-
-`fastagent remote` 在 `~/.config/fastagent/remotes.json` 中管理命名 HTTP 端点（可通过 `FASTAGENT_REMOTES_PATH` 或 `$XDG_CONFIG_HOME/fastagent/remotes.json` 覆盖）。
+`fastagent remote` 管理 `~/.config/fastagent/remotes.json`（可通过 `FASTAGENT_REMOTES_PATH` 或 `$XDG_CONFIG_HOME/fastagent/remotes.json` 覆盖）：
 
 ```bash
-# 保存一个 HTTP 部署（推荐使用 $ENV_VAR 环境变量引用而非明文 API Key）
+# 推荐使用 $ENV_VAR 引用，避免明文密钥落盘
 fastagent remote add prod https://agent.example.com --key '$PROD_AGENT_KEY' --default
 
-# 列出已保存的远程端点（明文密钥自动脱敏；$ENV_VAR 会展示变量名）
 fastagent remote list
 fastagent remote list --json
-
-# 切换默认端点或移除端点
 fastagent remote default prod
 fastagent remote remove prod
 ```
 
-`~/.config/fastagent/remotes.json` 示例：
+## 2. 远程查看信息、调用与处理中断
 
-```json
-{
-  "default": "prod",
-  "remotes": {
-    "prod": {
-      "type": "http",
-      "url": "https://agent.example.com",
-      "apiKey": "$PROD_AGENT_KEY"
-    }
-  }
-}
-```
-
-## 2. 通过 CLI 远程调用与认证
-
-### 发送消息
+所有运维 CLI 命令均支持 `--remote <name>` 或 `--url <url>`（配合 `FASTAGENT_API_KEY` 或 `--key`）：
 
 ```bash
-# 使用 remotes.json 中的命名端点
-fastagent invoke --remote prod "Summarize open incidents"
+# 远程查看 AgentInfo（可用模型、工具、命令、脱敏 layers）
+fastagent info --remote prod
+fastagent info --remote prod --json
 
-# 复用调用方命名对话（适合定时任务与持续告警）
-fastagent invoke --remote prod --conversation daily-digest "/daily-digest"
+# 发送消息或复用命名对话
+fastagent invoke --remote prod --conversation daily-brief "/daily-brief"
 
-# 直接指定 URL（从环境变量读取 FASTAGENT_API_KEY，或传 --key）
-FASTAGENT_API_KEY="$PROD_AGENT_KEY" fastagent invoke --url https://agent.example.com "hello"
+# 查看并处理挂起的人工审批或结构化输入中断
+fastagent interrupt list --remote prod
+fastagent interrupt approve int_01J... --session ses_... --remote prod
+
+# 列出或导出脱敏会话快照（SessionSnapshot JSON）
+fastagent session list --remote prod
+fastagent session export ses_... --remote prod -o snapshot.json
 ```
-
-可传入 `--session <id>` 续接指定会话、`--model <provider/modelId>` 临时覆盖本次调用模型，或 `--json` 输出 NDJSON 事件流。
 
 ### 远程模型提供商认证
 
-线上实例通过 `/v1/auth/*` 获取的提供商凭证会写入持久化存储（`/data` 上的 SQLite 或 PostgreSQL），OAuth 会话与刷新后的 Token 在重启与空闲休眠后均完整保留：
+无需把模型提供商 Token 打入镜像，即可远程完成 OAuth 或 API Key 登录并持久化存储（配置 `FASTAGENT_CREDENTIALS_KEY` 开启 `AES-256-GCM` 加密）：
 
 ```bash
-# 在远程实例上完成交互式 OAuth 或 API Key 登录
 fastagent login openai-codex --remote prod
-fastagent login anthropic --url https://agent.example.com
-
-# 非交互式就绪检查（退出码：0 就绪，1 未就绪，2 无效）
-fastagent login openai/gpt-5.5 --check --remote prod --json
-
-# 从远程实例移除已保存的凭证
+fastagent login openai/gpt-5.5 --check --remote prod --json   # exit 0 就绪，1 未就绪，2 参数无效
 fastagent logout openai-codex --remote prod
 ```
 
 注意区分两层认证：
-- **`FASTAGENT_API_KEY`** 用于认证**你的调用方访问 FastAgent 实例**。
-- **`fastagent login --remote`** 用于认证**FastAgent 实例访问模型提供商**（OpenAI、Anthropic 等）。
+- **`FASTAGENT_API_KEY`** 认证**调用方访问你的 FastAgent 实例**；
+- **`fastagent login --remote`** 认证**你的 FastAgent 实例访问上游模型提供商**。
 
-## 3. 从业务应用连接（`@fastagent-sh/client`）
+## 3. 在代码中连接（`@fastagent-sh/client`）
 
-零 Node 依赖——只要存在 `fetch` 即可运行（Node、Bun、Deno、浏览器、边缘函数）：
+调用端**仅需安装 `@fastagent-sh/client`**（仅依赖 `effect`，零 Node.js 或云厂商 SDK）：
 
 ```ts
 import { connectAgent } from "@fastagent-sh/client";
@@ -92,11 +70,7 @@ const agent = connectAgent("https://agent.example.com", {
 });
 
 const msg = await agent.invoke(
-  {
-    conversation: "incident:inc-415",
-    idempotencyKey: webhookEventId,
-    content: "Triage the 503 spike on /api/checkout",
-  },
+  { conversation: "customer:42", content: "Check my latest invoice" },
   { wait: 120 },
 );
 
@@ -105,3 +79,6 @@ const auth = connectAuth("https://agent.example.com", {
 });
 const providers = await auth.providers();
 ```
+
+- **前端与多智能体协议投影：** 通过 `@fastagent-sh/client/{ui-stream,ag-ui,a2a}` 对接 `useChat()`、`AG-UI 1.0` 或 `A2A 1.0`（见[前端与多智能体协议](protocols.md)）。
+- **AWS Bedrock AgentCore（IAM SigV4）：** 通过 `@fastagent-sh/client/agentcore` 的 `connectAgentCore` / `connectAgentCoreAuth` 调用 AgentCore 实例（见[部署指南 — 轨道 3](deploy.md#轨道-3amazon-bedrock-agentcore-微虚拟机)）。

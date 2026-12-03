@@ -1,136 +1,153 @@
 ---
 title: 部署指南
-description: "将 FastAgent 部署到 Docker、Docker Compose、Fly.io、Railway 或任意容器宿主机，内置密钥防泄漏检查与空闲休眠支持。"
+description: "沿着三条生产轨道部署 FastAgent：无状态 PostgreSQL 容器（Kubernetes / Cloud Run / ECS）、Scale-to-Zero 容器（Fly.io / Railway / Docker）以及 Amazon Bedrock AgentCore 微虚拟机。"
 status: current
 ---
 
 # 部署指南
 
-将你的 Agent 上线到任意容器宿主机或无服务器运行时。FastAgent 只在初始化时生成干净、可自由编辑的部署文件，再把实际部署交还给各平台原生 CLI——零锁定、无黑盒。
+同一份编译后的 FastAgent 制品可按需部署至标准容器编排集群、Scale-to-Zero PaaS 平台或强合规 AWS 微虚拟机——对外统一暴露相同的 [Agent API](agent-api.md) 与防泄漏 CI 门禁。
 
-## 选择部署目标
+## 选择生产部署轨道
 
-| 目标平台 | 最适合场景 | 准备文件 | 执行部署 |
-| --- | --- | --- | --- |
-| **Docker / 任意容器宿主机** | 自托管 VM、Kubernetes、ECS、Cloud Run | `fastagent deploy init docker` | `docker build` / `docker run` |
-| **Docker Compose** | 单机 VPS + 持久化卷 | `fastagent deploy init compose` | `docker compose up -d --build` |
-| **Fly.io** | 托管单机、空闲休眠 HTTP 服务 | `fastagent deploy init fly` | `fly launch --copy-config --ha=false --no-deploy` → `fly deploy --ha=false` |
-| **Railway** | 极简 PaaS + 数据卷 + App Sleeping | `fastagent deploy init railway` | `railway init` → `railway volume add --mount-path /data` → `railway up` |
+| 部署轨道 | 适用场景 | 状态与文件系统 |
+| --- | --- | --- |
+| **[轨道 1：无状态 PostgreSQL 容器](#轨道-1无状态-postgresql-容器kubernetes-cloud-run-ecs)** | Kubernetes、Cloud Run、AWS ECS/Fargate、大规模容器集群 | `FASTAGENT_DATABASE_URL` + `FASTAGENT_NAME`；设置 `codingTools: false` 或使用[云端沙箱](sandboxes.md)时**无需挂载 `/data` 持久卷** |
+| **[轨道 2：Scale-to-Zero 单实例容器](#轨道-2scale-to-zero-单实例容器flyio-railway-docker-compose)** | 后台运维、PR 审查、AI SRE、单机 VPS | Fly.io（`suspend`）、Railway（App Sleeping）、Docker 或 Compose（`/data` 卷或 PostgreSQL），通过 `POST /v1/invoke` 按需唤醒 |
+| **[轨道 3：Amazon Bedrock AgentCore 微虚拟机](#轨道-3amazon-bedrock-agentcore-微虚拟机)** | 强合规企业环境（HIPAA、SOC 2、FedRAMP、IAM SigV4） | `@fastagent-sh/fastagent/agentcore` 会话级专属 MicroVM + PostgreSQL + `@fastagent-sh/client/agentcore` |
 
-> **单实例单副本：** 单个实例的 SQLite 卷或 PostgreSQL 租约同一时刻仅由一个进程持有。请通过运行多个独立实例实现水平扩展。
+## 部署前 CI 防泄漏门禁（`fastagent deploy check`）
 
-## 部署前检查清单
+在构建或推送镜像前运行只读确定性门禁：
 
-1. **在本地验证生产构建：**
-   ```bash
-   fastagent build
-   fastagent start --root "$(mktemp -d)" --env-file prod.env
-   ```
-2. **确保已设置默认模型**：在 `fastagent.config.ts` 中配置 `model`，或在宿主机设置 `FASTAGENT_MODEL`。
-3. **准备运行时密钥**：`FASTAGENT_API_KEY`（用于挂载 `/v1`）、模型 API Key、所有 `needs()` 声明的密钥，或部署后通过 [`fastagent login --remote`](remotes.md#远程模型提供商认证) 远程登录。
-4. **在 CI 中用 `fastagent deploy check` 设置门禁**：校验 Agent 可正常加载，且构建上下文不会泄漏本地 `.env*`、`.fastagent/` 或 `.state/` 文件（`exit 0` 安全、`exit 1` 阻断；支持 `--json`）：
-   ```bash
-   fastagent deploy check && fly deploy --ha=false
-   ```
+```bash
+npx @fastagent-sh/fastagent info --json
+npx @fastagent-sh/fastagent build --json
+npx @fastagent-sh/fastagent deploy check --json   # 若 .env*、.fastagent/ 或 .state/ 可能进入构建上下文则以 exit 1 阻断
+```
 
-## Docker
+---
 
-生成的 `Dockerfile` 默认基于 **Node 24**；当 Agent 目录存在 `bun.lock`/`bun.lockb` 或 `"packageManager": "bun@…"` 时会自动生成 **Bun**（`oven/bun`）镜像。
+## 轨道 1：无状态 PostgreSQL 容器（Kubernetes / Cloud Run / ECS）
+
+当会话存储在 PostgreSQL（`FASTAGENT_DATABASE_URL`）且禁用了本地编码工具（`codingTools: false`）或将其卸载至[云端 `SandboxProvider`](sandboxes.md#3-云端-microvm-沙箱fastagent-shfastagentsandboxes)（`FASTAGENT_SANDBOX=e2b` / `vercel` / `modal` / `opensandbox` / `cloudflare`）时，容器**完全无需挂载 `/data` 持久卷**：
 
 ```bash
 fastagent deploy init docker
-docker build --pull -t my-agent .
-docker run -d --name my-agent --restart unless-stopped \
-  -v my-agent-data:/data \
-  --env-file prod.env \
+fastagent deploy check
+docker build --pull -t my-agent:1.0.0 .
+
+# 纯无状态运行（零磁盘卷挂载！）
+docker run -d --name my-agent \
+  -e FASTAGENT_DATABASE_URL="postgres://user:pass@pg.internal:5432/agents?sslmode=require" \
+  -e FASTAGENT_NAME="billing-agent-prod" \
+  -e FASTAGENT_API_KEY="$FASTAGENT_API_KEY" \
+  -e ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" \
   -p 8787:8787 \
-  my-agent
+  my-agent:1.0.0
 ```
 
-## Docker Compose
+- **滚动发布零脑裂：** Kubernetes / ECS 滚动替换期间，空闲旧副本会在下一心跳周期主动将 PostgreSQL 租约让渡给新副本，活跃轮次不会被强行打断。
+- **本地工作区工具需挂载 `/data`：** 若开启了本地 `codingTools`（`sandbox: "off" | "workspace" | "read-only"`），即使配置了 `FASTAGENT_DATABASE_URL` 仍需挂载 `/data` 卷以持久化工作区文件。
 
-```bash
-fastagent deploy init compose
-```
+---
 
-生成 `Dockerfile`、`.dockerignore` 和 `compose.yml`（挂载 `/data`、读取可选 `prod.env`、配置 `GET /health` 健康检查）。将运行时密钥写入 `prod.env`（已被 `.dockerignore` 排除），然后启动：
+## 轨道 2：Scale-to-Zero 单实例容器（Fly.io / Railway / Docker / Compose）
 
-```bash
-docker compose up -d --build
-```
+`fastagent deploy init <target>` 自动识别 Node 24 或 Bun 项目，一次性生成清晰可编辑的 `Dockerfile`、`.dockerignore` 以及 `fly.toml` / `compose.yml`。
 
-## Fly.io
-
-Fly.io 默认启动两个副本，会导致争抢 `/data` 卷。`fastagent deploy init fly` 生成的 `fly.toml` 默认开启空闲休眠（`auto_stop_machines = "suspend"`、`min_machines_running = 0`）、挂载 `/data` 卷并配置 `GET /health` 探针：
+### Fly.io（`auto_stop_machines = "suspend"`）
 
 ```bash
 fastagent deploy init fly
+fastagent deploy check
 fly launch --copy-config --ha=false --no-deploy
-fly secrets set FASTAGENT_API_KEY=<key> <MODEL_API_KEY>=<value>
+fly secrets set FASTAGENT_API_KEY="$(openssl rand -hex 32)" ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY"
 fly deploy --ha=false
 ```
 
-由于 Fly Proxy 在没有活跃 HTTP 连接时会休眠机器，请在轮次运行期间保持请求连接（使用带 `wait` 或 `stream: true` 的 `POST /v1/invoke`、`messages.stream` 或带 `wait` 的 `messages.send`）；若依赖“发后即忘”的后台轮次，请将 `min_machines_running` 设为 `1`。
+`fly.toml` 默认配置单实例（`--ha=false`）、`/data` 挂载卷、`GET /health` 探针以及 `min_machines_running = 0`（`suspend`）。当轮次进入[人类在环审批](human-in-the-loop.md)挂起状态时，HTTP 请求正常结束，机器自动休眠至 **$0 算力**，直到 `messages.resolve` 再次唤醒。
 
-## Railway
+### Railway 与 Docker Compose
 
 ```bash
-fastagent deploy init railway
+fastagent deploy init railway   # Railway（保持 1 副本，挂载 /data 或配置 FASTAGENT_DATABASE_URL，开启 App Sleeping）
+fastagent deploy init compose && docker compose up -d --build
 ```
 
-生成 `Dockerfile`（`EXPOSE 8787`）和 `.dockerignore`，并打印 Railway 操作步骤：
+### 通过 Webhook 与外部定时任务按需唤醒
+
+使用带 `Idempotency-Key` 与 `wait`（最长 `600` 秒）的 `POST /v1/invoke` 单次调用驱动定时任务或告警 Webhook：
 
 ```bash
-railway init
-railway volume add --mount-path /data
-railway variables --set FASTAGENT_API_KEY=<key> --set <MODEL_API_KEY>=<value>
-railway up
-```
-
-在 Railway 服务设置中保持 **1 个副本**，按需开启 **Serverless (App Sleeping)** 实现空闲休眠，并将健康检查路径设为 `/health`。
-
-## 空闲休眠、定时任务与 Webhook
-
-通过单次 `POST /v1/invoke`（携带 `Idempotency-Key`、可选命名 `conversation` 以及最长 `600` 秒的 `wait` 或 `"stream": true`）来驱动定时任务或事件触发器（Cloud Scheduler、EventBridge、GitHub Actions、Railway Cron、Webhook）。宿主机平台会自动唤醒容器、保持其运行直至轮次结束，并在完成后安全休眠：
-
-```bash
-curl -s https://<your-host>/v1/invoke \
+curl -s https://my-agent.fly.dev/v1/invoke \
   -H "Authorization: Bearer $FASTAGENT_API_KEY" \
   -H "Content-Type: application/json" \
-  -H "Idempotency-Key: daily-$(date +%F)" \
-  -d '{"conversation": "daily-digest", "content": "/daily-digest", "whenBusy": "reject", "wait": 300}'
+  -H "Idempotency-Key: triage-$(date +%F-%H)" \
+  -d '{"conversation": "ops-triage", "content": "/triage", "whenBusy": "steer", "wait": 300}'
 ```
 
-## 验证与运维线上实例
+---
+
+## 轨道 3：Amazon Bedrock AgentCore 微虚拟机
+
+在强合规 AWS 环境（HIPAA、SOC 2、FedRAMP、VPC PrivateLink、IAM SigV4）中，将编译后的 FastAgent 制品运行在按会话隔离的 **Amazon Bedrock AgentCore** MicroVM 内，主包与客户端保持零 AWS SDK 冗余依赖。
+
+### 1. MicroVM 服务端入口（`@fastagent-sh/fastagent/agentcore`）
+
+AgentCore 将每个 `runtimeSessionId` 路由至独立 MicroVM 的 `8080` 端口（`GET /ping` 根据 `agent.busy()` 返回 `Healthy` / `HealthyBusy`，以及 `POST /invocations`），配合 Aurora / RDS PostgreSQL 持久化状态：
+
+```ts
+// server.ts（运行在 AgentCore 容器镜像内）
+import { openPostgresDatabase } from "@fastagent-sh/fastagent";
+import { serveAgentCore } from "@fastagent-sh/fastagent/agentcore";
+import agentDefinition from "./dist/index.js";
+
+const db = openPostgresDatabase({ url: process.env.DATABASE_URL! }, { max: 5 });
+
+await serveAgentCore(agentDefinition, {
+  database: db,
+  values: async () => ({
+    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY!,
+  }),
+});
+```
+
+*（如需自定义 HTTP 包装，可直接调用 `agentCoreHandler(definition, options)` 获取 `{ fetch, close }`。）*
+
+### 2. IAM SigV4 客户端调用（`@fastagent-sh/client/agentcore`）
+
+调用端安装 `@fastagent-sh/client` 与可选依赖 `@aws-sdk/client-bedrock-agentcore`，即可获得完整支持流式输出、`invoke`、HITL `messages.resolve` 及远程模型登录（`connectAgentCoreAuth`）的标准 `RemoteAgent`：
 
 ```bash
-# 保存为命名远程端点
-fastagent remote add prod https://<your-host> --key '$PROD_AGENT_KEY'
+npm install @fastagent-sh/client @aws-sdk/client-bedrock-agentcore
+```
 
-# 通过 Agent API 做冒烟测试
-fastagent invoke --remote prod "hello"
+```ts
+import { connectAgentCore, connectAgentCoreAuth } from "@fastagent-sh/client/agentcore";
 
-# 可选：远程完成 OAuth 登录（持久化保存在 /data 或 PostgreSQL）
+const connection = {
+  runtimeArn: "arn:aws:bedrock-agentcore:us-east-1:123456789012:runtime/my-agent-rt",
+  sessionId: "tenant-acme-workspace-prod-session-0001", // 33–256 位字母/数字/'-'/'_'
+  qualifier: "prod",
+};
+
+const agent = connectAgentCore(connection);
+const reply = await agent.invoke({ content: "Run compliance check" }, { wait: 120 });
+
+const auth = connectAgentCoreAuth(connection);
+const providers = await auth.providers();
+```
+
+---
+
+## 远程运维与零停机密钥轮换
+
+部署完成后，可通过 [`fastagent login --remote`](remotes.md#远程模型提供商认证) 远程配置模型凭据，或用 `FASTAGENT_API_KEY=new_key,old_key` 零停机轮换服务访问密钥：
+
+```bash
+fastagent remote add prod https://my-agent.example.com --key '$PROD_AGENT_KEY' --default
+fastagent info --remote prod
+fastagent invoke --remote prod "status check"
 fastagent login openai-codex --remote prod
 ```
-
-将 `FASTAGENT_API_KEY` 设为逗号分隔的 `new,old`，待调用方全部切换后再移除 `old`，即可实现零停机密钥轮换。
-
-## 容器细节与文件归属
-
-生成的 `Dockerfile` 会自动识别 `npm`、`pnpm`、`yarn` 或 `bun`（基于 `packageManager` 字段与 lockfile，对 `pnpm`/`yarn` 自动启用 `corepack`），安装依赖、执行 `fastagent build`、暴露 `8787` 端口、设置 `FASTAGENT_DEPLOYED=1`、`FASTAGENT_NAME=<agent>` 与 `FASTAGENT_ROOT=/data`，并以 `fastagent start` 启动。默认姿态（`sandbox: "off"`）下，容器与 MicroVM 部署直接以容器自身作为隔离边界，零额外依赖开箱即运行。若你显式配置了 `sandbox: "workspace"` 或 `"read-only"` 且启用了 `bash`，FastAgent 会在启动阶段异步探测本地 OS 沙箱（Linux 需具备 user namespaces 的 `bwrap` 或 `landlock-run`）并在不可用时快速失败；在无特权受限容器中，推荐通过云端/远端 `sandbox`（如 `sandbox: "e2b"`）卸载执行、从 `codingTools` 移除 `"bash"`，或依托容器隔离保持 `sandbox: "off"`。
-
-生成的 `.dockerignore` 默认排除 `.env`、`*.env`、`.state/`、`.fastagent/` 与 `node_modules`。
-
-- **平台配置文件（`compose.yml`、`fly.toml`）** 仅生成一次，之后完全归你所有，绝不覆盖。
-- **`Dockerfile` 与 `.dockerignore`** 首行带有 `# Generated by` 标记。删除该行即转为永久手动维护；运行 `fastagent deploy init <target> --force` 仅会重新生成由 FastAgent 托管的文件。
-
-**持久化卷目录布局：**
-
-```text
-/data/
-├── .state/           # SQLite 会话、持久化凭证与命名对话映射（未用 PostgreSQL 时）
-└── .deployment/      # 单写者租约与归属 Agent 标识——切勿删除
-```
-
-如需将会话、持久化凭证与命名对话存入托管 PostgreSQL 而非 `/data/.state/`，只需设置 `FASTAGENT_DATABASE_URL`（见[使用 PostgreSQL 存储会话](configuration.md#使用-postgresql-存储会话)）。

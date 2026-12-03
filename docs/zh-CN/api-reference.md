@@ -46,12 +46,15 @@ FastAgent 发布 4 个版本号同步锁定、依赖树彼此独立的 npm 包�
 
 | 任务 | 指南 |
 | --- | --- |
-| 调用会话、消息、`POST /v1/invoke`、流式输出或远程认证 | [Agent API](agent-api.md) |
+| 调用会话、消息、`POST /v1/invoke`、流式输出、中断恢复或远程认证 | [Agent API](agent-api.md) |
+| 配置 `$0` 算力人工审批 / 结构化输入与 `verifyApproval` 唤醒重检 | [人类在环治理（HITL）](human-in-the-loop.md) |
+| 在本地 OS 内核沙箱或 5 大云微虚拟机中隔离工具执行 | [沙箱与执行隔离](sandboxes.md) |
+| 对接 `useChat()`、`AG-UI 1.0` 或 `A2A 1.0` 客户端 | [前端与多智能体协议](protocols.md) |
 | 打包为版本化 npm 制品并在 CI 中设置门禁 | [打包、分发与 CI/CD](packaging-and-ci.md) |
-| 配置模型、工具、`needs`、OS 沙箱、PostgreSQL 与追踪 | [配置指南](configuration.md) |
-| 使用 `openAgent`、`openPostgresDatabase` 与 `service.fetch` 嵌入应用 | [嵌入应用](embedding.md) |
-| 管理远程端点、远程登录与客户端 SDK | [远程实例与客户端](remotes.md) |
-| 部署到 Docker、Compose、Fly.io、Railway 或任意容器宿主机 | [部署指南](deploy.md) |
+| 配置模型、`codemode`、`needs`、`layers`（`layer.json`）、PostgreSQL 与追踪 | [配置指南](configuration.md) |
+| 使用 `openAgent`、`openPostgresDatabase` 与 `service.fetch` 嵌入应用 | [嵌入指南](embedding.md) |
+| 管理远程端点、远程登录与客户端 SDK | [远端与客户端](remotes.md) |
+| 部署无状态 PG 容器、Fly.io / Railway 或 AWS Bedrock AgentCore | [部署指南](deploy.md) |
 | 理解系统架构与隔离边界 | [技术架构](architecture.md) |
 
 FastAgent 处于 1.0 前阶段，[Agent API](agent-api.md) 是所有包共享的稳定契约中心。

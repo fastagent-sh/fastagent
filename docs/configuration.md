@@ -1,88 +1,86 @@
 ---
 title: Configuration
-description: "Configure your agent's model, custom providers, tools, OS sandboxing, secrets, HTTP API, SQLite or PostgreSQL storage, and OpenTelemetry traces."
+description: "Configure fastagent.config.ts, models, custom OpenAI-compatible gateways, codemode tool aggregation, runtime context layers (layer.json), secrets (needs & updateSecrets), SQLite/PostgreSQL, and OTLP traces."
 status: current
 ---
 
 # Configuration
 
-FastAgent keeps what you commit with your agent (`fastagent.config.ts`, prompts, skills, tools) cleanly separate from per-environment settings and secrets (environment variables, `.env`, or `openAgent` options).
+FastAgent separates **immutable agent code** committed to Git (`fastagent.config.ts`, `SYSTEM.md`, `AGENTS.md`, `skills/`, `.mcp.json`, `src/tools/`) from **per-environment secrets, layers, and storage** supplied at runtime.
 
-| What you want to configure | Where it lives |
+| What you configure | Where it lives |
 | --- | --- |
-| Prompt, standing rules, skills, prompt templates | `AGENTS.md`, `SYSTEM.md`, `skills/`, `prompts/` |
-| Portable TypeScript tools | `src/tools/` |
+| Standing instructions, skills, slash templates | `AGENTS.md`, `SYSTEM.md`, `skills/`, `prompts/` |
+| Portable TypeScript tools | `src/tools/` (`defineTool`, `needs()`) |
 | MCP tool servers | `.mcp.json` / `mcp.json` or `fastagent.config.ts` (`mcpServers`) |
-| Default model, harness, OS sandbox, coding tools, custom providers | `fastagent.config.ts` (optional) |
-| Per-environment overrides (port, storage, model, harness, API keys) | CLI flags & `FASTAGENT_*` environment variables |
-| Provider logins & secrets | `.env`, `.fastagent/auth.json`, env vars, or remote `fastagent login --remote` |
+| Default model, harness, sandbox, `codingTools`, `codemode`, custom providers | `fastagent.config.ts` |
+| Runtime Workspace/Team overlays | `--layer` / `FASTAGENT_LAYERS` (`layer.json` / dir) or `openAgent({ layers })` |
+| Secrets, storage, HTTP API keys, OTLP traces | `.env`, CLI flags, `FASTAGENT_*` / `OTEL_*` env vars, or `openAgent()` options |
 
 ## Agent defaults (`fastagent.config.ts`)
 
-Committed in git and shared across every environment. Never hardcode secrets here—use [`needs()`](#declare-secrets-in-code).
+All fields are optional; unknown keys fail startup immediately. Never hardcode secrets here—wrap secret-dependent providers or tools in [`needs()`](#declare-secrets-in-code).
 
 ```ts
 import { defineAgent } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
-  model: "openai/gpt-5.5",
+  model: "anthropic/claude-sonnet-4-6",
   thinkingLevel: "high",
   harness: "pi-durable",
+  sandbox: "off",
   codingTools: true,
-  starters: ["Summarize today's issues"],
+  codemode: false,
+  maxSteps: 40,
+  starters: ["Summarize today's open incidents"],
 });
 ```
-
-All fields are optional; unknown keys fail startup immediately.
 
 | Key | Default | What it controls |
 | --- | --- | --- |
 | `model` | none | Default `provider/modelId` ([Model selection](#model-selection)) |
 | `thinkingLevel` | harness default | Reasoning effort: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
-| `harness` | `"pi-durable"` | Runtime harness: `"pi-durable"` or `"dsh"` (requires `@fastagent-sh/harness-dsh`) |
-| `sandbox` | `"off"` | Unified sandbox across `pi-durable` and `dsh`: `"off"`, `"workspace"`, `"read-only"`, `"e2b"`, `"vercel:read-only"`, `{ provider, mode, options }`, or a `SandboxProvider` instance (cloud names resolve lazily from `@fastagent-sh/fastagent/sandboxes/<name>`) |
-| `codingTools` | `true` | Built-in `read`, `write`, `edit`, `bash`: `true`, `false`, or an explicit subset such as `["read"]` |
-| `codemode` | `false` | Opt-in QuickJS-WASM `codemode` tool aggregation across `pi-durable` and `dsh` (`true`, `false`, or `{ timeoutMs?, memoryLimitBytes?, maxOutputTokens?, inlineBudget? }`); batches/filters non-interactive calls while refusing `requiresApproval` and `api.requestInput` tools |
-| `maxSteps` | unlimited | Maximum model steps (tool rounds) per message turn before stopping `incomplete` (positive integer; overridable per session) |
-| `starters` | none | Up to 6 example first messages exposed in `info().starters` |
-| `providers` | `[]` | Custom model providers or gateways (`createProvider`, optionally wrapped in `needs()`) |
+| `harness` | `"pi-durable"` | `"pi-durable"` or `"dsh"` (requires `@fastagent-sh/harness-dsh`) |
+| `sandbox` | `"off"` | `"off"`, `"workspace"`, `"read-only"`, `"e2b"`, `"vercel:read-only"`, `{ provider, mode, options }`, or a `SandboxProvider` ([Sandboxes & isolation](sandboxes.md)) |
+| `codingTools` | `true` | Built-in `read`, `write`, `edit`, `bash`: `true`, `false`, or a subset like `["read"]` |
+| `codemode` | `false` | QuickJS-WASM tool batching (`true`, `false`, or `CodemodeOptions`; see [`codemode` tool aggregation](#codemode-tool-aggregation)) |
+| `maxSteps` | unlimited | Maximum model steps (tool rounds) per message turn before stopping `incomplete` |
+| `starters` | none | Up to 6 example prompts (≤ 200 chars each) exposed in `info().starters` |
+| `providers` | `[]` | Custom model gateways (`defineOpenAICompatibleProvider(...)`, optionally wrapped in `needs()`) |
 | `mcpServers` | none | [MCP tool servers](mcp.md) available to the agent |
-
-The agent's `name` and `description` come from `package.json`.
 
 ## Model selection
 
 Precedence (highest first):
 
 ```text
---model > FASTAGENT_MODEL > model in fastagent.config.ts
+--model / openAgent({ model }) > FASTAGENT_MODEL > runtime layers defaults.model > model in fastagent.config.ts
 ```
 
-Run `fastagent models [search]` to list all built-in and custom `provider/modelId` specs. When no model is set, interactive CLI commands prompt you to pick one and sign in; non-interactive runs fail with `missing model`.
+Run `fastagent models [search]` to list available `provider/modelId` specs.
 
-CLI commands stop at startup if the selected model does not exist. In embedded apps, `openAgent()` still opens if a configured default model was retired or renamed (exposing `info().unusableDefault` and refusing messages without an explicit model), while failing immediately if an explicit `openAgent({ model })` override is invalid.
+### Custom models & OpenAI-compatible gateways
 
-### Custom models & self-hosted gateways
-
-Add an OpenAI-compatible self-hosted endpoint (vLLM, Ollama, LiteLLM) or internal gateway with `defineOpenAICompatibleProvider` from `@fastagent-sh/fastagent`, wrapping credentials in `needs()`:
+Connect vLLM, Ollama, LiteLLM, or internal OpenAI-compatible gateways with `defineOpenAICompatibleProvider` from `@fastagent-sh/fastagent` (zero `@earendil-works/pi-ai` direct dependency needed):
 
 ```ts
 import { defineAgent, defineOpenAICompatibleProvider, needs } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
-  model: "mygw/deepseek-v3",
+  model: "vllm/deepseek-v3",
   providers: [
-    needs(["MYGW_API_KEY"], ({ MYGW_API_KEY }) =>
+    needs(["VLLM_API_KEY"], ({ VLLM_API_KEY }) =>
       defineOpenAICompatibleProvider({
-        id: "mygw",
-        name: "My gateway",
-        baseUrl: "http://vllm.internal:8000/v1",
-        apiKey: MYGW_API_KEY,
+        id: "vllm",
+        name: "Internal vLLM",
+        baseUrl: "https://vllm.internal.example.com/v1",
+        apiKey: VLLM_API_KEY, // omit `apiKey` and `needs()` for unauthenticated local Ollama/vLLM
         models: [
           {
             id: "deepseek-v3",
             name: "DeepSeek V3",
-            contextWindow: 65536,
+            reasoning: true,
+            contextWindow: 131072,
             maxTokens: 8192,
           },
         ],
@@ -91,8 +89,6 @@ export default defineAgent({
   ],
 });
 ```
-
-Declaring a provider with the same `id` as a built-in provider replaces that built-in. Advanced callers can still pass a custom pi-ai `Provider` directly.
 
 ## Harness and sandbox selection
 
@@ -103,145 +99,140 @@ Precedence (highest first):
 --sandbox > FASTAGENT_SANDBOX > sandbox in fastagent.config.ts > "off"
 ```
 
-Sandboxing is orthogonal to the harness: both `pi-durable` and `dsh` enforce `sandbox` identically through the shared `SandboxProvider` contract (local OS sandbox for `"workspace"` / `"read-only"`, or any cloud/custom provider via `sandbox: "e2b"`, `"vercel:read-only"`, `{ provider, mode, options }`, or `openAgent({ sandbox: provider })`).
+Both `pi-durable` and `dsh` enforce `sandbox` identically through `SandboxProvider` and store session logs in disjoint table namespaces (`durable_*` vs `dsh_*`) while sharing durable credentials, interrupt state, `codemode` stores, and conversation mappings. See [Sandboxes & isolation](sandboxes.md) for local OS kernel confinement and all 5 cloud MicroVM adapters.
 
-| Choice | When to pick it |
-| --- | --- |
-| **`sandbox: "off"` (default)** | Standard local dev and container/MicroVM deployments (Docker, Fly.io, Railway, AWS AgentCore, Kubernetes `agent-sandbox`) where the container itself is the isolation boundary. Still strips host `process.env` and protects `.state` / `.fastagent`. |
-| **`sandbox: "workspace"`** | Confines file tools to `workdir` (protecting `.state` and `.fastagent`) and runs `bash` inside a local OS sandbox (`sandbox-exec` on macOS, `bwrap` on Linux) or a custom remote `SandboxProvider`. Fails closed if `bash` is enabled and no sandbox is usable. |
-| **`sandbox: "read-only"`** | Allows inspecting workspace files and running read-only commands while refusing all writes (`write`, `edit`, and `bash` mutations). |
-| **`harness: "pi-durable"` (default) vs `"dsh"`** | Both share identical Agent API, tools, skills, and sandboxing; choose `pi-durable` for built-in zero-extra-dep production durability or `dsh` to evaluate the DeepSeek Harness loop. |
+## `codemode` tool aggregation
 
-Both harnesses share the same SQLite file or PostgreSQL database in disjoint table namespaces (`durable_*` vs `dsh_*`), while sharing durable credentials and conversation mappings. Every agent asset—`AGENTS.md`, `SYSTEM.md`, `skills/`, `prompts/`, `.mcp.json`, `src/tools/`, and `mcpServers`—runs identically on both harnesses.
+When an agent fans out across many read-only tools or MCP servers (for example: fetching 30 items, enriching each concurrently, and filtering to the top 3), standard tool calling requires N+1 LLM round-trips and dumps hundreds of KB of raw JSON into the session transcript.
 
-## Prompts, skills, and templates
+Enabling `codemode` registers a sandboxed QuickJS-WASM `codemode` tool across **both `pi-durable` and `dsh`** (lazily loaded; zero cold-start or WASM overhead when disabled):
 
-- **`SYSTEM.md`:** Re-read on every message. FastAgent appends `AGENTS.md` (when present), skill metadata from `skills/`, workspace instructions (when `codingTools` is enabled), and deployment notes (when deployed). Machine-local files like `~/.pi/agent` are never read.
-- **`skills/<name>/SKILL.md` (AAIF Agent Skills):** Validated against the AAIF `Agent Skills` specification: YAML frontmatter requires `name` (1 to 64 lowercase alphanumeric/hyphen characters matching the `<name>` directory) and `description` (up to 1024 characters), with optional `license`, `compatibility` (up to 500 characters), `metadata` (string map), `allowed-tools` (space-separated string), and `disable-model-invocation` (`boolean`). Skills load progressively via `read` when workspace file reading is enabled (including built `dist/` deployments with external `--root`), via a confined built-in `read_skill` tool when `read` is disabled (`codingTools: false`), or explicitly via `/skill:<name>`.
-- **`prompts/<name>.md`:** Prompt templates expanded whenever a message begins with `/<name>`.
+```ts
+export default defineAgent({
+  model: "anthropic/claude-sonnet-4-6",
+  codemode: {
+    timeoutMs: 60_000, // hard ceiling per script (default: 60_000)
+    memoryLimitBytes: 64 * 1024 * 1024, // QuickJS heap cap (default: 64 MiB)
+    maxOutputTokens: 10_000, // middle-truncation budget (default: 10_000)
+    inlineBudget: 3_000, // prompt token budget for TypeScript declarations (default: 3_000)
+  },
+});
+```
 
-## Portable tools (`src/tools/`)
+Inside `codemode`, the model writes one `async` JavaScript snippet (no Node APIs, filesystem, network, env vars, or timers exist inside QuickJS):
+- **Parallel calls & filtering:** `await Promise.all(ids.map((id) => tools.lookup_lead({ id })))` runs on the host and returns only the filtered summary to the model transcript.
+- **Okapi BM25 & `$ref` discovery:** `ALL_TOOLS`, `await searchTools(query, { limit?, namespace? })` (indexing nested `$defs`/`$ref` schemas), `await describeTool(name)`, and `await describeNamespace(mcpServer)`.
+- **Durable, fork-accurate `store(key, value)` / `load(key)`:** Persisted lazily in SQLite (`codemode.sqlite`) or PostgreSQL (`fastagent_codemode_store`) across restarts and reconstructed to the exact point-in-time `entryId` on `sessions.create({ forkFrom })`.
+- **Strict HITL & session-allowlist safety:** Tools with [`requiresApproval`](human-in-the-loop.md), tools calling `api.requestInput()`, recursive `tools.codemode()`, and tools outside `session.tools` fail closed inside QuickJS—ensuring mutating actions always run as top-level tool calls behind human approval.
 
-Every file placed directly in `src/tools/` is auto-loaded by default export—nothing to register manually. Test files (`*.test.*`) are ignored; place shared helpers outside `src/tools/` (for example in `lib/`). Rename a file to `<name>.ts.disabled` to turn it off temporarily.
+## Runtime context layers
 
-| Directory | Default export | Supported harnesses |
-| --- | --- | --- |
-| `src/tools/` | `defineTool(...)` from `@fastagent-sh/fastagent` or a `{ name, description, parameters, execute }` object (Standard JSON Schema v1 or JSON Schema), optionally wrapped in `needs()` | All harnesses (`pi-durable` and `dsh`) |
+Overlay organization, team, or workspace instructions, skills, skill exclusions, model defaults, and MCP servers onto an immutable agent artifact at runtime—without baking multi-tenant hierarchies into your build.
 
-- **Flexible parameter schemas:** `defineTool` accepts Standard JSON Schema v1 (Zod v4, Valibot, ArkType, Effect `Schema.toStandardJSONSchemaV1`) or plain JSON Schema objects (with `as const` type inference).
-- **Simple return values:** `execute` can return a plain `string` or a full `ToolExecutionResult` (`{ output, details?, isError? }`).
-- **Human-in-the-loop approvals & structured input:** Set `requiresApproval: true` (or `(args) => ({ summary, includeArgs })`) on `defineTool`, or call `await api.requestInput({ prompt, schema })` inside `execute` to durably hibernate the turn (`agent.busy() === false`) across restarts until resolved via `agent.messages.resolve()`.
-- **Session id lookup:** Call `await sessionIdOf(api, context)` from `@fastagent-sh/fastagent` to read the active Agent API session id on either harness.
-- **Built-in coding tools:** `read`, `write`, `edit`, and `bash` are enabled by default. Set `codingTools: false` for tool-only or multi-user embedded agents (this omits workspace filesystem guidance and host directory paths from the system prompt), or pass a subset like `codingTools: ["read"]`. When `read` is disabled and model-invocable skills exist, FastAgent registers a confined `read_skill` tool (and keeps `/skill:<name>` available) so skills and their `references/` still load progressively without exposing host paths.
+### Precedence & merge semantics
+
+Layers apply **broadest-to-narrowest** (`FASTAGENT_LAYERS` first, then repeatable `--layer <path>` flags, or the ordered array in `openAgent({ layers })`):
+- **`instructions`:** Appended in order (`<context_layer id="...">`) after artifact `SYSTEM.md` and `AGENTS.md`.
+- **`skills` & `mcpServers`:** Nearest-wins by name (later layers override earlier layers and artifact definitions).
+- **`hideSkills`:** Removes named skills from model discovery, `/skill:<name>`, and `read_skill` (unless re-added by a narrower layer).
+- **`defaults` (`model`, `thinkingLevel`, `maxSteps`):** Nearest-wins over `fastagent.config.ts` (explicit `--model` / `FASTAGENT_MODEL` still wins).
+- **Provenance:** `GET /v1/agent` (`agent.info().layers`) reports sanitized layer metadata (`id`, `label`, `hasInstructions`, skill/MCP names, `defaults`) without exposing secret values or instruction prose.
+
+### Directory layer (`--layer ./workspace-eng` + `layer.json`)
+
+A layer directory can hold `SYSTEM.md`, `AGENTS.md`, `skills/<name>/SKILL.md`, `.mcp.json` / `mcp.json`, and an optional `layer.json` manifest:
+
+```json
+{
+  "id": "workspace:eng",
+  "label": "Engineering Workspace",
+  "instructions": ["Prefer concise root-cause summaries with commit SHAs."],
+  "hideSkills": ["legacy-playbook"],
+  "defaults": {
+    "model": "anthropic/claude-sonnet-4-6",
+    "thinkingLevel": "high",
+    "maxSteps": 30
+  },
+  "mcpServers": {
+    "sentry": {
+      "type": "http",
+      "url": "https://mcp.sentry.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${SENTRY_TOKEN}" }
+    }
+  }
+}
+```
+
+*(A `--layer <file.json>` path may also point directly to a JSON file containing one `ContextLayer` object or an array of `ContextLayer` objects, including inline `skills: [{ name, description, content }]`.)*
+
+```bash
+FASTAGENT_LAYERS=/etc/layers/org-acme fastagent start --layer ./layers/workspace-eng
+```
+
+## Portable tools (`src/tools/`) & skills (`skills/`)
+
+- **`src/tools/`:** Auto-loaded by default export (`defineTool` with JSON Schema `as const` or Standard JSON Schema v1: Zod v4, Valibot, ArkType, Effect Schema). Set `requiresApproval` or call `await api.requestInput({ prompt, schema })` for [durable human-in-the-loop pauses](human-in-the-loop.md), and `await sessionIdOf(api, context)` to read the active session ID.
+- **`skills/<name>/SKILL.md`:** Validated against the AAIF `Agent Skills` spec (`name`, `description`, optional `license`, `compatibility`, `metadata`, `allowed-tools`, `disable-model-invocation`). When `codingTools: false` disables `read`, FastAgent automatically mounts a confined `read_skill` tool so skills still load progressively without exposing host paths.
 
 ## Auth and secrets
 
-Provider credentials resolve in this priority order:
+Provider credentials resolve in order:
+1. **Instance durable credentials** (`/v1/auth/*` or `fastagent login --remote`, stored in `credentials.sqlite` or PostgreSQL `fastagent_credentials`; set `FASTAGENT_CREDENTIALS_KEY` ≥ 16 chars for `AES-256-GCM` encryption at rest).
+2. **Project auth file** (`.fastagent/auth.json`, local CLI only).
+3. **Environment / `secrets` variables** (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, etc.).
+4. **Global auth file** (`~/.fastagent/auth.json`, local CLI only).
 
-1. **Instance durable credentials** — saved via remote `fastagent login --url` / `--remote` or `/v1/auth/*` in `<root>/.state/credentials.sqlite` or PostgreSQL (set `FASTAGENT_CREDENTIALS_KEY` >= 16 characters to encrypt stored tokens at rest with `AES-256-GCM`).
-2. **Project auth file** — `.fastagent/auth.json` (written by local `fastagent login`).
-3. **Provider environment variables** — `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`, etc., from the environment or `.env` (`--env-file`).
-4. **Global auth file** — `~/.fastagent/auth.json` (written by `fastagent login -g` or `fastagent login` outside an agent).
-
-Containers and embedded apps (`openAgent`) never read your local `.env`, `.fastagent/`, or `~/.fastagent`: pass secrets explicitly through host environment variables, `openAgent({ secrets })`, or remote `fastagent login --remote`.
+`openAgent()` and deployed containers (`FASTAGENT_DEPLOYED=1`) never read `.env`, `.fastagent/`, or `~/.fastagent`.
 
 ### Declare secrets in code
 
-Wrap any tool or provider that reads a secret or per-environment setting in `needs()`:
+Wrap any tool or provider that reads a secret in `needs()`:
 
 ```ts
-import { z } from "zod"; // or plain JSON Schema (`as const`), Effect Schema, Valibot, or ArkType
 import { defineTool, needs } from "@fastagent-sh/fastagent";
 
 export default needs(
-  ["WEATHER_API_KEY", { name: "WEATHER_UNITS", description: "metric or imperial", optional: true }],
-  ({ WEATHER_API_KEY, WEATHER_UNITS }) =>
+  ["LINEAR_API_KEY", { name: "LINEAR_TEAM", optional: true }],
+  ({ LINEAR_API_KEY, LINEAR_TEAM }) =>
     defineTool({
-      name: "weather",
-      description: "Get current weather for a city.",
-      parameters: z.object({ city: z.string() }),
-      execute: async ({ city }) => await lookupWeather(city, WEATHER_API_KEY, WEATHER_UNITS ?? "metric"),
+      name: "list_issues",
+      description: "List active Linear issues.",
+      parameters: { type: "object", properties: {} } as const,
+      execute: async () => fetchIssues(LINEAR_API_KEY, LINEAR_TEAM ?? "ENG"),
     }),
 );
 ```
 
-Missing required secrets fail startup immediately and name the file that declared them. Run `fastagent info` to see every secret your agent requires.
+Missing required secrets fail startup immediately naming the declaring file. In embedded hosts, call **`await agent.updateSecrets(nextSecrets)`** to atomically rotate `needs()` secrets, model provider keys, and MCP headers/stdio envs in place without releasing storage leases or dropping active SSE streams.
 
 ## HTTP server & API keys
 
 ```text
-port   dev:   --port > 8787              start: --port > PORT > 8787
-bind   dev:   --bind > 127.0.0.1         start: --bind > 0.0.0.0 (all interfaces)
+port   dev: --port > 8787              start: --port > PORT > 8787
+bind   dev: --bind > 127.0.0.1         start: --bind > 0.0.0.0
 ```
 
-`--bind` accepts an IP literal or `localhost`. Every running server answers `GET /health` (`200 {"status": "ok"}` while ready, `503 {"status": "unavailable"}` once shutting down).
-
-Set `FASTAGENT_API_KEY` (in `.env` locally or as a host secret in production) to enable the [Agent API](agent-api.md#http-binding) under `/v1` (`Authorization: Bearer <key>`). Pass comma-separated keys (`FASTAGENT_API_KEY=new,old`) to rotate keys with zero downtime.
-
-```bash
-FASTAGENT_API_KEY=$(openssl rand -hex 32)
-```
+Set `FASTAGENT_API_KEY` (`new,old` comma-separated for zero-downtime rotation) to mount `/v1` (`Authorization: Bearer <key>`). Pass `--protocols all` (`FASTAGENT_PROTOCOLS=all`) to also mount `/v1/ui-stream`, `/v1/ag-ui`, `/v1/a2a`, and public `/.well-known/agent-card.json` ([Frontend & multi-agent protocols](protocols.md)).
 
 ## Storage: SQLite vs PostgreSQL
 
 ### Local SQLite (default)
 
-By default each instance stores its state under `<root>/.state/` (`agent.sqlite`, `credentials.sqlite`, `conversations.sqlite`):
-
-| Path / Flag | Env var | Default |
-| --- | --- | --- |
-| `--root <dir>` | `FASTAGENT_ROOT` | `.fastagent/dev` (`start`: `.fastagent/start`; container: `/data`) |
-| `--name <name>` | `FASTAGENT_NAME` | Package name (required with no default when using PostgreSQL) |
-| `--env-file <file>` | — | `.env` |
-
-`dev` and `start` use separate local instance directories (`.fastagent/dev/` vs `.fastagent/start/`) so testing a production build never touches your dev sessions.
+Stored under `<root>/.state/` (`agent.sqlite`, `credentials.sqlite`, `conversations.sqlite`, `interrupts.sqlite`, and lazy `codemode.sqlite`) in `EXCLUSIVE` lock mode.
 
 ### Sessions in PostgreSQL
 
-Set `FASTAGENT_DATABASE_URL` (or pass `database` to `openAgent`) to keep sessions, durable credentials, and conversation mappings in PostgreSQL instead of SQLite:
+Set `FASTAGENT_DATABASE_URL` (or pass `database` to `openAgent`) and an explicit instance name (`FASTAGENT_NAME` / `--name` / `openAgent({ name })`):
 
 ```bash
-FASTAGENT_DATABASE_URL='postgres://user:password@host:5432/agents?sslmode=require' \
-FASTAGENT_NAME=support \
+FASTAGENT_DATABASE_URL='postgres://user:pass@db.internal:5432/agents?sslmode=require' \
+FASTAGENT_NAME=support-prod \
 fastagent start
 ```
 
-- **Explicit name required:** Multiple instances can share one PostgreSQL database keyed by `FASTAGENT_NAME` (`--name` or `openAgent({ name })`). Missing a name exits `2`.
-- **Agent ownership:** The first agent package to open a name owns it; another agent opening the same name is refused.
-- **Isolate environments:** Use separate databases for dev and production.
-- **Single-writer lease fencing:** Only one process owns an instance at a time across hosts. A second opener waits up to 35 s before refusing (naming the holder); a crashed holder releases its lease within 30 s.
-- **Automatic schema setup:** Tables are created on first open (`CREATE TABLE` privilege required).
-- **Shared connection pools:** Multi-instance apps wrap a database descriptor with `openPostgresDatabase()` ([Embedding](embedding.md#1-open-the-agent)) so all tenants share one pool and coalesce lease renewals.
+- Single-writer time-bounded leases prevent split-brain writes across replicas; idle holders hand off leases cooperatively during rolling deploys without interrupting active turns.
+- Multi-tenant hosts share one `pg` pool via `openPostgresDatabase()` ([Embedding](embedding.md#hosting-multiple-instances-on-one-postgresql-pool)), coalescing up to 500 lease renewals per query.
 
 ## Logging & OpenTelemetry traces
 
-Set `FASTAGENT_LOG_LEVEL` to `debug`, `info`, `warn`, or `error` (defaults: `debug` in `dev`, `info` in `start`).
-
-Set `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) to export OTLP/HTTP JSON traces for both `pi-durable` and `dsh`. Traces record message admission, turns, tool calls, and model calls with token usage, cost, OpenTelemetry GenAI attributes (`gen_ai.*`), and W3C `traceparent` propagation—without ever exporting prompt text, answers, or tool arguments.
-
-| Variable | Purpose |
-| --- | --- |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Collector base URL (exports to `<base>/v1/traces`) |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Explicit full traces endpoint (overrides base URL) |
-| `OTEL_EXPORTER_OTLP_HEADERS` / `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | `key=value,...` headers (percent-encoded values) |
-| `OTEL_EXPORTER_OTLP_PROTOCOL` / `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` | Must be `http/json` (default) when set |
-| `OTEL_SERVICE_NAME` | `service.name` resource attribute (defaults to instance name) |
-| `OTEL_RESOURCE_ATTRIBUTES` | Additional `key=value,...` resource attributes |
-| `OTEL_SDK_DISABLED=true` | Disable trace export |
-
-CLI commands read `OTEL_*` from the environment or `.env`; `openAgent()` reads them from `options.secrets` (keeping collector credentials out of agent subprocesses). Collector outages never block agent runs; dropped batches log a warning.
-
-## Environment variables reference
-
-| Variable | Scope | Purpose |
-| --- | --- | --- |
-| `FASTAGENT_MODEL` | Runtime / CLI | Default `provider/modelId` override |
-| `FASTAGENT_HARNESS` | Runtime / CLI | Harness override (`pi-durable` or `dsh`) |
-| `FASTAGENT_SANDBOX` | Runtime / CLI | Sandbox mode override across `pi-durable` and `dsh` (`workspace`, `read-only`, `off`) |
-| `FASTAGENT_API_KEY` | Server / CLI | Comma-separated bearer keys enabling `/v1` HTTP routes (also default key for `--url`) |
-| `FASTAGENT_ROOT` | Runtime / CLI | Instance root directory (working directory + `.state/`) |
-| `FASTAGENT_NAME` | Runtime / CLI | Instance name (required with PostgreSQL and containers) |
-| `FASTAGENT_DATABASE_URL` | Runtime / CLI | PostgreSQL connection string for sessions, credentials, and conversations |
-| `FASTAGENT_LOG_LEVEL` | Runtime / CLI | Log verbosity (`debug`, `info`, `warn`, `error`) |
-| `FASTAGENT_REMOTES_PATH` | CLI | Override path to `remotes.json` (default `~/.config/fastagent/remotes.json`) |
-| `FASTAGENT_DEPLOYED` | Container | Set to `1` by generated `Dockerfile` to enforce mounted storage and deployment checks |
+Set `FASTAGENT_LOG_LEVEL` (`debug` | `info` | `warn` | `error`). Set `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) to export OTLP/HTTP JSON spans across both `pi-durable` and `dsh` with GenAI token/cost attributes (`gen_ai.*`) and W3C `traceparent` propagation across restarts—**never** exporting prompt text, replies, tool arguments, or `codemode` source code.

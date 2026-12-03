@@ -1,88 +1,86 @@
 ---
 title: 配置指南
-description: "配置 Agent 的模型、自定义提供商、工具、OS 沙箱、密钥、HTTP API、SQLite 或 PostgreSQL 存储以及 OpenTelemetry 链路追踪。"
+description: "配置 fastagent.config.ts、模型、自定义 OpenAI 兼容网关、codemode 工具聚合、运行时上下文层（layer.json）、密钥（needs 与 updateSecrets）、SQLite/PostgreSQL 与 OTLP 追踪。"
 status: current
 ---
 
 # 配置指南
 
-FastAgent 将随代码提交的 Agent 定义（`fastagent.config.ts`、提示词、技能、工具）与按环境注入的配置和密钥（环境变量、`.env` 或 `openAgent` 参数）严格分离。
+FastAgent 将提交到 Git 的**不可变 Agent 定义**（`fastagent.config.ts`、`SYSTEM.md`、`AGENTS.md`、`skills/`、`.mcp.json`、`src/tools/`）与运行时注入的**环境密钥、叠加层和存储**严格分离。
 
-| 你想配置什么 | 存放位置 |
+| 配置项 | 存放位置 |
 | --- | --- |
-| 提示词、运行规范、技能、提示词模板 | `AGENTS.md`、`SYSTEM.md`、`skills/`、`prompts/` |
-| 可移植 TypeScript 工具 | `src/tools/` |
+| 常驻指令、技能、斜杠模板 | `AGENTS.md`、`SYSTEM.md`、`skills/`、`prompts/` |
+| 可移植 TypeScript 工具 | `src/tools/`（`defineTool`、`needs()`） |
 | MCP 工具服务器 | `.mcp.json` / `mcp.json` 或 `fastagent.config.ts`（`mcpServers`） |
-| 默认模型、Harness、OS 沙箱、编码工具、自定义 Provider | `fastagent.config.ts`（可选） |
-| 按环境覆盖项（端口、存储、模型、Harness、API Key） | CLI 参数与 `FASTAGENT_*` 环境变量 |
-| 提供商登录凭证与密钥 | `.env`、`.fastagent/auth.json`、环境变量或远程 `fastagent login --remote` |
+| 默认模型、Harness、沙箱、`codingTools`、`codemode`、自定义提供商 | `fastagent.config.ts` |
+| 运行时组织 / 工作空间叠加层 | `--layer` / `FASTAGENT_LAYERS`（`layer.json` / 目录）或 `openAgent({ layers })` |
+| 密钥、数据库、HTTP API Key、OTLP 追踪 | `.env`、CLI 参数、`FASTAGENT_*` / `OTEL_*` 环境变量或 `openAgent()` 选项 |
 
 ## Agent 默认配置（`fastagent.config.ts`）
 
-提交到 Git 并在所有环境共享。切勿在此硬编码密钥——请使用 [`needs()`](#在代码中声明密钥)。
+所有字段均为可选，未知字段会在启动时立即报错。切勿在此硬编码密钥——请使用 [`needs()`](#在代码中声明密钥)。
 
 ```ts
 import { defineAgent } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
-  model: "openai/gpt-5.5",
+  model: "anthropic/claude-sonnet-4-6",
   thinkingLevel: "high",
   harness: "pi-durable",
+  sandbox: "off",
   codingTools: true,
-  starters: ["Summarize today's issues"],
+  codemode: false,
+  maxSteps: 40,
+  starters: ["Summarize today's open incidents"],
 });
 ```
-
-所有字段均为可选；未知字段会在启动时立即报错。
 
 | 字段 | 默认值 | 控制内容 |
 | --- | --- | --- |
 | `model` | 无 | 默认 `provider/modelId`（见[模型选择](#模型选择)） |
 | `thinkingLevel` | Harness 默认 | 推理强度：`off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max` |
-| `harness` | `"pi-durable"` | 运行时 Harness：`"pi-durable"` 或 `"dsh"`（需安装 `@fastagent-sh/harness-dsh`） |
-| `sandbox` | `"off"` | `pi-durable` 与 `dsh` 通用的统一沙箱配置：`"off"`、`"workspace"`、`"read-only"`、`"e2b"`、`"vercel:read-only"`、`{ provider, mode, options }` 或 `SandboxProvider` 实例（云端名称从 `@fastagent-sh/fastagent/sandboxes/<name>` 懒加载） |
-| `codingTools` | `true` | 内置 `read`、`write`、`edit`、`bash`：`true`、`false` 或显式子集如 `["read"]` |
-| `codemode` | `false` | `pi-durable` 与 `dsh` 通用的可选 QuickJS-WASM `codemode` 工具聚合（`true`、`false` 或 `{ timeoutMs?, memoryLimitBytes?, maxOutputTokens?, inlineBudget? }`）；批量并发与裁剪非交互工具调用，严格拒绝绕过 `requiresApproval` 与 `api.requestInput` |
-| `maxSteps` | 无限制 | 单条消息允许的最大模型步数（工具轮次），超限后消息以 `incomplete` 结束（正整数；可按会话覆盖） |
-| `starters` | 无 | 最多 6 条示例开场白，通过 `info().starters` 暴露给客户端 |
-| `providers` | `[]` | 自定义模型提供商或网关（`createProvider`，可用 `needs()` 包裹密钥） |
-| `mcpServers` | 无 | Agent 可用的 [MCP 工具服务器](mcp.md) |
-
-Agent 的 `name` 和 `description` 读取自 `package.json`。
+| `harness` | `"pi-durable"` | `"pi-durable"` 或 `"dsh"`（需安装 `@fastagent-sh/harness-dsh`） |
+| `sandbox` | `"off"` | `"off"`、`"workspace"`、`"read-only"`、`"e2b"`、`"vercel:read-only"`、`{ provider, mode, options }` 或 `SandboxProvider`（见[沙箱与执行隔离](sandboxes.md)） |
+| `codingTools` | `true` | 内置 `read`、`write`、`edit`、`bash`：`true`、`false` 或子集如 `["read"]` |
+| `codemode` | `false` | QuickJS-WASM 工具聚合（`true`、`false` 或 `CodemodeOptions`；见 [`codemode` 工具聚合](#codemode-工具聚合)） |
+| `maxSteps` | 无限制 | 单条消息允许的最大模型步数（超限以 `incomplete` 结束） |
+| `starters` | 无 | 最多 6 条开场提示词（每条 ≤ 200 字符），暴露在 `info().starters` |
+| `providers` | `[]` | 自定义模型网关（`defineOpenAICompatibleProvider(...)`，可用 `needs()` 包裹） |
+| `mcpServers` | 无 | [MCP 工具服务器](mcp.md)声明 |
 
 ## 模型选择
 
 优先级（从高到低）：
 
 ```text
---model > FASTAGENT_MODEL > fastagent.config.ts 中的 model
+--model / openAgent({ model }) > FASTAGENT_MODEL > 运行时 layers defaults.model > fastagent.config.ts 中的 model
 ```
 
-运行 `fastagent models [search]` 列出所有内置与自定义的 `provider/modelId`。未设置模型时，交互式 CLI 会引导你选择模型并登录；非交互模式会直接失败并报 `missing model`。
+运行 `fastagent models [search]` 查看可用模型标识。
 
-所选模型不存在时，CLI 会在启动时立即停止。在嵌入式应用中，若配置文件里的默认模型被上游下线或改名，`openAgent()` 仍可正常打开（通过 `info().unusableDefault` 说明原因，并拒绝未显式指定模型的消息），而通过 `openAgent({ model })` 传入无效覆盖值则会立即报错。
+### 自定义模型与自托管兼容网关
 
-### 自定义模型与自托管网关
-
-使用 `@fastagent-sh/fastagent` 导出的 `defineOpenAICompatibleProvider` 接入 OpenAI 兼容的自托管端点（vLLM、Ollama、LiteLLM）或内部网关，并用 `needs()` 包裹凭证（无需直接依赖或导入 `@earendil-works/pi-ai`）：
+通过 `@fastagent-sh/fastagent` 导出的 `defineOpenAICompatibleProvider` 接入 vLLM、Ollama、LiteLLM 或内部网关（无需直接依赖 `@earendil-works/pi-ai`）：
 
 ```ts
 import { defineAgent, defineOpenAICompatibleProvider, needs } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
-  model: "mygw/deepseek-v3",
+  model: "vllm/deepseek-v3",
   providers: [
-    needs(["MYGW_API_KEY"], ({ MYGW_API_KEY }) =>
+    needs(["VLLM_API_KEY"], ({ VLLM_API_KEY }) =>
       defineOpenAICompatibleProvider({
-        id: "mygw",
-        name: "My gateway",
-        baseUrl: "http://vllm.internal:8000/v1",
-        apiKey: MYGW_API_KEY,
+        id: "vllm",
+        name: "Internal vLLM",
+        baseUrl: "https://vllm.internal.example.com/v1",
+        apiKey: VLLM_API_KEY, // 本机免鉴权 Ollama/vLLM 可省略 apiKey 与 needs()
         models: [
           {
             id: "deepseek-v3",
             name: "DeepSeek V3",
-            contextWindow: 65536,
+            reasoning: true,
+            contextWindow: 131072,
             maxTokens: 8192,
           },
         ],
@@ -91,8 +89,6 @@ export default defineAgent({
   ],
 });
 ```
-
-声明与内置提供商相同 `id` 的 Provider 会覆盖内置定义；高级场景也仍可直接传入自定义 pi-ai `Provider`。
 
 ## Harness 与沙箱选择
 
@@ -103,145 +99,128 @@ export default defineAgent({
 --sandbox > FASTAGENT_SANDBOX > fastagent.config.ts 中的 sandbox > "off"
 ```
 
-沙箱与 Harness 完全正交：`pi-durable` 与 `dsh` 通过同一份 `SandboxProvider` 契约执行完全一致的隔离（`"workspace"` / `"read-only"` 使用本地 OS 沙箱，或通过 `sandbox: "e2b"`、`"vercel:read-only"`、`{ provider, mode, options }`、`openAgent({ sandbox: provider })` 接入任意云端或自定义远端沙箱）。
+`pi-durable` 与 `dsh` 通过 `SandboxProvider` 执行完全一致的隔离规则，并在同一 SQLite / PostgreSQL 数据库中使用互不干扰的表前缀（`durable_*` vs `dsh_*`），共享持久化凭据、中断记录、`codemode` 存储与会话映射。详细隔离方案见[沙箱与执行隔离](sandboxes.md)。
 
-| 选项 | 适用场景 |
-| --- | --- |
-| **`sandbox: "off"`（默认）** | 本地日常开发及容器/MicroVM 部署（Docker、Fly.io、Railway、AWS AgentCore、Kubernetes `agent-sandbox`），由外层容器直接充当隔离边界；仍默认清洗宿主 `process.env` 并保护 `.state` / `.fastagent`。 |
-| **`sandbox: "workspace"`** | 将文件工具限制在工作目录内（保护 `.state` 与 `.fastagent`），并通过本地 OS 沙箱（macOS `sandbox-exec`、Linux `bwrap`）或远端 `SandboxProvider` 约束 `bash`。启用 `bash` 且无可用沙箱时拒绝启动。 |
-| **`sandbox: "read-only"`** | 允许检查工作区文件并运行只读命令，但严禁任何文件修改（拒绝 `write`、`edit` 及 `bash` 写入）。 |
-| **`harness: "pi-durable"`（默认）对比 `"dsh"`** | 两者拥有一致的 Agent API、工具、技能与沙箱行为；生产默认用内置零额外依赖的 `pi-durable`，需要评估 DeepSeek Harness 循环时选用 `dsh`。 |
+## `codemode` 工具聚合
 
-两种 Harness 共享同一个 SQLite 文件或 PostgreSQL 数据库，但各自使用互不冲突的表命名空间（`durable_*` 与 `dsh_*`），同时共享持久化凭证和命名对话映射。所有 Agent 资产——`AGENTS.md`、`SYSTEM.md`、`skills/`、`prompts/`、`.mcp.json`、`src/tools/` 与 `mcpServers`——在两种 Harness 上 100% 一致运行。
+当 Agent 需要跨多个只读工具或 MCP 服务器并发扇出查询并过滤结果时，开启 `codemode` 会在 **`pi-durable` 与 `dsh` 上注册完全一致的 QuickJS-WASM `codemode` 工具**（懒加载；默认关闭时零冷启动与内存损耗）：
 
-## 提示词、技能与模板
+```ts
+export default defineAgent({
+  model: "anthropic/claude-sonnet-4-6",
+  codemode: {
+    timeoutMs: 60_000, // 单次脚本硬超时上限（默认 60_000 ms）
+    memoryLimitBytes: 64 * 1024 * 1024, // QuickJS 堆内存上限（默认 64 MiB）
+    maxOutputTokens: 10_000, // 输出中间截断预算（默认 10_000）
+    inlineBudget: 3_000, // 系统提示词内联 TS 声明预算（默认 3_000）
+  },
+});
+```
 
-- **`SYSTEM.md`：** 每条消息都会重新读取。FastAgent 会自动附加 `AGENTS.md`（若存在）、`skills/` 的技能元数据、工作区指引（当启用 `codingTools` 时）以及部署说明（在容器部署模式下）。绝不读取本机 `~/.pi/agent` 中的文件。
-- **`skills/<name>/SKILL.md`（AAIF Agent Skills）：** 严格遵循 AAIF `Agent Skills` 规范校验 YAML frontmatter：必填 `name`（1 至 64 位小写字母、数字或单连字符，且必须与父目录 `<name>` 一致）与 `description`（不超过 1024 字符），可选 `license`、`compatibility`（不超过 500 字符）、`metadata`（字符串键值映射）、`allowed-tools`（空格分隔字符串）以及扩展字段 `disable-model-invocation`（`boolean`）。启用工作区 `read` 时（含挂载外部 `--root` 的 `dist/` 编译包部署）通过 `read` 渐进式读取；禁用 `read`（如 `codingTools: false`）时自动注册受限只读工具 `read_skill` 按需加载，也可通过 `/skill:<name>` 显式调用。
-- **`prompts/<name>.md`：** 当消息以 `/<name>` 开头时自动展开的提示词模板。
+- **单轮并发与本地过滤：** 模型编写一段 `async` JS（沙箱内无 Node API、文件系统、网络、环境变量与计时器），用 `Promise.all` 并发调用工具并在 WASM 内存里裁剪 JSON，仅将精简摘要送回上下文。
+- **Okapi BM25 与 `$ref` 检索：** 内置 `ALL_TOOLS`、`await searchTools(query, { limit?, namespace? })`（自动展开嵌套 `$defs`/`$ref` 字段）、`await describeTool(name)` 与 `await describeNamespace(mcpServer)`。
+- **跨重启与分支精确一致的 `store(key, value)` / `load(key)`：** 按需懒持久化至 SQLite（`codemode.sqlite`）或 PostgreSQL（`fastagent_codemode_store`），并在 `sessions.create({ forkFrom })` 时精确重建到指定历史 `entryId` 的时间点快照。
+- **严格的 HITL 与会话权限隔离：** 带 [`requiresApproval`](human-in-the-loop.md) 的工具、调用 `api.requestInput()` 的工具、递归 `tools.codemode()` 以及 `session.tools` 白名单外的工具在 QuickJS 内一律硬拒绝，确保写操作始终走顶层审批门禁。
 
-## 可移植工具（`src/tools/`）
+## 运行时上下文层（`layers`）
 
-放在 `src/tools/` 下的每个文件都会按默认导出自动加载，无需手动注册。测试文件（`*.test.*`）会被自动忽略；共享辅助模块请放在 `src/tools/` 之外（如 `lib/`）。将文件重命名为 `<name>.ts.disabled` 可临时禁用。
+无需重编 `dist/` 制品，即可在运行时按**从宽到窄**顺序（先 `FASTAGENT_LAYERS`，再依次叠加 `--layer <path>` 或 `openAgent({ layers })`）叠加组织与工作空间上下文：
 
-| 目录 | 默认导出 | 支持的 Harness |
-| --- | --- | --- |
-| `src/tools/` | `@fastagent-sh/fastagent` 的 `defineTool(...)` 或 `{ name, description, parameters, execute }` 工具对象（Standard JSON Schema v1 或 JSON Schema），可选用 `needs()` 包裹 | 所有服务端 Harness（`pi-durable` 与 `dsh`） |
+- **`instructions`：** 按顺序追加在产物 `SYSTEM.md` 与 `AGENTS.md` 之后（`<context_layer id="...">`）。
+- **`skills` 与 `mcpServers`：** 同名项采用就近覆盖（后层覆盖前层与产物定义）。
+- **`hideSkills`：** 将指定技能从模型发现、`/skill:<name>` 与 `read_skill` 中隐藏。
+- **`defaults`（`model`、`thinkingLevel`、`maxSteps`）：** 就近覆盖 `fastagent.config.ts`（显式 `--model` / `FASTAGENT_MODEL` 优先级仍最高）。
+- **脱敏溯源：** `GET /v1/agent`（`agent.info().layers`）返回层元数据摘要，绝不暴露密钥值或指令原文。
 
-- **灵活的参数 Schema：** `defineTool` 支持 Standard JSON Schema v1（Zod v4、Valibot、ArkType、Effect `Schema.toStandardJSONSchemaV1`）或原生 JSON Schema 对象（带 `as const` 自动类型推导）。
-- **简洁的返回值：** `execute` 可直接返回纯字符串 `string`，或返回完整的 `ToolExecutionResult`（`{ output, details?, isError? }`）。
-- **人工审批与结构化输入挂起：** 在 `defineTool` 上配置 `requiresApproval: true`（或 `(args) => ({ summary, includeArgs })`），或在 `execute` 内调用 `await api.requestInput({ prompt, schema })`，即可将当前轮次持久化休眠（`agent.busy() === false`，支持零算力缩容与跨实例恢复），直至调用方通过 `agent.messages.resolve()` 唤醒。
-- **查询当前会话 ID：** 调用 `@fastagent-sh/fastagent` 导出的 `await sessionIdOf(api, context)`，在两种 Harness 上均可获取当前 Agent API 会话 ID。
-- **内置编码工具：** 默认启用 `read`、`write`、`edit` 和 `bash`。纯工具模式或多租户嵌入场景请设 `codingTools: false`（同时从系统提示词中移除工作区文件系统指引与宿主机路径），或传入子集如 `codingTools: ["read"]`。当禁用 `read` 且存在可由模型调用的技能时，FastAgent 会自动注册受限的 `read_skill` 工具（同时保留 `/skill:<name>`），在不暴露宿主机路径的前提下支持按需加载 `SKILL.md` 及其 `references/` 资源。
+### 目录层结构（`--layer ./workspace-eng` 与 `layer.json`）
+
+层目录可包含 `SYSTEM.md`、`AGENTS.md`、`skills/<name>/SKILL.md`、`.mcp.json` / `mcp.json` 及可选的 `layer.json` 清单：
+
+```json
+{
+  "id": "workspace:eng",
+  "label": "Engineering Workspace",
+  "instructions": ["Prefer concise root-cause summaries with commit SHAs."],
+  "hideSkills": ["legacy-playbook"],
+  "defaults": {
+    "model": "anthropic/claude-sonnet-4-6",
+    "thinkingLevel": "high",
+    "maxSteps": 30
+  },
+  "mcpServers": {
+    "sentry": {
+      "type": "http",
+      "url": "https://mcp.sentry.example.com/mcp",
+      "headers": { "Authorization": "Bearer ${SENTRY_TOKEN}" }
+    }
+  }
+}
+```
+
+*（`--layer <file.json>` 也可直接指向包含单个 `ContextLayer` 对象或数组的 JSON 文件，支持内联 `skills: [{ name, description, content }]`。）*
+
+```bash
+FASTAGENT_LAYERS=/etc/layers/org-acme fastagent start --layer ./layers/workspace-eng
+```
+
+## 可移植工具（`src/tools/`）与技能（`skills/`）
+
+- **`src/tools/`：** 按默认导出自动加载 `defineTool`（支持 JSON Schema `as const` 或 Zod v4 / Valibot / ArkType / Effect Schema）。可配置 `requiresApproval` 或 `await api.requestInput({ prompt, schema })` 实现[持久化人工审批](human-in-the-loop.md)，通过 `await sessionIdOf(api, context)` 获取当前会话 ID。
+- **`skills/<name>/SKILL.md`：** 严格校验 AAIF `Agent Skills` 规范；当 `codingTools: false` 禁用 `read` 时，自动挂载受限的 `read_skill` 工具以实现零宿主机路径暴露的渐进式技能加载。
 
 ## 认证与密钥
 
-模型提供商凭证按以下优先级解析：
+模型提供商凭据解析顺序：
+1. **实例持久化凭据**（`/v1/auth/*` 或 `fastagent login --remote`，存于 `credentials.sqlite` 或 PostgreSQL `fastagent_credentials`；设置长度 ≥ 16 的 `FASTAGENT_CREDENTIALS_KEY` 开启 `AES-256-GCM` 静态加密）。
+2. **项目认证文件**（`.fastagent/auth.json`，仅本地 CLI）。
+3. **环境变量 / `secrets`**（`ANTHROPIC_API_KEY`、`OPENAI_API_KEY` 等）。
+4. **全局认证文件**（`~/.fastagent/auth.json`，仅本地 CLI）。
 
-1. **实例持久化凭证** —— 通过远程 `fastagent login --url` / `--remote` 或 `/v1/auth/*` 保存在 `<root>/.state/credentials.sqlite` 或 PostgreSQL 中（配置不少于 16 个字符的 `FASTAGENT_CREDENTIALS_KEY` 可启用 `AES-256-GCM` 静态加密存储）。
-2. **项目认证文件** —— `.fastagent/auth.json`（由本地 `fastagent login` 写入）。
-3. **提供商环境变量** —— 来自环境或 `.env`（`--env-file`）的 `ANTHROPIC_API_KEY`、`OPENAI_API_KEY`、`AWS_BEARER_TOKEN_BEDROCK` 等。
-4. **全局认证文件** —— `~/.fastagent/auth.json`（由 `fastagent login -g` 或在 Agent 目录外执行 `fastagent login` 写入）。
-
-容器与嵌入式应用（`openAgent`）绝不读取本机 `.env`、`.fastagent/` 或 `~/.fastagent`：请通过宿主机环境变量、`openAgent({ secrets })` 或远程 `fastagent login --remote` 显式提供密钥。
+`openAgent()` 与生产部署容器（`FASTAGENT_DEPLOYED=1`）绝不读取本地 `.env`、`.fastagent/` 或 `~/.fastagent`。
 
 ### 在代码中声明密钥
 
-将任何需要读取密钥或环境配置的工具或 Provider 用 `needs()` 包裹：
+将读取密钥的工具或自定义提供商包裹在 `needs()` 中：
 
 ```ts
-import { z } from "zod"; // 或原生 JSON Schema (`as const`)、Effect Schema、Valibot、ArkType
 import { defineTool, needs } from "@fastagent-sh/fastagent";
 
 export default needs(
-  ["WEATHER_API_KEY", { name: "WEATHER_UNITS", description: "metric or imperial", optional: true }],
-  ({ WEATHER_API_KEY, WEATHER_UNITS }) =>
+  ["LINEAR_API_KEY", { name: "LINEAR_TEAM", optional: true }],
+  ({ LINEAR_API_KEY, LINEAR_TEAM }) =>
     defineTool({
-      name: "weather",
-      description: "Get current weather for a city.",
-      parameters: z.object({ city: z.string() }),
-      execute: async ({ city }) => await lookupWeather(city, WEATHER_API_KEY, WEATHER_UNITS ?? "metric"),
+      name: "list_issues",
+      description: "List active Linear issues.",
+      parameters: { type: "object", properties: {} } as const,
+      execute: async () => fetchIssues(LINEAR_API_KEY, LINEAR_TEAM ?? "ENG"),
     }),
 );
 ```
 
-缺少必填密钥时会在启动阶段立即失败并指明声明文件。运行 `fastagent info` 可列出 Agent 所需的全部密钥。
+缺失必填密钥会在启动时立即报错并指明声明文件。嵌入模式下调用 **`await agent.updateSecrets(nextSecrets)`** 可在不释放数据库租约、不断开活跃 SSE 流的前提下原子热轮换密钥。
 
 ## HTTP 服务与 API Key
 
-```text
-port   dev:   --port > 8787              start: --port > PORT > 8787
-bind   dev:   --bind > 127.0.0.1         start: --bind > 0.0.0.0 (all interfaces)
-```
-
-`--bind` 接受 IP 字面量或 `localhost`。每个运行中的服务都会响应 `GET /health`（就绪时返回 `200 {"status": "ok"}`，运行时关闭后返回 `503 {"status": "unavailable"}`）。
-
-设置 `FASTAGENT_API_KEY`（本地放在 `.env`，生产通过宿主机密钥注入）即可在 `/v1` 下开启 [Agent API](agent-api.md#http-绑定)（`Authorization: Bearer <key>`）。使用逗号分隔多密钥（`FASTAGENT_API_KEY=new,old`）可零停机轮换。
-
-```bash
-FASTAGENT_API_KEY=$(openssl rand -hex 32)
-```
+设置 `FASTAGENT_API_KEY`（支持 `new,old` 逗号分隔平滑轮换）以挂载 `/v1`（`Authorization: Bearer <key>`）；传入 `--protocols all`（`FASTAGENT_PROTOCOLS=all`）可同步挂载 `/v1/ui-stream`、`/v1/ag-ui`、`/v1/a2a` 与公开的 `/.well-known/agent-card.json`（见[前端与多智能体协议](protocols.md)）。
 
 ## 存储：SQLite 与 PostgreSQL
 
 ### 本地 SQLite（默认）
 
-默认情况下，每个实例将状态保存在 `<root>/.state/`（`agent.sqlite`、`credentials.sqlite`、`conversations.sqlite`）：
-
-| 参数 | 环境变量 | 默认值 |
-| --- | --- | --- |
-| `--root <dir>` | `FASTAGENT_ROOT` | `.fastagent/dev`（`start`：`.fastagent/start`；容器：`/data`） |
-| `--name <name>` | `FASTAGENT_NAME` | 包名（使用 PostgreSQL 时必须显式指定，无默认值） |
-| `--env-file <file>` | — | `.env` |
-
-`dev` 与 `start` 使用各自独立的本地实例目录（`.fastagent/dev/` vs `.fastagent/start/`），测试生产构建不会影响开发会话。
+默认保存在 `<root>/.state/` 下（`EXCLUSIVE` 独占锁 + WAL 模式）。
 
 ### 使用 PostgreSQL 存储会话
 
-设置 `FASTAGENT_DATABASE_URL`（或向 `openAgent` 传入 `database`），即可将会话、持久化凭证与命名对话映射存入 PostgreSQL：
+设置 `FASTAGENT_DATABASE_URL`（或 `openAgent({ database })`）与显式实例名 `FASTAGENT_NAME`：
 
 ```bash
-FASTAGENT_DATABASE_URL='postgres://user:password@host:5432/agents?sslmode=require' \
-FASTAGENT_NAME=copilot \
+FASTAGENT_DATABASE_URL='postgres://user:pass@db.internal:5432/agents?sslmode=require' \
+FASTAGENT_NAME=support-prod \
 fastagent start
 ```
 
-- **必须显式指定名称：** 多个实例可共享同一 PostgreSQL 数据库，通过 `FASTAGENT_NAME`（`--name` 或 `openAgent({ name })`）分区隔离；缺少名称将返回退出码 `2`。
-- **归属权绑定：** 首个打开某名称的 Agent 包拥有该名称；其他 Agent 包打开同名实例会被拒绝。
-- **环境隔离：** 开发与生产环境请使用独立数据库。
-- **单写者租约隔离：** 跨主机同一时刻仅允许一个进程拥有实例写权限。第二个打开者最多等待 35s 后报错（指明当前持有者）；崩溃进程会在 30s 内释放租约。
-- **自动建表：** 首次打开自动创建所需表结构（需要 `CREATE TABLE` 权限）。
-- **共享连接池：** 多实例宿主用 `openPostgresDatabase()` 封装共享连接池（见[嵌入应用](embedding.md#1-打开-agent)），让所有租户共享单一连接池并合并租约续期查询。
+单写带限期租约栅栏防止多副本脑裂写入；多租户宿主通过 `openPostgresDatabase()`（见[嵌入指南](embedding.md#在单一-postgresql-连接池上托管多实例)）共享单一连接池，单次查询最多合并续期 500 个租户租约。
 
-## 日志与 OpenTelemetry 链路追踪
+## 日志与 OpenTelemetry 追踪
 
-通过 `FASTAGENT_LOG_LEVEL` 设置日志级别：`debug`、`info`、`warn` 或 `error`（默认：`dev` 为 `debug`，`start` 为 `info`）。
-
-配置 `OTEL_EXPORTER_OTLP_ENDPOINT`（或 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`）即可为 `pi-durable` 和 `dsh` 导出 OTLP/HTTP JSON 追踪。追踪记录消息受理、轮次、工具与模型调用，包含 Token 用量、成本、OpenTelemetry GenAI 属性（`gen_ai.*`）与 W3C `traceparent` 透传——绝不导出提示词正文、回复内容或工具参数。
-
-| 环境变量 | 用途 |
-| --- | --- |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Collector 基础地址（导出至 `<base>/v1/traces`） |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | 显式完整 traces 端点（覆盖基础地址） |
-| `OTEL_EXPORTER_OTLP_HEADERS` / `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | `key=value,...` 请求头（值需 URL 编码） |
-| `OTEL_EXPORTER_OTLP_PROTOCOL` / `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL` | 若设置必须为 `http/json`（默认） |
-| `OTEL_SERVICE_NAME` | `service.name` 资源属性（默认为实例名） |
-| `OTEL_RESOURCE_ATTRIBUTES` | 额外的 `key=value,...` 资源属性 |
-| `OTEL_SDK_DISABLED=true` | 禁用追踪导出 |
-
-CLI 命令从环境或 `.env` 读取 `OTEL_*`；`openAgent()` 从 `options.secrets` 读取（防止 Agent 子进程读到收集端凭证）。Collector 故障不会阻塞 Agent 执行，丢弃批次时仅输出警告。
-
-## 环境变量速查表
-
-| 变量 | 作用范围 | 用途 |
-| --- | --- | --- |
-| `FASTAGENT_MODEL` | 运行时 / CLI | 覆盖默认 `provider/modelId` |
-| `FASTAGENT_HARNESS` | 运行时 / CLI | 覆盖 Harness（`pi-durable` 或 `dsh`） |
-| `FASTAGENT_SANDBOX` | 运行时 / CLI | 覆盖 `pi-durable` 与 `dsh` 通用的沙箱模式（`workspace`、`read-only`、`off`） |
-| `FASTAGENT_API_KEY` | 服务端 / CLI | 逗号分隔的 Bearer 密钥，用于启用 `/v1` HTTP 路由（同时作为 `--url` 默认密钥） |
-| `FASTAGENT_ROOT` | 运行时 / CLI | 实例根目录（工作目录 + `.state/`） |
-| `FASTAGENT_NAME` | 运行时 / CLI | 实例名称（PostgreSQL 与容器部署必填） |
-| `FASTAGENT_DATABASE_URL` | 运行时 / CLI | 用于会话、凭证与命名对话的 PostgreSQL 连接串 |
-| `FASTAGENT_LOG_LEVEL` | 运行时 / CLI | 日志级别（`debug`、`info`、`warn`、`error`） |
-| `FASTAGENT_REMOTES_PATH` | CLI | 覆盖 `remotes.json` 路径（默认 `~/.config/fastagent/remotes.json`） |
-| `FASTAGENT_DEPLOYED` | 容器 | 由生成的 `Dockerfile` 设为 `1`，强制启用挂载存储与部署检查 |
+设置 `FASTAGENT_LOG_LEVEL`（`debug` | `info` | `warn` | `error`）。配置 `OTEL_EXPORTER_OTLP_ENDPOINT`（或 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`）即可为双 Harness 导出带 `gen_ai.*` Token/费用属性与跨重启 W3C `traceparent` 传播的 OTLP/HTTP JSON 追踪——**绝不**包含提示词、模型回答、工具入参或 `codemode` 脚本正文。
