@@ -22,18 +22,10 @@ import type {
 } from "@fastagent-sh/fastagent/harness";
 
 /** OS sandbox posture for DSH filesystem and shell tools. */
-export type DshSandboxMode = "off" | "workspace" | "read-only";
+type DshSandboxMode = "off" | "workspace" | "read-only";
 
 /** Built-in sandboxed coding tool names matching FastAgent's `codingTools` config. */
-export type DshCodingToolName = "read" | "write" | "edit" | "bash";
-
-/** Fail-closed OS sandbox policy passed to DSH's `LocalSandboxProvider`. */
-export interface DshSandboxPolicy {
-  readonly workspace: string;
-  readonly writablePaths: readonly string[];
-  readonly readablePaths: readonly string[];
-  readonly network: "none" | "allow";
-}
+type DshCodingToolName = "read" | "write" | "edit" | "bash";
 
 /** Opaque persisted DSH session header stored alongside the append-only event log. */
 export interface DshSessionHeader {
@@ -208,8 +200,6 @@ export interface DshHarnessOptions {
   readonly sandboxProvider?: SandboxProvider;
   /** Pre-opened `SandboxSession` owned by `openServing` / `openAgent`. */
   readonly sandboxSession?: SandboxSession;
-  /** Allow outbound network inside sandboxed shell commands. Default: `false`. */
-  readonly sandboxNetwork?: boolean;
   /** What becomes of unsettled messages from an earlier process on startup. Default: `"resume"`. */
   readonly unfinished?: "resume" | "refuse" | "hold";
   /** Optional telemetry context for exporting content-free model and tool run spans. */
