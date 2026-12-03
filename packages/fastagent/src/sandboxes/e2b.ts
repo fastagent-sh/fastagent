@@ -23,6 +23,7 @@ import {
   isCommonNotFoundError,
   loadOptionalSandboxPeer,
   mapRemoteFileKind,
+  runSandboxTeardown,
   stageRemoteWorkspace,
 } from "./shared.ts";
 
@@ -263,7 +264,10 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
           },
           uploadFiles: (staged) => uploadE2bStagedFiles(sandbox.files, staged),
         });
-        const lifecycle = createRemoteSessionLifecycle(killOnClose ? () => sandbox.kill() : undefined);
+        const lifecycle = createRemoteSessionLifecycle(
+          killOnClose ? () => sandbox.kill() : undefined,
+          `E2B sandbox (${sandbox.sandboxId})`,
+        );
         const signalOpts = (signal?: AbortSignal): E2bRequestOpts | undefined =>
           signal === undefined ? undefined : { signal };
 
@@ -363,7 +367,7 @@ export function createE2bSandboxProvider(options: E2bSandboxProviderOptions = {}
         });
       } catch (error) {
         if (killOnClose) {
-          await sandbox.kill().catch(() => undefined);
+          await runSandboxTeardown(`E2B sandbox (${sandbox.sandboxId})`, () => sandbox.kill());
         }
         throw classifyE2bError(error);
       }

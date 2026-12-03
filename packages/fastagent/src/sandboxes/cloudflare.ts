@@ -30,6 +30,7 @@ import {
   isCommonNotFoundError,
   loadOptionalSandboxPeer,
   mapRemoteFileKind,
+  runSandboxTeardown,
   stageRemoteWorkspace,
 } from "./shared.ts";
 
@@ -887,7 +888,9 @@ export function createCloudflareSandboxProvider(options: CloudflareSandboxProvid
           const files = await resolveFilesInstance(target, [ctx.workdir, ...(ctx.extraReadableRoots ?? [])]);
           backend = createDirectContainerBackend(target, files, shell);
         } catch (error) {
-          if (destroyOnClose) await Promise.resolve(target.container.destroy?.()).catch(() => undefined);
+          if (destroyOnClose && target.container.destroy !== undefined) {
+            await runSandboxTeardown(`Cloudflare sandbox (${target.id})`, () => target.container.destroy?.());
+          }
           throw classifyCloudflareError(error);
         }
       } else {
@@ -933,7 +936,10 @@ export function createCloudflareSandboxProvider(options: CloudflareSandboxProvid
             }
           },
         });
-        const lifecycle = createRemoteSessionLifecycle(destroyOnClose ? () => backend.destroy() : undefined);
+        const lifecycle = createRemoteSessionLifecycle(
+          destroyOnClose ? () => backend.destroy() : undefined,
+          `Cloudflare sandbox (${backend.id})`,
+        );
 
         return createRemoteSandboxSession({
           id: `cloudflare:${backend.id}`,
@@ -944,7 +950,9 @@ export function createCloudflareSandboxProvider(options: CloudflareSandboxProvid
           classifyError: classifyCloudflareError,
         });
       } catch (error) {
-        if (destroyOnClose) await backend.destroy().catch(() => undefined);
+        if (destroyOnClose) {
+          await runSandboxTeardown(`Cloudflare sandbox (${backend.id})`, () => backend.destroy());
+        }
         throw classifyCloudflareError(error);
       }
     },

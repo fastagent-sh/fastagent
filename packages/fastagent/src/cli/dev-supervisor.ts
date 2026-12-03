@@ -29,7 +29,7 @@ function devWatchIgnored(root: string, envFile: string): (path: string) => boole
     if (rel === "package.json") return false;
     const segments = rel.split(sep);
     if (segments[0] === CODE_DIR) return false;
-    // The `.env` restarts too (credentials are process-bound).
+    // Watch `.env` so edits trigger in-place secret reload (`reload-env` IPC -> `updateSecrets()`).
     if (segments.length <= envRel.length && segments.every((seg, i) => seg === envRel[i])) return false;
     return true;
   };

@@ -24,6 +24,7 @@ import {
   createRemoteSessionLifecycle,
   isCommonNotFoundError,
   loadOptionalSandboxPeer,
+  runSandboxTeardown,
   stageRemoteWorkspace,
 } from "./shared.ts";
 
@@ -339,7 +340,10 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
           },
           uploadFiles: (staged) => uploadStagedFiles(sandbox, staged),
         });
-        const lifecycle = createRemoteSessionLifecycle(stopOnClose ? () => sandbox.stop() : undefined);
+        const lifecycle = createRemoteSessionLifecycle(
+          stopOnClose ? () => sandbox.stop() : undefined,
+          `Vercel sandbox (${sandbox.name})`,
+        );
         const signalOpts = (signal?: AbortSignal) => (signal === undefined ? undefined : { signal });
 
         const driver: RemoteSandboxDriver = {
@@ -457,7 +461,7 @@ export function createVercelSandboxProvider(options: VercelSandboxProviderOption
         });
       } catch (error) {
         if (stopOnClose) {
-          await sandbox.stop().catch(() => undefined);
+          await runSandboxTeardown(`Vercel sandbox (${sandbox.name})`, () => sandbox.stop());
         }
         throw classifyVercelError(error);
       }

@@ -6,6 +6,7 @@
  */
 import { posix } from "node:path";
 import { pathToFileURL } from "node:url";
+import { log } from "../log.ts";
 import {
   DEFAULT_WORKSPACE_STAGE_EXCLUDES,
   type RemoteExtraRootMapping,
@@ -199,11 +200,23 @@ export interface RemoteSessionLifecycle {
   close(): Promise<void>;
 }
 
+/** Run a remote sandbox teardown step best-effort, warning visibly if cloud cleanup fails (prevents silent VM leaks). */
+export async function runSandboxTeardown(label: string, step: () => unknown): Promise<void> {
+  try {
+    await Promise.resolve(step());
+  } catch (error) {
+    log.warn(`[fastagent] ${label} teardown failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 /**
  * Shared session lifecycle controller: tracks open/closed state, shares one teardown promise across concurrent
  * `close()` calls, aborts active `exec` runs on close, and forwards caller `AbortSignal` + `timeoutMs`.
  */
-export function createRemoteSessionLifecycle(teardown: (() => Promise<unknown>) | undefined): RemoteSessionLifecycle {
+export function createRemoteSessionLifecycle(
+  teardown: (() => Promise<unknown>) | undefined,
+  label = "remote sandbox",
+): RemoteSessionLifecycle {
   let closed = false;
   let closePromise: Promise<void> | undefined;
   const activeAborts = new Set<AbortController>();
@@ -259,13 +272,7 @@ export function createRemoteSessionLifecycle(teardown: (() => Promise<unknown>) 
     closed = true;
     for (const controller of activeAborts) controller.abort();
     activeAborts.clear();
-    closePromise =
-      teardown !== undefined
-        ? teardown().then(
-            () => undefined,
-            () => undefined,
-          )
-        : Promise.resolve();
+    closePromise = teardown !== undefined ? runSandboxTeardown(label, teardown) : Promise.resolve();
     return closePromise;
   };
 

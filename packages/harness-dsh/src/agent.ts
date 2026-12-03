@@ -759,14 +759,24 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
           }
           await live.dshAgent.whenIdle().catch(() => {});
           await live.pendingSettlement?.catch(() => {});
-          await ctx.sessions.flush(live.dshAgent.session).catch(() => {});
+          await ctx.sessions.flush(live.dshAgent.session).catch((err: unknown) => {
+            console.warn(`[fastagent:dsh] flushing session ${live.meta.id} on close failed: ${String(err)}`);
+          });
         }
         live.instructionsDisposer?.();
         live.toolsDisposer?.();
-        await live.dshHandle?.dispose().catch(() => {});
+        await live.dshHandle?.dispose().catch((err: unknown) => {
+          console.warn(`[fastagent:dsh] disposing session ${live.meta.id} handle failed: ${String(err)}`);
+        });
       }
-      await store.flush().catch(() => undefined);
-      await Promise.resolve(ownedSandboxSession?.close()).catch(() => undefined);
+      await store.flush().catch((err: unknown) => {
+        console.warn(`[fastagent:dsh] flushing event store on close failed: ${String(err)}`);
+      });
+      if (ownedSandboxSession !== undefined) {
+        await Promise.resolve(ownedSandboxSession.close()).catch((err: unknown) => {
+          console.warn(`[fastagent:dsh] closing owned sandbox failed: ${String(err)}`);
+        });
+      }
       await ctx.fiber.dispose();
     },
   };

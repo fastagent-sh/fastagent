@@ -503,7 +503,9 @@ export async function openPostgresDshStore(
       closing ??= (async () => {
         writers.clear();
         await fencedWriter.drain();
-        await lease.release().catch(() => {});
+        await lease.release().catch((err: unknown) => {
+          console.warn(`[fastagent:dsh] releasing PostgreSQL lease for "${instance}" failed: ${String(err)}`);
+        });
       })();
       return closing;
     },
