@@ -1,6 +1,9 @@
 # @fastagent-sh/client
 
-Call any HTTP or AWS Bedrock AgentCore [FastAgent](https://github.com/fastagent-sh/fastagent) service—and project it onto `useChat()`, `AG-UI 1.0`, or `A2A 1.0`—from Node, Bun, Deno, browsers, or edge workers. Zero Node.js dependencies; requires only `fetch`.
+[![npm version](https://img.shields.io/npm/v/@fastagent-sh/client.svg)](https://www.npmjs.com/package/@fastagent-sh/client)
+[![MIT License](https://img.shields.io/npm/l/@fastagent-sh/client.svg)](https://github.com/fastagent-sh/fastagent/blob/main/LICENSE)
+
+Call any HTTP or AWS Bedrock AgentCore [FastAgent](https://github.com/fastagent-sh/fastagent) service — and project it onto `useChat()`, `AG-UI 1.0`, or `A2A 1.0` — from Node, Bun, Deno, browsers, or edge workers. **~57 kB gzipped, zero Node.js dependencies** (depends solely on `effect`; requires only `fetch`).
 
 ```bash
 npm i @fastagent-sh/client
@@ -44,6 +47,24 @@ const auth = connectAuth("https://agent.example.com", {
   apiKey: process.env.AGENT_API_KEY!,
 });
 const providers = await auth.providers();
+```
+
+## One-line frontend & multi-agent projections (Edge / BFF ready)
+
+```ts
+// app/api/chat/route.ts — Next.js App Router, Hono, or Cloudflare Worker
+import { connectAgent } from "@fastagent-sh/client";
+import { uiMessageStreamHandler } from "@fastagent-sh/client/ui-stream"; // @ai-sdk/react useChat()
+// Or: import { agUiHandler } from "@fastagent-sh/client/ag-ui";      // AG-UI 1.0 (HITL interrupt & resume)
+// Or: import { a2aHandler } from "@fastagent-sh/client/a2a";         // AAIF A2A 1.0 JSON-RPC + Agent Card
+
+const agent = connectAgent(process.env.AGENT_URL!, {
+  apiKey: process.env.AGENT_API_KEY!,
+});
+
+export const POST = uiMessageStreamHandler(agent, {
+  resolveTarget: async () => ({ conversation: "user:demo:default" }),
+});
 ```
 
 ## Subpath exports

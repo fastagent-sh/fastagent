@@ -1,19 +1,37 @@
 # create-fastagent
 
-Scaffold a production-ready [FastAgent](https://github.com/fastagent-sh/fastagent) project with one command:
+[![npm version](https://img.shields.io/npm/v/create-fastagent.svg)](https://www.npmjs.com/package/create-fastagent)
+[![MIT License](https://img.shields.io/npm/l/create-fastagent.svg)](https://github.com/fastagent-sh/fastagent/blob/main/LICENSE)
+
+Scaffold a durable, production-grade [FastAgent](https://github.com/fastagent-sh/fastagent) TypeScript project in one command (requires Node ≥ 22.22 or Bun ≥ 1.4.4):
 
 ```bash
 npm create fastagent@latest my-agent
-# or: pnpm create fastagent my-agent
+# or: pnpm create fastagent@latest my-agent
 # or: bun create fastagent my-agent
 ```
 
-Pass `--no-install` to write the scaffold without running package installation immediately:
+Then sign in once and start the live-reloading local Agent API server:
 
 ```bash
-npm create fastagent@latest my-agent -- --no-install
+cd my-agent
+npx @fastagent-sh/fastagent login   # or set ANTHROPIC_API_KEY / OPENAI_API_KEY in .env
+npm run dev
 ```
 
-Run `npm create fastagent@latest` inside an existing directory (with `AGENTS.md`, `SYSTEM.md`, `skills/`, or `.mcp.json`) to initialize FastAgent in place while preserving your existing files.
+## Common options
 
-See the [FastAgent documentation](https://github.com/fastagent-sh/fastagent) for the full Quickstart, embedding guide, and deployment reference.
+- **Adopt an existing folder in place** (preserves existing `AGENTS.md`, `SYSTEM.md`, `skills/`, `.mcp.json`, and `src/`):
+  ```bash
+  npm create fastagent@latest
+  ```
+- **Skip dependency installation** (write files only):
+  ```bash
+  npm create fastagent@latest my-agent -- --no-install
+  ```
+- **Non-interactive / coding-agent scaffolding** (never prompts):
+  ```bash
+  npm create fastagent@latest my-agent -- --no-input
+  ```
+
+See the [Quickstart](https://github.com/fastagent-sh/fastagent/blob/main/docs/quickstart.md), [Coding-Agent Playbook](https://github.com/fastagent-sh/fastagent/blob/main/docs/ai-start.md), and [Full Documentation](https://github.com/fastagent-sh/fastagent/blob/main/docs/README.md).
