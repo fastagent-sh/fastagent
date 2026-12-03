@@ -118,7 +118,7 @@ export const POST = agUiHandler(agent, {
    }
    ```
    （当 `reason` 为 `"input"` 时，`responseSchema` 携带完整 JSON Schema 供前端自动渲染表单。）
-2. **客户端恢复：** 向同一 AG-UI 端点发送带 `resume` 的 `POST` 请求即可唤醒续跑：
+2. **客户端恢复：** 向同一 AG-UI 端点发送带 `resume` 的 `POST` 请求即可唤醒续跑（当 `resolveTarget` 按 `conversation` 而非 `sessionId` 映射时，需回传 `RUN_FINISHED` 中断事件里的 `metadata.sessionId`）：
    ```json
    {
      "threadId": "thread_1",
@@ -129,12 +129,12 @@ export const POST = agUiHandler(agent, {
          "interruptId": "int_01J...",
          "status": "resolved",
          "payload": { "action": "approve" },
-         "metadata": { "responder": "user:alice" }
+         "metadata": { "sessionId": "ses_..." }
        }
      ]
    }
    ```
-   拒绝审批传 `"status": "cancelled"`（或 `payload: { action: "deny", reason: "..." }`）；提交结构化输入直接传表单对象作为 `payload`。
+   拒绝审批传 `"status": "cancelled"`（或 `payload: { action: "deny", reason: "..." }`）；提交结构化输入直接传表单对象作为 `payload`。若宿主通过 [`verifyApproval`](human-in-the-loop.md#5-唤醒前权限与策略二次重检verifyapproval) 校验审批人角色，应通过服务端鉴权路由调用 `agent.messages.resolve({ ..., responder })` 注入真实身份，切勿信任前端请求体自报角色。
 
 ## 3. AAIF A2A 1.0（`@fastagent-sh/client/a2a`）
 

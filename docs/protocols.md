@@ -125,7 +125,7 @@ export const POST = agUiHandler(agent, {
    }
    ```
    (For `"input"` interrupts, `responseSchema` carries the JSON Schema so the UI can auto-render a form.)
-2. **Client resumes:** Send the next `POST` to the same AG-UI endpoint with `resume`:
+2. **Client resumes:** Send the next `POST` to the same AG-UI endpoint with `resume` (forwarding `metadata.sessionId` from the `RUN_FINISHED` interrupt event when `resolveTarget` maps by `conversation` rather than `sessionId`):
    ```json
    {
      "threadId": "thread_1",
@@ -136,13 +136,14 @@ export const POST = agUiHandler(agent, {
          "interruptId": "int_01J...",
          "status": "resolved",
          "payload": { "action": "approve" },
-         "metadata": { "responder": "user:alice" }
+         "metadata": { "sessionId": "ses_..." }
        }
      ]
    }
    ```
    - For approval denial, pass `"status": "cancelled"` (or `payload: { action: "deny", reason: "..." }`).
    - For structured input, pass `payload: { region: "eu-west-1", canaryPercent: 10 }` (or `{ action: "submit", input: { ... } }`).
+   - When your host enforces responder roles via [`verifyApproval`](human-in-the-loop.md#5-enforce-responder-authority-wake-re-verification-verifyapproval), resolve approvals through a server-authenticated `agent.messages.resolve({ ..., responder })` route so `responder` comes from verified server auth rather than client JSON.
 
 ## 3. AAIF A2A 1.0 (`@fastagent-sh/client/a2a`)
 

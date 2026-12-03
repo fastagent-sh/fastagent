@@ -8,6 +8,7 @@ import {
   openAgent,
   openPostgresDatabase,
   type AgentDefinition,
+  type InterruptResolution,
   type LocalAgent,
   type SessionEvent,
   type SharedPostgresDatabase,
@@ -223,24 +224,111 @@ app.get("/api/sessions/:sessionId/events", async (c) => {
   }
 });
 
+// Resolve a parked approval/input interrupt using server-authenticated caller role (`verifyApproval`)
+app.post("/api/sessions/:sessionId/interrupts/:interruptId", async (c) => {
+  const tenantId = tenantFromHeader(c.req.header("x-tenant-id"));
+  if (!tenantId) return c.json({ error: "missing or invalid x-tenant-id header" }, 401);
+  const role = c.req.header("x-user-role")?.trim().toLowerCase();
+  const agent = await getTenantAgent(tenantId);
+  const { resolution, idempotencyKey, wait } = await c.req.json<{
+    resolution: InterruptResolution;
+    idempotencyKey?: string;
+    wait?: number;
+  }>();
+  try {
+    const message = await agent.messages.resolve(
+      {
+        sessionId: c.req.param("sessionId"),
+        interruptId: c.req.param("interruptId"),
+        resolution,
+        ...(role ? { responder: `role:${role}` } : {}),
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+      },
+      wait === undefined ? undefined : { wait },
+    );
+    return c.json(message);
+  } catch (error) {
+    if (error instanceof AgentError) {
+      const status =
+        error.code === "not_found"
+          ? 404
+          : error.code === "unauthorized"
+            ? 403
+            : error.code === "invalid_request"
+              ? 400
+              : 409;
+      return c.json({ error: { code: error.code, message: error.message } }, status);
+    }
+    throw error;
+  }
+});
+
+async function withTrackedTenantStream(
+  entry: TenantEntry,
+  run: (agent: LocalAgent) => Promise<Response>,
+): Promise<Response> {
+  entry.activeStreams += 1;
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    entry.activeStreams -= 1;
+    entry.lastUsedAt = Date.now();
+  };
+  let trackedBody = false;
+  try {
+    const agent = await entry.pending;
+    const res = await run(agent);
+    if (!res.body) return res;
+    trackedBody = true;
+    const reader = res.body.getReader();
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        try {
+          const chunk = await reader.read();
+          entry.lastUsedAt = Date.now();
+          if (chunk.done) {
+            release();
+            controller.close();
+            return;
+          }
+          controller.enqueue(chunk.value);
+        } catch (err) {
+          release();
+          controller.error(err);
+        }
+      },
+      async cancel(reason) {
+        release();
+        await reader.cancel(reason);
+      },
+    });
+    return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
+  } finally {
+    if (!trackedBody) release();
+  }
+}
+
 // Stateless @ai-sdk/react `useChat()` endpoint scoped to the authenticated tenant
 app.post("/api/chat", async (c) => {
   const tenantId = tenantFromHeader(c.req.header("x-tenant-id"));
   if (!tenantId) return c.json({ error: "missing or invalid x-tenant-id header" }, 401);
-  const agent = await getTenantAgent(tenantId);
-  return uiMessageStreamHandler(agent, {
-    resolveTarget: () => ({ conversation: `copilot:${tenantId}:default` }),
-  })(c.req.raw);
+  return withTrackedTenantStream(getTenantEntry(tenantId), (agent) =>
+    uiMessageStreamHandler(agent, {
+      resolveTarget: () => ({ conversation: `copilot:${tenantId}:default` }),
+    })(c.req.raw),
+  );
 });
 
 // Stateless AG-UI 1.0 SSE endpoint (including durable HITL approval interrupts & resume)
 app.post("/api/ag-ui", async (c) => {
   const tenantId = tenantFromHeader(c.req.header("x-tenant-id"));
   if (!tenantId) return c.json({ error: "missing or invalid x-tenant-id header" }, 401);
-  const agent = await getTenantAgent(tenantId);
-  return agUiHandler(agent, {
-    resolveTarget: (_req, input) => ({ conversation: `copilot:${tenantId}:${input.threadId}` }),
-  })(c.req.raw);
+  return withTrackedTenantStream(getTenantEntry(tenantId), (agent) =>
+    agUiHandler(agent, {
+      resolveTarget: (_req, input) => ({ conversation: `copilot:${tenantId}:${input.threadId}` }),
+    })(c.req.raw),
+  );
 });
 
 const port = Number(process.env.PORT ?? 3000);

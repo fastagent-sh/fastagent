@@ -39,7 +39,7 @@ FastAgent solves six engineering problems required to run AI agents reliably in 
 
 Every interaction—in-process `openAgent()`, HTTP/SSE, AWS AgentCore SigV4, CLI, or stateless `ui-stream` / `ag-ui` / `a2a` projections—passes through Effect Schemas in `@fastagent-sh/client`:
 - Request/response codecs, SSE frames, error taxonomy, and `GET /v1/openapi.json` derive from one source of truth.
--Zero harness or cloud types ever leak into `@fastagent-sh/client` (enforced statically by `test/guards/package-boundary.test.ts`).
+- Zero harness or cloud types ever leak into `@fastagent-sh/client` (enforced statically by `test/guards/package-boundary.test.ts`).
 
 ## 2. Shared serving layer & dual server-grade harnesses
 

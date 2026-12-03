@@ -1005,4 +1005,37 @@ describe("repository examples load and execute their tools end-to-end", () => {
     });
     expect(JSON.parse(blocked.text)).toMatchObject({ ok: false, error: expect.stringContaining("not permitted") });
   });
+
+  it("enforces requiresApproval metadata on example mutating tools and catches rollback webhook network failures", async () => {
+    const saasDef = await loadSourceDefinition(join(repoRoot, "examples/saas-copilot/agent"));
+    const saasBuilt = buildDefinition(saasDef, { TENANT_ID: "acme" });
+    const upgradeTool = saasBuilt.tools.find((t) => t.name === "upgrade_workspace_plan");
+    expect(upgradeTool?.requiresApproval).toBeTypeOf("function");
+    if (typeof upgradeTool?.requiresApproval === "function") {
+      expect(await upgradeTool.requiresApproval({ targetPlan: "Enterprise", seats: 25 })).toEqual({
+        summary: "Approve upgrading workspace acme to Enterprise (25 seats)",
+        includeArgs: true,
+        policy: {
+          ruleId: "workspace-plan-upgrade",
+          ruleVersion: "v1",
+          requiredRole: "workspace-admin",
+        },
+      });
+    }
+
+    const triageDef = await loadSourceDefinition(join(repoRoot, "examples/incident-triage-agent"));
+    const triageBuilt = buildDefinition(triageDef, { DEPLOY_WEBHOOK_URL: "http://127.0.0.1:1/unreachable" });
+    const rollbackTool = triageBuilt.tools.find((t) => t.name === "rollback_service");
+    expect(rollbackTool).toBeDefined();
+    const res = await rollbackTool!.execute(
+      { service: "checkout-api", targetRelease: "v1.4.1", reason: "DB pool leak" },
+      { output: () => {}, executeTool: async () => ({}) },
+      { sessionId: "ses_test" },
+    );
+    expect(res.isError).toBe(true);
+    expect(res.output?.[0]).toEqual({
+      type: "text",
+      text: expect.stringContaining("Rollback webhook request failed:"),
+    });
+  });
 });

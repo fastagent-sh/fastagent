@@ -27,4 +27,11 @@ Embeds FastAgent inside a B2B SaaS backend while keeping your own authentication
      -H "x-tenant-id: acme" \
      -H "Content-Type: application/json" \
      -d '{"content": "Summarize my workspace usage and plan limits", "wait": 60}' | jq .answer.text
+
+   # When a billing upgrade parks in `awaiting_approval`, approve with an admin role header:
+   curl -s -X POST "http://127.0.0.1:3000/api/sessions/$SESSION/interrupts/$INTERRUPT_ID" \
+     -H "x-tenant-id: acme" \
+     -H "x-user-role: workspace-admin" \
+     -H "Content-Type: application/json" \
+     -d '{"resolution": {"action": "approve"}, "wait": 60}' | jq .status
    ```

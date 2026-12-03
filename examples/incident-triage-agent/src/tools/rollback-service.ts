@@ -25,7 +25,7 @@ export default needs(
           requiredRole: "oncall-sre",
         },
       }),
-      async execute({ service, targetRelease, reason }) {
+      async execute({ service, targetRelease, reason }, _api, context) {
         if (!DEPLOY_WEBHOOK_URL) {
           return JSON.stringify({
             status: "dry_run_recorded",
@@ -34,18 +34,35 @@ export default needs(
             reason,
           });
         }
-        const res = await fetch(DEPLOY_WEBHOOK_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ service, targetRelease, reason }),
-        });
-        if (!res.ok) {
+        const signal = context?.abortSignal
+          ? AbortSignal.any([context.abortSignal, AbortSignal.timeout(10_000)])
+          : AbortSignal.timeout(10_000);
+        try {
+          const res = await fetch(DEPLOY_WEBHOOK_URL, {
+            method: "POST",
+            redirect: "manual",
+            signal,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ service, targetRelease, reason }),
+          });
+          if (!res.ok) {
+            return {
+              isError: true,
+              output: [{ type: "text", text: `Rollback webhook failed with HTTP ${res.status}` }],
+            };
+          }
+          return JSON.stringify({ status: "rollback_triggered", service, targetRelease });
+        } catch (error) {
           return {
             isError: true,
-            output: [{ type: "text", text: `Rollback webhook failed with HTTP ${res.status}` }],
+            output: [
+              {
+                type: "text",
+                text: `Rollback webhook request failed: ${error instanceof Error ? error.message : String(error)}`,
+              },
+            ],
           };
         }
-        return JSON.stringify({ status: "rollback_triggered", service, targetRelease });
       },
     }),
 );
