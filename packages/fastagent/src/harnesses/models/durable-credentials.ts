@@ -141,10 +141,14 @@ function credentialStoreOver(backend: ScopedKvStore, codec: CredentialCodec): Ma
   const serialized = <T>(key: string, work: () => Promise<T>): Promise<T> => {
     const previous = queues.get(key) ?? Promise.resolve();
     const run = previous.catch(() => undefined).then(work);
-    const tracked = run.finally(() => {
-      if (queues.get(key) === tracked) queues.delete(key);
+    const settled = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    queues.set(key, settled);
+    void settled.then(() => {
+      if (queues.get(key) === settled) queues.delete(key);
     });
-    queues.set(key, tracked);
     return run;
   };
 

@@ -50,6 +50,7 @@ export interface ActiveAttempt {
   readonly staged: StagedInterruptItem[];
   readonly stagedToolCallIds: Set<string>;
   readonly parkReady: PromiseWithResolvers<readonly SessionEvent[] | undefined>;
+  settled?: boolean;
 }
 
 export const makeParkReady = () => Promise.withResolvers<readonly SessionEvent[] | undefined>();

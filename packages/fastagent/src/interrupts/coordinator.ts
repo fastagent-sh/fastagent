@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type Agent,
+  AgentError,
   type ApprovalPolicyRef,
   IdempotencyKey,
   InterruptId,
@@ -115,9 +116,12 @@ export async function createInterruptCoordinator(options: {
   readonly work?: WorkTracker;
   readonly unfinished?: Unfinished;
   readonly verifyApproval?: VerifyApprovalHook;
+  /** Returns `true` once the single-writer storage lease is lost or shutdown has started; blocks zombie writes. */
+  readonly isFenced?: () => boolean;
 }): Promise<InterruptRuntimeHandle> {
   const { store } = options;
   const work = options.work ?? createWorkTracker();
+  const MAX_RETAINED_SETTLED_ATTEMPTS = 64;
   const states = new Map<string, SessionInterruptState>();
   const toolsByName = new Map<string, PortableTool>();
   const activeAttempts = new Map<string, ActiveAttempt>();
@@ -128,6 +132,59 @@ export async function createInterruptCoordinator(options: {
   const activeCancelControllers = new Map<string, AbortController>();
   let innerAgent: (Agent & { busy(): boolean; close(): Promise<void> }) | undefined;
   let closed = false;
+
+  const isWriteFenced = (): boolean => closed || options.isFenced?.() === true;
+
+  const pruneSettledAttempts = (): void => {
+    let settledCount = 0;
+    for (const attempt of attemptsByInnerId.values()) {
+      if (attempt.settled === true) settledCount += 1;
+    }
+    if (settledCount <= MAX_RETAINED_SETTLED_ATTEMPTS) return;
+    let toDrop = settledCount - MAX_RETAINED_SETTLED_ATTEMPTS;
+    for (const [id, attempt] of attemptsByInnerId) {
+      if (toDrop <= 0) break;
+      if (attempt.settled === true) {
+        attemptsByInnerId.delete(id);
+        toDrop -= 1;
+      }
+    }
+  };
+
+  const trackAttemptByInnerId = (innerId: string, attempt: ActiveAttempt): void => {
+    attemptsByInnerId.delete(innerId);
+    attemptsByInnerId.set(innerId, attempt);
+    pruneSettledAttempts();
+  };
+
+  const settleAttempt = (attempt: ActiveAttempt, events: readonly SessionEvent[] | undefined): void => {
+    if (attempt.settled === true) return;
+    attempt.settled = true;
+    attempt.parkReady.resolve(events);
+    pruneSettledAttempts();
+  };
+
+  const clearSessionAttempts = (sessionId: string): void => {
+    const active = activeAttempts.get(sessionId);
+    if (active !== undefined) {
+      activeAttempts.delete(sessionId);
+      settleAttempt(active, undefined);
+    }
+    for (const [innerId, attempt] of attemptsByInnerId) {
+      if (attempt.sessionId === sessionId) {
+        settleAttempt(attempt, undefined);
+        attemptsByInnerId.delete(innerId);
+      }
+    }
+  };
+
+  const rejectMessageWaiters = (messageId: string, error: unknown): void => {
+    const set = waiters.get(messageId);
+    if (set === undefined) return;
+    for (const waiter of [...set]) waiter.reject(error);
+    set.clear();
+    waiters.delete(messageId);
+  };
 
   for (const loaded of await store.list()) {
     states.set(loaded.sessionId, loaded);
@@ -192,6 +249,9 @@ export async function createInterruptCoordinator(options: {
   };
 
   const saveState = async (next: SessionInterruptState): Promise<void> => {
+    if (isWriteFenced()) {
+      throw agentError("unavailable", "Instance storage lease is no longer held");
+    }
     await store.put(next);
     states.set(next.sessionId, next);
   };
@@ -241,7 +301,7 @@ export async function createInterruptCoordinator(options: {
     try {
       const { sessionId, outerMessage, innerMessageId, attempt, outcomesToProject } = params;
       attempt.innerMessageId = innerMessageId;
-      attemptsByInnerId.set(innerMessageId, attempt);
+      trackAttemptByInnerId(innerMessageId, attempt);
       const agent = requireInner();
       let settledInner: Message;
       try {
@@ -250,20 +310,21 @@ export async function createInterruptCoordinator(options: {
           if (hasEnded(settledInner) || closed) break;
         }
         if (!hasEnded(settledInner)) {
-          attempt.parkReady.resolve(undefined);
+          settleAttempt(attempt, undefined);
           return;
         }
       } catch (error) {
-        attempt.parkReady.resolve(undefined);
-        activeAttempts.delete(sessionId);
+        if (activeAttempts.get(sessionId) === attempt) activeAttempts.delete(sessionId);
+        settleAttempt(attempt, undefined);
         if (!closed) {
           log.warn(`[fastagent] interrupt monitor failed for session ${sessionId}: ${String(error)}`);
+          rejectMessageWaiters(outerMessage.id, error);
         }
         return;
       }
 
-      await withSessionLock(sessionId, async () => {
-        try {
+      try {
+        await withSessionLock(sessionId, async () => {
           const currentState = states.get(sessionId) ?? emptySessionState(sessionId);
           const existingOuter = currentState.messages[outerMessage.id] ?? outerMessage;
           const { hiddenEntryIds, rewrittenEntries } = applyOutcomeRewrites(
@@ -295,8 +356,8 @@ export async function createInterruptCoordinator(options: {
             const rawSessionBeforeSave = await agent.sessions.get(sessionId);
             await saveState(nextState);
             const snap = overlaySession(rawSessionBeforeSave, nextState);
-            activeAttempts.delete(sessionId);
-            attempt.parkReady.resolve([
+            if (activeAttempts.get(sessionId) === attempt) activeAttempts.delete(sessionId);
+            settleAttempt(attempt, [
               ...items.map((item): SessionEvent => ({ type: "interrupt_requested", interrupt: item.interrupt })),
               { type: "state", session: snap },
             ]);
@@ -304,7 +365,7 @@ export async function createInterruptCoordinator(options: {
             return;
           }
 
-          activeAttempts.delete(sessionId);
+          if (activeAttempts.get(sessionId) === attempt) activeAttempts.delete(sessionId);
           if (states.has(sessionId) || outcomesToProject !== undefined) {
             const { nextState, finalMsg } = transitionToSettled({
               currentState,
@@ -320,25 +381,28 @@ export async function createInterruptCoordinator(options: {
             const pub = toPublicInterruptMessage(finalMsg);
             if (outcomesToProject !== undefined) {
               const snap = overlaySession(await agent.sessions.get(sessionId), states.get(sessionId));
-              attempt.parkReady.resolve([
+              settleAttempt(attempt, [
                 { type: "done", message: pub },
                 { type: "state", session: snap },
               ]);
             } else {
-              attempt.parkReady.resolve(undefined);
+              settleAttempt(attempt, undefined);
             }
             notifyWaiters(pub);
             await drainQueuedMessagesLocked(sessionId);
           } else {
-            attempt.parkReady.resolve(undefined);
+            settleAttempt(attempt, undefined);
             notifyWaiters(settledInner);
           }
-        } catch (error) {
-          activeAttempts.delete(sessionId);
-          attempt.parkReady.resolve(undefined);
-          throw error;
+        });
+      } catch (error) {
+        if (activeAttempts.get(sessionId) === attempt) activeAttempts.delete(sessionId);
+        settleAttempt(attempt, undefined);
+        if (!closed) {
+          log.warn(`[fastagent] interrupt monitor state commit failed for session ${sessionId}: ${String(error)}`);
+          rejectMessageWaiters(outerMessage.id, error);
         }
-      });
+      }
     } finally {
       doneRunWork();
     }
@@ -396,13 +460,12 @@ export async function createInterruptCoordinator(options: {
       const admitted = await agent.messages.send(request);
       attempt.outerMessageId = admitted.id;
       attempt.innerMessageId = admitted.id;
-      attemptsByInnerId.set(admitted.id, attempt);
       if (hasEnded(admitted)) {
-        activeAttempts.delete(sessionId);
-        attemptsByInnerId.delete(admitted.id);
-        attempt.parkReady.resolve(undefined);
+        if (activeAttempts.get(sessionId) === attempt) activeAttempts.delete(sessionId);
+        settleAttempt(attempt, undefined);
         return { message: admitted, replayed: false };
       }
+      trackAttemptByInnerId(admitted.id, attempt);
       const now = Date.now();
       const outerMsg: StoredInterruptMessage = {
         id: admitted.id,
@@ -420,8 +483,8 @@ export async function createInterruptCoordinator(options: {
       void monitorInnerRun({ sessionId, outerMessage: outerMsg, innerMessageId: admitted.id, attempt });
       return { message: admitted, replayed: false };
     } catch (error) {
-      activeAttempts.delete(sessionId);
-      attempt.parkReady.resolve(undefined);
+      if (activeAttempts.get(sessionId) === attempt) activeAttempts.delete(sessionId);
+      settleAttempt(attempt, undefined);
       throw error;
     } finally {
       doneAdmitWork();
@@ -471,8 +534,8 @@ export async function createInterruptCoordinator(options: {
       });
       void monitorInnerRun({ sessionId, outerMessage: runningOuter, innerMessageId: innerAdmitted.id, attempt });
     } catch (error) {
-      activeAttempts.delete(sessionId);
-      attempt.parkReady.resolve(undefined);
+      if (activeAttempts.get(sessionId) === attempt) activeAttempts.delete(sessionId);
+      settleAttempt(attempt, undefined);
       log.warn(`[fastagent] failed draining queued message ${next.id} on session ${sessionId}: ${String(error)}`);
     }
   };
@@ -481,6 +544,7 @@ export async function createInterruptCoordinator(options: {
     const doneWork = work.begin();
     const cancelCtrl = new AbortController();
     activeCancelControllers.set(sessionId, cancelCtrl);
+    let roundAttempt: ActiveAttempt | undefined;
     try {
       const outer = states.get(sessionId)?.messages[messageId];
       if (outer === undefined || outer.phase !== "resuming") return;
@@ -549,13 +613,14 @@ export async function createInterruptCoordinator(options: {
         stagedToolCallIds: new Set(),
         parkReady: makeParkReady(),
       };
+      roundAttempt = attempt;
       activeAttempts.set(sessionId, attempt);
       const continuationAdmitted = await requireInner().messages.send({
         sessionId,
         content: formatContinuationPrompt(nonce, replay.outcomes),
       });
       attempt.innerMessageId = continuationAdmitted.id;
-      attemptsByInnerId.set(continuationAdmitted.id, attempt);
+      trackAttemptByInnerId(continuationAdmitted.id, attempt);
       await withSessionLock(sessionId, async () => {
         const cur = states.get(sessionId);
         const curMsg = cur?.messages[messageId];
@@ -584,6 +649,60 @@ export async function createInterruptCoordinator(options: {
         attempt,
         outcomesToProject: replay.outcomes,
       });
+    } catch (error) {
+      if (roundAttempt !== undefined) {
+        if (activeAttempts.get(sessionId) === roundAttempt) activeAttempts.delete(sessionId);
+        settleAttempt(roundAttempt, undefined);
+      }
+      if (!closed) {
+        log.warn(`[fastagent] interrupt resume failed for session ${sessionId} (${messageId}): ${String(error)}`);
+        const failure =
+          error instanceof AgentError
+            ? error
+            : agentError("internal", error instanceof Error ? error.message : String(error));
+        if (!isWriteFenced()) {
+          try {
+            await withSessionLock(sessionId, async () => {
+              const cur = states.get(sessionId);
+              const curMsg = cur?.messages[messageId];
+              if (cur === undefined || curMsg === undefined || curMsg.phase === "settled") return;
+              const settledFailure: Message = {
+                id: messageId,
+                sessionId,
+                status: "failed",
+                error: errorData(failure),
+              };
+              const { nextState, finalMsg } = transitionToSettled({
+                currentState: cur,
+                existingOuter: curMsg,
+                sessionId,
+                entryId: curMsg.entryId,
+                settledInner: settledFailure,
+                hiddenEntryIds: cur.hiddenEntryIds,
+                rewrittenEntries: cur.rewrittenEntries,
+                now: Date.now(),
+              });
+              await saveState(nextState);
+              const pub = toPublicInterruptMessage(finalMsg);
+              emitExtra(sessionId, { type: "done", message: pub });
+              const rawSnap = await requireInner()
+                .sessions.get(sessionId)
+                .catch(() => undefined);
+              if (rawSnap !== undefined) {
+                emitExtra(sessionId, { type: "state", session: overlaySession(rawSnap, nextState) });
+              }
+              notifyWaiters(pub);
+              await drainQueuedMessagesLocked(sessionId);
+            });
+            return;
+          } catch (saveErr) {
+            log.warn(
+              `[fastagent] persisting interrupt resume failure failed for session ${sessionId}: ${String(saveErr)}`,
+            );
+          }
+        }
+        rejectMessageWaiters(messageId, failure);
+      }
     } finally {
       if (activeCancelControllers.get(sessionId) === cancelCtrl) activeCancelControllers.delete(sessionId);
       doneWork();
@@ -746,7 +865,7 @@ export async function createInterruptCoordinator(options: {
             parkReady: makeParkReady(),
           };
           activeAttempts.set(state.sessionId, attempt);
-          attemptsByInnerId.set(active.activeInnerMessageId, attempt);
+          trackAttemptByInnerId(active.activeInnerMessageId, attempt);
           void monitorInnerRun({
             sessionId: state.sessionId,
             outerMessage: active,
@@ -777,17 +896,45 @@ export async function createInterruptCoordinator(options: {
                 parkReady: makeParkReady(),
               };
               activeAttempts.set(state.sessionId, attempt);
-              const cont = await inner.messages.send({
-                sessionId: state.sessionId,
-                content: formatContinuationPrompt(nonce, interruptedOutcomes),
-              });
-              void monitorInnerRun({
-                sessionId: state.sessionId,
-                outerMessage: active,
-                innerMessageId: cont.id,
-                attempt,
-                outcomesToProject: interruptedOutcomes,
-              });
+              try {
+                const cont = await inner.messages.send({
+                  sessionId: state.sessionId,
+                  content: formatContinuationPrompt(nonce, interruptedOutcomes),
+                });
+                attempt.innerMessageId = cont.id;
+                trackAttemptByInnerId(cont.id, attempt);
+                const latest = states.get(state.sessionId);
+                const latestMsg = latest?.messages[active.id];
+                if (latest !== undefined && latestMsg !== undefined) {
+                  const { hiddenEntryIds, rewrittenEntries } = applyOutcomeRewrites(
+                    latest.hiddenEntryIds,
+                    latest.rewrittenEntries,
+                    active.items,
+                    interruptedOutcomes,
+                    cont.entryId,
+                  );
+                  await saveState({
+                    ...latest,
+                    messages: {
+                      ...latest.messages,
+                      [active.id]: { ...latestMsg, activeInnerMessageId: cont.id, updatedAt: Date.now() },
+                    },
+                    hiddenEntryIds,
+                    rewrittenEntries,
+                  });
+                }
+                void monitorInnerRun({
+                  sessionId: state.sessionId,
+                  outerMessage: active,
+                  innerMessageId: cont.id,
+                  attempt,
+                  outcomesToProject: interruptedOutcomes,
+                });
+              } catch (error) {
+                if (activeAttempts.get(state.sessionId) === attempt) activeAttempts.delete(state.sessionId);
+                settleAttempt(attempt, undefined);
+                throw error;
+              }
             }).catch((err) => log.warn(`[fastagent] interrupted continuation recovery failed: ${String(err)}`));
           }
         }
@@ -812,6 +959,10 @@ export async function createInterruptCoordinator(options: {
           closed = true;
           for (const ctrl of activeCancelControllers.values()) ctrl.abort();
           activeCancelControllers.clear();
+          for (const attempt of activeAttempts.values()) settleAttempt(attempt, undefined);
+          activeAttempts.clear();
+          for (const attempt of attemptsByInnerId.values()) settleAttempt(attempt, undefined);
+          attemptsByInnerId.clear();
           for (const set of extraWatchers.values()) {
             for (const w of set) w.end();
           }
@@ -838,7 +989,11 @@ export async function createInterruptCoordinator(options: {
             return { ...page, data: page.data.map((s) => overlaySession(s, states.get(s.id))) };
           },
           async delete(sessionId) {
+            if (isWriteFenced()) {
+              throw agentError("unavailable", "Instance storage lease is no longer held");
+            }
             activeCancelControllers.get(sessionId)?.abort();
+            clearSessionAttempts(sessionId);
             const deletedErr = agentError("not_found", `Session ${sessionId} was deleted`);
             const set = extraWatchers.get(sessionId);
             if (set !== undefined) {

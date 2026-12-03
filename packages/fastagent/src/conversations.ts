@@ -363,17 +363,26 @@ function sendPayload(sessionId: SessionId, request: DecodedInvokeRequest): SendR
 export function createInvoker(
   agent: Agent,
   store: ConversationStore,
-  options: { readonly keyPrefix?: string } = {},
+  options: { readonly keyPrefix?: string; readonly isFenced?: () => boolean } = {},
 ): InvokeApi {
   const prefix = options.keyPrefix ?? "";
+  const assertNotFenced = (): void => {
+    if (options.isFenced?.() === true) {
+      throw agentError("unavailable", "Instance storage lease is no longer held");
+    }
+  };
   const locks = new Map<ConversationKey, Promise<unknown>>();
   const serialized = <T>(key: ConversationKey, work: () => Promise<T>): Promise<T> => {
     const prev = locks.get(key) ?? Promise.resolve();
     const next = prev.catch(() => undefined).then(work);
-    const tracked = next.finally(() => {
-      if (locks.get(key) === tracked) locks.delete(key);
+    const settled = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    locks.set(key, settled);
+    void settled.then(() => {
+      if (locks.get(key) === settled) locks.delete(key);
     });
-    locks.set(key, tracked);
     return next;
   };
 
@@ -389,10 +398,12 @@ export function createInvoker(
     signal: AbortSignal | undefined,
   ): Promise<SessionId> => {
     checkSignal(signal);
+    assertNotFenced();
     const created = await agent.sessions.create({
       ...(title === undefined ? {} : { title }),
       ...settings,
     });
+    assertNotFenced();
     await store.set(key, created.id, { ephemeral });
     return created.id;
   };

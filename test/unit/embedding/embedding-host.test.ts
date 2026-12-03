@@ -2123,4 +2123,257 @@ export default defineAgent({
       await rm(base, { recursive: true, force: true });
     }
   });
+
+  it("delivers interrupt projections to concurrent SSE subscribers and preserves state(idle) after headless parks", async () => {
+    const { createInterruptCoordinator, memoryInterruptStore } = await import(
+      "../../../packages/fastagent/src/interrupts/index.ts"
+    );
+    const { openDurableAgent } = await import("../../../packages/fastagent/src/harnesses/pi-durable/agent.ts");
+    const { defineTool } = await import("../../../packages/fastagent/src/index.ts");
+    const { MemoryStorage, createRegistry, defineExtension } = await import("@earendil-works/pi-durable");
+    const { createFauxCore, createModels, createProvider, fauxAssistantMessage, fauxToolCall } = await import(
+      "@earendil-works/pi-ai"
+    );
+
+    const core = createFauxCore({ provider: "faux-int-sse", api: "faux-int-sse" });
+    core.setResponses([
+      // Turn 1 (headless, no SSE subscriber): parks on approve_op, then finishes after approval.
+      fauxAssistantMessage([fauxToolCall("approve_op", { tag: "t1" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage("t1-done"),
+      // Turn 2 (2 concurrent SSE subscribers): parks on approve_op, then finishes.
+      fauxAssistantMessage([fauxToolCall("approve_op", { tag: "t2" })], { stopReason: "toolUse" }),
+      fauxAssistantMessage("t2-done"),
+      // Turn 3 (normal turn after earlier parks): must still emit state(idle).
+      fauxAssistantMessage("t3-done"),
+    ]);
+    const models = createModels();
+    models.setProvider(
+      createProvider({
+        id: "faux-int-sse",
+        auth: { apiKey: { name: "Faux", resolve: async () => ({ auth: {} }) } },
+        models: core.models,
+        api: { stream: core.streamSimple, streamSimple: core.streamSimple },
+      }),
+    );
+
+    const coordinator = await createInterruptCoordinator({ store: memoryInterruptStore() });
+    const rawTool = defineTool({
+      name: "approve_op",
+      description: "Approval-gated op",
+      parameters: { type: "object", properties: { tag: { type: "string" } }, required: ["tag"] },
+      requiresApproval: true,
+      execute: async ({ tag }) => `ok:${String(tag)}`,
+    });
+    const registry = createRegistry();
+    registry.install(
+      defineExtension({
+        name: "int-sse-ext",
+        tools: coordinator.wrapTools([rawTool]) as never,
+      }),
+    );
+    const inner = await openDurableAgent({
+      name: "int-sse",
+      storage: new MemoryStorage(),
+      models: coordinator.wrapModels(models),
+      registry,
+      model: { provider: "faux-int-sse", modelId: core.models[0]!.id },
+    });
+    const agent = coordinator.wrapAgent(inner);
+    try {
+      const session = await agent.sessions.create();
+
+      // 1) Headless park & resolve (zero SSE subscribers).
+      const parked1 = await agent.messages.send({ sessionId: session.id, content: "run 1" }, { wait: 10 });
+      expect(parked1.status).toBe("awaiting_approval");
+      const resolved1 = await agent.messages.resolve(
+        { sessionId: session.id, interruptId: parked1.interrupts![0]!.id, resolution: { action: "approve" } },
+        { wait: 10 },
+      );
+      expect(resolved1.status).toBe("completed");
+
+      // 2) Two concurrent SSE subscribers must both see interrupt_requested without deleting from each other.
+      const ac1 = new AbortController();
+      const ac2 = new AbortController();
+      const iter1 = agent.sessions.events(session.id, { signal: ac1.signal })[Symbol.asyncIterator]();
+      const iter2 = agent.sessions.events(session.id, { signal: ac2.signal })[Symbol.asyncIterator]();
+      expect((await iter1.next()).value?.type).toBe("state");
+      expect((await iter2.next()).value?.type).toBe("state");
+
+      const collectUntil = async (
+        iter: AsyncIterator<{ type: string; session?: { status: string } }>,
+        predicate: (ev: { type: string; session?: { status: string } }) => boolean,
+      ) => {
+        const seen: { type: string; session?: { status: string } }[] = [];
+        for (let i = 0; i < 40; i++) {
+          const next = await iter.next();
+          if (next.done) break;
+          seen.push(next.value);
+          if (predicate(next.value)) break;
+        }
+        return seen;
+      };
+
+      const send2 = agent.messages.send({ sessionId: session.id, content: "run 2" }, { wait: 10 });
+      const [ev1, ev2, parked2] = await Promise.all([
+        collectUntil(iter1, (e) => e.type === "state" && e.session?.status === "awaiting_approval"),
+        collectUntil(iter2, (e) => e.type === "state" && e.session?.status === "awaiting_approval"),
+        send2,
+      ]);
+      expect(parked2.status).toBe("awaiting_approval");
+      expect(ev1.some((e) => e.type === "interrupt_requested")).toBe(true);
+      expect(ev2.some((e) => e.type === "interrupt_requested")).toBe(true);
+      expect(ev1.some((e) => e.type === "state" && e.session?.status === "awaiting_approval")).toBe(true);
+      expect(ev2.some((e) => e.type === "state" && e.session?.status === "awaiting_approval")).toBe(true);
+
+      const resolved2 = await agent.messages.resolve(
+        { sessionId: session.id, interruptId: parked2.interrupts![0]!.id, resolution: { action: "approve" } },
+        { wait: 10 },
+      );
+      expect(resolved2.status).toBe("completed");
+      ac1.abort();
+      ac2.abort();
+
+      // 3) Fresh SSE subscriber after earlier headless parks must still observe live state(idle) updates (not suppressed).
+      const ac3 = new AbortController();
+      const iter3 = agent.sessions.events(session.id, { signal: ac3.signal })[Symbol.asyncIterator]();
+      expect((await iter3.next()).value?.type).toBe("state");
+      const [ev3] = await Promise.all([
+        collectUntil(iter3, (e) => e.type === "state" && e.session?.status === "idle"),
+        agent.sessions.update(session.id, { title: "after-park" }),
+      ]);
+      expect(ev3).toContainEqual(
+        expect.objectContaining({
+          type: "state",
+          session: expect.objectContaining({ status: "idle", title: "after-park" }),
+        }),
+      );
+      ac3.abort();
+    } finally {
+      await agent.close();
+    }
+  });
+
+  it("fences sidecar interrupt and conversation writes on lease loss and settles failed interrupt resumes cleanly", async () => {
+    const { createInterruptCoordinator, memoryInterruptStore } = await import(
+      "../../../packages/fastagent/src/interrupts/index.ts"
+    );
+    const { createInvoker, memoryConversationStore } = await import("../../../packages/fastagent/src/conversations.ts");
+    const { defineTool } = await import("../../../packages/fastagent/src/index.ts");
+    const { openDshAgent } = await import("@fastagent-sh/harness-dsh");
+    const { createFauxCore, createModels, createProvider, fauxAssistantMessage, fauxToolCall } = await import(
+      "@earendil-works/pi-ai"
+    );
+
+    const base = await mkdtemp(join(tmpdir(), "fa-int-fence-"));
+    try {
+      let fenced = false;
+      let interruptWrites = 0;
+      const baseIntStore = memoryInterruptStore();
+      const countingIntStore = {
+        ...baseIntStore,
+        async put(state: Parameters<typeof baseIntStore.put>[0]) {
+          interruptWrites += 1;
+          return baseIntStore.put(state);
+        },
+      };
+
+      const core = createFauxCore({ provider: "faux-int-fence", api: "faux-int-fence" });
+      core.setResponses([
+        fauxAssistantMessage([fauxToolCall("gated_action", {})], { stopReason: "toolUse" }),
+        fauxAssistantMessage("unused"),
+      ]);
+      const models = createModels();
+      models.setProvider(
+        createProvider({
+          id: "faux-int-fence",
+          auth: { apiKey: { name: "Faux", resolve: async () => ({ auth: {} }) } },
+          models: core.models,
+          api: { stream: core.streamSimple, streamSimple: core.streamSimple },
+        }),
+      );
+
+      const coordinator = await createInterruptCoordinator({
+        store: countingIntStore,
+        isFenced: () => fenced,
+      });
+      const tool = defineTool({
+        name: "gated_action",
+        description: "Gated action",
+        parameters: { type: "object", properties: {} },
+        requiresApproval: true,
+        execute: async () => "executed",
+      });
+      const inner = await openDshAgent({
+        name: "int-fence",
+        workdir: base,
+        models: coordinator.wrapModels(models),
+        model: { provider: "faux-int-fence", modelId: core.models[0]!.id },
+        tools: coordinator.wrapTools([tool]),
+      });
+
+      let failNextSend = false;
+      const wrappedInner = {
+        ...inner,
+        messages: {
+          ...inner.messages,
+          send: async (...args: Parameters<typeof inner.messages.send>) => {
+            if (failNextSend)
+              throw new AgentError({ code: "unavailable", message: "injected send outage", retryable: true });
+            return inner.messages.send(...args);
+          },
+        },
+      };
+      const agent = coordinator.wrapAgent(wrappedInner);
+      const convStore = memoryConversationStore();
+      let convWrites = 0;
+      const countingConvStore = {
+        ...convStore,
+        async set(...args: Parameters<typeof convStore.set>) {
+          convWrites += 1;
+          return convStore.set(...args);
+        },
+      };
+      const invoker = createInvoker(agent, countingConvStore, { isFenced: () => fenced });
+
+      try {
+        const session = await agent.sessions.create();
+        const parked = await agent.messages.send({ sessionId: session.id, content: "do gated" }, { wait: 10 });
+        expect(parked.status).toBe("awaiting_approval");
+        const interruptId = parked.interrupts![0]!.id;
+
+        // 1) Lease fence blocks both interrupt resolution/deletion and conversation writes.
+        fenced = true;
+        const intWritesBefore = interruptWrites;
+        const convWritesBefore = convWrites;
+        await expect(
+          agent.messages.resolve({ sessionId: session.id, interruptId, resolution: { action: "approve" } }),
+        ).rejects.toMatchObject({ code: "unavailable", message: /lease is no longer held/ });
+        await expect(agent.sessions.delete(session.id)).rejects.toMatchObject({
+          code: "unavailable",
+          message: /lease is no longer held/,
+        });
+        await expect(invoker.invoke({ conversation: "fenced-conv", content: "hi" })).rejects.toMatchObject({
+          code: "unavailable",
+          message: /lease is no longer held/,
+        });
+        expect(interruptWrites).toBe(intWritesBefore);
+        expect(convWrites).toBe(convWritesBefore);
+
+        // 2) Unfence and inject continuation send failure: resume settles cleanly as failed without hanging.
+        fenced = false;
+        failNextSend = true;
+        const settled = await agent.messages.resolve(
+          { sessionId: session.id, interruptId, resolution: { action: "approve" } },
+          { wait: 10 },
+        );
+        expect(settled.status).toBe("failed");
+        expect(settled.error?.message).toContain("injected send outage");
+      } finally {
+        await agent.close();
+        await convStore.close();
+      }
+    } finally {
+      await rm(base, { recursive: true, force: true });
+    }
+  });
 });
