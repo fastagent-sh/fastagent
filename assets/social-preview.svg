@@ -1,57 +1,97 @@
-<svg width="1200" height="630" viewBox="0 0 1200 630" xmlns="http://www.w3.org/2000/svg" font-family="'JetBrains Mono',ui-monospace,Menlo,monospace">
+<svg width="1200" height="630" viewBox="0 0 1200 630" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#11151a"/><stop offset="1" stop-color="#080a0d"/></linearGradient>
-    <radialGradient id="glow" cx="0.5" cy="0" r="0.75"><stop offset="0" stop-color="#1d4a52" stop-opacity="0.55"/><stop offset="1" stop-color="#1d4a52" stop-opacity="0"/></radialGradient>
-    <linearGradient id="ink" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c4c9d0"/></linearGradient>
-    <linearGradient id="word" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c2c7cf"/></linearGradient>
+    <pattern id="bezelDots" width="8" height="8" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.2" fill="#4a2038"/>
+    </pattern>
+    <pattern id="bezelMill" width="8.5" height="8.5" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+      <line x1="0" y1="0" x2="0" y2="8.5" stroke="#ffffff" stroke-opacity="0.028" stroke-width="1"/>
+    </pattern>
+    <clipPath id="stageBezelClip">
+      <polygon points="64,316 1106,316 1136,346 1136,586 94,586 64,556"/>
+    </clipPath>
   </defs>
 
-  <rect width="1200" height="630" fill="url(#bg)"/>
-  <rect width="1200" height="630" fill="url(#glow)"/>
+  <!-- Deep Void Base (#09080c --bg-deep) + Atmospheric Upper Surface (#131118 --bg-surface) -->
+  <rect width="1200" height="630" fill="#09080c"/>
+  <polygon points="0,0 1200,0 1200,296 820,296 792,268 0,268" fill="#131118"/>
+  <polyline points="0,268 792,268 820,296 1200,296" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1"/>
 
-  <g transform="translate(960,330) scale(1.75)">
-    <g transform="skewX(-5)">
-      <g opacity="0.02" transform="translate(-52,0)"><text font-family="Newsreader" font-size="200" font-weight="700" font-style="italic" fill="url(#ink)">F</text></g>
-      <g opacity="0.03" transform="translate(-27,0)"><text font-family="Newsreader" font-size="200" font-weight="700" font-style="italic" fill="url(#ink)">F</text></g>
-      <g opacity="0.05"><text font-family="Newsreader" font-size="200" font-weight="700" font-style="italic" fill="url(#ink)">F</text></g>
+  <!-- Background CAD Crosshairs & Chamfered Sculpture -->
+  <g opacity="0.82">
+    <line x1="740" y1="54" x2="1152" y2="54" stroke="#2e283b" stroke-width="1" opacity="0.5"/>
+    <line x1="980" y1="18" x2="980" y2="286" stroke="#2e283b" stroke-width="1" opacity="0.4"/>
+    <polygon points="830,54 1114,54 1150,90 1084,156 790,156 830,116" fill="#1f1b28"/>
+    <polygon points="884,174 1136,174 1094,216 1126,248 916,248 858,208" fill="#2e283b" opacity="0.58"/>
+  </g>
+
+  <!-- Top Header Lockup: BrandMark + Package Name -->
+  <rect x="64" y="42" width="68" height="2" fill="#ff2e63"/>
+  <g transform="translate(64, 66)">
+    <g transform="translate(0, 4) scale(1.55)">
+      <polygon points="0,0 26,0 21,6 0,6" fill="#ffffff"/>
+      <polygon points="0,9 19,9 14,15 0,15" fill="#ffffff" opacity="0.72"/>
+      <polygon points="0,18 9,18 6,22 0,22" fill="#ff2e63"/>
     </g>
+    <text x="54" y="36" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="40" font-weight="700" letter-spacing="-1.2" fill="#ffffff">FastAgent</text>
+  </g>
+  <text x="1136" y="98" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="15" fill="#888296">@fastagent-sh/fastagent</text>
+
+  <!-- Hero Headline & Two-Line Value Proposition -->
+  <text x="64" y="172" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="38.5" font-weight="600" letter-spacing="-0.8" fill="#ffffff">Ship durable, production-grade AI agents in TypeScript.</text>
+  <text x="64" y="218" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="19.5" font-weight="400" fill="#c7c4d1">Built-in human-in-the-loop approvals, isolated sandboxes, agent skills &amp; MCP, and resumable streams.</text>
+  <text x="64" y="248" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="19.5" font-weight="400" fill="#888296">Embed it in your app, self-host over HTTP for any stack, or scale to zero on any cloud.</text>
+
+  <!-- Milled Micro-Mesh BezelFrame + Recessed CodeWindow Stage -->
+  <g clip-path="url(#stageBezelClip)">
+    <rect x="64" y="316" width="1072" height="270" fill="#191522"/>
+    <rect x="64" y="316" width="1072" height="270" fill="url(#bezelDots)"/>
+    <rect x="64" y="316" width="1072" height="270" fill="url(#bezelMill)"/>
   </g>
 
-  <text x="78" y="92" font-size="20" fill="#45cbd3"># typescript framework for durable, production-grade ai agents</text>
-  <text x="956" y="92" font-size="22" fill="#6b7480">built on</text>
-  <g transform="translate(1075,53) scale(0.077)" fill="#45cbd3">
-    <path d="M165.29 165.29H517.36V400H400V282.65H165.29Z"/>
-    <path d="M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z"/>
-    <path d="M517.36 400H634.72V634.72H517.36Z"/>
+  <!-- Inner fa-stage-panel (#060508 + 1px hairline + 72px crimson top-left bar) -->
+  <rect x="88" y="338" width="1024" height="226" fill="#060508" stroke="#ffffff" stroke-opacity="0.14"/>
+  <line x1="89" y1="339" x2="1111" y2="339" stroke="#ffffff" stroke-opacity="0.09"/>
+  <rect x="88" y="338" width="72" height="2" fill="#ff2e63"/>
+
+  <!-- CodeWindow Header with SegmentedControl (Define | Govern | Embed | Serve) -->
+  <line x1="88" y1="386" x2="1112" y2="386" stroke="#ffffff" stroke-opacity="0.13"/>
+  <g transform="translate(108, 349)" font-family="'Chakra Petch', 'Space Grotesk', sans-serif" font-size="13" font-weight="600">
+    <rect x="0" y="0" width="276" height="26" rx="2" fill="#131118" stroke="#ffffff" stroke-opacity="0.13"/>
+    <text x="34" y="17.5" text-anchor="middle" fill="#888296" font-weight="500">Define</text>
+    <text x="102" y="17.5" text-anchor="middle" fill="#888296" font-weight="500">Govern</text>
+    <text x="170" y="17.5" text-anchor="middle" fill="#888296" font-weight="500">Embed</text>
+    <rect x="205" y="2" width="69" height="22" rx="1.5" fill="#ff2e63"/>
+    <text x="239.5" y="17.5" text-anchor="middle" fill="#09080c" font-weight="700">Serve</text>
+  </g>
+  <text x="402" y="367" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="13.5" fill="#888296">incident-triage-agent</text>
+  <text x="1092" y="367" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="13" fill="#34d399">single-writer lease</text>
+
+  <!-- CodeWindow Execution Body -->
+  <g font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="16">
+    <text x="112" y="421">
+      <tspan fill="#ff2e63">$ </tspan>
+      <tspan fill="#ffffff">fastagent build &amp;&amp; fastagent deploy check</tspan>
+    </text>
+    <text x="112" y="451">
+      <tspan fill="#34d399">✓ </tspan>
+      <tspan fill="#c7c4d1">dist/index.js (SHA-256) · skills/ · MCP · sandbox · </tspan>
+      <tspan fill="#fbbf24">requiresApproval</tspan>
+    </text>
+    <text x="112" y="483">
+      <tspan fill="#ff2e63">$ </tspan>
+      <tspan fill="#ffffff">fastagent start --protocols all</tspan>
+    </text>
+    <text x="112" y="512">
+      <tspan fill="#888296">ready </tspan>
+      <tspan fill="#7de2ff">/v1 Agent API · useChat · AG-UI 1.0 · A2A 1.0</tspan>
+      <tspan fill="#888296"> · $0-idle HITL — </tspan>
+      <tspan fill="#34d399">:8787</tspan>
+    </text>
   </g>
 
-  <g transform="translate(116,206) scale(0.8)">
-    <g transform="skewX(-5)">
-      <g opacity="0.16" transform="translate(-30,0)"><text font-family="Newsreader" font-size="115" font-weight="700" font-style="italic" fill="url(#ink)">F</text></g>
-      <g opacity="0.34" transform="translate(-16,0)"><text font-family="Newsreader" font-size="115" font-weight="700" font-style="italic" fill="url(#ink)">F</text></g>
-      <text font-family="Newsreader" font-size="115" font-weight="700" font-style="italic" fill="url(#ink)">F</text>
-    </g>
-    <text x="58" y="0" font-family="Newsreader" font-size="96" font-weight="700" font-style="italic" fill="url(#word)">astAgent</text>
-  </g>
-
-  <text x="78" y="290" font-size="29.5" font-weight="700" fill="#f1f4f7">Ship durable, production-grade AI agents in TypeScript.</text>
-  <text x="78" y="327" font-size="16.8" fill="#9ba3ae">Built-in human-in-the-loop approvals, isolated sandboxes, agent skills &amp; MCP, and resumable streams.</text>
-  <text x="78" y="353" font-size="16.8" fill="#7c8591">Embed it in your app, self-host over HTTP for any stack, or scale to zero on any cloud.</text>
-
-  <rect x="78.5" y="376.5" width="1043" height="211" rx="12" fill="#0b0e12" stroke="#1b2027"/>
-  <path d="M90.5 376.5H1109.5A12 12 0 0 1 1121.5 388.5V416.5H78.5V388.5A12 12 0 0 1 90.5 376.5Z" fill="#141920"/>
-  <line x1="78.5" y1="416.5" x2="1121.5" y2="416.5" stroke="#1b2027"/>
-  <circle cx="108" cy="396.5" r="5.5" fill="#f38ba8"/>
-  <circle cx="126" cy="396.5" r="5.5" fill="#f9e2af"/>
-  <circle cx="144" cy="396.5" r="5.5" fill="#a6e3a1"/>
-  <text x="167" y="402" font-size="17" fill="#6b7480">prod-sre-agent</text>
-  <rect x="1026" y="384.5" width="66" height="24" rx="12" fill="#1c353c"/>
-  <text x="1059" y="401.5" font-size="15" fill="#45cbd3" text-anchor="middle" letter-spacing="1.5">PROD</text>
-
-  <g font-size="20.5">
-    <text x="108" y="460"><tspan fill="#45cbd3">❯ </tspan><tspan fill="#f1f4f7">fastagent build &amp;&amp; fastagent deploy check</tspan></text>
-    <text x="108" y="497"><tspan fill="#8fdc8a">✓ </tspan><tspan fill="#c3cad4">verified bundle · skills/ · MCP · sandbox · </tspan><tspan fill="#e6c68a">HITL gates</tspan></text>
-    <text x="108" y="534"><tspan fill="#45cbd3">❯ </tspan><tspan fill="#f1f4f7">fastagent start --protocols all</tspan></text>
-    <text x="108" y="571"><tspan fill="#6b7480">[fastagent] </tspan><tspan fill="#c3cad4">Agent API (/v1) · useChat · AG-UI · A2A · Sandbox</tspan><tspan fill="#6b7480"> — </tspan><tspan fill="#45cbd3">:8787</tspan></text>
-  </g>
+  <!-- CodeWindow Footer -->
+  <rect x="88.5" y="528" width="1023" height="35.5" fill="#100e15"/>
+  <line x1="88" y1="528" x2="1112" y2="528" stroke="#ffffff" stroke-opacity="0.13"/>
+  <text x="112" y="550.5" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="13.5" fill="#888296">openAgent() in-process · SQLite / PostgreSQL · OS &amp; cloud MicroVM sandboxes</text>
+  <text x="1092" y="550.5" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="13.5" fill="#ff2e63">0 leaked secrets</text>
 </svg>

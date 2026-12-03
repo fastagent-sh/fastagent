@@ -1,59 +1,126 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 544" width="860" height="544" font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" font-size="14">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 568" width="860" height="568" fill="none">
+  <defs>
+    <pattern id="bezelDots" width="8" height="8" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.2" fill="#4a2038"/>
+    </pattern>
+    <pattern id="bezelMill" width="8.5" height="8.5" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+      <line x1="0" y1="0" x2="0" y2="8.5" stroke="#ffffff" stroke-opacity="0.028" stroke-width="1"/>
+    </pattern>
+    <clipPath id="demoBezelClip">
+      <polygon points="0,0 832,0 860,28 860,568 28,568 0,540"/>
+    </clipPath>
+  </defs>
+
   <style>
-    .win { fill:#080a09; stroke:#1e2522; stroke-width:1; }
-    .bar { fill:#101413; }
-    text { white-space:pre; fill:#d5dcd9; }
-    .dim { fill:#5f6c68; } .txt { fill:#d5dcd9; } .cm { fill:#5f6c68; font-style:italic; }
-    .tp { fill:#2dd4bf; } .ok { fill:#7ecf8a; } .pu { fill:#b795f5; } .bl { fill:#6aa5f8; }
-    .am { fill:#e0bd68; } .dir { fill:#6aa5f8; } .acc { fill:#2dd4bf; }
-    .title { fill:#5f6c68; } .mark { fill:#d5dcd9; font-family:Georgia,'Times New Roman',serif; font-style:italic; font-weight:700; }
-    .l { opacity:0; }
-    @media (prefers-reduced-motion:reduce){.l{opacity:1!important;animation:none!important}}
-    .a1{animation:k1 28s infinite}.a2{animation:k2 28s infinite}.a3{animation:k3 28s infinite}.a4{animation:k4 28s infinite}.a5{animation:k5 28s infinite}.a6{animation:k6 28s infinite}.a7{animation:k7 28s infinite}.a8{animation:k8 28s infinite}.a9{animation:k9 28s infinite}.a10{animation:k10 28s infinite}.a11{animation:k11 28s infinite}.a12{animation:k12 28s infinite}.a13{animation:k13 28s infinite}.a14{animation:k14 28s infinite}.a15{animation:k15 28s infinite}.a16{animation:k16 28s infinite}
-    @keyframes k1 {0%,2%{opacity:0} 3.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0}}
-    @keyframes k2 {0%,4%{opacity:0} 5.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0}}
-    @keyframes k3 {0%,9%{opacity:0} 10.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0}}
-    @keyframes k4 {0%,14%{opacity:0} 15.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0}}
-    @keyframes k5 {0%,16%{opacity:0} 17.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0}}
-    @keyframes k6 {0%,19%{opacity:0} 20.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0}}
-    @keyframes k7 {0%,21%{opacity:0} 22.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0}}
-    @keyframes k8 {0%,27%{opacity:0} 28.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0}}
-    @keyframes k9 {0%,33%{opacity:0} 34.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0}}
-    @keyframes k10 {0%,42%{opacity:0} 43.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0}}
-    @keyframes k11 {0%,48%{opacity:0} 49.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0}}
-    @keyframes k12 {0%,58%{opacity:0} 59.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0}}
-    @keyframes k13 {0%,63%{opacity:0} 64.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0}}
-    @keyframes k14 {0%,71%{opacity:0} 72.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0}}
-    @keyframes k15 {0%,73%{opacity:0} 74.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0}}
-    @keyframes k16 {0%,79%{opacity:0} 80.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0}}
+    .ui { font-family: 'Chakra Petch', 'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 13.2px; white-space: pre; }
+    .ink { fill: #ffffff; }
+    .soft { fill: #c7c4d1; }
+    .muted { fill: #888296; }
+    .acc { fill: #ff2e63; }
+    .str { fill: #7de2ff; }
+    .ok { fill: #34d399; }
+    .warn { fill: #fbbf24; }
+    .l { opacity: 0; }
+    @media (prefers-reduced-motion: reduce) {
+      .l { opacity: 1 !important; animation: none !important; }
+    }
+    .a1 { animation: k1 28s infinite; }
+    .a2 { animation: k2 28s infinite; }
+    .a3 { animation: k3 28s infinite; }
+    .a4 { animation: k4 28s infinite; }
+    .a5 { animation: k5 28s infinite; }
+    .a6 { animation: k6 28s infinite; }
+    .a7 { animation: k7 28s infinite; }
+    .a8 { animation: k8 28s infinite; }
+    .a9 { animation: k9 28s infinite; }
+    .a10 { animation: k10 28s infinite; }
+    .a11 { animation: k11 28s infinite; }
+    .a12 { animation: k12 28s infinite; }
+    .a13 { animation: k13 28s infinite; }
+    .a14 { animation: k14 28s infinite; }
+    .a15 { animation: k15 28s infinite; }
+    .a16 { animation: k16 28s infinite; }
+    @keyframes k1 { 0%,2%{opacity:0} 3.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0} }
+    @keyframes k2 { 0%,4%{opacity:0} 5.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0} }
+    @keyframes k3 { 0%,9%{opacity:0} 10.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0} }
+    @keyframes k4 { 0%,14%{opacity:0} 15.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0} }
+    @keyframes k5 { 0%,16%{opacity:0} 17.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0} }
+    @keyframes k6 { 0%,19%{opacity:0} 20.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0} }
+    @keyframes k7 { 0%,21%{opacity:0} 22.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0} }
+    @keyframes k8 { 0%,27%{opacity:0} 28.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0} }
+    @keyframes k9 { 0%,33%{opacity:0} 34.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0} }
+    @keyframes k10 { 0%,42%{opacity:0} 43.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0} }
+    @keyframes k11 { 0%,48%{opacity:0} 49.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0} }
+    @keyframes k12 { 0%,58%{opacity:0} 59.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0} }
+    @keyframes k13 { 0%,63%{opacity:0} 64.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0} }
+    @keyframes k14 { 0%,71%{opacity:0} 72.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0} }
+    @keyframes k15 { 0%,73%{opacity:0} 74.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0} }
+    @keyframes k16 { 0%,79%{opacity:0} 80.5%{opacity:1} 93%{opacity:1} 97%,100%{opacity:0} }
   </style>
 
-  <rect class="win" x="1" y="1" width="858" height="542" rx="10"/>
-  <rect class="bar" x="1" y="1" width="858" height="45" rx="10"/>
-  <rect class="bar" x="1" y="24" width="858" height="22"/>
-  <circle cx="24" cy="24" r="6" fill="#e0604f"/>
-  <circle cx="44" cy="24" r="6" fill="#dfa943"/>
-  <circle cx="64" cy="24" r="6" fill="#4fb96a"/>
-  <text x="430" y="29" text-anchor="middle" class="title"><tspan class="mark" font-size="16">F</tspan> ~/incident-agent</text>
-  <line x1="1" y1="46" x2="859" y2="46" stroke="#1e2522" stroke-width="1"/>
+  <!-- Outer Milled Micro-Dot BezelFrame -->
+  <g clip-path="url(#demoBezelClip)">
+    <rect width="860" height="568" fill="#191522"/>
+    <rect width="860" height="568" fill="url(#bezelDots)"/>
+    <rect width="860" height="568" fill="url(#bezelMill)"/>
+  </g>
 
-  <text class="l a1" x="20" y="80"><tspan class="cm"># 1. scaffold a typed agent (skills, MCP &amp; tools — zero graph DSL)</tspan></text>
-  <text class="l a2" x="20" y="106"><tspan class="tp">❯ </tspan><tspan class="txt">npm create fastagent@latest incident-agent</tspan></text>
-  <text class="l a3" x="20" y="132"><tspan class="ok">✓ </tspan><tspan class="txt">wrote SYSTEM.md · </tspan><tspan class="dir">skills/</tspan><tspan class="txt"> · </tspan><tspan class="dir">src/tools/</tspan><tspan class="txt"> · </tspan><tspan class="acc">fastagent.config.ts</tspan></text>
+  <!-- Inner Recessed Stage Panel (#060508 + 1px hairline + 72px crimson top-left bar) -->
+  <rect x="20" y="20" width="820" height="528" fill="#060508" stroke="#ffffff" stroke-opacity="0.14"/>
+  <line x1="21" y1="21" x2="839" y2="21" stroke="#ffffff" stroke-opacity="0.09"/>
+  <rect x="20" y="20" width="72" height="2" fill="#ff2e63"/>
 
-  <text class="l a4" x="20" y="170"><tspan class="cm"># 2. run locally with durable sessions, codemode &amp; shared sandboxes</tspan></text>
-  <text class="l a5" x="20" y="196"><tspan class="tp">❯ </tspan><tspan class="txt">fastagent dev --protocols all</tspan></text>
-  <text class="l a6" x="20" y="222"><tspan class="dim">[fastagent] ready · </tspan><tspan class="txt">codemode · 3 tools · sentry MCP · Agent API + AG-UI 1.0</tspan></text>
-  <text class="l a7" x="20" y="248"><tspan class="dim">[fastagent] </tspan><tspan class="txt">durable SQLite</tspan><tspan class="dim"> (Postgres in prod · OS &amp; cloud MicroVM sandboxes) — </tspan><tspan class="ok">:8787</tspan></text>
+  <!-- CodeWindow Header Bar -->
+  <rect x="20.5" y="20.5" width="819" height="44" fill="#100e15" fill-opacity="0.72"/>
+  <line x1="20" y1="65" x2="840" y2="65" stroke="#ffffff" stroke-opacity="0.13"/>
 
-  <text class="l a8" x="20" y="286"><tspan class="cm"># 3. $0-idle human approvals &amp; idempotent webhooks</tspan></text>
-  <text class="l a9" x="20" y="312"><tspan class="tp">❯ </tspan><tspan class="txt">fastagent invoke --conversation inc-415 </tspan><tspan class="am">"503 spike on /api/checkout"</tspan></text>
-  <text class="l a10" x="20" y="338"><tspan class="bl">[codemode]  </tspan><tspan class="dim">▸ </tspan><tspan class="bl">probe_service + recent_commits</tspan><tspan class="dim"> → deploy #842 exhausted DB pool</tspan></text>
-  <text class="l a11" x="20" y="364"><tspan class="am">[approval]  </tspan><tspan class="dim">⏸ </tspan><tspan class="am">rollback_deploy</tspan><tspan class="txt"> { release: "#841" } </tspan><tspan class="dim">— awaiting_approval ($0 idle)</tspan></text>
-  <text class="l a12" x="20" y="390"><tspan class="pu">❯ </tspan><tspan class="txt">fastagent interrupt approve int_415 --session ses_9a</tspan></text>
-  <text class="l a13" x="20" y="416"><tspan class="dim">[agent]     </tspan><tspan class="ok">✓ </tspan><tspan class="txt">completed · verified authority, rolled back #841 &amp; posted RCA </tspan><tspan class="dim">(1.9s)</tspan></text>
+  <!-- BrandMark + Segmented Lifecycle Indicator -->
+  <g transform="translate(38, 33) scale(0.76)">
+    <polygon points="0,0 26,0 21,6 0,6" fill="#ffffff"/>
+    <polygon points="0,9 19,9 14,15 0,15" fill="#ffffff" opacity="0.72"/>
+    <polygon points="0,18 9,18 6,22 0,22" fill="#ff2e63"/>
+  </g>
+  <text x="66" y="47.5" class="ui" font-size="15" font-weight="700" letter-spacing="-0.4" fill="#ffffff">FastAgent</text>
 
-  <text class="l a14" x="20" y="454"><tspan class="cm"># 4. package as SemVer npm artifact &amp; gate container builds</tspan></text>
-  <text class="l a15" x="20" y="480"><tspan class="tp">❯ </tspan><tspan class="txt">fastagent build --json &amp;&amp; fastagent deploy check --json</tspan></text>
-  <text class="l a16" x="20" y="506"><tspan class="ok">✓ </tspan><tspan class="txt">emitted dist/ npm package (SHA-256) · zero leaked secrets</tspan></text>
+  <g transform="translate(154, 30)" class="ui" font-size="11.5" font-weight="600">
+    <rect x="0" y="0" width="236" height="24" rx="2" fill="#131118" stroke="#ffffff" stroke-opacity="0.13"/>
+    <rect x="2" y="2" width="56" height="20" rx="1.5" fill="#ff2e63"/>
+    <text x="30" y="16" text-anchor="middle" fill="#09080c" font-weight="700">Define</text>
+    <text x="88" y="16" text-anchor="middle" fill="#888296">Serve</text>
+    <text x="147" y="16" text-anchor="middle" fill="#888296">Govern</text>
+    <text x="206" y="16" text-anchor="middle" fill="#888296">Package</text>
+  </g>
+
+  <text x="820" y="47" text-anchor="end" class="mono" font-size="12" fill="#888296">incident-triage-agent</text>
+
+  <!-- Stage 1: Scaffold & Define -->
+  <text class="mono l a1" x="40" y="96"><tspan class="muted">// 1. define with skills, MCP &amp; typed tools (zero graph boilerplate)</tspan></text>
+  <text class="mono l a2" x="40" y="120"><tspan class="acc">$ </tspan><tspan class="ink">npm create fastagent@latest </tspan><tspan class="str">incident-agent</tspan></text>
+  <text class="mono l a3" x="40" y="144"><tspan class="ok">✓ </tspan><tspan class="soft">SYSTEM.md · </tspan><tspan class="str">skills/</tspan><tspan class="soft"> · </tspan><tspan class="str">.mcp.json</tspan><tspan class="soft"> · </tspan><tspan class="str">src/tools/</tspan><tspan class="soft"> · </tspan><tspan class="ink">fastagent.config.ts</tspan></text>
+
+  <!-- Stage 2: Serve HTTP/SSE & Protocols -->
+  <text class="mono l a4" x="40" y="182"><tspan class="muted">// 2. serve resumable streams with durable state &amp; isolated sandboxes</tspan></text>
+  <text class="mono l a5" x="40" y="206"><tspan class="acc">$ </tspan><tspan class="ink">fastagent dev --protocols all</tspan></text>
+  <text class="mono l a6" x="40" y="230"><tspan class="muted">ready  </tspan><tspan class="soft">codemode · 3 tools · sentry MCP · </tspan><tspan class="str">Agent API (/v1) · useChat · AG-UI 1.0</tspan></text>
+  <text class="mono l a7" x="40" y="254"><tspan class="muted">state  </tspan><tspan class="ink">single-writer SQLite / PostgreSQL</tspan><tspan class="muted"> · OS &amp; cloud MicroVM sandboxes — </tspan><tspan class="ok">:8787</tspan></text>
+
+  <!-- Stage 3: $0-Idle Human-in-the-Loop Approval & Resume -->
+  <text class="mono l a8" x="40" y="292"><tspan class="muted">// 3. pause risky actions at $0 idle compute, then verify &amp; resume</tspan></text>
+  <text class="mono l a9" x="40" y="316"><tspan class="acc">$ </tspan><tspan class="ink">fastagent invoke --conversation inc-415 </tspan><tspan class="str">"503 spike on /api/checkout"</tspan></text>
+  <text class="mono l a10" x="40" y="340"><tspan class="str">codemode  </tspan><tspan class="muted">-&gt; </tspan><tspan class="soft">probe_endpoint + recent_commits (deploy #842 exhausted pool)</tspan></text>
+  <text class="mono l a11" x="40" y="364"><tspan class="warn">approval  </tspan><tspan class="muted">|| </tspan><tspan class="warn">rollback_service</tspan><tspan class="ink"> { release: </tspan><tspan class="str">"#841"</tspan><tspan class="ink"> } </tspan><tspan class="muted">[awaiting_approval · $0 idle]</tspan></text>
+  <text class="mono l a12" x="40" y="388"><tspan class="acc">$ </tspan><tspan class="ink">fastagent interrupt approve int_415 --session ses_9a</tspan></text>
+  <text class="mono l a13" x="40" y="412"><tspan class="ok">✓ </tspan><tspan class="soft">resumed at seq=15 · verified authority, rolled back #841 &amp; posted RCA </tspan><tspan class="muted">(0 re-runs)</tspan></text>
+
+  <!-- Stage 4: Deterministic Build & Security Gate -->
+  <text class="mono l a14" x="40" y="450"><tspan class="muted">// 4. compile immutable ESM package &amp; run preflight security gate</tspan></text>
+  <text class="mono l a15" x="40" y="474"><tspan class="acc">$ </tspan><tspan class="ink">fastagent build --json &amp;&amp; fastagent deploy check --json</tspan></text>
+  <text class="mono l a16" x="40" y="496"><tspan class="ok">✓ </tspan><tspan class="ink">dist/index.js (SHA-256)</tspan><tspan class="soft"> · 0 leaked secrets · embed, self-host, or scale to zero</tspan></text>
+
+  <!-- CodeWindow Footer Bar -->
+  <rect x="20.5" y="514" width="819" height="33.5" fill="#100e15"/>
+  <line x1="20" y1="514" x2="840" y2="514" stroke="#ffffff" stroke-opacity="0.13"/>
+  <text x="40" y="535" class="mono" font-size="11.8" fill="#888296">openAgent() in-process · HTTP/SSE for any stack · scale-to-zero</text>
+  <text x="820" y="535" text-anchor="end" class="mono" font-size="11.8" fill="#ff2e63">Any LLM · Any cloud</text>
 </svg>
