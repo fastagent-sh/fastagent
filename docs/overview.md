@@ -1,18 +1,16 @@
 ---
 title: Overview
-description: "The TypeScript framework for durable AI agents: built with coding agents, shipped as npm packages — embed in Node, Bun & Postgres or scale to zero on any cloud."
+description: "The production TypeScript framework for durable AI agents: human-in-the-loop approvals, isolated sandboxes, native MCP & skills, and resumable streams — embed in your app, self-host anywhere, or scale to zero across any stack and cloud."
 status: current
 ---
 
 # Overview
 
-**The TypeScript framework for durable AI agents.**
+**The production TypeScript framework for durable AI agents.**
 
-Built with coding agents, shipped as npm packages — embed in Node, Bun & Postgres or scale to zero on any cloud.
+Human-in-the-loop approvals, isolated sandboxes, native MCP & skills, and resumable streams. Embed in your app, self-host anywhere, or scale to zero across any stack and cloud.
 
-Think **Next.js or Hono, built for AI agents**. Teams today build agents with both **human engineers and coding agents** (Claude Code, Codex, Cursor, Pi). Visual no-code canvases and proprietary graph DSLs break Git/PR workflows, while stitching raw LLM SDKs together forces you to hand-roll weeks of crash recovery, SSE reconnection, human-in-the-loop approvals, secret hygiene, and sandboxed shell execution.
-
-FastAgent turns an open-standard directory (`SYSTEM.md`, `AGENTS.md`, `skills/`, `.mcp.json`, typed TypeScript tools) into an immutable SemVer npm package (`fastagent build`) backed by a durable, single-writer production runtime—embedded inside your Node/Bun & PostgreSQL app or running scale-to-zero on any cloud behind one contract, the [Agent API](agent-api.md).
+FastAgent is **server-grade agent infrastructure** — built for real backend applications and cloud services, **not** weekend toy loops, laptop CLI coding agents, or desktop chat clients. Unlike closed vendor clouds that lock you into one model and host, or heavy state-machine graph DSLs (`StateGraph` boilerplate + external queues), FastAgent turns an open-standard directory (`SYSTEM.md`, `AGENTS.md`, `skills/`, `.mcp.json`, typed TypeScript tools) into a deterministic production service behind one contract, the [Agent API](agent-api.md).
 
 ## Two immediate paths to production
 

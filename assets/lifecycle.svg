@@ -31,18 +31,18 @@
   <rect x="1" y="1" width="858" height="426" rx="12" fill="url(#bg)" stroke="#1e2624" stroke-width="1"/>
 
   <!-- Top Header -->
-  <text x="24" y="32" class="kicker">AGENT SOFTWARE ENGINEERING LIFECYCLE</text>
-  <text x="836" y="32" text-anchor="end" class="dim mono">Git → npm package → any scale</text>
+  <text x="24" y="32" class="kicker">PRODUCTION AGENT ARCHITECTURE &amp; DELIVERY</text>
+  <text x="836" y="32" text-anchor="end" class="dim mono">Any model · Any stack · Any cloud</text>
   <line x1="24" y1="46" x2="836" y2="46" stroke="#1a2220" stroke-width="1"/>
 
   <!-- Column 3 Kicker for consistent visual rhythm -->
-  <text x="564" y="72" class="kicker">03 · RUN &amp; SCALE (ONE AGENT API)</text>
+  <text x="564" y="72" class="kicker">03 · DEPLOY ACROSS ANY STACK &amp; CLOUD</text>
 
   <!-- STEP 1: WRITE & MAINTAIN -->
   <rect x="24" y="84" width="224" height="296" rx="10" fill="url(#card)" stroke="#222c29" stroke-width="1"/>
-  <text x="40" y="110" class="kicker">01 · BUILD WITH AGENTS</text>
-  <text x="40" y="130" class="heading">Engineers + Coding Agents</text>
-  <text x="40" y="148" class="sub">Open standards · Zero DSL</text>
+  <text x="40" y="110" class="kicker">01 · DEFINE &amp; EQUIP</text>
+  <text x="40" y="130" class="heading">Skills, MCP &amp; Typed Tools</text>
+  <text x="40" y="148" class="sub">Any LLM · Zero graph DSL</text>
   <line x1="40" y1="162" x2="232" y2="162" stroke="#1e2724" stroke-width="1"/>
 
   <g class="mono item">
@@ -88,25 +88,25 @@
   <!-- STEP 3: RUN & SCALE (3 stacked cards) -->
   <!-- Card 3A: Embedded Multi-Tenant -->
   <rect x="564" y="84" width="272" height="90" rx="10" fill="url(#card)" stroke="#1e3d38" stroke-width="1"/>
-  <text x="580" y="106" class="heading" font-size="14">Embed in Node.js &amp; Bun</text>
-  <text x="580" y="124" class="sub">Next.js · Hono · Express · AG-UI 1.0</text>
+  <text x="580" y="106" class="heading" font-size="14">Embed in Your App</text>
+  <text x="580" y="124" class="sub">openAgent() · useChat · AG-UI 1.0</text>
   <rect x="580" y="136" width="240" height="24" rx="5" fill="#102925"/>
-  <text x="700" y="152" text-anchor="middle" class="mono badge-txt" fill="#2dd4bf">1 PG pool (20) → 1,000 tenants</text>
+  <text x="700" y="152" text-anchor="middle" class="mono badge-txt" fill="#2dd4bf">In-process · SQLite or Postgres</text>
 
-  <!-- Card 3B: Self-Host & Sleep When Idle -->
+  <!-- Card 3B: Self-Host Anywhere -->
   <rect x="564" y="187" width="272" height="90" rx="10" fill="url(#card)" stroke="#1f3147" stroke-width="1"/>
-  <text x="580" y="209" class="heading" font-size="14">Scale-to-Zero &amp; Stateless PG</text>
-  <text x="580" y="227" class="sub">Fly.io · Railway · K8s · $0-idle HITL</text>
+  <text x="580" y="209" class="heading" font-size="14">Self-Host Anywhere</text>
+  <text x="580" y="227" class="sub">Docker · On-Prem · Any HTTP/SSE Stack</text>
   <rect x="580" y="239" width="240" height="24" rx="5" fill="#101f33"/>
-  <text x="700" y="255" text-anchor="middle" class="mono badge-txt" fill="#6aa5f8">~98% less idle compute vs 24/7*</text>
+  <text x="700" y="255" text-anchor="middle" class="mono badge-txt" fill="#6aa5f8">Agent API (/v1) · A2A · OTLP</text>
 
-  <!-- Card 3C: Cloud Sandboxes & AgentCore -->
+  <!-- Card 3C: Scale to Zero & Cloud Sandboxes -->
   <rect x="564" y="290" width="272" height="90" rx="10" fill="url(#card)" stroke="#312447" stroke-width="1"/>
-  <text x="580" y="312" class="heading" font-size="14">Cloud MicroVMs &amp; AgentCore</text>
-  <text x="580" y="330" class="sub">E2B · Vercel · Modal · AWS AgentCore</text>
+  <text x="580" y="312" class="heading" font-size="14">Scale to Zero on Any Cloud</text>
+  <text x="580" y="330" class="sub">Fly.io · Cloud Run · AWS AgentCore</text>
   <rect x="580" y="342" width="240" height="24" rx="5" fill="#1e1530"/>
-  <text x="700" y="358" text-anchor="middle" class="mono badge-txt" fill="#b795f5">Isolated VMs · HIPAA / SOC 2 ready</text>
+  <text x="700" y="358" text-anchor="middle" class="mono badge-txt" fill="#b795f5">$0-idle HITL · Cloud MicroVMs</text>
 
-  <!-- Footer footnote -->
-  <text x="24" y="408" class="dim">*Illustrative event-driven workload: 20 runs/day × 1 min (~10 active hrs/mo vs 720 always-on hrs/mo). Every target speaks Agent API (/v1), AG-UI &amp; A2A.</text>
+  <!-- Footer summary -->
+  <text x="24" y="408" class="dim">One portable agent artifact across all three deployment modes — speaking Agent API (/v1), useChat, AG-UI 1.0 &amp; A2A 1.0 to any frontend or backend stack.</text>
 </svg>

@@ -1,16 +1,16 @@
 <p align="center">
-  <a href="https://github.com/fastagent-sh/fastagent"><img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/hero.png" alt="FastAgent — The TypeScript framework for durable AI agents." width="860"></a>
+  <a href="https://github.com/fastagent-sh/fastagent"><img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/hero.png" alt="FastAgent — The production TypeScript framework for durable AI agents." width="860"></a>
 </p>
 
-<h3 align="center">The TypeScript framework for durable AI agents.</h3>
+<h3 align="center">The production TypeScript framework for durable AI agents.</h3>
 
 <p align="center">
   <strong>English</strong> · <a href="https://github.com/fastagent-sh/fastagent/blob/main/README.zh-CN.md">简体中文</a>
 </p>
 
 <p align="center">
-  Built with coding agents, shipped as npm packages — embed in <strong>Node, Bun &amp; Postgres</strong> or <strong>scale to zero on any cloud</strong>.<br>
-  Crash-proof sessions, <strong><code>$0</code>-idle human approvals</strong>, <strong>QuickJS-WASM <code>codemode</code></strong>, and <strong>OS or cloud MicroVM sandboxes</strong> out of the box.
+  <strong>Human-in-the-loop approvals</strong>, <strong>isolated sandboxes</strong>, <strong>native MCP &amp; skills</strong>, and <strong>resumable streams</strong>.<br>
+  Embed in your app, self-host anywhere, or scale to zero across any stack and cloud.
 </p>
 
 <p align="center">
@@ -39,16 +39,16 @@
 
 ## Why FastAgent?
 
-Think **Next.js or Hono, built for AI agents** — open-standard files in Git that both engineers and coding agents (Claude Code, Codex, Cursor, Pi) can write, type-check, package, and ship. Visual canvases and proprietary graph DSLs break Git/PR workflows, while raw LLM SDKs leave you hand-building crash recovery, approval state machines, SSE cursors, secret hygiene, and sandboxing.
+FastAgent is **server-grade agent infrastructure** — built to ship real backend and cloud services, **not** weekend toy loops, laptop CLI coding agents, or desktop chat clients. Unlike closed vendor clouds that lock you into one model and host, or heavy workflow graphs (`StateGraph` boilerplate + external queues), FastAgent turns plain `SYSTEM.md`, `skills/`, MCP, and typed TypeScript tools into durable services for **any model, any stack, and any cloud**:
 
-| Production pain point | Built into FastAgent |
+| Production requirement | How FastAgent solves it |
 | --- | --- |
-| Graph DSLs fight coding agents & code review | **Zero DSL:** plain `SYSTEM.md`, `AGENTS.md`, AAIF `skills/`, `.mcp.json`, typed TS tools, `--json` CLI |
-| Deploys, crashes, or refreshes drop long runs | **Single-writer durable sessions** (SQLite / PostgreSQL) + **resumable SSE (`after`)** |
-| High-risk writes burn compute waiting on humans | **`$0`-idle HITL approvals & `api.requestInput`** + **`verifyApproval`** wake re-verification |
-| Multi-hop MCP/API reads waste N+1 LLM turns | **Opt-in QuickJS-WASM `codemode`:** parallel fan-out & local filtering without bypassing HITL gates |
-| Your app already has auth & PostgreSQL | **Zero-invasion Node/Bun embedding** (`openAgent()` + shared 500-tenant `openPostgresDatabase()`) |
-| Shell & file tools risk leaking host secrets | **Sanitized envs**, **`deploy check`**, **OS kernel sandboxes**, and **5 cloud MicroVM adapters** |
+| **Define & scale tools without graph boilerplate** | Plain `SYSTEM.md`, `AGENTS.md`, AAIF `skills/`, `.mcp.json`, and typed `defineTool()` + QuickJS-WASM **`codemode`** to batch dozens of tools in one turn across any LLM |
+| **Survive timeouts, deploys & duplicate webhooks** | **Durable sessions** (built-in SQLite or PostgreSQL) with single-writer lease fencing, `idempotencyKey` deduplication, mid-run `steer`, and `rewind` forks |
+| **Gate risky actions without burning idle compute** | **`$0`-idle human-in-the-loop approvals** (`requiresApproval`), structured mid-run `api.requestInput()`, and wake-time RBAC **`verifyApproval`** |
+| **Run code, `bash` & file tools safely** | Unified **`SandboxProvider`** across local OS sandboxes (Seatbelt / Bubblewrap / Landlock) and 5 cloud MicroVMs (`E2B`, `Vercel`, `Modal`, `OpenSandbox`, `Cloudflare`) + `needs()` secret isolation |
+| **Connect any frontend or polyglot backend** | Open HTTP/SSE **Agent API** with gapless **`?after=` stream replay**, plus zero-dep **`useChat()`**, **`AG-UI 1.0`** (with HITL resume), and **`A2A 1.0`** |
+| **Deploy anywhere without vendor lock-in** | **Embed in-process** (`openAgent()`), **self-host privately** (Docker / on-prem), or **scale to zero on any cloud** (Fly.io, Railway, Cloud Run, AWS Bedrock AgentCore) with built-in **OpenTelemetry** |
 
 ## Quickstart (5 minutes)
 

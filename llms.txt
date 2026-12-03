@@ -1,6 +1,6 @@
 # FastAgent
 
-> The TypeScript framework for durable AI agents. Built with coding agents, shipped as SemVer ESM npm packages (`fastagent build`) — embed in Node, Bun & PostgreSQL (`openAgent`) or scale to zero on any cloud behind one contract (Agent API), with crash-proof sessions, `$0`-idle human-in-the-loop approvals (`requiresApproval`, `api.requestInput`, `verifyApproval`), QuickJS-WASM `codemode` tool batching, OS/cloud MicroVM sandboxes, and stateless `UIMessageStream` v1 / `AG-UI 1.0` / `A2A 1.0` projections.
+> The production TypeScript framework for durable AI agents. Human-in-the-loop approvals (`requiresApproval`, `api.requestInput`, `verifyApproval`), isolated local OS & cloud MicroVM sandboxes, native MCP & AAIF `skills/` (plus QuickJS-WASM `codemode` tool batching), and resumable HTTP/SSE streams (`UIMessageStream` v1, `AG-UI 1.0`, `A2A 1.0`). Built for real backend and cloud services — not toy loops, local CLI coding agents, or chat clients. Embed in your app (`openAgent`), self-host anywhere, or scale to zero across any stack and cloud.
 
 Key facts:
 

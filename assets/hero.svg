@@ -17,13 +17,14 @@
     </g>
   </g>
 
-  <g transform="translate(84,188) skewX(-5)">
-      <g opacity="0.16" transform="translate(-30,0)"><text font-family="Newsreader" font-size="115" font-weight="700" font-style="italic" fill="url(#ink)">F</text></g>
-      <g opacity="0.34" transform="translate(-16,0)"><text font-family="Newsreader" font-size="115" font-weight="700" font-style="italic" fill="url(#ink)">F</text></g>
-      <text font-family="Newsreader" font-size="115" font-weight="700" font-style="italic" fill="url(#ink)">F</text>
-    </g>
-  <text x="142" y="188" font-family="Newsreader" font-size="96" font-weight="700" font-style="italic" fill="url(#word)">astAgent</text>
+  <g transform="translate(84,174) skewX(-5)">
+    <g opacity="0.16" transform="translate(-30,0)"><text font-family="Newsreader" font-size="112" font-weight="700" font-style="italic" fill="url(#ink)">F</text></g>
+    <g opacity="0.34" transform="translate(-16,0)"><text font-family="Newsreader" font-size="112" font-weight="700" font-style="italic" fill="url(#ink)">F</text></g>
+    <text font-family="Newsreader" font-size="112" font-weight="700" font-style="italic" fill="url(#ink)">F</text>
+  </g>
+  <text x="141" y="174" font-family="Newsreader" font-size="94" font-weight="700" font-style="italic" fill="url(#word)">astAgent</text>
 
-  <text x="88" y="250" font-family="Archivo" font-size="34" font-weight="700" fill="#f4f5f7">The TypeScript framework for durable AI agents.</text>
-  <text x="88" y="294" font-family="Archivo" font-size="20.5" font-weight="400" fill="#868b93">Built with coding agents, shipped as npm packages &#8212; embed in Node, Bun &amp; Postgres or scale to zero.</text>
+  <text x="88" y="236" font-family="Archivo" font-size="33" font-weight="700" fill="#f4f5f7">The production TypeScript framework for durable AI agents.</text>
+  <text x="88" y="279" font-family="Archivo" font-size="20" font-weight="400" fill="#9ba3ae">Human-in-the-loop approvals, isolated sandboxes, native MCP &amp; skills, and resumable streams.</text>
+  <text x="88" y="310" font-family="Archivo" font-size="20" font-weight="400" fill="#7d848e">Embed in your app, self-host anywhere, or scale to zero across any stack and cloud.</text>
 </svg>

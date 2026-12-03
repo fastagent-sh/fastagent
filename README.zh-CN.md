@@ -1,16 +1,16 @@
 <p align="center">
-  <a href="https://github.com/fastagent-sh/fastagent"><img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/hero.png" alt="FastAgent — 构建持久化 AI Agent 的 TypeScript 框架。" width="860"></a>
+  <a href="https://github.com/fastagent-sh/fastagent"><img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/hero.png" alt="FastAgent — 构建持久化 AI Agent 的生产级 TypeScript 框架。" width="860"></a>
 </p>
 
-<h3 align="center">构建持久化 AI Agent 的 TypeScript 框架。</h3>
+<h3 align="center">构建持久化 AI Agent 的生产级 TypeScript 框架。</h3>
 
 <p align="center">
   <a href="https://github.com/fastagent-sh/fastagent/blob/main/README.md">English</a> · <strong>简体中文</strong>
 </p>
 
 <p align="center">
-  与 Coding Agent 协同开发，按标准 npm 包交付——零侵入嵌入 <strong>Node/Bun 与 Postgres</strong>，或以 <strong><code>$0</code> 休眠部署至任意云端</strong>。<br>
-  开箱内置防崩溃会话、<strong><code>$0</code> 休眠人工审批</strong>、<strong>QuickJS-WASM <code>codemode</code></strong> 与<strong>本地 OS / 云端 MicroVM 沙箱</strong>。
+  内置<strong>人工审批</strong>、<strong>隔离沙箱</strong>、<strong>原生 MCP 与 Skills</strong> 及<strong>断点续传流</strong>。<br>
+  支持嵌入自有应用、私有化自托管，或跨任意技术栈与云端按需缩容至零。
 </p>
 
 <p align="center">
@@ -39,16 +39,16 @@
 
 ## 为什么选择 FastAgent？
 
-就像 **AI Agent 领域的 Next.js / Hono**——直接用 Git 里的开放标准文件组织代码，让人类工程师与 Coding Agent（Claude Code、Codex、Cursor、Pi）无缝协同开发、类型检查、打包并上线。可视化画布与私有图 DSL 破坏了 Git/PR 审查闭环，而裸调 LLM SDK 则需要耗费数周手写崩溃恢复、人工审批状态机、SSE 断线续传、密钥防泄漏与命令沙箱。
+FastAgent 是**服务端生产级 Agent 基础设施**——专为交付真实线上后端与云服务而生，**而非**玩具级 Demo 循环、本地命令行 Coding Agent 或桌面聊天客户端。告别绑定单一模型与公有云的黑盒托管平台，也无需编写繁琐的状态机图（Graph DSL）或额外部署消息队列，FastAgent 让提示词、`skills/`、MCP 与强类型 TypeScript 工具直接具备跨**任意模型、任意技术栈与任意云端**的生产级可靠性：
 
-| 生产落地痛点 | FastAgent 开箱内建能力 |
+| 生产级核心需求 | FastAgent 的内置解法 |
 | --- | --- |
-| 图 DSL 难以被 Coding Agent 编写与 Code Review | **零 DSL：** 纯 `SYSTEM.md`、`AGENTS.md`、AAIF `skills/`、`.mcp.json`、强类型 TS 工具与 `--json` CLI |
-| 发版、崩溃或页面刷新导致长任务丢失 | **单写持久化会话**（SQLite / PostgreSQL）+ **可续传 SSE（`after` 游标）** |
-| 高危写操作等待人工确认时白烧容器算力 | **`$0` 算力休眠的 HITL 审批与 `api.requestInput`** + **`verifyApproval` 唤醒二次重检** |
-| 多跳 MCP / API 只读查询浪费 N+1 轮模型往返 | **可选 QuickJS-WASM `codemode`：** 单轮并发扇出与本地裁剪，严禁绕过审批门禁 |
-| 现有后端已有完备鉴权与 PostgreSQL 数据库 | **零侵入 Node/Bun 嵌入**（`openAgent()` + 单查询合并 500 租户续租的 `openPostgresDatabase()`） |
-| Shell 与文件工具存在宿主机密钥泄漏风险 | **子进程环境清洗**、**`deploy check`**、**本地 OS 内核沙箱**与 **5 大云端 MicroVM 适配器** |
+| **零状态机样板定义与大规模工具编排** | 纯 `SYSTEM.md`、`AGENTS.md`、AAIF `skills/`、`.mcp.json` 与强类型 `defineTool()` + QuickJS-WASM **`codemode`** 单轮并发编排大批量工具，支持切换任意主流/私有大模型 |
+| **请求超时、发版重启与重复推送不丢状态** | **持久化会话**（内置零配置 SQLite 或生产级 PostgreSQL）+ 单写者租约锁、`idempotencyKey` 幂等去重、运行中 `steer` 纠偏与 `rewind` 历史分叉 |
+| **高危操作人工拍板且等待期零算力消耗** | **`$0` 休眠人工审批**（`requiresApproval`）、结构化运行中追问 `api.requestInput()` 与唤醒前权限复核 **`verifyApproval`** |
+| **安全隔离执行代码、`bash` 与文件读写** | 统一 **`SandboxProvider`** 覆盖本地 OS 内核沙箱（Seatbelt / Bubblewrap / Landlock）与 5 大云端 MicroVM（`E2B`、`Vercel`、`Modal`、`OpenSandbox`、`Cloudflare`）+ `needs()` 密钥零泄漏隔离 |
+| **无缝接入任意前端或异构语言后端** | 开放 HTTP/SSE **Agent API**（支持 **`?after=` 断点续传重放**），零依赖直出 **`useChat()`**、**`AG-UI 1.0`**（含审批卡片恢复）与 **`A2A 1.0`** |
+| **全场景无锁定交付与全链路可观测** | 支持**进程内嵌入**（`openAgent()`）、**私有化自托管**（Docker / 内网）或**任意云端按需缩容至零**（Fly.io、Railway、Cloud Run、AWS Bedrock AgentCore），内置 **OpenTelemetry** 追踪 |
 
 ## 5 分钟快速上手
 

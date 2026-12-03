@@ -17,7 +17,7 @@
     </g>
   </g>
 
-  <text x="78" y="92" font-size="21" fill="#45cbd3"># the typescript framework for durable ai agents</text>
+  <text x="78" y="92" font-size="20" fill="#45cbd3"># production typescript framework for durable ai agents</text>
   <text x="956" y="92" font-size="22" fill="#6b7480">built on</text>
   <g transform="translate(1075,53) scale(0.077)" fill="#45cbd3">
     <path d="M165.29 165.29H517.36V400H400V282.65H165.29Z"/>
@@ -25,7 +25,7 @@
     <path d="M517.36 400H634.72V634.72H517.36Z"/>
   </g>
 
-  <g transform="translate(116,212) scale(0.8)">
+  <g transform="translate(116,208) scale(0.8)">
     <g transform="skewX(-5)">
       <g opacity="0.16" transform="translate(-30,0)"><text font-family="Newsreader" font-size="115" font-weight="700" font-style="italic" fill="url(#ink)">F</text></g>
       <g opacity="0.34" transform="translate(-16,0)"><text font-family="Newsreader" font-size="115" font-weight="700" font-style="italic" fill="url(#ink)">F</text></g>
@@ -34,23 +34,24 @@
     <text x="58" y="0" font-family="Newsreader" font-size="96" font-weight="700" font-style="italic" fill="url(#word)">astAgent</text>
   </g>
 
-  <text x="78" y="300" font-size="36" font-weight="700" fill="#f1f4f7">Built with coding agents. Shipped to production.</text>
-  <text x="78" y="342" font-size="19" fill="#9ba3ae">Embed in Node, Bun &amp; Postgres &#8212; or scale to zero with $0-idle approvals &amp; sandboxes.</text>
+  <text x="78" y="292" font-size="33" font-weight="700" fill="#f1f4f7">Server-grade AI agents, shipped to production.</text>
+  <text x="78" y="328" font-size="17.5" fill="#9ba3ae">Human-in-the-loop approvals, isolated sandboxes, native MCP &amp; skills, and resumable streams.</text>
+  <text x="78" y="354" font-size="17.5" fill="#7c8591">Embed in your app, self-host anywhere, or scale to zero across any stack and cloud.</text>
 
-  <rect x="78.5" y="372.5" width="1043" height="215" rx="12" fill="#0b0e12" stroke="#1b2027"/>
-  <path d="M90.5 372.5H1109.5A12 12 0 0 1 1121.5 384.5V414.5H78.5V384.5A12 12 0 0 1 90.5 372.5Z" fill="#141920"/>
-  <line x1="78.5" y1="414.5" x2="1121.5" y2="414.5" stroke="#1b2027"/>
-  <circle cx="108" cy="393.5" r="5.5" fill="#f38ba8"/>
-  <circle cx="126" cy="393.5" r="5.5" fill="#f9e2af"/>
-  <circle cx="144" cy="393.5" r="5.5" fill="#a6e3a1"/>
-  <text x="167" y="399" font-size="17" fill="#6b7480">~/incident-agent</text>
-  <rect x="1026" y="381.5" width="66" height="24" rx="12" fill="#1c353c"/>
-  <text x="1059" y="398.5" font-size="15" fill="#45cbd3" text-anchor="middle" letter-spacing="1.5">LIVE</text>
+  <rect x="78.5" y="376.5" width="1043" height="211" rx="12" fill="#0b0e12" stroke="#1b2027"/>
+  <path d="M90.5 376.5H1109.5A12 12 0 0 1 1121.5 388.5V416.5H78.5V388.5A12 12 0 0 1 90.5 376.5Z" fill="#141920"/>
+  <line x1="78.5" y1="416.5" x2="1121.5" y2="416.5" stroke="#1b2027"/>
+  <circle cx="108" cy="396.5" r="5.5" fill="#f38ba8"/>
+  <circle cx="126" cy="396.5" r="5.5" fill="#f9e2af"/>
+  <circle cx="144" cy="396.5" r="5.5" fill="#a6e3a1"/>
+  <text x="167" y="402" font-size="17" fill="#6b7480">prod-sre-agent</text>
+  <rect x="1026" y="384.5" width="66" height="24" rx="12" fill="#1c353c"/>
+  <text x="1059" y="401.5" font-size="15" fill="#45cbd3" text-anchor="middle" letter-spacing="1.5">PROD</text>
 
-  <g font-size="21">
-    <text x="108" y="458"><tspan fill="#45cbd3">❯ </tspan><tspan fill="#f1f4f7">claude </tspan><tspan fill="#e6c68a">"read fastagent-sh/fastagent docs/ai-start.md, build ops agent"</tspan></text>
-    <text x="108" y="496"><tspan fill="#8fdc8a">✓ </tspan><tspan fill="#c3cad4">wrote SYSTEM.md · skills/ · src/tools/ · </tspan><tspan fill="#45cbd3">fastagent.config.ts</tspan></text>
-    <text x="108" y="534"><tspan fill="#45cbd3">❯ </tspan><tspan fill="#f1f4f7">fastagent build &amp;&amp; fastagent start --protocols all</tspan></text>
-    <text x="108" y="572"><tspan fill="#6b7480">[fastagent] </tspan><tspan fill="#c3cad4">Agent API (/v1) · Postgres · $0-idle HITL · AG-UI 1.0</tspan><tspan fill="#6b7480"> — </tspan><tspan fill="#45cbd3">:8787</tspan></text>
+  <g font-size="20.5">
+    <text x="108" y="460"><tspan fill="#45cbd3">❯ </tspan><tspan fill="#f1f4f7">fastagent build &amp;&amp; fastagent deploy check</tspan></text>
+    <text x="108" y="497"><tspan fill="#8fdc8a">✓ </tspan><tspan fill="#c3cad4">verified bundle · skills/ · MCP · sandbox · </tspan><tspan fill="#e6c68a">HITL gates</tspan></text>
+    <text x="108" y="534"><tspan fill="#45cbd3">❯ </tspan><tspan fill="#f1f4f7">fastagent start --protocols all</tspan></text>
+    <text x="108" y="571"><tspan fill="#6b7480">[fastagent] </tspan><tspan fill="#c3cad4">Agent API (/v1) · useChat · AG-UI · A2A · Sandbox</tspan><tspan fill="#6b7480"> — </tspan><tspan fill="#45cbd3">:8787</tspan></text>
   </g>
 </svg>

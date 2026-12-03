@@ -8,7 +8,7 @@ status: current
 
 [English](../README.md) · **简体中文**
 
-FastAgent 是构建持久化 AI Agent 的 TypeScript 框架。与 Coding Agent 协同开发，通过 `fastagent build` 按标准 SemVer npm 包交付——以统一的 Agent API 零侵入嵌入 Node/Bun 与 PostgreSQL 后端，或以 `$0` 休眠部署至任意云端。
+FastAgent 是构建持久化 AI Agent 的生产级 TypeScript 框架——专为真实后端与云服务打造，而非玩具级 Demo、本地命令行 Coding Agent 或桌面聊天客户端。内置人工审批、隔离沙箱、原生 MCP 与 Skills 及断点续传流，支持嵌入自有应用、私有化自托管，或跨任意技术栈与云端按需缩容至零。
 
 ## 从这里开始
 
