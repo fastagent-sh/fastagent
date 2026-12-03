@@ -27,16 +27,16 @@ function retryHint(dirArg: string, installCmd: string): string {
   return dirArg === "." ? "fastagent init" : `fastagent init ${dirArg}`;
 }
 
-function execCommand(pm: PackageManager, cmd: string): string {
+function execCommand(pm: PackageManager, subcommand: string): string {
   switch (pm) {
     case "bun":
-      return `bunx ${cmd}`;
+      return `bunx @fastagent-sh/fastagent ${subcommand}`;
     case "pnpm":
-      return `pnpm exec ${cmd}`;
+      return `pnpm exec fastagent ${subcommand}`;
     case "yarn":
-      return `yarn ${cmd}`;
+      return `yarn fastagent ${subcommand}`;
     default:
-      return `npx ${cmd}`;
+      return `npx @fastagent-sh/fastagent ${subcommand}`;
   }
 }
 
@@ -104,9 +104,9 @@ export async function runInit(dirArg = ".", opts: InitOptions = { install: true 
   if (cdTarget) console.error(`    cd ${cdTarget}`);
   if (installState === "skipped") console.error(`    ${installCmd}`);
   if (result.mode === "existing") {
-    console.error(`    ${execCommand(pm, "fastagent info --json")}   # verify your skills and setup`);
+    console.error(`    ${execCommand(pm, "info --json")}   # verify your skills and setup`);
   } else {
-    console.error(`    ${execCommand(pm, "fastagent login")}   # sign in once (or set an API key in .env)`);
+    console.error(`    ${execCommand(pm, "login")}   # sign in once (or set an API key in .env)`);
     console.error("    # then uncomment `model` in fastagent.config.ts (or pass `--model provider/modelId`)");
   }
   console.error(

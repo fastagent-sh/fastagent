@@ -13,5 +13,6 @@ export default {
   // harness: "pi-durable", // "pi-durable" (default) | "dsh" (@fastagent-sh/harness-dsh)
   // sandbox: "workspace", // "off" | "workspace" | "read-only" | "e2b" | "vercel" | "modal" | "opensandbox" | "cloudflare"
   // codingTools: false, // disable built-in read/write/edit/bash, or pick a subset like ["read"]
+  // codemode: true, // optional QuickJS-WASM sandbox to batch & filter non-interactive tool calls
   // starters: ["What can you do?"], // starter prompts surfaced via AgentInfo
 } satisfies AgentConfig;

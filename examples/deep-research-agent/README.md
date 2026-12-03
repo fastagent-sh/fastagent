@@ -10,7 +10,9 @@ A long-running research agent that queries live Hacker News discussions and GitH
 
 ```bash
 npm install
-npx @fastagent-sh/fastagent invoke "/daily-brief"
+# Sign in once (or set ANTHROPIC_API_KEY / OPENAI_API_KEY in .env) and pick a model:
+npx @fastagent-sh/fastagent login
+npx @fastagent-sh/fastagent invoke --model anthropic/claude-sonnet-4-6 "/daily-brief"
 ```
 
 ## Trigger from a cron job (scale-to-zero friendly)

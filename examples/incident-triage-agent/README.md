@@ -10,7 +10,9 @@ An on-call triage agent built for webhook-driven alerting (Sentry, Datadog, Page
 
 ```bash
 npm install
-FASTAGENT_API_KEY=dev-secret npm run dev
+# Sign in once (or set ANTHROPIC_API_KEY / OPENAI_API_KEY in .env) and pick a model:
+npx @fastagent-sh/fastagent login
+FASTAGENT_API_KEY=dev-secret FASTAGENT_MODEL=anthropic/claude-sonnet-4-6 npm run dev
 ```
 
 In a second terminal, simulate an incoming alert webhook:

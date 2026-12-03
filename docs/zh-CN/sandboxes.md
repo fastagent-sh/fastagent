@@ -105,7 +105,7 @@ export default {
       apiKey: env.SANDBOX_GATEWAY_TOKEN,
       getSandbox: ({ sessionId }) => {
         const id = env.SANDBOX_DO.idFromName(sessionId);
-        return { container: env.SANDBOX_DO.get(id) };
+        return { id: sessionId, container: env.SANDBOX_DO.get(id) };
       },
     })(request),
 };
@@ -146,4 +146,31 @@ const agent = await openAgent(coder, {
 
 ## 6. 自定义 `SandboxProvider`
 
-通过 `@fastagent-sh/fastagent/harness` 导出的 `createRemotePathRouter`、`collectStageableFiles` 与 `formatPosixCommand`，只需数十行代码即可接入自研 K8s 沙箱池、Daytona 或内部 Firecracker 集群。
+通过 `@fastagent-sh/fastagent/harness` 导出的 `createRemotePathRouter`、`collectStageableFiles` 与 `formatPosixCommand`，可快速接入自研 K8s 沙箱池、Daytona 或内部 Firecracker 集群：
+
+```ts
+import {
+  type SandboxProvider,
+  collectStageableFiles,
+  createRemotePathRouter,
+  formatPosixCommand,
+} from "@fastagent-sh/fastagent/harness";
+
+export const customPoolProvider: SandboxProvider = {
+  name: "acme-pool",
+  secretNames: ["ACME_POOL_TOKEN"],
+  async open(ctx) {
+    const remoteWorkdir = "/workspace";
+    const router = createRemotePathRouter({
+      hostWorkdir: ctx.workdir,
+      remoteWorkdir,
+      mode: ctx.mode,
+      ...(ctx.protectedPaths === undefined ? {} : { hostProtectedPaths: ctx.protectedPaths }),
+    });
+    const files = await collectStageableFiles(ctx.workdir, remoteWorkdir);
+    // 使用 ctx.secrets?.ACME_POOL_TOKEN 申请微虚拟机并上传 `files`，
+    // 返回基于 `router` 与 `formatPosixCommand(...)` 的 `SandboxSession`。
+    return session;
+  },
+};
+```

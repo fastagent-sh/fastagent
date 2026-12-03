@@ -27,7 +27,7 @@ cd my-agent
 
 ## 2. 登录模型提供商并配置默认模型
 
-完成一次登录（或在 `.env` 中配置 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`）：
+完成一次登录（或在 `.env` 中配置 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`，也可通过 [`defineOpenAICompatibleProvider`](configuration.md#自定义模型与自托管兼容网关) 零成本直连本地 Ollama / vLLM）：
 
 ```bash
 npx @fastagent-sh/fastagent login
@@ -85,11 +85,20 @@ export default defineTool({
 npx @fastagent-sh/fastagent invoke --conversation demo "Grant $50 credit to ada@example.com using send_credit"
 ```
 
-由于 `$50 > $25`，`invoke` 会将轮次持久化挂起并以退出码 `2` 立即返回，在 `stderr` 打印精确的恢复命令。执行批准命令即可唤醒并完成该轮次：
+由于 `$50 > $25`，`invoke` 会将轮次持久化挂起（`$0` 算力休眠，退出码 `2`）并在 `stderr` 打印精确的恢复命令：
+
+```text
+[tool] send_credit
+[interrupt] send_credit: Approve $50 credit for ada@example.com (int_1692a9c7-...)
+[fastagent] paused (awaiting_approval): next: fastagent interrupt approve int_1692a9c7-... --session hWbCjihdLPg.3
+```
+
+执行批准命令即可唤醒并完成该轮次（未全局安装 `fastagent` 时前加 `npx @fastagent-sh/fastagent`）：
 
 ```bash
 npx @fastagent-sh/fastagent interrupt list
 npx @fastagent-sh/fastagent interrupt approve <int_id> --session <ses_id>
+# stdout -> Approved and credited $50 to ada@example.com.
 ```
 
 ## 4. 本地热重载开发（`dev`）
@@ -99,8 +108,8 @@ npm run dev
 ```
 
 `fastagent dev` 在 `http://127.0.0.1:8787` 启动本地 [Agent API](agent-api.md) 服务：
-- 修改 `SYSTEM.md`、`AGENTS.md`、`skills/` 和 `prompts/` 下一条消息立即生效，无需重启；
-- 修改 `src/`、`fastagent.config.ts`、`.mcp.json`、`package.json` 或 `.env` 会在当前活跃轮次结束后平滑重启；
+- 修改 `SYSTEM.md`、`AGENTS.md`、`skills/`、`prompts/` 和 `.env` 均无需重启即可实时生效（`.env` 通过 `updateSecrets()` 原地热更新密钥）；
+- 修改 `src/`、`fastagent.config.ts`、`.mcp.json` 或 `package.json` 会在当前活跃轮次结束后平滑重启；
 - 在 `.env` 中设置 `FASTAGENT_API_KEY`（可配合 `--protocols all`），即可直接用 `@fastagent-sh/client`、`useChat()` 或 `AG-UI 1.0` 前端联调。
 
 ## 5. 生产编译与启动

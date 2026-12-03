@@ -1,6 +1,6 @@
 ---
 title: 前端与多智能体协议
-description: "通过零 Node 依赖的无状态协议投影直连 React useChat()（UIMessageStream v1）、CopilotKit / kage / AG-UI 1.0（含 HITL 中断恢复）以及 A2A 1.0 多智能体网络。"
+description: "通过零 Node 依赖的无状态协议投影直连 React useChat()（UIMessageStream v1）、CopilotKit / AG-UI 1.0（含 HITL 中断恢复）以及 A2A 1.0 多智能体网络。"
 status: current
 ---
 
@@ -11,7 +11,7 @@ FastAgent 以唯一的 [Agent API](agent-api.md) 作为持久化事实源，并�
 | 子路径入口 | 标准规范 | 适用场景 |
 | --- | --- | --- |
 | `@fastagent-sh/client/ui-stream` | Vercel AI SDK `UIMessageStream` v1 | Next.js / Remix / Hono / Cloudflare Workers 中的 `@ai-sdk/react` `useChat()` |
-| `@fastagent-sh/client/ag-ui` | **AG-UI 1.0**（`docs.ag-ui.com/spec/1.0`） | CopilotKit、跨云审批收件箱（`kage`）以及需要原生 HITL 中断与 `resume` 恢复的流式前端 |
+| `@fastagent-sh/client/ag-ui` | **AG-UI 1.0**（`docs.ag-ui.com/spec/1.0`） | CopilotKit、多 Agent 审批收件箱以及需要原生 HITL 中断与 `resume` 恢复的流式前端 |
 | `@fastagent-sh/client/a2a` | **AAIF A2A 1.0**（Agent Card + JSON-RPC 2.0） | 跨团队、跨框架的智能体能力发现与任务协同 |
 
 三个子路径同时支持远程 `connectAgent()`（BFF / Edge 仅需安装 **`@fastagent-sh/client`**）与进程内 `openAgent()`。
@@ -158,4 +158,4 @@ export async function GET() {
 export const POST = a2aHandler(agent);
 ```
 
-持久化 HITL 挂起会自动映射为 A2A 任务状态 `"input-required"`（附带中断元数据），使上游编排 Agent 明确感知需人工介入而不会盲目超时重试。
+持久化 HITL 挂起会自动映射为 A2A 1.0 任务状态 `"TASK_STATE_INPUT_REQUIRED"`（附带中断元数据），使上游编排 Agent 明确感知需人工介入而不会盲目超时重试。
