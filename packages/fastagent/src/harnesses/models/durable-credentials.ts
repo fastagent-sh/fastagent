@@ -32,7 +32,7 @@ const CREDENTIAL_KV_SPEC = {
   label: "credential store",
 } as const;
 
-class CredentialDecodeError extends Error {}
+export class CredentialDecodeError extends Error {}
 
 interface CredentialCodec {
   encode(key: string, plainJson: string): string;

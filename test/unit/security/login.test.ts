@@ -792,6 +792,40 @@ export default { model: "remote-keyed/m1", providers: [provider] };
     }
   });
 
+  it("createAuthManager.providers tolerates CredentialDecodeError but propagates unexpected storage errors", async () => {
+    const { CredentialDecodeError } = await import(
+      "../../../packages/fastagent/src/harnesses/models/durable-credentials.ts"
+    );
+    const { agentError } = await import("@fastagent-sh/client/agent-api");
+    const env = await modelEnvironment(undefined, { authPath: null }, []);
+
+    const decodeErrStore = {
+      read: async () => {
+        throw new CredentialDecodeError("cannot decrypt");
+      },
+      has: async () => true,
+      list: async () => [],
+      modify: async () => undefined,
+      delete: async () => {},
+      getOrCreateDeviceId: async () => "dev-1",
+    };
+    const authDecode = createAuthManager({ models: env, durableStore: decodeErrStore });
+    const statuses = await authDecode.providers();
+    expect(statuses.length).toBeGreaterThan(0);
+    expect(statuses.every((s) => s.stored !== undefined)).toBe(true);
+    authDecode.close();
+
+    const outageStore = {
+      ...decodeErrStore,
+      read: async () => {
+        throw agentError("unavailable", "pg outage");
+      },
+    };
+    const authOutage = createAuthManager({ models: env, durableStore: outageStore });
+    await expect(authOutage.providers()).rejects.toMatchObject({ code: "unavailable", message: /pg outage/ });
+    authOutage.close();
+  });
+
   it("every PI_DEFAULT_MODELS entry exists in the built-in pi-ai catalog", () => {
     const models = builtinModels();
     const missing = Object.entries(PI_DEFAULT_MODELS)

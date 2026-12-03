@@ -18,6 +18,7 @@
     "packages/fastagent": {
       "entry": ["src/cli.ts"],
       "project": ["src/**/*.ts"],
+      "includeEntryExports": true,
       "ignore": ["src/scaffold/templates/**"]
     },
     "packages/create-fastagent": {

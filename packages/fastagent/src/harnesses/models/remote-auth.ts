@@ -16,6 +16,7 @@ import {
 } from "@fastagent-sh/client/agent-api";
 import { type WorkTracker, createWorkTracker } from "../../busy.ts";
 import type { DurableCredentialStore } from "./credentials.ts";
+import { CredentialDecodeError } from "./durable-credentials.ts";
 import type { ModelEnvironment } from "./environment.ts";
 import { SignInCancelled, loginOver } from "./login.ts";
 import { type EnvironmentSource, interactiveAuth, loginProviders, readEnvironmentSource } from "./models.ts";
@@ -245,7 +246,10 @@ export function createAuthManager(options: {
           if (interactiveAuth(provider, "api_key")?.login) methods.push("api_key");
           const [status, durable, hasRaw] = await Promise.all([
             models.authStatus(provider.id),
-            durableStore.read(provider.id).catch(() => undefined),
+            durableStore.read(provider.id).catch((error: unknown) => {
+              if (error instanceof CredentialDecodeError) return undefined;
+              throw error;
+            }),
             durableStore.has ? durableStore.has(provider.id) : Promise.resolve(false),
           ]);
           const storedKind: AuthMethod | undefined = durable?.type ?? (hasRaw ? (methods[0] ?? "api_key") : undefined);
@@ -461,7 +465,10 @@ export function createAuthManager(options: {
           ? await durableStore.has(resolved)
           : await durableStore.read(resolved).then(
               (v) => v !== undefined,
-              () => true,
+              (error: unknown) => {
+                if (error instanceof CredentialDecodeError) return true;
+                throw error;
+              },
             );
       if (!exists) return { removed: false };
       await durableStore.delete(resolved);
