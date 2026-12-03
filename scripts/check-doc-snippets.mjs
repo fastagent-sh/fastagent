@@ -51,7 +51,7 @@ function extractTsBlocks(markdown) {
       }
       continue;
     }
-    const close = new RegExp(`^\\s*${active.fence}\\s*$`);
+    const close = new RegExp(`^\\s*\`{${active.fence.length},}\\s*$`);
     if (close.test(line)) {
       const dedented = active.lines
         .map((l) => (active.indent > 0 && l.startsWith(" ".repeat(active.indent)) ? l.slice(active.indent) : l))
@@ -188,29 +188,40 @@ declare module "vitest" {
   };
   writeFileSync(join(workDir, "tsconfig.json"), JSON.stringify(tsconfig, null, 2));
 
-  const tsgoBin = join(repoRoot, "node_modules/.bin/effect-tsgo");
+  const tsgoBin = join(
+    repoRoot,
+    "node_modules",
+    ".bin",
+    process.platform === "win32" ? "effect-tsgo.cmd" : "effect-tsgo",
+  );
   try {
     execFileSync(tsgoBin, ["tsc", "--noEmit", "-p", join(workDir, "tsconfig.json")], {
       cwd: repoRoot,
       encoding: "utf8",
+      shell: process.platform === "win32",
       stdio: ["ignore", "pipe", "pipe"],
     });
     console.log(`Checked ${snippets.length} TypeScript documentation snippets.`);
   } catch (error) {
     const rawOut = `${error.stdout ?? ""}\n${error.stderr ?? ""}`.trim();
-    const mapped = rawOut
-      .split("\n")
-      .map((line) => {
-        const match = /a\/b\/(snippet-\d+\.ts)\((\d+),(\d+)\):\s*(.*)$/.exec(line);
-        if (!match) return line;
-        const meta = metaByName.get(match[1]);
-        if (!meta) return line;
-        const realLine = meta.startLine + Number(match[2]) - 1;
-        return `${meta.file}:${realLine}:${match[3]}: ${match[4]}`;
-      })
-      .join("\n");
-    console.error(mapped);
-    process.exitCode = 1;
+    if (!rawOut) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    } else {
+      const mapped = rawOut
+        .split("\n")
+        .map((line) => {
+          const match = /a[\\/]b[\\/](snippet-\d+\.ts)\((\d+),(\d+)\):\s*(.*)$/.exec(line);
+          if (!match) return line;
+          const meta = metaByName.get(match[1]);
+          if (!meta) return line;
+          const realLine = meta.startLine + Number(match[2]) - 1;
+          return `${meta.file}:${realLine}:${match[3]}: ${match[4]}`;
+        })
+        .join("\n");
+      console.error(mapped);
+      process.exitCode = 1;
+    }
   }
 } finally {
   rmSync(workDir, { recursive: true, force: true });

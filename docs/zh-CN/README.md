@@ -34,7 +34,7 @@ FastAgent 让你用 TypeScript 交付持久化、生产级的 AI Agent——专�
 | 目标 | 指南 |
 | --- | --- |
 | 在 Next.js、Hono、Express 或 Fastify 中嵌入 `openAgent()` 并共享鉴权与 PostgreSQL 连接池 | [嵌入指南](embedding.md) |
-| 对接 `@ai-sdk/react` `useChat()`、`AG-UI 1.0`（CopilotKit / `kage`）与 `A2A 1.0` 多智能体网络 | [前端与多智能体协议](protocols.md) |
+| 对接 `@ai-sdk/react` `useChat()`、`AG-UI 1.0`（CopilotKit 与审批收件箱）与 `A2A 1.0` 多智能体网络 | [前端与多智能体协议](protocols.md) |
 | 部署无状态 PostgreSQL 容器、Fly.io / Railway / Docker 缩容服务或 AWS Bedrock AgentCore 微虚拟机 | [部署指南](deploy.md) |
 | 管理远端端点、远程运维与远程模型登录 | [远端与客户端](remotes.md) |
 
