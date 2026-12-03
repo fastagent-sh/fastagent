@@ -37,33 +37,42 @@
   <img src="https://cdn.jsdelivr.net/gh/fastagent-sh/fastagent@main/assets/demo.svg" alt="FastAgent 工作流：用 Markdown 与 TypeScript 编写，本地持久化运行，以 $0 算力休眠等待人工审批，并部署至任意宿主。" width="860">
 </p>
 
-## 为什么选择 FastAgent？
-
-FastAgent 是**服务端生产级 Agent 基础设施**——专为交付真实线上后端与云服务而生，**而非**玩具级 Demo 循环、本地命令行 Coding Agent 或桌面聊天客户端。告别绑定单一模型与公有云的黑盒托管平台，也无需编写繁琐的状态机图（Graph DSL）或额外部署消息队列，FastAgent 让提示词、`skills/`、MCP 与强类型 TypeScript 工具直接具备跨**任意模型、任意技术栈与任意云端**的生产级可靠性：
-
-| 生产级核心需求 | FastAgent 的内置解法 |
-| --- | --- |
-| **零状态机样板定义与大规模工具编排** | 纯 `SYSTEM.md`、`AGENTS.md`、AAIF `skills/`、`.mcp.json` 与强类型 `defineTool()` + QuickJS-WASM **`codemode`** 单轮并发编排大批量工具，支持切换任意主流/私有大模型 |
-| **请求超时、发版重启与重复推送不丢状态** | **持久化会话**（内置零配置 SQLite 或生产级 PostgreSQL）+ 单写者租约锁、`idempotencyKey` 幂等去重、运行中 `steer` 纠偏与 `rewind` 历史分叉 |
-| **高危操作人工拍板且等待期零算力消耗** | **`$0` 休眠人工审批**（`requiresApproval`）、结构化运行中追问 `api.requestInput()` 与唤醒前权限复核 **`verifyApproval`** |
-| **安全隔离执行代码、`bash` 与文件读写** | 统一 **`SandboxProvider`** 覆盖本地 OS 内核沙箱（Seatbelt / Bubblewrap / Landlock）与 5 大云端 MicroVM（`E2B`、`Vercel`、`Modal`、`OpenSandbox`、`Cloudflare`）+ `needs()` 密钥零泄漏隔离 |
-| **无缝接入任意前端或异构语言后端** | 开放 HTTP/SSE **Agent API**（支持 **`?after=` 断点续传重放**），零依赖直出 **`useChat()`**、**`AG-UI 1.0`**（含审批卡片恢复）与 **`A2A 1.0`** |
-| **全场景无锁定交付与全链路可观测** | 支持**进程内嵌入**（`openAgent()`）、**私有化自托管**（Docker / 内网）或**任意云端按需缩容至零**（Fly.io、Railway、Cloud Run、AWS Bedrock AgentCore），内置 **OpenTelemetry** 追踪 |
-
 ## 5 分钟快速上手
 
-环境要求：**Node ≥ 22.22**（推荐 Node 24/26 LTS）或 **Bun ≥ 1.4.4**。前端与边缘函数调用端**仅需安装 `npm i @fastagent-sh/client`**（零 Node.js 依赖）。
+环境要求：**Node ≥ 22.22**（推荐 Node 24/26 LTS）或 **Bun ≥ 1.4.4**。前端与边缘函数调用端**仅需安装 `npm i @fastagent-sh/client`**（压缩包约 57 kB，零 Node.js 依赖）。
 
 ```bash
 npm create fastagent@latest my-agent   # 或：pnpm create fastagent@latest / bun create fastagent
 cd my-agent
-npx @fastagent-sh/fastagent login      # 登录模型提供商（或在 .env 中设置 API Key）
+npx @fastagent-sh/fastagent login      # 登录模型提供商（或配置 .env / 本地 Ollama）
 npm run dev                            # 启动带热重载的本地 Agent API 服务 (:8787)
 ```
 
-**使用 Coding Agent 开发？** 直接把下面这句话发给 Claude Code、Codex、Cursor 或 Pi：
+**交给 Claude Code、Codex、Cursor 或 Pi 自动开发？** 直接复制下面这句提示词，让 Coding Agent 按完整门禁搭建并验证项目：
 
-> Read https://raw.githubusercontent.com/fastagent-sh/fastagent/main/docs/ai-start.md and build an agent in this directory.
+```text
+Read https://raw.githubusercontent.com/fastagent-sh/fastagent/main/docs/ai-start.md and build a FastAgent in this directory.
+```
+
+## 为什么选择 FastAgent？
+
+FastAgent 是**服务端生产级 Agent 基础设施**，专为交付真实线上后端与云服务而生，**而非**玩具级 Demo 循环、本地命令行 Coding Agent 或桌面聊天客户端。将纯 `SYSTEM.md`、`AGENTS.md`、AAIF `skills/`、`.mcp.json` 与强类型 TypeScript 工具直接变为跨**任意模型、任意技术栈与任意云端**的持久化服务：
+
+| 生产级核心需求 | FastAgent 的内置解法 |
+| --- | --- |
+| **零状态机样板定义与大规模工具编排** | 纯 `SYSTEM.md`、`AGENTS.md`、AAIF `skills/`、`.mcp.json` 与强类型 `defineTool()` + QuickJS-WASM **`codemode`** 单轮并发编排大批量工具，支持任意主流/自托管模型 |
+| **请求超时、发版重启与重复推送不丢状态** | **持久化会话**（SQLite 或 PostgreSQL）+ 单写者租约锁、`idempotencyKey` 幂等去重、运行中 `steer` 纠偏与 `rewind` 历史分叉 |
+| **高危操作人工拍板且等待期零算力消耗** | **`$0` 休眠人工审批**（`requiresApproval`）、结构化运行中追问 `api.requestInput()` 与唤醒前权限复核 **`verifyApproval`** |
+| **安全隔离执行代码、`bash` 与文件读写** | 统一 **`SandboxProvider`** 覆盖本地 OS 内核沙箱（Seatbelt / Bubblewrap / Landlock）与 5 大云端 MicroVM（`E2B`、`Vercel`、`Modal`、`OpenSandbox`、`Cloudflare`）+ `needs()` 密钥零泄漏隔离 |
+| **无缝接入任意前端或异构语言后端** | 开放 HTTP/SSE **Agent API**（支持 **`?after=` 断点续传重放**），零依赖直出 **`useChat()`**、**`AG-UI 1.0`**（含审批卡片恢复）与 **`A2A 1.0`** |
+| **全场景无锁定交付与全链路可观测** | 支持**进程内嵌入**（`openAgent()`）、**私有化自托管**（Docker / 内网）或**任意云端按需缩容至零**（Fly.io、Railway、Cloud Run、AWS Bedrock AgentCore），内置零内容 **OpenTelemetry** 追踪 |
+
+### 可验证的工程指标（CI 持续守卫）
+
+- **约 57 kB 零 Node 依赖边缘客户端**：`@fastagent-sh/client` 仅依赖 `effect`，不含任何 Node.js 或云厂商 SDK。
+- **单租户增量内存约 0.5 MB RSS**：离线基准实测 `openAgent()` 冷启动约 290 ms（`npm run bench -- --budget`），PostgreSQL 单条心跳 SQL 合并续租多达 **500 个活跃租户租约**。
+- **安全边界变异测试门禁**：7 项定向变异检查（`npm run test:mutations`）持续校验租约围栏、沙箱 `.env*` 排除、子进程环境隔离、唤醒前 `verifyApproval` 与 `codemode` HITL/白名单边界。
+- **双 Harness 100% 契约一致性**：默认 `pi-durable` 与可选 `@fastagent-sh/harness-dsh` 均完整通过同一套一致性套件（`test/harnesses/agent-api-conformance.ts`）。
 
 ## 用 Markdown 与 TypeScript 编写，按 SemVer npm 包发布
 
@@ -117,9 +126,9 @@ npm exec -- fastagent deploy check --json   # 若 .env*、.fastagent/ 或 .state
   <img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/lifecycle.svg" alt="FastAgent 软件工程生命周期：编写、编译门禁、嵌入或按需缩容部署。" width="860">
 </p>
 
-## 两大核心切入点与零改写扩展路径
+## 团队采用 FastAgent 的两种主要方式
 
-### 切入点 1：零侵入嵌入现有 Node/Bun 与 PostgreSQL 后端（`openAgent`）
+### 方式 1：零侵入嵌入现有 Node/Bun 与 PostgreSQL 后端（`openAgent`）
 
 完整保留自有用户鉴权、VPC 与 `pg` 连接池，支持 500 租户批量续租、在线密钥热轮换与工作空间 `layers` 叠加：
 
@@ -143,7 +152,7 @@ const agent = await openAgent(billingAgent, {
 });
 ```
 
-### 切入点 2：无状态 PG 容器、Scale-to-Zero 云托管与 MicroVM 沙箱
+### 方式 2：无状态 PG 容器、Scale-to-Zero 云托管与 MicroVM 沙箱
 
 ```bash
 # 无状态 Kubernetes / Cloud Run / ECS 容器（FASTAGENT_DATABASE_URL，无需 /data 卷！）
@@ -164,7 +173,7 @@ fastagent dev --sandbox e2b
 ```ts
 import { connectAgent } from "@fastagent-sh/client";
 import { uiMessageStreamHandler } from "@fastagent-sh/client/ui-stream"; // @ai-sdk/react useChat()
-import { agUiHandler } from "@fastagent-sh/client/ag-ui"; // AG-UI 1.0（CopilotKit / kage，原生支持 HITL 恢复）
+import { agUiHandler } from "@fastagent-sh/client/ag-ui"; // AG-UI 1.0（CopilotKit 与审批收件箱，原生支持 HITL 恢复）
 import { a2aHandler } from "@fastagent-sh/client/a2a"; // AAIF A2A 1.0 JSON-RPC + Agent Card
 
 const agent = connectAgent(process.env.AGENT_URL!, { apiKey: process.env.AGENT_API_KEY! });
@@ -192,6 +201,17 @@ export const POST = agUiHandler(agent);
           │ (带栅栏单写租约)      │                 │ SQLite / PostgreSQL   │
           └───────────────────────┘                 └───────────────────────┘
 ```
+
+## 选型对比
+
+FastAgent 与 `@ai-sdk/react` 等前端库互补，专注做好持久化服务端运行时层（见[完整选型对比](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/overview.md#选型对比)）：
+
+| 当你在评估… | FastAgent 的定位与互补方式 |
+| --- | --- |
+| **Vercel AI SDK（`ai` / `useChat`）** | **直接互补。** 前端继续用 `@ai-sdk/react` `useChat()`，在 BFF 路由接入 `@fastagent-sh/client/ui-stream`，即可获得 PostgreSQL 持久化、崩溃恢复、`$0` 休眠审批与沙箱隔离，无需自建状态层。 |
+| **工作流图框架（LangGraph 等）** | **零 Graph DSL。** 直接用 Markdown（`SYSTEM.md`、`skills/`）与 `defineTool()` 编写 Agent，无需手写状态机节点与 checkpointer 样板。 |
+| **封闭云端 Agent 托管平台** | **开放可迁移。** 同一份构建产物可进程内嵌入、跑在自有 Docker/K8s/Fly.io/Railway，或部署到 AWS Bedrock AgentCore，模型可自由切换至任意云端或本地 vLLM/Ollama。 |
+| **本地 CLI Coding Agent** | **服务端多调用方运行时。** 面向 HTTP/SSE API、多租户 Postgres 连接池、Webhook 幂等与 CI 门禁，而非个人笔记本终端交互。 |
 
 ## 生产级示例
 

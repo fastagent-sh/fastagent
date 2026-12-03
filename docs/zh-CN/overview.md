@@ -61,10 +61,21 @@ FastAgent 坚守精简运行时窄腰定位：
 
 | 职责领域 | 对接方式 |
 | --- | --- |
-| **聊天渠道与交互界面** | Slack、飞书、Telegram、React `useChat()` 以及跨云统一审批收件箱（`kage`）作为外部客户端通过 `@fastagent-sh/client` 或 [`AG-UI 1.0`](protocols.md) 接入，绝不塞入运行时内核。 |
+| **聊天渠道与交互界面** | Slack、飞书、Telegram、React `useChat()` 以及跨云统一审批收件箱作为外部客户端通过 `@fastagent-sh/client` 或 [`AG-UI 1.0`](protocols.md) 接入，绝不塞入运行时内核。 |
 | **外部商业数据与 SaaS 目录** | 通过 `.mcp.json` 或运行时 `layers` 对接远程渐进式 HTTP [MCP 网关](mcp.md)（如带作用域 Token 的 4 元工具目录服务），不在运行时内置第三方 OAuth 金库。 |
 | **团队与工作空间（`Team -> Workspace`）继承** | 控制面将团队与工作空间的规则、技能、默认模型与 MCP 服务器算平为只读有序 [`layers`](configuration.md#运行时上下文层layers) 注入 `openAgent({ layers })`，内核不感知 Org/RBAC 表。 |
 | **终端用户鉴权与计费** | 单个 FastAgent 实例代表一个信任域；宿主应用或云控制面负责用户身份认证、会话归属校验与计费。 |
+
+## 选型对比
+
+FastAgent 聚焦持久化服务端运行时层，而非前端组件库或封闭托管云：
+
+| 工具类别 | 擅长领域 | 何时选择（或搭配）FastAgent |
+| --- | --- | --- |
+| **Vercel AI SDK（`ai` / `useChat`）** | 优秀的前端聊天 Hook 与流式传输原语 | **直接搭配使用：** 前端继续使用 `@ai-sdk/react` `useChat()`，后端通过 `@fastagent-sh/client/ui-stream` 对接 FastAgent，直接补齐 PostgreSQL 持久化、单写锁、`$0` 休眠审批、`codemode` 与隔离沙箱。 |
+| **状态图 / 工作流框架（LangGraph 等）** | 显式 DAG 编排与细粒度路由 | 希望用纯 Markdown（`SYSTEM.md`、`skills/`）与强类型 `defineTool()` 按 SemVer npm 包交付 Agent，免去手写状态机图 DSL 与外部 checkpointer 样板时选择 FastAgent。 |
+| **封闭云端 Agent 托管平台** | 绑定单一模型或云厂商的托管演示 | 需要私有化部署、直连现有 VPC/PostgreSQL、自由切换多模型或本地 vLLM/Ollama，以及在 Docker / Fly.io / AWS Bedrock AgentCore 间零改写迁移时选择 FastAgent。 |
+| **本地 CLI Coding Agent** | 面向开发者的交互式终端助手 | 需要面向线上业务的无人值守服务端运行时（HTTP/SSE API、Webhook `Idempotency-Key` 幂等、RBAC `verifyApproval`、500 租户共享连接池）时选择 FastAgent。 |
 
 ## 下一步
 

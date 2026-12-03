@@ -1,6 +1,6 @@
 ---
 title: Frontend & Multi-Agent Protocols
-description: "Connect React useChat() (UIMessageStream v1), CopilotKit / kage / AG-UI 1.0 clients (with HITL interrupts & resume), and A2A 1.0 agent meshes using zero-Node-dependency projections."
+description: "Connect React useChat() (UIMessageStream v1), CopilotKit / AG-UI 1.0 clients (with HITL interrupts & resume), and A2A 1.0 agent meshes using zero-Node-dependency projections."
 status: current
 ---
 
@@ -11,7 +11,7 @@ FastAgent keeps one durable source of truth—the [Agent API](agent-api.md)—an
 | Subpath | Standard | Best for |
 | --- | --- | --- |
 | `@fastagent-sh/client/ui-stream` | Vercel AI SDK `UIMessageStream` v1 | `@ai-sdk/react` `useChat()` in Next.js, Remix, Hono, or Cloudflare Workers |
-| `@fastagent-sh/client/ag-ui` | **AG-UI 1.0** (`docs.ag-ui.com/spec/1.0`) | CopilotKit, multi-agent approval inboxes (`kage`), and custom SSE UIs needing first-class HITL `interrupt` & `resume` |
+| `@fastagent-sh/client/ag-ui` | **AG-UI 1.0** (`docs.ag-ui.com/spec/1.0`) | CopilotKit, multi-agent approval inboxes, and custom SSE UIs needing first-class HITL `interrupt` & `resume` |
 | `@fastagent-sh/client/a2a` | **AAIF A2A 1.0** (Agent Card + JSON-RPC 2.0) | Cross-organization / cross-framework agent discovery and task delegation |
 
 Every projection works identically over a remote `connectAgent()` handle (BFF / Edge Worker installing **only `@fastagent-sh/client`**) or an in-process `openAgent()` handle.
@@ -169,4 +169,4 @@ export async function GET() {
 export const POST = a2aHandler(agent);
 ```
 
-Durable HITL pauses map to A2A task state `"input-required"` (carrying pending interrupt metadata), so upstream orchestrator agents know when human action is required rather than timing out.
+Durable HITL pauses map to A2A 1.0 task state `"TASK_STATE_INPUT_REQUIRED"` (carrying pending interrupt metadata), so upstream orchestrator agents know when human action is required rather than timing out.

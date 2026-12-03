@@ -63,7 +63,7 @@ Global options (`-C <dir>`, `-v`/`--version`) come before the command name; comm
 | `--last` | `invoke` | Continue the most recently updated session (mutually exclusive with `--session` and `--conversation`) |
 | `--conversation <name>` | `invoke` | Reuse or create a caller-named conversation session |
 | `--data <json\|->`, `--reason <text>`, `--wait <seconds>` | `interrupt` | JSON object input (or `-`/piped stdin for `submit`), optional denial reason (`deny`), and settle wait window (`approve`/`deny`/`submit`) |
-| `--url <base>`, `--remote <name>`, `--key <key>` | `invoke`, `interrupt`, `session`, `login`, `logout`, `remote add` (`--key`) | Target a served deployment instead of the local directory (or save an API key / `$ENV_VAR` reference with `remote add`). Prefer `FASTAGENT_API_KEY` or `$ENV_VAR` in `remotes.json` over literal `--key` |
+| `--url <base>`, `--remote <name>`, `--key <key>` | `info`, `invoke`, `interrupt`, `session`, `login`, `logout`, `remote add` (`--key`) | Target a served deployment instead of the local directory (or save an API key / `$ENV_VAR` reference with `remote add`). Prefer `FASTAGENT_API_KEY` or `$ENV_VAR` in `remotes.json` over literal `--key` |
 | `--default` | `remote add` | Make the added or updated remote the default in `remotes.json` |
 | `-g, --global` | `login`, `logout`, `models` | Target global `~/.fastagent/auth.json` (`login`/`logout`) or built-in models only (`models`) |
 | `--check` | `login` | Report provider/model auth readiness without signing in (exit `0` ready, `1` not_ready, `2` invalid) |

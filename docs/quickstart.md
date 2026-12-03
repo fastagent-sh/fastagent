@@ -27,7 +27,7 @@ Already have `AGENTS.md`, `SYSTEM.md`, `skills/`, or `.mcp.json`? Run `npm creat
 
 ## 2. Configure credentials & default model
 
-Sign in interactively (or set `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` in `.env`):
+Sign in interactively (or set `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` in `.env`, or point at local Ollama / vLLM with [`defineOpenAICompatibleProvider`](configuration.md#custom-models-openai-compatible-gateways) with zero cloud API keys):
 
 ```bash
 npx @fastagent-sh/fastagent login
@@ -85,11 +85,20 @@ Trigger a credit above `$25`:
 npx @fastagent-sh/fastagent invoke --conversation demo "Grant $50 credit to ada@example.com using send_credit"
 ```
 
-Because `$50 > $25`, `invoke` parks the turn durably (`exit 2`, `$0` idle compute) and prints the exact `fastagent interrupt approve` command to `stderr`. Approve it to resume and finish the turn:
+Because `$50 > $25`, `invoke` parks the turn durably (`exit 2`, `$0` idle compute) and prints the exact resume command to `stderr`:
+
+```text
+[tool] send_credit
+[interrupt] send_credit: Approve $50 credit for ada@example.com (int_1692a9c7-...)
+[fastagent] paused (awaiting_approval): next: fastagent interrupt approve int_1692a9c7-... --session hWbCjihdLPg.3
+```
+
+Approve it to wake the turn and complete execution (prefix with `npx @fastagent-sh/fastagent` if `fastagent` is not installed globally):
 
 ```bash
 npx @fastagent-sh/fastagent interrupt list
 npx @fastagent-sh/fastagent interrupt approve <int_id> --session <ses_id>
+# stdout -> Approved and credited $50 to ada@example.com.
 ```
 
 ## 4. Iterate locally with `dev`
@@ -99,8 +108,8 @@ npm run dev
 ```
 
 `fastagent dev` serves the [Agent API](agent-api.md) locally at `http://127.0.0.1:8787`:
-- Edits to `SYSTEM.md`, `AGENTS.md`, `skills/`, and `prompts/` apply on the very next message with no restart.
-- Edits to `src/`, `fastagent.config.ts`, `.mcp.json`, `package.json`, or `.env` restart cleanly after active turns finish.
+- Edits to `SYSTEM.md`, `AGENTS.md`, `skills/`, `prompts/`, and `.env` apply live with no restart (`.env` updates secrets in place via `updateSecrets()`).
+- Edits to `src/`, `fastagent.config.ts`, `.mcp.json`, or `package.json` restart cleanly after active turns finish.
 - Set `FASTAGENT_API_KEY` in `.env` (and optional `--protocols all`) to connect `@fastagent-sh/client`, `useChat()`, or `AG-UI 1.0` UIs directly.
 
 ## 5. Compile & verify for production

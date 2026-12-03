@@ -23,7 +23,7 @@
     "test:integration": "npm run build && vitest --run --project integration",
     "bench": "node scripts/bench.mjs",
     "typecheck": "effect-tsgo tsc --noEmit",
-    "lint": "biome check packages test && node scripts/check-doc-links.mjs && knip",
+    "lint": "biome check packages test && node scripts/check-doc-links.mjs && node scripts/check-doc-snippets.mjs && knip",
     "format": "biome check --write packages test",
     "release:patch": "node scripts/release.mjs patch",
     "release:minor": "node scripts/release.mjs minor",

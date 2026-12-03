@@ -63,7 +63,7 @@ fastagent <command> --help     # 由源码生成的权威参数与示例
 | `--last` | `invoke` | 续接最近更新的一条会话（不可与 `--session` 或 `--conversation` 同用） |
 | `--conversation <name>` | `invoke` | 复用或创建调用方命名对话会话 |
 | `--data <json\|->`、`--reason <text>`、`--wait <seconds>` | `interrupt` | JSON 对象输入（`submit` 支持 `-` 或管道 stdin）、可选拒绝原因（`deny`）与恢复等待秒数（`approve`/`deny`/`submit`） |
-| `--url <base>`、`--remote <name>`、`--key <key>` | `invoke`、`interrupt`、`session`、`login`、`logout`、`remote add`（`--key`） | 指向线上部署而非本地目录（或用 `remote add` 保存 API Key / `$ENV_VAR` 引用）。推荐优先使用 `FASTAGENT_API_KEY` 或 `$ENV_VAR` 而非明文 `--key` |
+| `--url <base>`、`--remote <name>`、`--key <key>` | `info`、`invoke`、`interrupt`、`session`、`login`、`logout`、`remote add`（`--key`） | 指向线上部署而非本地目录（或用 `remote add` 保存 API Key / `$ENV_VAR` 引用）。推荐优先使用 `FASTAGENT_API_KEY` 或 `$ENV_VAR` 而非明文 `--key` |
 | `--default` | `remote add` | 将新增或更新的远程端点设为默认 |
 | `-g, --global` | `login`、`logout`、`models` | 操作全局 `~/.fastagent/auth.json`（`login`/`logout`）或仅列出内置模型（`models`） |
 | `--check` | `login` | 仅检查提供商/模型认证就绪状态，不触发登录（退出码 `0` 就绪、`1` 未就绪、`2` 无效） |

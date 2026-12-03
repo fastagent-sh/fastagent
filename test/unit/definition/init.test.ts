@@ -279,13 +279,17 @@ describe("init: scaffoldAgent", () => {
     await writeFile(join(dotDir, "SYSTEM.md"), "Existing.\n");
     const dotRes = await runInProcess(["init", ".", "--no-install"], dotDir);
     expect(dotRes.code, dotRes.stderr).toBe(0);
-    expect(dotRes.stderr).toContain("fastagent info --json");
+    expect(dotRes.stderr).toMatch(/\b(?:npx|bunx) @fastagent-sh\/fastagent info --json/);
+    expect(dotRes.stderr).not.toContain("npx fastagent ");
+    expect(dotRes.stderr).not.toContain("bunx fastagent ");
     expect(await exists(join(dotDir, "skills", "writing-great-skills"))).toBe(false);
 
     const headlessDir = await freshDir();
     const headlessRes = await runInProcess(["init", "--no-install", "--no-input"], headlessDir);
     expect(headlessRes.code, headlessRes.stderr).toBe(0);
-    expect(headlessRes.stderr).toContain("fastagent login");
+    expect(headlessRes.stderr).toMatch(/\b(?:npx|bunx) @fastagent-sh\/fastagent login/);
+    expect(headlessRes.stderr).not.toContain("npx fastagent ");
+    expect(headlessRes.stderr).not.toContain("bunx fastagent ");
     expect(headlessRes.stderr).toContain("fastagent.config.ts");
   });
 });

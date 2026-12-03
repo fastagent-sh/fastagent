@@ -61,10 +61,21 @@ FastAgent stays focused as a minimal, rock-solid runtime narrow waist:
 
 | Concern | How it connects |
 | --- | --- |
-| **Chat channels & custom UIs** | Slack, Feishu/Lark, Telegram, React `useChat()`, and multi-agent approval inboxes (`kage`) connect externally over `@fastagent-sh/client` or [`AG-UI 1.0`](protocols.md)—never inside the runtime. |
+| **Chat channels & custom UIs** | Slack, Feishu/Lark, Telegram, React `useChat()`, and multi-agent approval inboxes connect externally over `@fastagent-sh/client` or [`AG-UI 1.0`](protocols.md)—never inside the runtime. |
 | **External SaaS & data catalogs** | Connect progressive remote HTTP [MCP gateways](mcp.md) (such as 4-meta-tool capability catalogs with scoped credentials) via `.mcp.json` or runtime `layers`—keeping third-party OAuth vaults out of the runtime. |
 | **Team & Workspace inheritance** | Control planes flatten `Team -> Workspace` instructions, skills, defaults, and MCP servers into ordered read-only [`layers`](configuration.md#runtime-context-layers) passed to `openAgent({ layers })`—keeping Org/RBAC tables out of the kernel. |
 | **End-user auth, tenancy & billing** | One FastAgent instance is one trust domain. Your backend or cloud control plane owns user authentication, session ownership checks, and billing. |
+
+## How FastAgent compares
+
+FastAgent is a focused runtime layer rather than a frontend SDK or closed cloud:
+
+| Category | Typical strength | When FastAgent is the better fit (or pairs with it) |
+| --- | --- | --- |
+| **Vercel AI SDK (`ai` / `useChat`)** | First-class React chat hooks and streaming primitives | **Pair them:** keep `@ai-sdk/react` `useChat()` on the frontend and expose FastAgent via `@fastagent-sh/client/ui-stream` to add durable Postgres sessions, single-writer fencing, `$0`-idle HITL approvals, `codemode`, and sandboxes. |
+| **Graph / workflow frameworks (LangGraph, etc.)** | Explicit custom DAG control flow and step-level routing | Choose FastAgent when you want plain Markdown (`SYSTEM.md`, `skills/`) + typed `defineTool()` modules compiled as SemVer npm packages without maintaining state-graph DSLs or external checkpointer glue. |
+| **Hosted vendor agent clouds** | Managed quick demos tied to one model or cloud | Choose FastAgent when you need self-hosting, existing VPC/PostgreSQL integration, multi-model / local vLLM flexibility, or zero-rewrite portability from Fly.io to AWS Bedrock AgentCore. |
+| **Local CLI coding agents** | Interactive developer terminal sessions | Choose FastAgent for headless production services: multi-caller HTTP/SSE APIs, webhook `Idempotency-Key` deduplication, RBAC `verifyApproval`, and multi-tenant lease pools. |
 
 ## Next steps
 

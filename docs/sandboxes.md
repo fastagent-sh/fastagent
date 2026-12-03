@@ -111,7 +111,7 @@ export default {
       apiKey: env.SANDBOX_GATEWAY_TOKEN,
       getSandbox: ({ sessionId }) => {
         const id = env.SANDBOX_DO.idFromName(sessionId);
-        return { container: env.SANDBOX_DO.get(id) };
+        return { id: sessionId, container: env.SANDBOX_DO.get(id) };
       },
     })(request),
 };
@@ -167,13 +167,14 @@ export const customPoolProvider: SandboxProvider = {
   name: "acme-pool",
   secretNames: ["ACME_POOL_TOKEN"],
   async open(ctx) {
+    const remoteWorkdir = "/workspace";
     const router = createRemotePathRouter({
-      remoteWorkdir: "/workspace",
       hostWorkdir: ctx.workdir,
-      protectedPaths: ctx.protectedPaths,
-      extraReadableRoots: ctx.extraReadableRoots,
+      remoteWorkdir,
+      mode: ctx.mode,
+      ...(ctx.protectedPaths === undefined ? {} : { hostProtectedPaths: ctx.protectedPaths }),
     });
-    const files = await collectStageableFiles(ctx.workdir);
+    const files = await collectStageableFiles(ctx.workdir, remoteWorkdir);
     // Provision VM using ctx.secrets?.ACME_POOL_TOKEN, stage `files`, and return a `SandboxSession`
     // delegating path checks to `router` and formatting shell argv via `formatPosixCommand(...)`.
     return session;

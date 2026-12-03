@@ -34,7 +34,7 @@ FastAgent lets you ship durable, production-grade AI agents in TypeScript — bu
 | Goal | Guide |
 | --- | --- |
 | Embed `openAgent()` inside Next.js, Hono, Express, or Fastify sharing your auth and PostgreSQL pool | [Embedding](embedding.md) |
-| Connect `@ai-sdk/react` `useChat()`, `AG-UI 1.0` (CopilotKit / `kage`), and `A2A 1.0` agent meshes | [Frontend & multi-agent protocols](protocols.md) |
+| Connect `@ai-sdk/react` `useChat()`, `AG-UI 1.0` (CopilotKit & approval inboxes), and `A2A 1.0` agent meshes | [Frontend & multi-agent protocols](protocols.md) |
 | Ship stateless PostgreSQL containers, scale-to-zero Fly.io / Railway / Docker services, or AWS Bedrock AgentCore MicroVMs | [Deploy](deploy.md) |
 | Save remote endpoints, operate live deployments, and authenticate providers remotely | [Remotes & clients](remotes.md) |
 
