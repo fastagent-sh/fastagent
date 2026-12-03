@@ -351,7 +351,7 @@ export function createOpenSandboxProvider(options: OpenSandboxProviderOptions = 
           makeDir: (remotePath) => sandbox.files.createDirectories([{ path: remotePath }]),
           uploadFiles: (staged) => uploadOpenSandboxStagedFiles(sandbox.files, staged),
         });
-        const lifecycle = createRemoteSessionLifecycle(teardown);
+        const lifecycle = createRemoteSessionLifecycle(teardown, `OpenSandbox (${sandbox.id})`);
 
         const driver: RemoteSandboxDriver = {
           id: `opensandbox:${sandbox.id}`,

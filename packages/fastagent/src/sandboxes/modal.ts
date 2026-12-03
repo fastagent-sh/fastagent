@@ -344,7 +344,7 @@ export function createModalSandboxProvider(options: ModalSandboxProviderOptions 
           makeDir: (remotePath) => sandbox.filesystem.makeDirectory(remotePath, { createParents: true }),
           uploadFiles: (staged) => uploadModalStagedFiles(sandbox.filesystem, staged),
         });
-        const lifecycle = createRemoteSessionLifecycle(teardown);
+        const lifecycle = createRemoteSessionLifecycle(teardown, `Modal sandbox (${sandbox.sandboxId})`);
 
         const driver: RemoteSandboxDriver = {
           id: `modal:${sandbox.sandboxId}`,

@@ -993,6 +993,7 @@ export async function createInterruptCoordinator(options: {
               throw agentError("unavailable", "Instance storage lease is no longer held");
             }
             activeCancelControllers.get(sessionId)?.abort();
+            await inner.sessions.delete(sessionId);
             clearSessionAttempts(sessionId);
             const deletedErr = agentError("not_found", `Session ${sessionId} was deleted`);
             const set = extraWatchers.get(sessionId);
@@ -1005,8 +1006,10 @@ export async function createInterruptCoordinator(options: {
               extraWatchers.delete(sessionId);
             }
             rejectSessionWaiters(sessionId, deletedErr);
-            await inner.sessions.delete(sessionId);
             states.delete(sessionId);
+            if (isWriteFenced()) {
+              throw agentError("unavailable", "Instance storage lease is no longer held");
+            }
             await store.delete(SessionId.make(sessionId));
           },
           entries: entriesOf,

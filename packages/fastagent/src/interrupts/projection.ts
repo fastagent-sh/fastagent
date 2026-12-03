@@ -149,15 +149,23 @@ export function createProjectedSessionEvents(
         void extraIter.return?.();
       };
 
+      const handledInnerIds = new Set<string>();
+      for (const [innerId, existing] of view.attemptsByInnerId) {
+        if (existing.sessionId === sessionId && existing.settled === true) {
+          handledInnerIds.add(innerId);
+        }
+      }
+
       async function* merged(): AsyncGenerator<SessionEvent> {
         try {
           const firstInner = await innerIter.next();
           if (firstInner.done) return;
           const emittedEntryIds = new Set<string>();
-          const handledInnerIds = new Set<string>();
-          for (const [innerId, existing] of view.attemptsByInnerId) {
-            if (existing.sessionId === sessionId && existing.settled === true) {
-              handledInnerIds.add(innerId);
+          if (firstInner.value.type === "state" && firstInner.value.session.status === "idle") {
+            for (const [innerId, existing] of view.attemptsByInnerId) {
+              if (existing.sessionId === sessionId && existing.settled === true) {
+                handledInnerIds.add(innerId);
+              }
             }
           }
 
