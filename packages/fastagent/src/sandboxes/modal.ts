@@ -24,6 +24,7 @@ import {
   isCommonNotFoundError,
   loadOptionalSandboxPeer,
   mapRemoteFileKind,
+  runSandboxTeardown,
   stageRemoteWorkspace,
 } from "./shared.ts";
 
@@ -327,7 +328,7 @@ export function createModalSandboxProvider(options: ModalSandboxProviderOptions 
       const teardown = async (): Promise<void> => {
         try {
           if (terminateOnClose) {
-            await sandbox.terminate().catch(() => undefined);
+            await runSandboxTeardown(`Modal sandbox (${sandbox.sandboxId})`, () => sandbox.terminate());
           }
         } finally {
           ownedClient?.close?.();
@@ -343,7 +344,7 @@ export function createModalSandboxProvider(options: ModalSandboxProviderOptions 
           makeDir: (remotePath) => sandbox.filesystem.makeDirectory(remotePath, { createParents: true }),
           uploadFiles: (staged) => uploadModalStagedFiles(sandbox.filesystem, staged),
         });
-        const lifecycle = createRemoteSessionLifecycle(teardown);
+        const lifecycle = createRemoteSessionLifecycle(teardown, `Modal sandbox (${sandbox.sandboxId})`);
 
         const driver: RemoteSandboxDriver = {
           id: `modal:${sandbox.sandboxId}`,

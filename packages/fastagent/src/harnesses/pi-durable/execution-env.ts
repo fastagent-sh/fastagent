@@ -618,12 +618,16 @@ export class SandboxedExecutionEnv implements ExecutionEnv {
     const paths = [...this.#tempPaths];
     this.#tempPaths.clear();
     for (const tempPath of paths) {
-      await this.#session.remove(tempPath, { recursive: true, force: true }).catch(() => undefined);
+      await this.#session.remove(tempPath, { recursive: true, force: true }).catch((error: unknown) => {
+        log.warn(`[fastagent] removing sandbox temp path ${tempPath} failed: ${String(error)}`);
+      });
     }
     const hostPaths = [...this.#hostTempPaths];
     this.#hostTempPaths.clear();
     for (const hostPath of hostPaths) {
-      await rm(hostPath, { force: true }).catch(() => undefined);
+      await rm(hostPath, { force: true }).catch((error: unknown) => {
+        log.warn(`[fastagent] removing host temp file ${hostPath} failed: ${String(error)}`);
+      });
     }
   }
 }

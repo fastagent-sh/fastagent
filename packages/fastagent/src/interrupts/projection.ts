@@ -27,7 +27,7 @@ export interface ProjectionRuntimeView {
   readonly inner: Agent;
   readonly states: ReadonlyMap<string, SessionInterruptState>;
   readonly activeAttempts: ReadonlyMap<string, ActiveAttempt>;
-  readonly attemptsByInnerId: Map<string, ActiveAttempt>;
+  readonly attemptsByInnerId: ReadonlyMap<string, ActiveAttempt>;
   readonly extraWatchers: Map<string, Set<EventChannelWatcher<SessionEvent>>>;
 }
 
@@ -149,11 +149,25 @@ export function createProjectedSessionEvents(
         void extraIter.return?.();
       };
 
+      const handledInnerIds = new Set<string>();
+      for (const [innerId, existing] of view.attemptsByInnerId) {
+        if (existing.sessionId === sessionId && existing.settled === true) {
+          handledInnerIds.add(innerId);
+        }
+      }
+
       async function* merged(): AsyncGenerator<SessionEvent> {
         try {
           const firstInner = await innerIter.next();
           if (firstInner.done) return;
           const emittedEntryIds = new Set<string>();
+          if (firstInner.value.type === "state" && firstInner.value.session.status === "idle") {
+            for (const [innerId, existing] of view.attemptsByInnerId) {
+              if (existing.sessionId === sessionId && existing.settled === true) {
+                handledInnerIds.add(innerId);
+              }
+            }
+          }
 
           type StreamStep = { readonly src: "inner" | "extra"; readonly res: IteratorResult<SessionEvent> };
           let nextInner: Promise<StreamStep> | undefined = Promise.resolve({ src: "inner", res: firstInner });
@@ -236,7 +250,7 @@ export function createProjectedSessionEvents(
                 const doneAttempt = view.attemptsByInnerId.get(ev.message.id);
                 if (doneAttempt !== undefined) {
                   const replacementEvents = await doneAttempt.parkReady.promise;
-                  view.attemptsByInnerId.delete(ev.message.id);
+                  handledInnerIds.add(ev.message.id);
                   if (replacementEvents !== undefined) {
                     yield* replacementEvents;
                     continue;
@@ -244,6 +258,7 @@ export function createProjectedSessionEvents(
                 }
                 if (attempt !== undefined && attempt.staged.length > 0) {
                   const replacementEvents = await attempt.parkReady.promise;
+                  if (attempt.innerMessageId !== undefined) handledInnerIds.add(attempt.innerMessageId);
                   if (replacementEvents !== undefined) yield* replacementEvents;
                   continue;
                 }
@@ -257,9 +272,15 @@ export function createProjectedSessionEvents(
                 continue;
               }
               if (ev.type === "state") {
-                const pendingDoneForSession = [...view.attemptsByInnerId.values()].some(
-                  (a) => a.sessionId === sessionId && a.staged.length > 0,
-                );
+                let pendingDoneForSession = attempt !== undefined && attempt.staged.length > 0;
+                if (!pendingDoneForSession) {
+                  for (const [innerId, tracked] of view.attemptsByInnerId) {
+                    if (tracked.sessionId === sessionId && tracked.staged.length > 0 && !handledInnerIds.has(innerId)) {
+                      pendingDoneForSession = true;
+                      break;
+                    }
+                  }
+                }
                 if (pendingDoneForSession) {
                   if (ev.session.status !== "idle") yield ev;
                   continue;

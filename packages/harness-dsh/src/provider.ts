@@ -103,7 +103,7 @@ export const harnessProvider: HarnessProvider<DshStorageHandle> = {
       ...(ctx.layers === undefined ? {} : { layers: ctx.layers }),
       tools: [...(ctx.skillTools ?? []), ...ctx.code.tools, ...ctx.mcpTools],
       codingTools: ctx.codingTools,
-      protectedPaths: [ctx.stateRoot, join(ctx.workdir, ".fastagent")],
+      protectedPaths: [ctx.stateRoot, join(ctx.workdir, ".fastagent"), join(ctx.workdir, ".env")],
       ...(extraReadablePaths.length > 0 ? { extraReadablePaths } : {}),
       ...(ctx.sandboxSession === undefined ? {} : { sandboxSession: ctx.sandboxSession }),
       env: ctx.processEnv,

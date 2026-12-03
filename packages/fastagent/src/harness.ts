@@ -136,7 +136,7 @@ export interface HarnessInstancePlace {
 }
 
 /** Storage mode requested when opening an instance. */
-export type HarnessStorageTarget = "instance" | { readonly file: string; readonly holders?: string } | "memory";
+type HarnessStorageTarget = "instance" | { readonly file: string; readonly holders?: string } | "memory";
 
 /** Phase-1 context passed to `HarnessProvider.openStorage` before spawning MCP servers. */
 export interface HarnessStorageOpenContext {
@@ -148,7 +148,7 @@ export interface HarnessStorageOpenContext {
 }
 
 /** Agent identity and starter prompts reported by `info()`. */
-export interface HarnessAgentPresentation {
+interface HarnessAgentPresentation {
   readonly agent: { readonly name: string; readonly description?: string };
   readonly starters?: readonly string[];
 }

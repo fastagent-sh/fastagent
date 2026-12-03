@@ -397,18 +397,30 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
     }
     yield* fromPromise(() => awaitInFlightCloses(storageKey));
 
+    const openSidecarStore = <T>(
+      nameSuffix: string,
+      factories: {
+        readonly memory: () => T;
+        readonly sqlite: (filePath: string) => T;
+        readonly postgres: (db: SharedPostgresDatabase, instance: string) => T;
+      },
+    ): T => {
+      if (chosen === "memory") return factories.memory();
+      if (chosen !== "instance") return factories.sqlite(`${chosen.file}.${nameSuffix}.sqlite`);
+      if (database !== undefined) return factories.postgres(database, place.name as string);
+      return factories.sqlite(join(stateRoot, `${nameSuffix}.sqlite`));
+    };
+
     // Both conversations and credentials are lazy-open (never creating files or running DDL until first write),
     // so acquiring them ahead of harness storage preserves clean LIFO teardown without touching disk on lock refusal.
     const conversations = yield* Effect.acquireRelease(
       Effect.try({
         try: () =>
-          chosen === "memory"
-            ? memoryConversationStore()
-            : chosen !== "instance"
-              ? sqliteConversationStore(`${chosen.file}.conversations.sqlite`)
-              : database !== undefined
-                ? postgresConversationStore(database, place.name as string)
-                : sqliteConversationStore(join(stateRoot, "conversations.sqlite")),
+          openSidecarStore("conversations", {
+            memory: memoryConversationStore,
+            sqlite: sqliteConversationStore,
+            postgres: postgresConversationStore,
+          }),
         catch: (cause) => new PromiseFailure(cause),
       }),
       (store) => release(() => store.close()),
@@ -416,13 +428,11 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
     const interrupts = yield* Effect.acquireRelease(
       Effect.try({
         try: () =>
-          chosen === "memory"
-            ? memoryInterruptStore()
-            : chosen !== "instance"
-              ? sqliteInterruptStore(`${chosen.file}.interrupts.sqlite`)
-              : database !== undefined
-                ? postgresInterruptStore(database, place.name as string)
-                : sqliteInterruptStore(join(stateRoot, "interrupts.sqlite")),
+          openSidecarStore("interrupts", {
+            memory: memoryInterruptStore,
+            sqlite: sqliteInterruptStore,
+            postgres: postgresInterruptStore,
+          }),
         catch: (cause) => new PromiseFailure(cause),
       }),
       (store) => release(() => store.close()),
@@ -467,6 +477,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
     let earlyLost: Error | undefined;
     let leaseFenceBroken = false;
     let openedReady = false;
+    const isWriteFenced = (): boolean => leaseFenceBroken || closeSignal.isClosing();
 
     const isRuntimeBusy = (): boolean => work.active() > 0 || (currentRuntime?.busy?.() ?? false);
     const waitUntilRuntimeIdle = async (timeoutMs: number): Promise<boolean> => {
@@ -647,18 +658,15 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
             fromPromise(async () => {
               const { createCodemodeRuntime, memoryCodemodeStore, postgresCodemodeStore, sqliteCodemodeStore } =
                 await import("./codemode.ts");
-              const codemodeStore =
-                chosen === "memory"
-                  ? memoryCodemodeStore()
-                  : chosen !== "instance"
-                    ? sqliteCodemodeStore(`${chosen.file}.codemode.sqlite`)
-                    : database !== undefined
-                      ? postgresCodemodeStore(database, place.name as string)
-                      : sqliteCodemodeStore(join(stateRoot, "codemode.sqlite"));
+              const codemodeStore = openSidecarStore("codemode", {
+                memory: memoryCodemodeStore,
+                sqlite: sqliteCodemodeStore,
+                postgres: postgresCodemodeStore,
+              });
               const runtime = createCodemodeRuntime({
                 config: resolvedCodemode,
                 store: codemodeStore,
-                isFenced: () => leaseFenceBroken || closeSignal.isClosing(),
+                isFenced: isWriteFenced,
                 codingTools,
                 ...(sandboxSession === undefined ? {} : { sandboxSession }),
                 getProcessEnv: () => liveSecrets.getProcessEnv(),
@@ -685,6 +693,7 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
       createInterruptCoordinator({
         store: interrupts,
         work,
+        isFenced: isWriteFenced,
         ...(effectiveUnfinished === undefined ? {} : { unfinished: effectiveUnfinished }),
         ...(options.verifyApproval === undefined ? {} : { verifyApproval: options.verifyApproval }),
       }),
@@ -847,7 +856,10 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
           log.warn(`[fastagent] closing after runtime shutdown failed: ${String(error)}`);
         }),
     );
-    const invoker = createInvoker(wrappedAgent, conversations, { keyPrefix: `${selection.harness}:` });
+    const invoker = createInvoker(wrappedAgent, conversations, {
+      keyPrefix: `${selection.harness}:`,
+      isFenced: isWriteFenced,
+    });
     openedReady = true;
 
     const servingResult: OpenedServing = {

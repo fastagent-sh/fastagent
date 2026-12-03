@@ -10,6 +10,7 @@ import { lstat, mkdir, mkdtemp, open as openFile, readdir, realpath, rename, rm,
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { agentError } from "@fastagent-sh/client/agent-api";
+import { log } from "../log.ts";
 import { readOptionalEnv } from "../process-env.ts";
 import type { SandboxMode } from "./define.ts";
 import {
@@ -705,11 +706,15 @@ export function createLocalSandboxProvider(options: LocalSandboxProviderOptions 
             if (ctx.mode === "workspace" && runner.kind !== "bwrap" && privateTmpDir === undefined) {
               const createdTmpDir = await mkdtemp(join(tmpdir(), "fa-sbx-tmp-"));
               if (closed) {
-                await rm(createdTmpDir, { recursive: true, force: true }).catch(() => undefined);
+                await rm(createdTmpDir, { recursive: true, force: true }).catch((err: unknown) => {
+                  log.warn(`[fastagent] removing sandbox temp dir ${createdTmpDir} failed: ${String(err)}`);
+                });
                 throw new SandboxError("aborted", "Sandbox session is closed");
               }
               if (privateTmpDir !== undefined) {
-                await rm(createdTmpDir, { recursive: true, force: true }).catch(() => undefined);
+                await rm(createdTmpDir, { recursive: true, force: true }).catch((err: unknown) => {
+                  log.warn(`[fastagent] removing unused sandbox temp dir ${createdTmpDir} failed: ${String(err)}`);
+                });
               } else {
                 privateTmpDir = createdTmpDir;
               }
@@ -786,7 +791,9 @@ export function createLocalSandboxProvider(options: LocalSandboxProviderOptions 
           if (privateTmpDir !== undefined) {
             const toRemove = privateTmpDir;
             privateTmpDir = undefined;
-            await rm(toRemove, { recursive: true, force: true }).catch(() => undefined);
+            await rm(toRemove, { recursive: true, force: true }).catch((err: unknown) => {
+              log.warn(`[fastagent] removing sandbox temp dir ${toRemove} failed: ${String(err)}`);
+            });
           }
         },
       };

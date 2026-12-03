@@ -74,23 +74,26 @@ export function createLiveSecretsController(params: {
   const expectedToolNames = currentCode.tools.map((tool) => tool.name);
   const expectedProviderIds = currentCode.providers.map((p) => p.id);
 
-  const proxiedAuthoredTools: readonly PortableTool[] = currentCode.tools.map(
-    (initialTool): PortableTool => ({
+  const proxiedAuthoredTools: readonly PortableTool[] = currentCode.tools.map((initialTool): PortableTool => {
+    const proxy: PortableTool = {
       ...initialTool,
-      validateArguments: async (rawArgs) => {
-        const active = liveToolsByName.get(initialTool.name) ?? initialTool;
-        return active.validateArguments !== undefined
-          ? active.validateArguments(rawArgs)
-          : { ok: true as const, value: rawArgs };
-      },
-      requiresApproval: (args) => {
-        const policy = (liveToolsByName.get(initialTool.name) ?? initialTool).requiresApproval;
-        return typeof policy === "function" ? policy(args) : (policy ?? false);
-      },
       execute: (args, api, context) =>
         (liveToolsByName.get(initialTool.name) ?? initialTool).execute(args, api, context),
-    }),
-  );
+    };
+    Object.defineProperties(proxy, {
+      validateArguments: {
+        enumerable: true,
+        configurable: true,
+        get: () => (liveToolsByName.get(initialTool.name) ?? initialTool).validateArguments,
+      },
+      requiresApproval: {
+        enumerable: true,
+        configurable: true,
+        get: () => (liveToolsByName.get(initialTool.name) ?? initialTool).requiresApproval,
+      },
+    });
+    return proxy;
+  });
 
   const secretUpdateGate = Semaphore.makeUnsafe(1);
 

@@ -160,7 +160,7 @@ function reportResolveResult(message: Message, opts: InterruptCommandOptions): v
   if (message.status === "awaiting_approval" || message.status === "input_required") {
     process.exit(2);
   }
-  if (message.status === "failed" || message.status === "cancelled" || message.status === "incomplete") {
+  if (message.status === "failed" || message.status === "canceled" || message.status === "incomplete") {
     process.exit(1);
   }
 }

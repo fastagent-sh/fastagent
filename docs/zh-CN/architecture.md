@@ -58,7 +58,7 @@ FastAgent 围绕生产级 AI Agent 的六项核心工程挑战进行分层设计
 ## 3. 单写租约栅栏与崩溃恢复
 
 - **本地 SQLite（`<root>/.state/`）：** 懒加载 `node:sqlite`，采用 `EXCLUSIVE` 独占锁与 WAL。
-- **共享 PostgreSQL（`FASTAGENT_DATABASE_URL` / `openPostgresDatabase`）：** 按显式实例 `name` 分区，活跃写进程持有带限期的栅栏租约（单查询合并多达 500 个实例续租），滚动发布时空闲让渡，租约丢失瞬间（`leaseFenceBroken`）阻断一切僵尸工作区 `flush` 与 `codemode` KV 写入。
+- **共享 PostgreSQL（`FASTAGENT_DATABASE_URL` / `openPostgresDatabase`）：** 按显式实例 `name` 分区，活跃写进程持有带限期的栅栏租约（单查询合并多达 500 个实例续租），滚动发布时空闲让渡，租约丢失瞬间（`leaseFenceBroken`）阻断一切僵尸工作区 `flush` 与侧表持久化写入（`interrupts`、`conversations`、`codemode`）。
 
 ## 4. 四重纵深安全边界
 

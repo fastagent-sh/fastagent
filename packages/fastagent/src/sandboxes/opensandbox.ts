@@ -24,6 +24,7 @@ import {
   isCommonNotFoundError,
   loadOptionalSandboxPeer,
   mapRemoteFileKind,
+  runSandboxTeardown,
   stageRemoteWorkspace,
 } from "./shared.ts";
 
@@ -334,10 +335,10 @@ export function createOpenSandboxProvider(options: OpenSandboxProviderOptions = 
       const teardown = async (): Promise<void> => {
         try {
           if (killOnClose) {
-            await sandbox.kill().catch(() => undefined);
+            await runSandboxTeardown(`OpenSandbox (${sandbox.id}) kill`, () => sandbox.kill());
           }
         } finally {
-          await sandbox.close().catch(() => undefined);
+          await runSandboxTeardown(`OpenSandbox (${sandbox.id}) close`, () => sandbox.close());
         }
       };
 
@@ -350,7 +351,7 @@ export function createOpenSandboxProvider(options: OpenSandboxProviderOptions = 
           makeDir: (remotePath) => sandbox.files.createDirectories([{ path: remotePath }]),
           uploadFiles: (staged) => uploadOpenSandboxStagedFiles(sandbox.files, staged),
         });
-        const lifecycle = createRemoteSessionLifecycle(teardown);
+        const lifecycle = createRemoteSessionLifecycle(teardown, `OpenSandbox (${sandbox.id})`);
 
         const driver: RemoteSandboxDriver = {
           id: `opensandbox:${sandbox.id}`,

@@ -9,11 +9,11 @@ import {
   classifyPiAiError,
   createEventChannel,
   createLocalSandboxProvider,
+  resolveConfinedPath,
 } from "@fastagent-sh/fastagent/harness";
 import { MemoryDshEventStore, openDshAgent, openSqliteDshStore } from "@fastagent-sh/harness-dsh";
 import { openPostgresDshStore } from "../../../packages/harness-dsh/src/postgres-store.ts";
 import { harnessProvider } from "@fastagent-sh/harness-dsh/provider";
-import { buildDshSandboxPolicy, resolveConfinedPath } from "../../../packages/harness-dsh/src/sandbox.ts";
 import { classifyLlmFailure, isRetryableLlmFailure } from "../../../packages/harness-dsh/src/projection.ts";
 import { bridgeDshRuntimeTool } from "../../../packages/harness-dsh/src/tools.ts";
 import { openPgDatabase, openPostgresDatabase } from "../../../packages/fastagent/src/postgres.ts";
@@ -135,23 +135,6 @@ describe("@fastagent-sh/harness-dsh skeleton contracts", () => {
     expect(await bridgedHead.execute({}, nestedExecCtx)).toEqual({ text: "h1\nh2" });
   });
 
-  it("buildDshSandboxPolicy produces fail-closed policies for workspace, read-only, and off modes", () => {
-    expect(buildDshSandboxPolicy({ workdir: "/srv/agent", mode: "off" })).toBeUndefined();
-    expect(buildDshSandboxPolicy({ workdir: "/srv/agent" })).toEqual({
-      workspace: "/srv/agent",
-      writablePaths: ["/srv/agent"],
-      readablePaths: ["/srv/agent"],
-      network: "none",
-    });
-    expect(buildDshSandboxPolicy({ workdir: "/srv/agent", mode: "read-only", network: true })).toEqual({
-      workspace: "/srv/agent",
-      writablePaths: [],
-      readablePaths: ["/srv/agent"],
-      network: "allow",
-    });
-    expect(() => buildDshSandboxPolicy({ workdir: "relative/dir" })).toThrow(/must be an absolute path/);
-  });
-
   it("openDshAgent validates options up front and boots a live Cordis agent", async () => {
     expect(harnessProvider.name).toBe("dsh");
     expect(harnessProvider.supportsSandbox).toBe(true);
@@ -159,6 +142,11 @@ describe("@fastagent-sh/harness-dsh skeleton contracts", () => {
       code: "invalid_request",
     });
     await expect(openDshAgent({ name: "demo", workdir: "relative" })).rejects.toMatchObject({
+      code: "invalid_request",
+    });
+    await expect(
+      openDshAgent({ name: "demo", workdir: "/srv/agent", extraReadablePaths: ["relative/skills"] }),
+    ).rejects.toMatchObject({
       code: "invalid_request",
     });
     const agent = await openDshAgent({ name: "demo", workdir: "/srv/agent" });

@@ -61,7 +61,7 @@ Both harnesses pass 100% of `test/harnesses/agent-api-conformance.ts`.
 
 Every accepted message and interrupt record commits to durable storage before acknowledgment:
 - **Local SQLite (`<root>/.state/`):** Lazy-loaded `node:sqlite` in `EXCLUSIVE` lock mode with WAL.
-- **Shared PostgreSQL (`FASTAGENT_DATABASE_URL` / `openPostgresDatabase`):** Partitioned by explicit instance `name`. Active writers hold time-bounded fenced leases (batched up to 500 instances/query), yield cooperatively when idle during rolling deploys, and block zombie workspace flushes or `codemode` KV writes immediately on lease loss (`leaseFenceBroken`).
+- **Shared PostgreSQL (`FASTAGENT_DATABASE_URL` / `openPostgresDatabase`):** Partitioned by explicit instance `name`. Active writers hold time-bounded fenced leases (batched up to 500 instances/query), yield cooperatively when idle during rolling deploys, and block zombie workspace flushes and sidecar writes (`interrupts`, `conversations`, `codemode`) immediately on lease loss (`leaseFenceBroken`).
 
 ## 4. Defense-in-depth security boundaries
 

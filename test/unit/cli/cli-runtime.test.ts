@@ -884,4 +884,35 @@ export default defineAgent({
     expect(res.stderr).not.toContain("at Object.open");
     expect(res.stderr.trim().split("\n")).toHaveLength(1);
   });
+
+  it("exits 1 when interrupt resolution returns a canceled message", async () => {
+    const server = createServer((req, res) => {
+      if (req.method === "POST" && req.url?.startsWith("/v1/sessions/sess_cancel/interrupts/int_1/resolve")) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ id: "msg_1", sessionId: "sess_cancel", status: "canceled" }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    try {
+      const res = await runInProcess([
+        "interrupt",
+        "approve",
+        "int_1",
+        "--session",
+        "sess_cancel",
+        "--url",
+        `http://127.0.0.1:${port}`,
+        "--key",
+        "test-key",
+      ]);
+      expect(res.code).toBe(1);
+      expect(res.stdout.trim()).toBe("msg_1  canceled");
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });
