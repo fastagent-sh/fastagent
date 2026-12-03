@@ -42,11 +42,32 @@ cd my-agent
 
 - Adopting an existing folder in place: `npx @fastagent-sh/fastagent init . --no-input` (preserves existing `AGENTS.md`, `SYSTEM.md`, `skills/`, `.mcp.json`, and `src/`).
 - Always run CLI commands via `npx @fastagent-sh/fastagent <cmd>` or `pnpm exec fastagent <cmd>` (never `npx fastagent`).
-- Add Vitest and Node types for fast in-process tool tests:
+- Use `.ts` extensions on relative imports (`../../lib/batches.ts`) and `import type` for type-only imports (`verbatimModuleSyntax` + erasable TypeScript syntax only: no `enum`, `namespace`, or parameter properties).
+- Install TypeScript and Node types for offline type-checking and zero-dependency `node:test` unit tests:
   ```bash
-  npm install --save-dev vitest @types/node
+  npm install --save-dev typescript @types/node
+  npm pkg set 'scripts.typecheck=tsc --noEmit' 'scripts.test=node --test test/*.test.ts'
+  mkdir -p lib test skills/review-batches src/tools
   ```
-- Use `.ts` extensions on relative imports (`../../lib/pricing.ts`) and `import type` for type-only imports (`verbatimModuleSyntax` + erasable TypeScript syntax only: no `enum`, `namespace`, or parameter properties).
+
+**`tsconfig.json`**
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2025",
+    "module": "NodeNext",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts", "lib/**/*.ts", "test/**/*.ts", "fastagent.config.ts"]
+}
+```
 
 ## 3. Author configuration, skills, and tools
 
@@ -144,26 +165,79 @@ export default defineAgent({
    });
    ```
 
-## 4. Unit-test tools directly (`ToolInvocationApi`)
+## 4. Worked offline example & unit test (`ToolInvocationApi`)
 
-Colocate `*.test.ts` beside `src/tools/*.ts` (`fastagent build` ignores `*.test.*` / `*.spec.*` automatically). Type test stubs as `ToolInvocationApi`:
+Below is a complete, credential-free agent (`SYSTEM.md` + `SKILL.md` + `lib/` helper + `defineTool` + `node:test` unit test using `ToolInvocationApi`) that type-checks and runs completely offline:
+
+**`SYSTEM.md`**
+
+```markdown
+# Review assistant
+
+Help the owner review project proposals in manageable batches. Separate evidence from assumptions, use `review-batches` when planning a review, and call `plan-batches` for exact batch counts.
+```
+
+**`skills/review-batches/SKILL.md`**
+
+```markdown
+---
+name: review-batches
+description: Plan manageable batches when the owner asks to review a set of proposals.
+---
+
+Confirm which proposals are in scope and the preferred batch size. Call `plan-batches` for the count, group related proposals, and present a draft plan before any external action.
+```
+
+**`lib/batches.ts`**
 
 ```ts
-// src/tools/lookup-account.test.ts
-import { expect, it } from "vitest";
+export function batchCount(items: number, size: number): number {
+  return Math.ceil(items / size);
+}
+```
+
+**`src/tools/plan-batches.ts`**
+
+```ts
+import { defineTool } from "@fastagent-sh/fastagent";
+import { batchCount } from "../../lib/batches.ts";
+
+export default defineTool({
+  name: "plan-batches",
+  description: "Count review batches for a non-negative item count and a positive batch size.",
+  parameters: {
+    type: "object",
+    properties: {
+      items: { type: "integer", minimum: 0 },
+      size: { type: "integer", minimum: 1 },
+    },
+    required: ["items", "size"],
+    additionalProperties: false,
+  } as const,
+  execute: async ({ items, size }) => JSON.stringify({ batches: batchCount(items, size) }),
+});
+```
+
+**`test/batches.test.ts`**
+
+*(For `needs([...], fn)` tools like `lookup-account.ts` above, call `lookupFactory.build({ CRM_API_KEY: "test-key" })` first to obtain the `PortableTool`.)*
+
+```ts
+import assert from "node:assert/strict";
+import { test } from "node:test";
 import type { ToolInvocationApi } from "@fastagent-sh/fastagent";
-import lookupFactory from "./lookup-account.ts";
+import { batchCount } from "../lib/batches.ts";
+import planBatches from "../src/tools/plan-batches.ts";
 
 const stubApi: ToolInvocationApi = {
   output: () => {},
   executeTool: async () => ({}),
 };
 
-it("builds with declared secret and validates arguments", async () => {
-  const tool = lookupFactory.build({ CRM_API_KEY: "test-key" });
-  const res = await tool.execute({ accountId: "acc_1" }, stubApi, { sessionId: "ses_test" });
-  expect(res.isError).toBeUndefined();
-  expect(JSON.parse(res.output?.[0]?.text ?? "{}")).toMatchObject({ accountId: "acc_1", keyLoaded: true });
+test("batch planning calculates counts, and the tool answers with them", async () => {
+  assert.equal(batchCount(5, 2), 3);
+  const result = await planBatches.execute({ items: 5, size: 2 }, stubApi, { sessionId: "ses_test" });
+  assert.deepEqual(result.output, [{ type: "text", text: '{"batches":3}' }]);
 });
 ```
 
@@ -172,16 +246,19 @@ it("builds with declared secret and validates arguments", async () => {
 Run these commands in order before reporting completion:
 
 ```bash
-# 1. Inspect resolved tools, skills, MCP servers, codemode, and required secrets (read-only)
+# 1. Type-check src/, lib/, test/, and fastagent.config.ts
+npm run typecheck
+
+# 2. Run offline unit tests
+npm test
+
+# 3. Inspect resolved tools, skills, MCP servers, codemode, and required secrets (read-only)
 npx @fastagent-sh/fastagent info --json
 
-# 2. Run tool unit tests
-npx vitest run
-
-# 3. Type-check and emit immutable SemVer package in dist/
+# 4. Compile and emit immutable SemVer package in dist/
 npx @fastagent-sh/fastagent build --json
 
-# 4. Check model-provider auth readiness without blocking on a terminal
+# 5. Check model-provider auth readiness without blocking on a terminal
 npx @fastagent-sh/fastagent login anthropic/claude-sonnet-4-6 --check --json
 ```
 

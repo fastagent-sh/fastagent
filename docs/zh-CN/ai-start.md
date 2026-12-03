@@ -42,11 +42,32 @@ cd my-agent
 
 - 原位接管现有目录：`npx @fastagent-sh/fastagent init . --no-input`（完整保留已有 `AGENTS.md`、`SYSTEM.md`、`skills/`、`.mcp.json` 与 `src/`）。
 - 始终通过 `npx @fastagent-sh/fastagent <cmd>` 或 `pnpm exec fastagent <cmd>` 调用 CLI（切勿运行无关包 `npx fastagent`）。
-- 安装 Vitest 与 Node 类型用于进程内快速单测：
+- 相对路径导入必须保留 `.ts` 后缀（`../../lib/batches.ts`），纯类型导入使用 `import type`（仅使用可擦除 TypeScript 语法：不使用 `enum`、`namespace` 或构造函数参数属性）。
+- 安装 TypeScript 与 Node 类型，用于离线类型检查与零额外依赖的 `node:test` 单测：
   ```bash
-  npm install --save-dev vitest @types/node
+  npm install --save-dev typescript @types/node
+  npm pkg set 'scripts.typecheck=tsc --noEmit' 'scripts.test=node --test test/*.test.ts'
+  mkdir -p lib test skills/review-batches src/tools
   ```
-- 相对路径导入必须保留 `.ts` 后缀（`../../lib/pricing.ts`），纯类型导入使用 `import type`（仅使用可擦除 TypeScript 语法：不使用 `enum`、`namespace` 或构造函数参数属性）。
+
+**`tsconfig.json`**
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2025",
+    "module": "NodeNext",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts", "lib/**/*.ts", "test/**/*.ts", "fastagent.config.ts"]
+}
+```
 
 ## 3. 编写配置、技能与工具
 
@@ -143,26 +164,79 @@ export default defineAgent({
    });
    ```
 
-## 4. 直接对工具编写单元测试（`ToolInvocationApi`）
+## 4. 完整离线自检演练与工具单测（`ToolInvocationApi`）
 
-在 `src/tools/*.ts` 同级放置 `*.test.ts`（`fastagent build` 会自动排除测试文件），测试桩类型标注为 `ToolInvocationApi`：
+以下是一套零外部凭据依赖的完整演练文件（`SYSTEM.md` + `SKILL.md` + `lib/` 纯函数 + `defineTool` + 基于 `node:test` 与 `ToolInvocationApi` 的单元测试）：
+
+**`SYSTEM.md`**
+
+```markdown
+# Review assistant
+
+Help the owner review project proposals in manageable batches. Separate evidence from assumptions, use `review-batches` when planning a review, and call `plan-batches` for exact batch counts.
+```
+
+**`skills/review-batches/SKILL.md`**
+
+```markdown
+---
+name: review-batches
+description: Plan manageable batches when the owner asks to review a set of proposals.
+---
+
+Confirm which proposals are in scope and the preferred batch size. Call `plan-batches` for the count, group related proposals, and present a draft plan before any external action.
+```
+
+**`lib/batches.ts`**
 
 ```ts
-// src/tools/lookup-account.test.ts
-import { expect, it } from "vitest";
+export function batchCount(items: number, size: number): number {
+  return Math.ceil(items / size);
+}
+```
+
+**`src/tools/plan-batches.ts`**
+
+```ts
+import { defineTool } from "@fastagent-sh/fastagent";
+import { batchCount } from "../../lib/batches.ts";
+
+export default defineTool({
+  name: "plan-batches",
+  description: "Count review batches for a non-negative item count and a positive batch size.",
+  parameters: {
+    type: "object",
+    properties: {
+      items: { type: "integer", minimum: 0 },
+      size: { type: "integer", minimum: 1 },
+    },
+    required: ["items", "size"],
+    additionalProperties: false,
+  } as const,
+  execute: async ({ items, size }) => JSON.stringify({ batches: batchCount(items, size) }),
+});
+```
+
+**`test/batches.test.ts`**
+
+*（对包装了 `needs([...], fn)` 的工具如上文的 `lookup-account.ts`，测试中先调用 `lookupFactory.build({ CRM_API_KEY: "test-key" })` 即可获得 `PortableTool`。）*
+
+```ts
+import assert from "node:assert/strict";
+import { test } from "node:test";
 import type { ToolInvocationApi } from "@fastagent-sh/fastagent";
-import lookupFactory from "./lookup-account.ts";
+import { batchCount } from "../lib/batches.ts";
+import planBatches from "../src/tools/plan-batches.ts";
 
 const stubApi: ToolInvocationApi = {
   output: () => {},
   executeTool: async () => ({}),
 };
 
-it("builds with declared secret and validates arguments", async () => {
-  const tool = lookupFactory.build({ CRM_API_KEY: "test-key" });
-  const res = await tool.execute({ accountId: "acc_1" }, stubApi, { sessionId: "ses_test" });
-  expect(res.isError).toBeUndefined();
-  expect(JSON.parse(res.output?.[0]?.text ?? "{}")).toMatchObject({ accountId: "acc_1", keyLoaded: true });
+test("batch planning calculates counts, and the tool answers with them", async () => {
+  assert.equal(batchCount(5, 2), 3);
+  const result = await planBatches.execute({ items: 5, size: 2 }, stubApi, { sessionId: "ses_test" });
+  assert.deepEqual(result.output, [{ type: "text", text: '{"batches":3}' }]);
 });
 ```
 
@@ -171,16 +245,19 @@ it("builds with declared secret and validates arguments", async () => {
 交付前依次运行以下命令：
 
 ```bash
-# 1. 只读检查工具、技能、MCP 服务器、codemode 状态与缺失密钥
+# 1. 对 src/、lib/、test/ 与 fastagent.config.ts 执行类型检查
+npm run typecheck
+
+# 2. 运行离线工具单测
+npm test
+
+# 3. 只读检查工具、技能、MCP 服务器、codemode 状态与缺失密钥
 npx @fastagent-sh/fastagent info --json
 
-# 2. 运行工具单元测试
-npx vitest run
-
-# 3. 执行类型检查并输出不可变 SemVer 制品至 dist/
+# 4. 编译并输出不可变 SemVer 制品至 dist/
 npx @fastagent-sh/fastagent build --json
 
-# 4. 非阻塞检查模型提供商认证就绪状态
+# 5. 非阻塞检查模型提供商认证就绪状态
 npx @fastagent-sh/fastagent login anthropic/claude-sonnet-4-6 --check --json
 ```
 

@@ -120,5 +120,17 @@ export { toAgent as GET, toAgent as POST, toAgent as PATCH, toAgent as DELETE };
 
 // Express（在 express.json() 之前挂载）
 import { getRequestListener } from "@hono/node-server";
-app.use("/agent", getRequestListener(handler, { overrideGlobalObjects: false }));
+const listener = getRequestListener(handler, { overrideGlobalObjects: false });
+app.use("/agent", listener);
+
+// Fastify（在独立插件作用域内保持请求流未读并接管响应）
+await fastify.register(async (scope) => {
+  scope.removeAllContentTypeParsers();
+  scope.addContentTypeParser("*", (_req, payload, done) => done(null, payload));
+  scope.all("/agent/*", (req, reply) => {
+    reply.hijack();
+    req.raw.url = req.raw.url!.slice("/agent".length);
+    listener(req.raw, reply.raw);
+  });
+});
 ```
