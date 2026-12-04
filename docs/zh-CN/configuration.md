@@ -42,7 +42,7 @@ export default defineAgent({
 | `thinkingLevel` | Harness 默认 | 推理强度：`off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max` |
 | `harness` | `"pi-durable"` | `"pi-durable"` 或 `"dsh"`（需安装 `@fastagent-sh/harness-dsh`） |
 | `sandbox` | `"off"` | `"off"`、`"workspace"`、`"read-only"`、`"e2b"`、`"vercel:read-only"`、`{ provider, mode, options }` 或 `SandboxProvider`（见[沙箱与执行隔离](sandboxes.md)） |
-| `codingTools` | `true` | 内置 `read`、`write`、`edit`、`bash`：`true`、`false` 或子集如 `["read"]` |
+| `codingTools` | `true` | 内置 `read`（`pi-durable` 上通过 `pi-images` 自动缩放并转换含 BMP 在内的图片）、`write`、`edit`、`bash`：`true`、`false` 或子集如 `["read"]` |
 | `codemode` | `false` | QuickJS-WASM 工具聚合（`true`、`false` 或 `CodemodeOptions`；见 [`codemode` 工具聚合](#codemode-工具聚合)） |
 | `maxSteps` | 无限制 | 单条消息允许的最大模型步数（超限以 `incomplete` 结束） |
 | `starters` | 无 | 最多 6 条开场提示词（每条 ≤ 200 字符），暴露在 `info().starters` |
@@ -121,6 +121,7 @@ export default defineAgent({
 - **Okapi BM25 与 `$ref` 检索：** 内置 `ALL_TOOLS`、`await searchTools(query, { limit?, namespace? })`（自动展开嵌套 `$defs`/`$ref` 字段）、`await describeTool(name)` 与 `await describeNamespace(mcpServer)`。
 - **跨重启与分支精确一致的 `store(key, value)` / `load(key)`：** 按需懒持久化至 SQLite（`codemode.sqlite`）或 PostgreSQL（`fastagent_codemode_store`），并在 `sessions.create({ forkFrom })` 时精确重建到指定历史 `entryId` 的时间点快照。
 - **严格的 HITL 与会话权限隔离：** 带 [`requiresApproval`](human-in-the-loop.md) 的工具、调用 `api.requestInput()` 的工具、递归 `tools.codemode()` 以及 `session.tools` 白名单外的工具在 QuickJS 内一律硬拒绝，确保写操作始终走顶层审批门禁。
+- **嵌套截断显式告警：** 当脚本内调用的非结构化工具触发输出截断（`outputLimits` 或 `details.truncated`）时，外层 `codemode` 结果会附带截断警告（不改变脚本返回值，且不受外层输出预算裁剪影响）。
 
 ## 运行时上下文层（`layers`）
 

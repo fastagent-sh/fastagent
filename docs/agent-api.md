@@ -106,7 +106,7 @@ Passing an `AbortSignal` (`signal`) stops your client wait or stream without can
 ### Sending options & message lifecycle
 
 - **Content:** Pass a string or a non-empty array of `text` and base64 `image` parts. A message starting with `/<name>` matching `info().commands` expands that prompt template or `/skill:<name>` while recording the original text in the `user` entry.
-- **Idempotency:** Pass `idempotencyKey` (1–256 chars, unique per session). `connectAgent` generates one automatically when omitted. If a call rejects with `unconfirmed`, retry with the same key.
+- **Idempotency:** Pass `idempotencyKey` (1–256 chars, well-formed UTF-16 without NUL bytes or lone surrogates, unique per session). `connectAgent` generates one automatically when omitted. If a call rejects with `unconfirmed`, retry with the same key.
 - **Caller metadata:** Attach up to 16 string key-value pairs (keys 1–64 chars, values ≤ 512 chars) for your own routing/correlation. Returned on `send`, `get`, and `done`, and never shown to the model.
 - **Busy sessions (`whenBusy`):**
   - `"queue"` (default): wait in line behind current work.

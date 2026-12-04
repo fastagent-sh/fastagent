@@ -42,7 +42,7 @@ export default defineAgent({
 | `thinkingLevel` | harness default | Reasoning effort: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
 | `harness` | `"pi-durable"` | `"pi-durable"` or `"dsh"` (requires `@fastagent-sh/harness-dsh`) |
 | `sandbox` | `"off"` | `"off"`, `"workspace"`, `"read-only"`, `"e2b"`, `"vercel:read-only"`, `{ provider, mode, options }`, or a `SandboxProvider` ([Sandboxes & isolation](sandboxes.md)) |
-| `codingTools` | `true` | Built-in `read`, `write`, `edit`, `bash`: `true`, `false`, or a subset like `["read"]` |
+| `codingTools` | `true` | Built-in `read` (auto-resizes/converts images including BMP via `pi-images` on `pi-durable`), `write`, `edit`, `bash`: `true`, `false`, or a subset like `["read"]` |
 | `codemode` | `false` | QuickJS-WASM tool batching (`true`, `false`, or `CodemodeOptions`; see [`codemode` tool aggregation](#codemode-tool-aggregation)) |
 | `maxSteps` | unlimited | Maximum model steps (tool rounds) per message turn before stopping `incomplete` |
 | `starters` | none | Up to 6 example prompts (≤ 200 chars each) exposed in `info().starters` |
@@ -124,6 +124,7 @@ Inside `codemode`, the model writes one `async` JavaScript snippet (no Node APIs
 - **Okapi BM25 & `$ref` discovery:** `ALL_TOOLS`, `await searchTools(query, { limit?, namespace? })` (indexing nested `$defs`/`$ref` schemas), `await describeTool(name)`, and `await describeNamespace(mcpServer)`.
 - **Durable, fork-accurate `store(key, value)` / `load(key)`:** Persisted lazily in SQLite (`codemode.sqlite`) or PostgreSQL (`fastagent_codemode_store`) across restarts and reconstructed to the exact point-in-time `entryId` on `sessions.create({ forkFrom })`.
 - **Strict HITL & session-allowlist safety:** Tools with [`requiresApproval`](human-in-the-loop.md), tools calling `api.requestInput()`, recursive `tools.codemode()`, and tools outside `session.tools` fail closed inside QuickJS—ensuring mutating actions always run as top-level tool calls behind human approval.
+- **Visible nested truncation warnings:** When an unstructured tool called inside a script truncates its output (`outputLimits` or `details.truncated`), `codemode` appends a truncation warning to the outer tool result (preserving the script's return value and surviving outer output-budget trimming).
 
 ## Runtime context layers
 
