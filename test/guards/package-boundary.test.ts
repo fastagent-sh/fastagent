@@ -13,6 +13,7 @@ const srcOf = (name: string) => resolve(repo, "packages", name, "src");
 const manifestOf = (name: string) =>
   JSON.parse(readFileSync(resolve(repo, "packages", name, "package.json"), "utf8")) as {
     name: string;
+    version: string;
     exports: Record<string, unknown>;
     dependencies?: Record<string, string>;
     peerDependencies?: Record<string, string>;
@@ -264,6 +265,35 @@ describe("package lines", () => {
     );
     expect(offenders).toEqual([]);
   });
+
+  it("all four packages stay version-locked and match inter-package version ranges", () => {
+    const manifests = PACKAGES.map((name) => ({ name, manifest: manifestOf(name) }));
+    const versions = new Set(manifests.map(({ manifest }) => manifest.version));
+    expect([...versions]).toHaveLength(1);
+    const [expectedVersion] = versions;
+    const internalNames = new Set(manifests.map(({ manifest }) => manifest.name));
+    const mismatches = manifests.flatMap(({ name, manifest }) =>
+      [...Object.entries(manifest.dependencies ?? {}), ...Object.entries(manifest.peerDependencies ?? {})]
+        .filter(([dep, range]) => {
+          if (!internalNames.has(dep)) return false;
+          if (name === "create-fastagent") return range !== expectedVersion;
+          return range !== expectedVersion && range !== `^${expectedVersion}`;
+        })
+        .map(([dep, range]) => `packages/${name}/package.json: ${dep}@${range} (expected ${expectedVersion})`),
+    );
+    expect(mismatches).toEqual([]);
+  });
+
+  it("no package or test deep-imports effect/internal/*", () => {
+    const offenders = PACKAGES.flatMap((pkg) =>
+      filesUnder(srcOf(pkg)).flatMap((file) =>
+        importsOf(file)
+          .bare.filter((spec) => spec.startsWith("effect/internal"))
+          .map((spec) => `${relative(repo, file)} → ${spec}`),
+      ),
+    );
+    expect(offenders).toEqual([]);
+  });
 });
 
 describe("harness neutrality: core entries stay free of static harness imports", () => {
@@ -351,6 +381,21 @@ describe("harness neutrality: core entries stay free of static harness imports",
     );
     expect(offenders).toEqual([]);
   });
+
+  it("runtime @earendil-works/* imports in @fastagent-sh/fastagent stay strictly inside harnesses/", () => {
+    const harnessesDir = resolve(srcOf("fastagent"), "harnesses");
+    const runtimeImportRe = /^\s*(?:import|export)\s+(?!type\b)[^;]*?\bfrom\s*["'](@earendil-works\/[^"']+)["']/gm;
+    const dynamicImportRe = /\bimport\(\s*["'](@earendil-works\/[^"']+)["']\s*\)/g;
+    const offenders = filesUnder(srcOf("fastagent"))
+      .filter((file) => !file.startsWith(`${harnessesDir}/`))
+      .flatMap((file) => {
+        const text = readFileSync(file, "utf8");
+        return [...text.matchAll(runtimeImportRe), ...text.matchAll(dynamicImportRe)].map(
+          ([, spec]) => `${relative(repo, file)} → ${spec}`,
+        );
+      });
+    expect(offenders).toEqual([]);
+  });
 });
 
 describe("public entries", () => {
@@ -374,13 +419,28 @@ describe("public entries", () => {
     }
   });
 
-  it("HarnessProvider, PgExecutor, and build-only defineDefinition stay off the fastagent root entry", () => {
+  it("assembly internals, HarnessProvider, PgExecutor, and build-only defineDefinition stay off public roots", () => {
     const rootEntry = readFileSync(resolve(srcOf("fastagent"), "index.ts"), "utf8");
-    for (const symbol of ["PgExecutor", "defineDefinition", "HarnessProvider"]) {
+    for (const symbol of [
+      "PgExecutor",
+      "defineDefinition",
+      "HarnessProvider",
+      "openServing",
+      "serveAgent",
+      "openDurableAgent",
+    ]) {
       expect(rootEntry).not.toMatch(new RegExp(`\\b${symbol}\\b`));
     }
     const internalEntry = readFileSync(resolve(srcOf("fastagent"), "internal.ts"), "utf8");
     expect(internalEntry).toMatch(/\bdefineDefinition\b/);
+  });
+
+  it("public package roots (@fastagent-sh/client and @fastagent-sh/fastagent) never import effect directly", () => {
+    for (const pkg of ["client", "fastagent"] as const) {
+      const entry = resolve(srcOf(pkg), "index.ts");
+      const effectImports = importsOf(entry).bare.filter((spec) => packageOf(spec) === "effect");
+      expect(effectImports, `packages/${pkg}/src/index.ts`).toEqual([]);
+    }
   });
 
   it("./internal (imported by every built agent) never reaches the CLI or commander", () => {

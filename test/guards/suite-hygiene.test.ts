@@ -207,3 +207,78 @@ it("source files contain no silent empty catch blocks", () => {
   );
   expect(offenders).toEqual([]);
 });
+
+it("source files never read host ~/.pi/agent state", () => {
+  const offenders = packageSources.flatMap(({ rel, code }) =>
+    code.split("\n").flatMap((line, i) => (/\.pi\/agent\b/.test(line) ? [`${rel}:${i + 1}: ${line.trim()}`] : [])),
+  );
+  expect(offenders).toEqual([]);
+});
+
+it("CLI modules never import blocking readline prompts", () => {
+  const offenders = packageSources
+    .filter(({ rel }) => rel.startsWith("packages/fastagent/src/cli/"))
+    .flatMap(({ rel, code }) =>
+      code
+        .split("\n")
+        .flatMap((line, i) => (/["'](?:node:)?readline(?:\/promises)?["']/.test(line) ? [`${rel}:${i + 1}`] : [])),
+    );
+  expect(offenders).toEqual([]);
+});
+
+it("Effect finalizers never invoke Effect.orDie (finalizer defects mask body errors in Effect 4)", () => {
+  const offenders = packageSources.flatMap(({ rel, code }) => {
+    const hits: string[] = [];
+    for (const match of code.matchAll(/\bEffect\.(?:addFinalizer|acquireRelease)\s*\(/g)) {
+      const start = match.index ?? 0;
+      const snippet = code.slice(start, start + 600);
+      if (/\bEffect\.orDie\b/.test(snippet)) {
+        const lineNo = code.slice(0, start).split("\n").length;
+        hits.push(`${rel}:${lineNo}`);
+      }
+    }
+    return hits;
+  });
+  expect(offenders).toEqual([]);
+});
+
+it("test files never deep-import effect/internal/*", () => {
+  const offenders = lines
+    .filter(({ file, line }) => !file.startsWith("guards/") && /["']effect\/internal\//.test(line))
+    .map(({ at }) => at);
+  expect(offenders).toEqual([]);
+});
+
+it("docs/ and docs/zh-CN/ stay in exact mirror parity and every guide is indexed in README.md", () => {
+  const docsDir = join(REPO_ROOT, "docs");
+  const zhDir = join(docsDir, "zh-CN");
+  const enFiles = readdirSync(docsDir)
+    .filter((name) => name.endsWith(".md"))
+    .toSorted();
+  const zhFiles = readdirSync(zhDir)
+    .filter((name) => name.endsWith(".md"))
+    .toSorted();
+  expect(zhFiles).toEqual(enFiles);
+
+  const enIndex = readFileSync(join(docsDir, "README.md"), "utf8");
+  const zhIndex = readFileSync(join(zhDir, "README.md"), "utf8");
+  const unindexedEn = enFiles.filter((name) => name !== "README.md" && !enIndex.includes(`(${name})`));
+  const unindexedZh = zhFiles.filter((name) => name !== "README.md" && !zhIndex.includes(`(${name})`));
+  expect(unindexedEn).toEqual([]);
+  expect(unindexedZh).toEqual([]);
+});
+
+it("repository contains no committed process artifacts (*_PLAN.md, HANDOFF*.md, PROGRESS*.md, SCRATCH*.md)", () => {
+  const processArtifact = /(?:^|[_-])(?:PLAN|HANDOFF|PROGRESS|SCRATCH)\.md$/i;
+  const walkMarkdown = (dir: string): string[] => {
+    const out: string[] = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === "node_modules" || entry.name === ".git" || entry.name === "dist") continue;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) out.push(...walkMarkdown(full));
+      else if (entry.name.endsWith(".md") && processArtifact.test(entry.name)) out.push(relative(REPO_ROOT, full));
+    }
+    return out;
+  };
+  expect(walkMarkdown(REPO_ROOT)).toEqual([]);
+});
