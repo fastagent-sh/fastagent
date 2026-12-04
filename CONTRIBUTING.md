@@ -27,8 +27,7 @@ Run `npm run test:integration` as well when the change touches what that tier te
 between processes, the build, git, the host CLIs); CI runs it on every PR. CI runs both tiers on Linux, which checks the
 paths only Linux takes (`flock`, `dpkg`, `/proc`) that a run on macOS skips.
 
-Tests use faux models, so they need no network or credentials. What the suite tests, its tiers and how they are kept
-are in [AGENTS.md](AGENTS.md#tests): the rules are the same for a person and a coding agent.
+Tests use faux models, so they need no network or credentials. Canonical doubles live in [test/README.md](test/README.md) and hygiene/tier rules are enforced in [`test/guards/`](test/guards/suite-hygiene.test.ts).
 
 ## Pull request loop
 
@@ -84,7 +83,7 @@ Start from a clean, up-to-date `main` with an authenticated GitHub CLI, then cre
 npm run release:patch # or release:minor / release:major
 ```
 
-The script verifies the Git and npm state, gives every package under `packages/` the new version (and each package's dependency on another that exact version), updates `package-lock.json`, runs the full local checks plus an npm package dry run, and opens a `chore/release-X.Y.Z` PR. It never merges, tags, or publishes. After a maintainer squash-merges the PR, create and publish GitHub Release `vX.Y.Z`; the protected publish workflow then publishes to npm through Trusted Publishing.
+The script verifies the Git and npm state, gives every package under `packages/` the new version (pinning `create-fastagent` to the exact version and updating other internal ranges), updates `package-lock.json`, runs the full local checks plus an npm package dry run, and opens a `chore/release-X.Y.Z` PR. It never merges, tags, or publishes. After a maintainer squash-merges the PR, create and publish GitHub Release `vX.Y.Z`; the protected publish workflow then publishes to npm through Trusted Publishing.
 
 A package that is not on npm yet cannot be published by the workflow: Trusted Publishing is configured per existing
 package. Before the first release that includes one, a maintainer publishes a placeholder `0.0.0` of its name by hand,
@@ -100,7 +99,7 @@ A PR is mergeable only when:
 - `npm test` passes, and `npm run test:integration` when the change touches what it tests,
 - CI (`Core checks`: unit on Node 22.22 / 26, integration and the artifact smoke on 24.15, Bun 1.4.4 smoke; and `CodeQL`) is green. Branch protection enforces this: a PR whose required checks have not passed cannot merge.
 
-Add the spec cases a change makes or changes ([AGENTS.md](AGENTS.md#tests)). One-off scenario scripts are run and deleted, not committed.
+Add the spec cases a change makes or changes ([test/README.md](test/README.md)). One-off scenario scripts are run and deleted, not committed.
 
 ## Merge strategy
 

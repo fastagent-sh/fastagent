@@ -207,3 +207,142 @@ it("source files contain no silent empty catch blocks", () => {
   );
   expect(offenders).toEqual([]);
 });
+
+it("source files never read host ~/.pi/agent state", () => {
+  const offenders = packageSources.flatMap(({ rel, code }) =>
+    code.split("\n").flatMap((line, i) => (/\.pi\/agent\b/.test(line) ? [`${rel}:${i + 1}: ${line.trim()}`] : [])),
+  );
+  expect(offenders).toEqual([]);
+});
+
+it("CLI modules never import blocking readline prompts", () => {
+  const offenders = packageSources
+    .filter(({ rel }) => rel.startsWith("packages/fastagent/src/cli/"))
+    .flatMap(({ rel, code }) =>
+      code
+        .split("\n")
+        .flatMap((line, i) => (/["'](?:node:)?readline(?:\/promises)?["']/.test(line) ? [`${rel}:${i + 1}`] : [])),
+    );
+  expect(offenders).toEqual([]);
+});
+
+it("Effect finalizers never invoke Effect.orDie (finalizer defects mask body errors in Effect 4)", () => {
+  const offenders = packageSources.flatMap(({ rel, code }) => {
+    const hits: string[] = [];
+    for (const match of code.matchAll(/\bEffect\.(?:addFinalizer|acquireRelease)\s*\(/g)) {
+      const start = match.index ?? 0;
+      const snippet = code.slice(start, start + 600);
+      if (/\bEffect\.orDie\b/.test(snippet)) {
+        const lineNo = code.slice(0, start).split("\n").length;
+        hits.push(`${rel}:${lineNo}`);
+      }
+    }
+    return hits;
+  });
+  expect(offenders).toEqual([]);
+});
+
+it("test files never deep-import effect/internal/*", () => {
+  const offenders = lines
+    .filter(({ file, line }) => !file.startsWith("guards/") && /["']effect\/internal\//.test(line))
+    .map(({ at }) => at);
+  expect(offenders).toEqual([]);
+});
+
+it("docs/ and docs/zh-CN/ stay in exact mirror parity and every guide is indexed in README.md", () => {
+  const docsDir = join(REPO_ROOT, "docs");
+  const zhDir = join(docsDir, "zh-CN");
+  const enFiles = readdirSync(docsDir)
+    .filter((name) => name.endsWith(".md"))
+    .toSorted();
+  const zhFiles = readdirSync(zhDir)
+    .filter((name) => name.endsWith(".md"))
+    .toSorted();
+  expect(zhFiles).toEqual(enFiles);
+
+  const enIndex = readFileSync(join(docsDir, "README.md"), "utf8");
+  const zhIndex = readFileSync(join(zhDir, "README.md"), "utf8");
+  const unindexedEn = enFiles.filter((name) => name !== "README.md" && !enIndex.includes(`(${name})`));
+  const unindexedZh = zhFiles.filter((name) => name !== "README.md" && !zhIndex.includes(`(${name})`));
+  expect(unindexedEn).toEqual([]);
+  expect(unindexedZh).toEqual([]);
+});
+
+it("every public package.json#exports subpath is documented in docs/api-reference.md and docs/zh-CN/api-reference.md", () => {
+  const internalSubpaths = new Set(["./package.json", "./internal", "./run-cli", "./provider"]);
+  const publicSpecs = ["client", "fastagent", "create-fastagent", "harness-dsh"].flatMap((dir) => {
+    const manifest = JSON.parse(readFileSync(join(REPO_ROOT, "packages", dir, "package.json"), "utf8")) as {
+      name: string;
+      exports?: Record<string, unknown>;
+    };
+    const keys = Object.keys(manifest.exports ?? {});
+    if (keys.length === 0) return [manifest.name];
+    return keys
+      .filter((key) => !internalSubpaths.has(key) && !key.includes("*"))
+      .map((key) => (key === "." ? manifest.name : `${manifest.name}/${key.slice(2)}`));
+  });
+
+  for (const docPath of ["docs/api-reference.md", "docs/zh-CN/api-reference.md"]) {
+    const content = readFileSync(join(REPO_ROOT, docPath), "utf8");
+    const missing = publicSpecs.filter((spec) => !content.includes(`\`${spec}\``));
+    expect(missing, docPath).toEqual([]);
+  }
+});
+
+it("unit tests reuse test/doubles/scripted-agent.ts instead of casting hand-rolled Agent mocks", () => {
+  const handRolledAgentCast =
+    /\bas\s+(?:unknown|any)\s+as\s+(?:(?:Protocol|Remote|Local)?Agent\b|Parameters<\s*typeof\s+(?:a2a|agUi|uiMessageStream)Handler\s*>)/;
+  const offenders = lines
+    .filter(({ file, line }) => file.startsWith("unit/") && handRolledAgentCast.test(line))
+    .map(({ at }) => at);
+  expect(offenders).toEqual([]);
+});
+
+const GRANDFATHERED_SMALL_UNIT_FILES = new Set([
+  "unit/agent-api/durable-agent.test.ts",
+  "unit/agent-api/http.test.ts",
+  "unit/agent-api/invoke-stream.test.ts",
+  "unit/agent-api/protocols.test.ts",
+  "unit/agentcore/agentcore.test.ts",
+  "unit/cli/cli-auth-login.test.ts",
+  "unit/cli/cli-deploy.test.ts",
+  "unit/cli/cli-kernel.test.ts",
+  "unit/definition/env.test.ts",
+  "unit/definition/init.test.ts",
+  "unit/definition/instance-location.test.ts",
+  "unit/deploy/deploy-container.test.ts",
+  "unit/deploy/deploy-preflight.test.ts",
+  "unit/embedding/built-package.test.ts",
+  "unit/embedding/embedding.test.ts",
+  "unit/security/auth.test.ts",
+  "unit/security/mcp-client.test.ts",
+  "unit/security/mcp-config.test.ts",
+  "unit/security/proxy.test.ts",
+]);
+
+it("new unit test files contain at least 8 tests (append smaller additions to existing domain files to avoid fork cold-import cost)", () => {
+  const offenders = files
+    .map((file) => relative(TEST_ROOT, file))
+    .filter((rel) => rel.startsWith("unit/") && rel.endsWith(".test.ts") && !GRANDFATHERED_SMALL_UNIT_FILES.has(rel))
+    .flatMap((rel) => {
+      const content = readFileSync(join(TEST_ROOT, rel), "utf8");
+      const count = (content.match(/\b(?:it|test)(?:\.(?:effect|live|prop|each|scoped))?\s*\(/g) ?? []).length;
+      return count < 8 ? [`${rel} (${count} tests; append to an existing domain file unless >= 8 tests)`] : [];
+    });
+  expect(offenders).toEqual([]);
+});
+
+it("repository contains no committed process artifacts (*_PLAN.md, HANDOFF*.md, PROGRESS*.md, SCRATCH*.md)", () => {
+  const processArtifact = /(?:^|[_-])(?:PLAN|HANDOFF|PROGRESS|SCRATCH)\.md$/i;
+  const walkMarkdown = (dir: string): string[] => {
+    const out: string[] = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === "node_modules" || entry.name === ".git" || entry.name === "dist") continue;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) out.push(...walkMarkdown(full));
+      else if (entry.name.endsWith(".md") && processArtifact.test(entry.name)) out.push(relative(REPO_ROOT, full));
+    }
+    return out;
+  };
+  expect(walkMarkdown(REPO_ROOT)).toEqual([]);
+});
