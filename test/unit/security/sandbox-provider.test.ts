@@ -575,6 +575,8 @@ export default defineAgent({
     tempDirs.push(root);
     mkdirSync(join(root, "sub"));
     writeFileSync(join(root, "file.txt"), "hello");
+    symlinkSync(join(root, "sub"), join(root, "sub-link"));
+    symlinkSync(join(root, "file.txt"), join(root, "file-link"));
     const session = await createLocalSandboxProvider().open({
       instanceName: "flushdir-test",
       workdir: root,
@@ -586,9 +588,16 @@ export default defineAgent({
       const okDir = await env.flushDir("sub", BACKGROUND_CONTEXT);
       expect(okDir.ok).toBe(true);
 
+      const okSymlinkDir = await env.flushDir("sub-link", BACKGROUND_CONTEXT);
+      expect(okSymlinkDir.ok).toBe(true);
+
       const notDir = await env.flushDir("file.txt", BACKGROUND_CONTEXT);
       expect(notDir.ok).toBe(false);
       if (!notDir.ok) expect(notDir.error.code).toBe("not_directory");
+
+      const notDirSymlink = await env.flushDir("file-link", BACKGROUND_CONTEXT);
+      expect(notDirSymlink.ok).toBe(false);
+      if (!notDirSymlink.ok) expect(notDirSymlink.error.code).toBe("not_directory");
 
       const missing = await env.flushDir("does-not-exist", BACKGROUND_CONTEXT);
       expect(missing.ok).toBe(false);

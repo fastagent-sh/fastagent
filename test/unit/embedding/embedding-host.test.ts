@@ -2462,32 +2462,36 @@ export default defineAgent({
   it("warns the outer model when unstructured tools called inside codemode return truncated output without altering script return value", async () => {
     const { createCodemodeRuntime } = await import("../../../packages/fastagent/src/harnesses/codemode.ts");
     const runtime = createCodemodeRuntime({
-      config: { timeoutMs: 15_000, memoryLimitBytes: 32 * 1024 * 1024, maxOutputTokens: 2_000, inlineBudget: 1_000 },
+      config: { timeoutMs: 15_000, memoryLimitBytes: 32 * 1024 * 1024, maxOutputTokens: 120, inlineBudget: 1_000 },
       codingTools: [],
       getProcessEnv: () => ({}),
       skillTools: [],
       getAuthoredTools: () => [
         {
-          name: "stream_logs",
-          description: "Stream bounded logs",
-          parameters: { type: "object", properties: { id: { type: "number" } } },
-          outputLimits: { maxBytes: 16 },
-          execute: async (rawArgs, api) => {
-            const id = Number((rawArgs as { id?: number }).id ?? 0);
-            // Reverse completion order to verify call-order sorting of truncation warnings.
-            await new Promise((r) => setTimeout(r, (7 - id) * 5));
-            api.output(`chunk-${id}-${"x".repeat(40)}`);
+          name: "stream_utf8",
+          description: "Stream multi-byte UTF-8 text bounded by maxBytes",
+          parameters: { type: "object", properties: {} },
+          // "éa" is 3 UTF-8 bytes (length 2); retaining last 2 bytes decodes to "\uFFFDa" (still length 2, but truncated).
+          outputLimits: { maxBytes: 2, retain: "tail" },
+          execute: async (_rawArgs, api) => {
+            await new Promise((r) => setTimeout(r, 35));
+            api.output("éa");
             return {};
           },
         },
         {
           name: "flagged_search",
           description: "Return truncated text marked via details",
-          parameters: { type: "object", properties: {} },
-          execute: async () => ({
-            output: [{ type: "text", text: "partial-hits" }],
-            details: { truncated: true, truncationMessage: "search results capped at 50 rows" },
-          }),
+          parameters: { type: "object", properties: { id: { type: "number" } } },
+          execute: async (rawArgs) => {
+            const id = Number((rawArgs as { id?: number }).id ?? 0);
+            // Reverse completion order to verify call-order sorting of truncation warnings.
+            await new Promise((r) => setTimeout(r, (7 - id) * 5));
+            return {
+              output: [{ type: "text", text: `partial-${id}` }],
+              details: { truncated: true, truncationMessage: `call-${id} capped at 50 rows` },
+            };
+          },
         },
       ],
       mcpTools: [],
@@ -2497,15 +2501,16 @@ export default defineAgent({
       const res = await runtime.tool.execute(
         {
           code: [
-            "const [a, b, c, d, e, f] = await Promise.all([",
-            "  tools.flagged_search({}),",
-            "  tools.stream_logs({ id: 1 }),",
-            "  tools.stream_logs({ id: 2 }),",
-            "  tools.stream_logs({ id: 3 }),",
-            "  tools.stream_logs({ id: 4 }),",
-            "  tools.stream_logs({ id: 5 }),",
+            "const [utf8, c1, c2, c3, c4, c5] = await Promise.all([",
+            "  tools.stream_utf8({}),",
+            "  tools.flagged_search({ id: 1 }),",
+            "  tools.flagged_search({ id: 2 }),",
+            "  tools.flagged_search({ id: 3 }),",
+            "  tools.flagged_search({ id: 4 }),",
+            "  tools.flagged_search({ id: 5 }),",
             "]);",
-            "return { count: [a, b, c, d, e, f].length, first: a };",
+            // Return large text to also trigger outer maxOutputTokens trimming and prove warnings survive intact.
+            "return { count: [utf8, c1, c2, c3, c4, c5].length, first: c1, pad: 'z'.repeat(1200) };",
           ].join("\n"),
         },
         stubApi,
@@ -2513,15 +2518,24 @@ export default defineAgent({
       );
       expect(res.isError).not.toBe(true);
       const text = res.output?.map((p) => p.text).join("\n") ?? "";
-      // Script return value itself stays intact.
-      expect(text).toContain('{"count":6,"first":"partial-hits"}');
-      // Outer warning surfaces first 5 truncated calls in call order plus omitted count.
-      expect(text).toContain(
-        "Warning: nested tool output was truncated; script results may be based on incomplete data:",
-      );
-      expect(text).toContain("- tools.flagged_search: search results capped at 50 rows");
-      expect(text).toContain("- tools.stream_logs: streamed output exceeded tool outputLimits");
-      expect(text).toContain("- Additional nested calls with truncated output: 1.");
+      // Script return value head stays intact (even after outer budget trimming).
+      expect(text).toContain('{"count":6,"first":"partial-1"');
+      expect(text).toContain("Warning: truncated output");
+      // Outer warning survives output-budget trimming and keeps exact call order for the first 5 calls + omitted count.
+      const warningHeader =
+        "Warning: nested tool output was truncated; script results may be based on incomplete data:";
+      const warningIdx = text.indexOf(warningHeader);
+      expect(warningIdx).toBeGreaterThan(-1);
+      const warningLines = text.slice(warningIdx).split("\n");
+      expect(warningLines).toEqual([
+        warningHeader,
+        "- tools.stream_utf8: streamed output exceeded tool outputLimits",
+        "- tools.flagged_search: call-1 capped at 50 rows",
+        "- tools.flagged_search: call-2 capped at 50 rows",
+        "- tools.flagged_search: call-3 capped at 50 rows",
+        "- tools.flagged_search: call-4 capped at 50 rows",
+        "- Additional nested calls with truncated output: 1.",
+      ]);
     } finally {
       await runtime.close();
     }

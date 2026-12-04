@@ -424,13 +424,12 @@ export function formatCodemodeResult(
       ? [`[Note: ${omittedImages} image output item(s) omitted; codemode supports text/JSON output only.]`]
       : []),
     ...(consoleLines.length > 0 ? [`<console_output>\n${consoleLines.join("\n")}\n</console_output>`] : []),
-    ...(truncationBlock === undefined ? [] : [truncationBlock]),
     ...(!result.ok ? [formatErrorBlock(result, result.calls)] : []),
   ];
 
   const combined = sections.join("\n");
   const charBudget = options.maxOutputTokens * CHARS_PER_TOKEN;
-  const body =
+  const trimmedBody =
     combined.length <= charBudget
       ? combined
       : (() => {
@@ -440,6 +439,12 @@ export function formatCodemodeResult(
           const omittedTokens = Math.ceil((combined.length - head.length - tail.length) / CHARS_PER_TOKEN);
           return `Warning: truncated output (original token count: ${Math.ceil(combined.length / CHARS_PER_TOKEN)})\n\n${head}…${omittedTokens} tokens truncated…${tail}`;
         })();
+  const body =
+    truncationBlock === undefined
+      ? trimmedBody
+      : trimmedBody.length > 0
+        ? `${trimmedBody}\n\n${truncationBlock}`
+        : truncationBlock;
 
   const header = `${result.ok ? "Script completed" : "Script failed"}\nWall time ${(options.wallMs / 1000).toFixed(1)} seconds\nOutput:\n`;
   return `${header}${body}`;

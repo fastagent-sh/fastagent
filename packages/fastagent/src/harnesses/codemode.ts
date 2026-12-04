@@ -48,7 +48,7 @@ import {
 
 const MAX_CONCURRENT_WORKERS = 8;
 const MAX_TRUNCATION_EXAMPLES = 5;
-const MAX_TRUNCATION_MESSAGE_CHARS = 2048;
+const MAX_TRUNCATION_MESSAGE_CHARS = 512;
 const TEXT_OUTPUT_SCHEMA: CodemodeJsonSchema = { type: "string" };
 
 const CODEMODE_KV_SPEC: KvTableSpec = {
@@ -303,7 +303,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
             output(chunk: string) {
               const next = streamed + chunk;
               const retained = retainToolOutput(next, tool.outputLimits);
-              if (retained.length < next.length) streamTruncated = true;
+              if (retained !== next) streamTruncated = true;
               streamed = retained;
               const latest = streamed
                 .split(/\r?\n/)
@@ -418,10 +418,12 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
       throw error;
     });
     const wasm = wasmPromise;
+    let stopped = false;
     let nextCallSeq = 0;
     let truncatedCalls = 0;
     const truncations: { readonly seq: number; readonly message: string }[] = [];
     const noteTruncation = (seq: number, jsName: string, reason: string): void => {
+      if (stopped) return;
       truncatedCalls += 1;
       const last = truncations.at(-1);
       if (truncations.length === MAX_TRUNCATION_EXAMPLES && last !== undefined && seq > last.seq) return;
@@ -612,6 +614,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
             : {}),
         };
       } finally {
+        stopped = true;
         activeSandboxes.delete(sandbox);
         await sandbox.close().catch(() => undefined);
       }

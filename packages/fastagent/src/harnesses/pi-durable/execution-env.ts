@@ -328,7 +328,12 @@ export class SandboxedExecutionEnv implements ExecutionEnv {
     try {
       const st = await this.#session.stat(resolved, context.abortSignal);
       if (st === undefined) return err(new FileError("not_found", `Directory not found: ${path}`, resolved));
-      if (st.kind !== "directory") return err(new FileError("not_directory", `Not a directory: ${path}`, resolved));
+      if (st.kind === "symlink") {
+        await this.#session.listDir(resolved, context.abortSignal);
+      } else if (st.kind !== "directory") {
+        return err(new FileError("not_directory", `Not a directory: ${path}`, resolved));
+      }
+      if (context.abortSignal?.aborted) return err(new FileError("aborted", "aborted", resolved));
       return ok(undefined);
     } catch (error) {
       return err(toFileError(error, resolved));
