@@ -18,8 +18,6 @@ type Cell = string | number | null;
 
 export const parseJson = <T>(value: string): T => JSON.parse(value) as T;
 const encodeJson = (value: unknown): string => JSON.stringify(value);
-/** An indexed string column, as JSON: what pi-durable's SQLite storage stores, so a lone surrogate stays lossless. */
-export const encodeIndexedString = (value: string): string => JSON.stringify(value);
 
 type Scope = DocumentRecord["scope"];
 
@@ -36,10 +34,10 @@ export function scopeColumns(scope: Scope): { scopeKind: Scope["kind"]; ownerId:
 
 export function addressParts(address: { kind: string; scope: Scope; key?: string }) {
   return {
-    kind: encodeIndexedString(address.kind),
+    kind: address.kind,
     ...scopeColumns(address.scope),
     family: address.key === undefined ? 0 : 1,
-    keyValue: encodeIndexedString(address.key ?? ""),
+    keyValue: address.key ?? "",
   };
 }
 
@@ -391,7 +389,7 @@ export class PendingWrites {
         this.tasks.set(value.id, [
           value.id,
           value.conversationId,
-          encodeIndexedString(value.kind),
+          value.kind,
           value.state.status,
           value.abortRequested ? 1 : 0,
           value.background ? 1 : 0,
@@ -404,7 +402,7 @@ export class PendingWrites {
         this.submissions.set(value.id, [
           value.id,
           value.conversationId,
-          value.requestId === undefined ? null : encodeIndexedString(value.requestId),
+          value.requestId ?? null,
           value.status,
           encodeJson(value),
         ]);

@@ -739,6 +739,75 @@ describe("postgres-kit shared storage primitives", () => {
     }
   });
 
+  it("stores indexed string columns as plain text under schema version 3", async () => {
+    const instance = freshInstance();
+    const storage = await openPostgresStorage(postgres.url, instance);
+    try {
+      const convId = await newConversation(storage);
+      const taskId = await storage.mintId();
+      const subId = await storage.mintId();
+      const docId = await storage.mintId();
+      await storage.commit(
+        [
+          [
+            {
+              type: "task",
+              value: {
+                id: taskId,
+                conversationId: convId,
+                kind: "pi.tool",
+                state: { status: "pending" },
+                abortRequested: false,
+                background: false,
+              },
+            } as unknown as StorageWrite,
+            {
+              type: "submission",
+              value: {
+                id: subId,
+                conversationId: convId,
+                requestId: "key:plain-req-1",
+                type: "input",
+                status: "queued",
+              },
+            } as unknown as StorageWrite,
+            {
+              type: "document.create",
+              record: { id: docId, kind: "fastagent.meta", key: "item-1", scope: { kind: "session" } },
+              content: { kind: "base", version: 1, value: { ok: true } },
+            } as unknown as StorageWrite,
+          ],
+        ],
+        () => {},
+        BACKGROUND_CONTEXT,
+      );
+    } finally {
+      await storage.close(BACKGROUND_CONTEXT);
+    }
+
+    const db = openPgDatabase(postgres.url);
+    try {
+      const [ver] = await db.query<{ version: number }>("SELECT max(version) AS version FROM durable_schema");
+      expect(ver?.version).toBe(3);
+      const [taskRow] = await db.query<{ kind: string }>("SELECT kind FROM durable_tasks WHERE instance = $1", [
+        instance,
+      ]);
+      expect(taskRow?.kind).toBe("pi.tool");
+      const [subRow] = await db.query<{ request_id: string }>(
+        "SELECT request_id FROM durable_submissions WHERE instance = $1",
+        [instance],
+      );
+      expect(subRow?.request_id).toBe("key:plain-req-1");
+      const [docRow] = await db.query<{ kind: string; key_value: string }>(
+        "SELECT kind, key_value FROM durable_documents WHERE instance = $1",
+        [instance],
+      );
+      expect(docRow).toEqual({ kind: "fastagent.meta", key_value: "item-1" });
+    } finally {
+      await db.close();
+    }
+  });
+
   it("openPostgresDatabase validates input shape and formatPgErrorMessage flattens AggregateError", async () => {
     const { formatPgErrorMessage } = await import("../../../packages/fastagent/src/postgres.ts");
     expect(() => openPostgresDatabase("postgres://localhost/db" as never)).toThrow(

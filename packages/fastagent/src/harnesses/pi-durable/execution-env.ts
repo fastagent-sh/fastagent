@@ -322,6 +322,19 @@ export class SandboxedExecutionEnv implements ExecutionEnv {
     return ok(undefined);
   }
 
+  async flushDir(path: string, context: Context): Promise<Result<void, FileError>> {
+    const resolved = this.#resolve(path);
+    if (context.abortSignal?.aborted) return err(new FileError("aborted", "aborted", resolved));
+    try {
+      const st = await this.#session.stat(resolved, context.abortSignal);
+      if (st === undefined) return err(new FileError("not_found", `Directory not found: ${path}`, resolved));
+      if (st.kind !== "directory") return err(new FileError("not_directory", `Not a directory: ${path}`, resolved));
+      return ok(undefined);
+    } catch (error) {
+      return err(toFileError(error, resolved));
+    }
+  }
+
   async renameFile(sourcePath: string, destinationPath: string, context: Context): Promise<Result<void, FileError>> {
     const src = this.#resolve(sourcePath);
     const dest = this.#resolve(destinationPath);

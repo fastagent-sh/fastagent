@@ -42,7 +42,6 @@ import {
   PendingWrites,
   addressParts,
   claimOf,
-  encodeIndexedString,
   isCurrentOnly,
   parseJson,
   prepareDocumentActions,
@@ -493,7 +492,7 @@ export class PostgresStorage implements Storage {
     this.assertOpen();
     const filters: [string, unknown][] = [];
     if (query.conversationId !== undefined) filters.push(["conversation_id", query.conversationId]);
-    if (query.kind !== undefined) filters.push(["kind", encodeIndexedString(query.kind)]);
+    if (query.kind !== undefined) filters.push(["kind", query.kind]);
     if (query.status !== undefined) filters.push(["status", query.status]);
     if (query.abortRequested !== undefined) filters.push(["abort_requested", query.abortRequested ? 1 : 0]);
     if (query.background !== undefined) filters.push(["background", query.background ? 1 : 0]);
@@ -532,7 +531,7 @@ export class PostgresStorage implements Storage {
     const [record] = await this.select<SubmissionRecord>(
       this.db,
       "SELECT record FROM durable_submissions WHERE instance = $1 AND conversation_id = $2 AND request_id = $3",
-      [this.instance, conversationId, encodeIndexedString(requestId)],
+      [this.instance, conversationId, requestId],
     );
     return record;
   }
@@ -573,7 +572,7 @@ export class PostgresStorage implements Storage {
     const params: unknown[] = [this.instance, scope.scopeKind, scope.ownerId, cursorId(cursor) ?? -1];
     const clauses = ["instance = $1", "scope_kind = $2", "owner_id = $3", "id > $4"];
     if (query.kind !== undefined) {
-      params.push(encodeIndexedString(query.kind));
+      params.push(query.kind);
       clauses.push(`kind = $${params.length}`);
     }
     if (query.at === "current") {
