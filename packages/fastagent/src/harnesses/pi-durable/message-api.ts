@@ -62,6 +62,15 @@ export const released = (signal: AbortSignal): Effect.Effect<never, Released> =>
     return Effect.sync(() => signal.removeEventListener("abort", onAbort));
   });
 
+/** pi-durable stores indexed request IDs as plain text and refuses NUL or lone UTF-16 surrogates. */
+function invalidIdempotencyKey(key: string | undefined, what: string): AgentError | undefined {
+  if (key === undefined) return undefined;
+  if (!key.isWellFormed() || key.includes("\0")) {
+    return agentError("invalid_request", `${what}: idempotencyKey must not contain NUL or lone surrogates`);
+  }
+  return undefined;
+}
+
 /** An input as `schema` reads it, or `invalid_request` saying where it is not. */
 export const decodeInput = <A>(
   schema: Schema.Codec<A, unknown>,
@@ -306,6 +315,8 @@ export function createPiDurableMessages(deps: MessageApiDeps): Agent["messages"]
     settle(
       Effect.gen(function* () {
         const decoded = yield* decodeInput(SendRequest, request, "messages.send");
+        const keyError = invalidIdempotencyKey(decoded.idempotencyKey, "messages.send");
+        if (keyError !== undefined) return yield* keyError;
         const seconds =
           sendOptions?.wait === undefined ? undefined : yield* decodeInput(Wait, sendOptions.wait, "wait");
         const signal = sendOptions?.signal;
@@ -336,6 +347,10 @@ export function createPiDurableMessages(deps: MessageApiDeps): Agent["messages"]
     settle(
       Effect.gen(function* () {
         const decoded = yield* decodeInput(MessageKey, key, "messages.get");
+        if ("idempotencyKey" in decoded) {
+          const keyError = invalidIdempotencyKey(decoded.idempotencyKey, "messages.get");
+          if (keyError !== undefined) return yield* keyError;
+        }
         const seconds = getOptions?.wait === undefined ? undefined : yield* decodeInput(Wait, getOptions.wait, "wait");
         const signal = getOptions?.signal;
         if (signal?.aborted) return yield* Effect.fail(new Released(signal.reason));
@@ -356,6 +371,8 @@ export function createPiDurableMessages(deps: MessageApiDeps): Agent["messages"]
   const stream: Agent["messages"]["stream"] = (request, streamOptions) => {
     const decoded = decodeInput(SendRequest, request, "messages.stream");
     if (Exit.isFailure(decoded)) return failing(Cause.squash(decoded.cause));
+    const keyError = invalidIdempotencyKey(decoded.value.idempotencyKey, "messages.stream");
+    if (keyError !== undefined) return failing(keyError);
     return messageStream(
       {
         events,

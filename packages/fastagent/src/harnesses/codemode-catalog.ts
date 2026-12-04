@@ -35,7 +35,7 @@ export interface CatalogEntry {
     args: unknown,
     parentApi: ToolInvocationApi,
     context: ToolExecutionContext,
-  ) => Promise<{ readonly value: unknown; readonly isToolError?: boolean }>;
+  ) => Promise<{ readonly value: unknown; readonly isToolError?: boolean; readonly truncated?: string }>;
 }
 
 export function mcpNamespaceOf(toolName: string): string | undefined {
@@ -376,9 +376,18 @@ function formatErrorBlock(
   return `Script error:\n${head}\n\n${callSummary}`;
 }
 
+export interface NestedTruncationSummary {
+  readonly warnings: readonly string[];
+  readonly total: number;
+}
+
 export function formatCodemodeResult(
   result: CodemodeResult,
-  options: { readonly wallMs: number; readonly maxOutputTokens: number },
+  options: {
+    readonly wallMs: number;
+    readonly maxOutputTokens: number;
+    readonly nestedTruncations?: NestedTruncationSummary;
+  },
 ): string {
   const rawItems: CodemodeOutputItem[] = [
     ...result.output,
@@ -393,6 +402,19 @@ export function formatCodemodeResult(
     )
     .map((item) => item.text);
   const omittedImages = rawItems.filter((item) => item.type === "image").length;
+  const truncations = options.nestedTruncations;
+  const truncationBlock =
+    truncations !== undefined && truncations.total > 0
+      ? (() => {
+          const omitted = truncations.total - truncations.warnings.length;
+          const lines = [
+            "Warning: nested tool output was truncated; script results may be based on incomplete data:",
+            ...truncations.warnings.map((w) => `- ${w}`),
+            ...(omitted > 0 ? [`- Additional nested calls with truncated output: ${omitted}.`] : []),
+          ];
+          return lines.join("\n");
+        })()
+      : undefined;
 
   const sections: readonly string[] = [
     ...textItems.map((item, idx) =>
@@ -407,7 +429,7 @@ export function formatCodemodeResult(
 
   const combined = sections.join("\n");
   const charBudget = options.maxOutputTokens * CHARS_PER_TOKEN;
-  const body =
+  const trimmedBody =
     combined.length <= charBudget
       ? combined
       : (() => {
@@ -417,6 +439,12 @@ export function formatCodemodeResult(
           const omittedTokens = Math.ceil((combined.length - head.length - tail.length) / CHARS_PER_TOKEN);
           return `Warning: truncated output (original token count: ${Math.ceil(combined.length / CHARS_PER_TOKEN)})\n\n${head}…${omittedTokens} tokens truncated…${tail}`;
         })();
+  const body =
+    truncationBlock === undefined
+      ? trimmedBody
+      : trimmedBody.length > 0
+        ? `${trimmedBody}\n\n${truncationBlock}`
+        : truncationBlock;
 
   const header = `${result.ok ? "Script completed" : "Script failed"}\nWall time ${(options.wallMs / 1000).toFixed(1)} seconds\nOutput:\n`;
   return `${header}${body}`;

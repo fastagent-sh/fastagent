@@ -37,6 +37,8 @@ import {
   buildSeatbeltArgs,
   clearLocalSandboxProbeCacheForTest,
 } from "../../../packages/fastagent/src/harnesses/sandbox-local.ts";
+import { SandboxedExecutionEnv } from "../../../packages/fastagent/src/harnesses/pi-durable/execution-env.ts";
+import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/chord/context";
 import { openDshAgent } from "@fastagent-sh/harness-dsh";
 import { loadSourceDefinition } from "../../../packages/fastagent/src/harnesses/assembly.ts";
 import { besideAgent } from "../../doubles/cli-run.ts";
@@ -566,6 +568,49 @@ export default defineAgent({
     const staged = await collectStageableFiles(root, "/workspace");
     const remotePaths = staged.map((f) => f.remotePath).toSorted();
     expect(remotePaths).toEqual(["/workspace/.env.example", "/workspace/index.ts"]);
+  });
+
+  it("SandboxedExecutionEnv.flushDir enforces FileSystem directory and abort contracts", async () => {
+    const root = mkdtempSync(join(tmpdir(), "fa-sbx-flushdir-"));
+    tempDirs.push(root);
+    mkdirSync(join(root, "sub"));
+    writeFileSync(join(root, "file.txt"), "hello");
+    symlinkSync(join(root, "sub"), join(root, "sub-link"));
+    symlinkSync(join(root, "file.txt"), join(root, "file-link"));
+    const session = await createLocalSandboxProvider().open({
+      instanceName: "flushdir-test",
+      workdir: root,
+      mode: "off",
+      requiresShell: false,
+    });
+    try {
+      const env = new SandboxedExecutionEnv({ session, cwd: root, processEnv: {} });
+      const okDir = await env.flushDir("sub", BACKGROUND_CONTEXT);
+      expect(okDir.ok).toBe(true);
+
+      const okSymlinkDir = await env.flushDir("sub-link", BACKGROUND_CONTEXT);
+      expect(okSymlinkDir.ok).toBe(true);
+
+      const notDir = await env.flushDir("file.txt", BACKGROUND_CONTEXT);
+      expect(notDir.ok).toBe(false);
+      if (!notDir.ok) expect(notDir.error.code).toBe("not_directory");
+
+      const notDirSymlink = await env.flushDir("file-link", BACKGROUND_CONTEXT);
+      expect(notDirSymlink.ok).toBe(false);
+      if (!notDirSymlink.ok) expect(notDirSymlink.error.code).toBe("not_directory");
+
+      const missing = await env.flushDir("does-not-exist", BACKGROUND_CONTEXT);
+      expect(missing.ok).toBe(false);
+      if (!missing.ok) expect(missing.error.code).toBe("not_found");
+
+      const abortedController = new AbortController();
+      abortedController.abort();
+      const aborted = await env.flushDir("sub", withAbortSignal(abortedController.signal, BACKGROUND_CONTEXT));
+      expect(aborted.ok).toBe(false);
+      if (!aborted.ok) expect(aborted.error.code).toBe("aborted");
+    } finally {
+      await session.close();
+    }
   });
 });
 

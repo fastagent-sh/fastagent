@@ -6,7 +6,7 @@
 import type { PgDatabase } from "../../../postgres.ts";
 import { migratePgSchema } from "../../../storage/postgres-kit.ts";
 
-const VERSION = 2;
+const VERSION = 3;
 
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS durable_metadata (
