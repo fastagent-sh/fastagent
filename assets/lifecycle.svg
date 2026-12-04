@@ -20,7 +20,7 @@
     .mono { font-family: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
   </style>
 
-  <!-- Deep Void Frame (#09080c --bg-deep) with Top Milled Accent Strip -->
+  <!-- Deep Void Frame (#09080c bg-deep) with Top Milled Accent Strip -->
   <rect x="0.5" y="0.5" width="859" height="443" fill="#09080c" stroke="#ffffff" stroke-opacity="0.14"/>
   <rect x="1" y="1" width="858" height="52" fill="#131118"/>
   <line x1="1" y1="53" x2="859" y2="53" stroke="#ffffff" stroke-opacity="0.13"/>

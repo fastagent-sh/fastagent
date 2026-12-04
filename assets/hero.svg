@@ -15,7 +15,7 @@
     </clipPath>
   </defs>
 
-  <!-- Base Atmospheric Surface (#131118 --bg-surface) -->
+  <!-- Base Atmospheric Surface (#131118 bg-surface) -->
   <rect width="1280" height="420" fill="#131118"/>
 
   <!-- Architectural CAD Crosshairs & Chamfered Monolith Sculpture (right atmospheric field) -->
@@ -82,7 +82,7 @@
     </text>
   </g>
 
-  <!-- Signature Architectural 45° HorizonStep (#09080c --bg-deep) -->
+  <!-- Signature Architectural 45° HorizonStep (#09080c bg-deep) -->
   <polygon points="0,420 0,388 836,388 868,420 1280,420" fill="#09080c"/>
   <polyline points="0,388 836,388 868,420" fill="none" stroke="#ffffff" stroke-opacity="0.11" stroke-width="1"/>
 </svg>

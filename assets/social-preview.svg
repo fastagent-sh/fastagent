@@ -11,7 +11,7 @@
     </clipPath>
   </defs>
 
-  <!-- Deep Void Base (#09080c --bg-deep) + Atmospheric Upper Surface (#131118 --bg-surface) -->
+  <!-- Deep Void Base (#09080c bg-deep) + Atmospheric Upper Surface (#131118 bg-surface) -->
   <rect width="1200" height="630" fill="#09080c"/>
   <polygon points="0,0 1200,0 1200,296 820,296 792,268 0,268" fill="#131118"/>
   <polyline points="0,268 792,268 820,296 1200,296" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1"/>
