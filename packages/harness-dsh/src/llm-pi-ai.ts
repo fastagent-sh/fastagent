@@ -286,6 +286,7 @@ export class PiAiModelsAdapter extends LlmAdapter {
       const reasoning = toPiThinkingLevel(options.reasoningEffort);
       const eventStream = this.models.streamSimple(model, context, {
         ...(options.signal !== undefined ? { signal: options.signal } : {}),
+        ...(options.sessionId !== undefined ? { sessionId: options.sessionId } : {}),
         ...(options.maxTokens !== undefined ? { maxTokens: options.maxTokens } : {}),
         ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
         ...(reasoning !== undefined ? { reasoning } : {}),

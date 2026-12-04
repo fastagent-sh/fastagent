@@ -207,13 +207,32 @@ describe("the servers of the project, from .mcp.json / mcp.json and fastagent.co
     // MCP requiresApproval accepts boolean or tool-name array in .mcp.json and fastagent.config.ts.
     const gated = declareMcp(
       {
-        duang_all: { type: "http", url: "https://duang.example.com/mcp", requiresApproval: true },
-        github_write: { command: "npx", args: ["-y", "mcp-gh"], requiresApproval: ["merge_pr", "delete_branch"] },
+        duang_all: {
+          type: "http",
+          url: "https://duang.example.com/mcp",
+          protocol: "2026-07-28",
+          requiresApproval: true,
+        },
+        github_write: {
+          command: "npx",
+          args: ["-y", "mcp-gh"],
+          protocol: "2026-07-28",
+          requiresApproval: ["merge_pr", "delete_branch"],
+        },
       },
       "/tmp/nonexistent-agent",
     );
     const resolvedGated = resolveMcpServers(gated, {}, undefined, "/workspace", { PATH: "/bin" });
     expect(resolvedGated[0]?.requiresApproval).toBe(true);
+    expect(resolvedGated[0]?.protocol).toBe("2026-07-28");
     expect(resolvedGated[1]?.requiresApproval).toEqual(["merge_pr", "delete_branch"]);
+    expect(resolvedGated[1]?.protocol).toBe("2026-07-28");
+
+    expect(() =>
+      declareMcp(
+        { bad_proto: { type: "http", url: "https://mcp.example.com/mcp", protocol: "1999-01-01" } },
+        "/tmp/nonexistent-agent",
+      ),
+    ).toThrow(/invalid MCP configuration/);
   });
 });

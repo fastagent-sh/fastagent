@@ -128,7 +128,7 @@ export function openSqliteDshStore(filePath: string, options: SqliteDshStoreOpti
     "SELECT event_json FROM dsh_events WHERE session_id = ? AND seq >= ? ORDER BY seq ASC",
   );
   const stmtSelectEventsSlice = db.prepare(
-    "SELECT event_json FROM dsh_events WHERE session_id = ? AND seq >= ? ORDER BY seq ASC LIMIT ?",
+    "SELECT event_json FROM dsh_events WHERE session_id = ? AND seq >= ? ORDER BY seq ASC LIMIT +?",
   );
   const stmtInsertEvent = db.prepare("INSERT INTO dsh_events (session_id, seq, event_json) VALUES (?, ?, ?)");
   const stmtUpsertMessage = db.prepare(

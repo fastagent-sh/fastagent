@@ -26,9 +26,15 @@ export const ConversationId = Schema.String.check(Schema.isMinLength(1), Schema.
 export type ConversationId = typeof ConversationId.Type;
 
 /** Caller-owned key deduplicating retries within a session or ephemeral invoke. */
-export const IdempotencyKey = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).pipe(
-  Schema.brand("IdempotencyKey"),
-);
+export const IdempotencyKey = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(256),
+  Schema.makeFilter((value) =>
+    !value.isWellFormed() || value.includes("\0")
+      ? "idempotencyKey must not contain NUL or lone surrogates"
+      : undefined,
+  ),
+).pipe(Schema.brand("IdempotencyKey"));
 export type IdempotencyKey = typeof IdempotencyKey.Type;
 
 export const ModelRef = Schema.Struct({ provider: Schema.String, modelId: Schema.String });

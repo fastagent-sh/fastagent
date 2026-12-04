@@ -39,7 +39,7 @@ export function classifyPiAiError(
       ? { ...error, errorMessage: `${status} ${message}` }
       : error;
   const retryable = isRetryableAssistantError(retryProbe);
-  if (status === 429 || lower.includes("429") || lower.includes("rate limit")) {
+  if (status === 429 || lower.includes("429") || lower.includes("rate limit") || lower.includes("throttling")) {
     return retryable ? { code: "RATE_LIMIT", status: 429 } : { code: "PI_AI_ERROR", status: 429 };
   }
   if (retryable || (status !== undefined && status >= 500)) {

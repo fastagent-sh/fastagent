@@ -88,7 +88,12 @@ function stdioServerEquals(
   left: Extract<McpServer, { type: "stdio" }>,
   right: Extract<McpServer, { type: "stdio" }>,
 ): boolean {
-  if (left.command !== right.command || left.cwd !== right.cwd || left.args.length !== right.args.length) {
+  if (
+    left.command !== right.command ||
+    left.cwd !== right.cwd ||
+    left.protocol !== right.protocol ||
+    left.args.length !== right.args.length
+  ) {
     return false;
   }
   if (!left.args.every((arg, index) => arg === right.args[index])) return false;
@@ -179,7 +184,12 @@ const openSingleMcpServerEffect = Effect.fn("mcp.openSingleServer")(function* (
         () =>
           new Client(
             { name: "FastAgent", version: "1" },
-            { versionNegotiation: { mode: { pin: "2026-07-28" }, probe: { timeoutMs: 15_000, maxRetries: 0 } } },
+            {
+              versionNegotiation: {
+                mode: server.protocol !== undefined ? { pin: server.protocol } : "auto",
+                probe: { timeoutMs: 15_000, maxRetries: 0 },
+              },
+            },
           ),
       ),
       (acquired) =>
@@ -426,7 +436,7 @@ export async function openMcpClients(
       try {
         for (const next of nextServers) {
           const prev = connections.get(next.name);
-          if (prev === undefined || prev.server.type !== next.type) {
+          if (prev === undefined || prev.server.type !== next.type || prev.server.protocol !== next.protocol) {
             throw new McpError(
               "configuration",
               `Cannot change MCP server topology during live secret update (${next.name})`,
