@@ -9,7 +9,7 @@
     "start": "fastagent build && fastagent start"
   },
   "dependencies": {
-    "@fastagent-sh/fastagent": "^0.42.1"
+    "@fastagent-sh/fastagent": "^0.43.0"
   },
   "devDependencies": {
     "typescript": "^7.0.2"

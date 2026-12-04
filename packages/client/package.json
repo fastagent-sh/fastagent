@@ -1,6 +1,6 @@
 {
   "name": "@fastagent-sh/client",
-  "version": "0.42.1",
+  "version": "0.43.0",
   "description": "Zero-Node-dependency FastAgent Agent API client (HTTP/SSE & AWS Bedrock AgentCore SigV4) plus stateless UIMessageStream v1, AG-UI 1.0, and A2A 1.0 protocol projections.",
   "keywords": [
     "ai-agent",
