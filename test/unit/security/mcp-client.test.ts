@@ -171,6 +171,40 @@ it("updateServers rotates HTTP headers in place, restarts only stdio servers who
   expect((await byName.get("mcp__alpha__whoami")!.call({})).content).toEqual([{ type: "text", text: "alpha#2:a-v2" }]);
   expect((await byName.get("mcp__beta__whoami")!.call({})).content).toEqual([{ type: "text", text: "beta#1:b-v1" }]);
 
+  // Changing `protocol` during live secret update is rejected as a topology change.
+  await expect(
+    opened.updateServers([
+      {
+        name: "remote",
+        type: "http",
+        url: baseFixture.url,
+        headers: { Authorization: "Bearer http-v2" },
+        protocol: "2026-07-28",
+      },
+      { name: "alpha", type: "stdio", command: "node", args: ["a.js"], cwd: "/w", env: { KEY: "a-v2" } },
+      { name: "beta", type: "stdio", command: "node", args: ["b.js"], cwd: "/w", env: { KEY: "b-v1" } },
+    ]),
+  ).rejects.toMatchObject({ code: "configuration", server: "remote" });
+
+  // Pinning `protocol: "2026-07-28"` connects cleanly over Streamable HTTP.
+  const pinned = await openMcpClients(
+    [
+      {
+        name: "remote",
+        type: "http",
+        url: baseFixture.url,
+        headers: { Authorization: "Bearer http-v2" },
+        protocol: "2026-07-28",
+      },
+    ],
+    { fetch: rotatingHttpFetch },
+  );
+  try {
+    expect((await pinned.tools[0]!.call({ text: "pinned-ok" })).content).toEqual([{ type: "text", text: "pinned-ok" }]);
+  } finally {
+    await pinned.close();
+  }
+
   // An in-flight stdio tool call on alpha#2 drains cleanly without AbortError when updateServers swaps to alpha#3,
   // while concurrent new calls immediately route to alpha#3.
   const enteredHold = new Promise<void>((resolveEntered) => {

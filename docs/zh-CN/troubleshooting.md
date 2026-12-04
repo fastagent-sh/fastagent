@@ -58,8 +58,8 @@ status: current
 
 ### `MCP protocol version mismatch between client and server`
 
-**原因：** FastAgent MCP 客户端使用 `2026-07-28` 协议版本（对接旧版纯 SSE 或过期 stdio 服务端时触发 `ERA_NEGOTIATION_FAILED`）。
-**解决：** 升级目标 MCP 服务端 SDK（`@modelcontextprotocol/server@^2.4.0` 或兼容的 Streamable HTTP / stdio 实现）。
+**原因：** 目标 MCP 服务端协议协商失败（例如旧版纯 HTTP+SSE 端点、与显式锁定的 `protocol: "2026-07-28"` 不兼容，或在 `server/discover` 探测阶段关闭连接）。
+**解决：** 如对接旧版 `initialize` 服务端，请移除 `protocol: "2026-07-28"` 启用默认自动协商；或将服务端升级到兼容的 Streamable HTTP / stdio 实现（`@modelcontextprotocol/server@^2.4.0`）。
 
 ## 远端认证与容器部署
 

@@ -1,8 +1,8 @@
 /** One spelling of "a reader sees the whole file or none of it", for every state writer. */
 import {
-  chmodSync,
   closeSync,
   constants,
+  fchmodSync,
   fsyncSync,
   mkdirSync,
   openSync,
@@ -48,12 +48,12 @@ export function writeFileAtomic(path: string, data: string | Buffer, mode?: numb
   try {
     const fd = openSync(tmp, "w", mode);
     try {
+      if (mode !== undefined) fchmodSync(fd, mode);
       writeFileSync(fd, data);
       fsyncSync(fd);
     } finally {
       closeSync(fd);
     }
-    if (mode !== undefined) chmodSync(tmp, mode);
     renameSync(tmp, path);
     flushDirSync(dir);
   } catch (error) {

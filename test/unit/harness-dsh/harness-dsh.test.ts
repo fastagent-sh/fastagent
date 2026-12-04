@@ -1451,6 +1451,10 @@ export default defineTool({
       code: "RATE_LIMIT",
       status: 429,
     });
+    expect(classifyPiAiError(errMsg("Invalid parameter: throttling_mode is not supported"), 400)).toEqual({
+      code: "PI_AI_ERROR",
+      status: 400,
+    });
     expect(classifyPiAiError(errMsg("You exceeded your current quota (insufficient_quota)"), 429)).toEqual({
       code: "PI_AI_ERROR",
       status: 429,
