@@ -35,13 +35,16 @@ async function collectPackageManifests() {
   return manifests.sort();
 }
 
-async function collectAssetSvgs() {
-  const assetsDir = resolve(repoRoot, "assets");
-  const entries = await readdir(assetsDir, { withFileTypes: true }).catch(() => []);
-  return entries
-    .filter((entry) => entry.isFile() && extname(entry.name) === ".svg")
-    .map((entry) => resolve(assetsDir, entry.name))
-    .sort();
+async function collectAssetSvgs(dir = resolve(repoRoot, "assets")) {
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  const nested = await Promise.all(
+    entries.map((entry) => {
+      const full = resolve(dir, entry.name);
+      if (entry.isDirectory()) return collectAssetSvgs(full);
+      return entry.isFile() && extname(entry.name) === ".svg" ? [full] : [];
+    }),
+  );
+  return nested.flat().sort();
 }
 
 async function docFiles(path, explicit = false) {
@@ -259,9 +262,22 @@ for (const manifest of await collectPackageManifests()) {
 
 for (const svgFile of await collectAssetSvgs()) {
   const content = await readFile(svgFile, "utf8");
+  const rel = relative(repoRoot, svgFile);
   for (const match of content.matchAll(DISALLOWED_SVG_HOST)) {
     const line = content.slice(0, match.index).split("\n").length;
-    errors.push(`${relative(repoRoot, svgFile)}:${line}: disallowed fastagent.sh reference ${match[0]} (keep repository self-contained)`);
+    errors.push(`${rel}:${line}: disallowed fastagent.sh reference ${match[0]} (keep repository self-contained)`);
+  }
+  for (const match of content.matchAll(/<!--([\s\S]*?)-->/g)) {
+    const body = match[1];
+    if (body.includes("--") || body.endsWith("-")) {
+      const line = content.slice(0, match.index).split("\n").length;
+      errors.push(`${rel}:${line}: invalid XML comment containing '--' (breaks SVG rendering in browsers)`);
+    }
+  }
+  const withoutComments = content.replace(/<!--[\s\S]*?-->/g, (comment) => comment.replace(/[^\n]/g, " "));
+  for (const match of withoutComments.matchAll(/&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)/g)) {
+    const line = withoutComments.slice(0, match.index).split("\n").length;
+    errors.push(`${rel}:${line}: unescaped '&' in SVG XML (use '&amp;')`);
   }
 }
 
