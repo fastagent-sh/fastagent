@@ -47,6 +47,8 @@ import {
 } from "./tool.ts";
 
 const MAX_CONCURRENT_WORKERS = 8;
+const MAX_TRUNCATION_EXAMPLES = 5;
+const MAX_TRUNCATION_MESSAGE_CHARS = 2048;
 const TEXT_OUTPUT_SCHEMA: CodemodeJsonSchema = { type: "string" };
 
 const CODEMODE_KV_SPEC: KvTableSpec = {
@@ -79,6 +81,19 @@ const CODEMODE_DESCRIPTION = [
 
 function isApprovalGatedTool(tool: Pick<PortableTool, "requiresApproval">): boolean {
   return tool.requiresApproval !== undefined;
+}
+
+function cutPreview(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 3)}...` : text;
+}
+
+function truncatedReasonFromDetails(details: unknown): string | undefined {
+  if (typeof details !== "object" || details === null || Array.isArray(details)) return undefined;
+  const record = details as Record<string, unknown>;
+  if (record.truncated !== true) return undefined;
+  return typeof record.truncationMessage === "string" && record.truncationMessage.length > 0
+    ? record.truncationMessage
+    : "tool output was truncated";
 }
 
 function isBashStructuredDetails(
@@ -278,6 +293,7 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
             parsedArgs = checked.value;
           }
           let streamed = "";
+          let streamTruncated = false;
           const rejectInteractiveInput = async (): Promise<never> => {
             throw new Error(
               `Tool "${tool.name}" requires interactive human input and must be called directly as a top-level tool call, not inside codemode`,
@@ -285,7 +301,10 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
           };
           const childApi: ToolExecutionApi = {
             output(chunk: string) {
-              streamed = retainToolOutput(streamed + chunk, tool.outputLimits);
+              const next = streamed + chunk;
+              const retained = retainToolOutput(next, tool.outputLimits);
+              if (retained.length < next.length) streamTruncated = true;
+              streamed = retained;
               const latest = streamed
                 .split(/\r?\n/)
                 .map((l) => l.trim())
@@ -330,10 +349,18 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
             .flatMap((part) => (part.type === "text" ? [part.text] : []))
             .join("\n");
           const finalText = explicitText.length > 0 ? explicitText : streamed.trimEnd();
+          const detailTruncation = truncatedReasonFromDetails(res.details);
+          const truncated =
+            detailTruncation ??
+            (explicitText.length === 0 && streamTruncated ? "streamed output exceeded tool outputLimits" : undefined);
           if (res.isError === true) {
-            return { value: finalText || `Tool "${tool.name}" failed`, isToolError: true };
+            return {
+              value: finalText || `Tool "${tool.name}" failed`,
+              isToolError: true,
+              ...(truncated === undefined ? {} : { truncated }),
+            };
           }
-          return { value: finalText };
+          return { value: finalText, ...(truncated === undefined ? {} : { truncated }) };
         },
       };
     });
@@ -391,6 +418,17 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
       throw error;
     });
     const wasm = wasmPromise;
+    let nextCallSeq = 0;
+    let truncatedCalls = 0;
+    const truncations: { readonly seq: number; readonly message: string }[] = [];
+    const noteTruncation = (seq: number, jsName: string, reason: string): void => {
+      truncatedCalls += 1;
+      const last = truncations.at(-1);
+      if (truncations.length === MAX_TRUNCATION_EXAMPLES && last !== undefined && seq > last.seq) return;
+      if (truncations.length === MAX_TRUNCATION_EXAMPLES) truncations.pop();
+      truncations.push({ seq, message: cutPreview(`tools.${jsName}: ${reason}`, MAX_TRUNCATION_MESSAGE_CHARS) });
+      truncations.sort((a, b) => a.seq - b.seq);
+    };
 
     const sandboxTools: CodemodeTool[] = [
       {
@@ -429,6 +467,8 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
           inputSchema: entry.inputSchema,
           outputSchema: entry.outputSchema,
           execute: async (callArgs, callCtx) => {
+            const callSeq = nextCallSeq;
+            nextCallSeq += 1;
             parentApi.output(`[codemode] -> ${entry.name}\n`);
             const execContext: ToolExecutionContext = {
               abortSignal: callCtx.signal,
@@ -436,6 +476,10 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
             };
             const callBody = async () => {
               const out = await entry.invoke?.(callArgs, parentApi, execContext);
+              // Structured tools (bash) expose `truncated` directly to scripts; warn only for unstructured text tools.
+              if (out?.truncated !== undefined && entry.outputSchema === TEXT_OUTPUT_SCHEMA) {
+                noteTruncation(callSeq, entry.jsName, out.truncated);
+              }
               if (out?.isToolError && entry.outputSchema !== BASH_STRUCTURED_OUTPUT_SCHEMA) {
                 throw new Error(typeof out.value === "string" ? out.value : `Tool "${entry.name}" failed`);
               }
@@ -549,7 +593,13 @@ export function createCodemodeRuntime(options: CodemodeRuntimeOptions): Codemode
           await commitSessionStore(storeKey, result.storeWrites);
         }
         return {
-          text: formatCodemodeResult(result, { wallMs, maxOutputTokens: effectiveMaxOutputTokens }),
+          text: formatCodemodeResult(result, {
+            wallMs,
+            maxOutputTokens: effectiveMaxOutputTokens,
+            ...(truncatedCalls > 0
+              ? { nestedTruncations: { warnings: truncations.map((t) => t.message), total: truncatedCalls } }
+              : {}),
+          }),
           isError: !result.ok,
           calls: result.calls,
           ...(result.ok && hasStoreWrites

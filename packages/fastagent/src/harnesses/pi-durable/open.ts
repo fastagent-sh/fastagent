@@ -16,7 +16,9 @@ import {
 } from "@earendil-works/pi-durable";
 import {
   CodingTools,
+  type ImageProcessor,
   createBashTool,
+  createCodingTools,
   createEditTool,
   createReadTool,
   createWriteTool,
@@ -72,8 +74,27 @@ export interface AssembleAgentOptions {
   work?: WorkTracker;
 }
 
+let sharedPiImages: Promise<ImageProcessor> | undefined;
+
+/**
+ * Shared lazy `@earendil-works/pi-images` processor (worker thread, exits when idle): zero startup cost when no
+ * images are read, and avoids spinning one worker per hosted agent instance.
+ */
+const nodeImageProcessor: ImageProcessor = {
+  async prepare(bytes, mimeType, limits) {
+    sharedPiImages ??= import("@earendil-works/pi-durable/images/pi-images/node")
+      .then(({ createNodePiImages }) => createNodePiImages())
+      .catch((error: unknown) => {
+        sharedPiImages = undefined;
+        throw error;
+      });
+    const processor = await sharedPiImages;
+    return processor.prepare(bytes, mimeType, limits);
+  },
+};
+
 const CODING_TOOL_FACTORIES: Record<CodingToolName, () => ToolRegistration> = {
-  read: () => createReadTool(),
+  read: () => createReadTool({ images: nodeImageProcessor }),
   write: () => createWriteTool(),
   edit: () => createEditTool(),
   bash: () => createBashTool(),
@@ -82,7 +103,7 @@ const CODING_TOOL_FACTORIES: Record<CodingToolName, () => ToolRegistration> = {
 function codingToolsExtension(selected: readonly CodingToolName[]): Extension | undefined {
   if (selected.length === 0) return undefined;
   const unique = new Set(selected);
-  if (CODING_TOOL_NAMES.every((name) => unique.has(name))) return CodingTools;
+  if (CODING_TOOL_NAMES.every((name) => unique.has(name))) return createCodingTools({ images: nodeImageProcessor });
   return defineExtension({
     name: CodingTools.name,
     tools: [...unique].map((name) => CODING_TOOL_FACTORIES[name]()),
