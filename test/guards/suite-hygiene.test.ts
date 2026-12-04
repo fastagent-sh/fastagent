@@ -268,6 +268,49 @@ it("docs/ and docs/zh-CN/ stay in exact mirror parity and every guide is indexed
   expect(unindexedZh).toEqual([]);
 });
 
+it("unit tests reuse test/doubles/scripted-agent.ts instead of casting hand-rolled Agent mocks", () => {
+  const handRolledAgentCast =
+    /\bas\s+(?:unknown|any)\s+as\s+(?:(?:Protocol|Remote|Local)?Agent\b|Parameters<\s*typeof\s+(?:a2a|agUi|uiMessageStream)Handler\s*>)/;
+  const offenders = lines
+    .filter(({ file, line }) => file.startsWith("unit/") && handRolledAgentCast.test(line))
+    .map(({ at }) => at);
+  expect(offenders).toEqual([]);
+});
+
+const GRANDFATHERED_SMALL_UNIT_FILES = new Set([
+  "unit/agent-api/durable-agent.test.ts",
+  "unit/agent-api/http.test.ts",
+  "unit/agent-api/invoke-stream.test.ts",
+  "unit/agent-api/protocols.test.ts",
+  "unit/agentcore/agentcore.test.ts",
+  "unit/cli/cli-auth-login.test.ts",
+  "unit/cli/cli-deploy.test.ts",
+  "unit/cli/cli-kernel.test.ts",
+  "unit/definition/env.test.ts",
+  "unit/definition/init.test.ts",
+  "unit/definition/instance-location.test.ts",
+  "unit/deploy/deploy-container.test.ts",
+  "unit/deploy/deploy-preflight.test.ts",
+  "unit/embedding/built-package.test.ts",
+  "unit/embedding/embedding.test.ts",
+  "unit/security/auth.test.ts",
+  "unit/security/mcp-client.test.ts",
+  "unit/security/mcp-config.test.ts",
+  "unit/security/proxy.test.ts",
+]);
+
+it("new unit test files contain at least 8 tests (append smaller additions to existing domain files to avoid fork cold-import cost)", () => {
+  const offenders = files
+    .map((file) => relative(TEST_ROOT, file))
+    .filter((rel) => rel.startsWith("unit/") && rel.endsWith(".test.ts") && !GRANDFATHERED_SMALL_UNIT_FILES.has(rel))
+    .flatMap((rel) => {
+      const content = readFileSync(join(TEST_ROOT, rel), "utf8");
+      const count = (content.match(/\b(?:it|test)(?:\.(?:effect|live|prop|each|scoped))?\s*\(/g) ?? []).length;
+      return count < 8 ? [`${rel} (${count} tests; append to an existing domain file unless >= 8 tests)`] : [];
+    });
+  expect(offenders).toEqual([]);
+});
+
 it("repository contains no committed process artifacts (*_PLAN.md, HANDOFF*.md, PROGRESS*.md, SCRATCH*.md)", () => {
   const processArtifact = /(?:^|[_-])(?:PLAN|HANDOFF|PROGRESS|SCRATCH)\.md$/i;
   const walkMarkdown = (dir: string): string[] => {

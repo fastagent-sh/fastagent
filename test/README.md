@@ -1,21 +1,6 @@
-# Test Suite Guide
+# Canonical Test Doubles & Harnesses
 
-This suite follows a four-layer layout (see [AGENTS.md](../AGENTS.md#tests)):
-
-```text
-test/
-├── guards/       # [L0] package boundaries, test hygiene, runtime isolation guards
-├── doubles/      # Shared test doubles
-├── harnesses/    # Multi-suite conformance and package harnesses
-├── fixtures/     # Shared unit+integration fixtures and static shims
-├── unit/         # [L1] domain suites: agent-api, agentcore, cli, definition, deploy, embedding, harness-dsh, security, storage, traces
-├── integration/  # [L2] double-parity, process-and-locks, real-toolchain
-└── smoke/        # [L3] CI packed E2E (`e2e/packed.ts`, `e2e/examples.ts`) and Bun 1.4.4 runtime/CLI smoke (`bun/runtime.ts`)
-```
-
-## Canonical Doubles & Harnesses
-
-Use these shared seams instead of writing per-file mocks:
+Reuse these shared seams instead of writing per-file mocks (enforced by `test/guards/suite-hygiene.test.ts` and `test/guards/forbidden.ts`):
 
 | Seam | Replaces | Parity / verification |
 | --- | --- | --- |
@@ -28,12 +13,3 @@ Use these shared seams instead of writing per-file mocks:
 | `doubles/scripted-agent.ts` | In-memory scripted `Agent` double | Conforms to `packages/client/src/agent-api.ts` |
 | `harnesses/agent-api-conformance.ts`, `durable-subject.ts`, `http-subject.ts` | `Agent` API contract over `pi-durable`, `dsh`, and HTTP | `unit/agent-api/{durable-agent,http-api}.test.ts`, `unit/harness-dsh/dsh-conformance.test.ts` |
 | `harnesses/sandbox-provider-conformance.ts` | `SandboxProvider` security & lifecycle contract across local, remote, and commercial cloud adapters | `unit/security/cloud-sandbox-adapters.test.ts` |
-
-## Quick Commands
-
-```bash
-npm run test:guards                  # <1s: L0 architectural & suite hygiene guards
-npx vitest run test/unit/<domain>/   # Fast scoped iteration on the domain you touched
-npm run lint && npm run typecheck && npm test
-npm run test:integration             # Required when touching processes, locks, build, git, or doubles
-```
