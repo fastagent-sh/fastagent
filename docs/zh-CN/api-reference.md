@@ -41,6 +41,7 @@ FastAgent 发布 4 个版本号同步锁定、依赖树彼此独立的 npm 包�
 | **`@fastagent-sh/client/agent-api`** | 直接校验或组合 Agent API 的 Effect Schema | 全部 Agent API 类型、事件、认证流程的 Effect Schema、`AgentError`、`LIMITS`、`hasEnded`、`decodeRequest` |
 | **`@fastagent-sh/client/http/contract`** | 直接对接 HTTP 契约与 OpenAPI Schema | `AgentHttpApi`、`API_PREFIX`、`statusOf`、`Refusal`、`Authorization`、`Malformed`、`SessionEventFrame`、`MessageStreamEventFrame` |
 | **`@fastagent-sh/client/stream`** | 在 `Agent` 实现之上组合 `messages.stream` | `messageStream`、`StreamSource`、`leavableIterator` |
+| **`@fastagent-sh/client/agentcore/contract`** | 编解码 Amazon Bedrock AgentCore 调用信封（`InvokeAgentRuntime` ↔ `POST /invocations`，零依赖） | `SESSION_ID_PATTERN`、`isEventStream`、`envelopeRequest`、`envelopeResponse`、`unwrapResponse`、`EnvelopedRequest`、`EnvelopedResponse` |
 
 ## 按任务查阅指南
 

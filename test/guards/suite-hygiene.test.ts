@@ -268,6 +268,27 @@ it("docs/ and docs/zh-CN/ stay in exact mirror parity and every guide is indexed
   expect(unindexedZh).toEqual([]);
 });
 
+it("every public package.json#exports subpath is documented in docs/api-reference.md and docs/zh-CN/api-reference.md", () => {
+  const internalSubpaths = new Set(["./package.json", "./internal", "./run-cli", "./provider"]);
+  const publicSpecs = ["client", "fastagent", "create-fastagent", "harness-dsh"].flatMap((dir) => {
+    const manifest = JSON.parse(readFileSync(join(REPO_ROOT, "packages", dir, "package.json"), "utf8")) as {
+      name: string;
+      exports?: Record<string, unknown>;
+    };
+    const keys = Object.keys(manifest.exports ?? {});
+    if (keys.length === 0) return [manifest.name];
+    return keys
+      .filter((key) => !internalSubpaths.has(key) && !key.includes("*"))
+      .map((key) => (key === "." ? manifest.name : `${manifest.name}/${key.slice(2)}`));
+  });
+
+  for (const docPath of ["docs/api-reference.md", "docs/zh-CN/api-reference.md"]) {
+    const content = readFileSync(join(REPO_ROOT, docPath), "utf8");
+    const missing = publicSpecs.filter((spec) => !content.includes(`\`${spec}\``));
+    expect(missing, docPath).toEqual([]);
+  }
+});
+
 it("unit tests reuse test/doubles/scripted-agent.ts instead of casting hand-rolled Agent mocks", () => {
   const handRolledAgentCast =
     /\bas\s+(?:unknown|any)\s+as\s+(?:(?:Protocol|Remote|Local)?Agent\b|Parameters<\s*typeof\s+(?:a2a|agUi|uiMessageStream)Handler\s*>)/;

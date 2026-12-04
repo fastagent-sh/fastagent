@@ -41,6 +41,7 @@ FastAgent publishes four version-locked npm packages with isolated dependency tr
 | **`@fastagent-sh/client/agent-api`** | Validating or composing Agent API Effect Schemas directly | Effect Schemas for every Agent API type, event, auth flow, `AgentError`, `LIMITS`, `hasEnded`, `decodeRequest` |
 | **`@fastagent-sh/client/http/contract`** | Integrating directly with the HTTP contract & OpenAPI schema | `AgentHttpApi`, `API_PREFIX`, `statusOf`, `Refusal`, `Authorization`, `Malformed`, `SessionEventFrame`, `MessageStreamEventFrame` |
 | **`@fastagent-sh/client/stream`** | Composing `messages.stream` over an `Agent` implementation | `messageStream`, `StreamSource`, `leavableIterator` |
+| **`@fastagent-sh/client/agentcore/contract`** | Encoding/unwrapping Amazon Bedrock AgentCore invocation envelopes (`InvokeAgentRuntime` ↔ `POST /invocations`, zero deps) | `SESSION_ID_PATTERN`, `isEventStream`, `envelopeRequest`, `envelopeResponse`, `unwrapResponse`, `EnvelopedRequest`, `EnvelopedResponse` |
 
 ## Guides by task
 
