@@ -110,7 +110,7 @@ const msg = await agent.invoke(
 ### 发送选项与消息生命周期
 
 - **内容（`content`）：** 传入字符串或非空的 `text` / base64 `image` 数组。以 `/<name>` 开头且匹配 `info().commands` 的消息会自动展开对应提示词模板或 `/skill:<name>`，同时在 `user` 条目中保留原始文本。
-- **幂等键（`idempotencyKey`）：** 1–256 字符，会话内唯一。`connectAgent` 在未显式传入时会自动生成一个 UUID（仅覆盖单次调用内部重试；跨调用方重试请显式传入业务幂等键）。若返回 `unconfirmed`，请用同一 key 重试。
+- **幂等键（`idempotencyKey`）：** 1–256 字符（合法 UTF-16，不含 NUL 字节或孤立代理），会话内唯一。`connectAgent` 在未显式传入时会自动生成一个 UUID（仅覆盖单次调用内部重试；跨调用方重试请显式传入业务幂等键）。若返回 `unconfirmed`，请用同一 key 重试。
 - **调用方元数据（`metadata`）：** 最多附加 16 个字符串键值对（键 1–64 字符，值 ≤ 512 字符）用于业务路由关联，在 `send`、`get` 和 `done` 中原样返回，绝不传给模型。
 - **繁忙策略（`whenBusy`）：**
   - `"queue"`（默认）：排队等待当前轮次结束。
