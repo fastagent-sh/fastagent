@@ -58,8 +58,8 @@ Look up the exact symptom or error message below. When filing an issue, include 
 
 ### `MCP protocol version mismatch between client and server`
 
-**Why:** FastAgent's MCP client speaks MCP revision `2026-07-28` (`ERA_NEGOTIATION_FAILED` against legacy SSE-only or outdated stdio servers).
-**Fix:** Upgrade the MCP server SDK (`@modelcontextprotocol/server@^2.4.0` or compatible Streamable HTTP / stdio server).
+**Why:** The MCP server failed protocol negotiation (for example a legacy HTTP+SSE-only endpoint, a server incompatible with a pinned `protocol: "2026-07-28"`, or a server that closed during the `server/discover` probe).
+**Fix:** Remove `protocol: "2026-07-28"` to let FastAgent auto-negotiate with legacy `initialize` servers, or upgrade the server to Streamable HTTP / stdio (`@modelcontextprotocol/server@^2.4.0`).
 
 ## Remote auth & deployments
 

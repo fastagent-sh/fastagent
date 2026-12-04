@@ -10,7 +10,7 @@ status: current
 
 项目根目录的 `.mcp.json` / `mcp.json` 会由 `fastagent build` 打包进 `dist/` 并接受 `fastagent deploy check` 审计；编辑器私有配置（`.cursor/mcp.json`、`.vscode/mcp.json`）与主目录配置会被忽略，确保构建产物跨容器完全自包含。
 
-**支持范围：** MCP 协议版本 `2026-07-28`，返回文本或 JSON 结果的工具，传输层支持 **stdio** 与 **Streamable HTTP**（`type: "http"` 或 `"streamable-http"`）。
+**支持范围：** 自动协商 MCP 协议版本（同时兼容无状态 `2026-07-28` 与旧版 `initialize` 服务端；也可按服务器配置 `protocol: "2026-07-28"` 跳过探测并显式锁定），返回文本或 JSON 结果的工具，传输层支持 **stdio** 与 **Streamable HTTP**（`type: "http"` 或 `"streamable-http"`）。
 **不包含：** 内置 MCP OAuth 金库、resources、prompts、sampling、elicitation、旧版 HTTP+SSE 及工具列表实时热更新。
 
 ## 1. 远程 Streamable HTTP 服务器与能力网关

@@ -10,7 +10,7 @@ Connect external tools from any local **stdio** or remote **Streamable HTTP** Mo
 
 Project-root `.mcp.json` / `mcp.json` is bundled into `dist/` by `fastagent build` and audited by `fastagent deploy check`. Editor dotfiles (`.cursor/mcp.json`, `.vscode/mcp.json`) and home-directory configs are ignored so builds remain self-contained across containers.
 
-**Supported:** MCP protocol `2026-07-28`, tools returning text or JSON results, over **stdio** or **Streamable HTTP** (`type: "http"` or `"streamable-http"`).
+**Supported:** Auto-negotiated MCP protocol (stateless `2026-07-28` and legacy `initialize` servers, or pin `protocol: "2026-07-28"` per server to skip probing), tools returning text or JSON results, over **stdio** or **Streamable HTTP** (`type: "http"` or `"streamable-http"`).
 **Out of scope:** Built-in MCP OAuth vaults, resources, prompts, sampling, elicitation, legacy HTTP+SSE, or live tool-list hot reload.
 
 ## 1. Remote Streamable HTTP servers & capability gateways

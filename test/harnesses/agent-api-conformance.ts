@@ -152,6 +152,8 @@ export function agentApiConformance(name: string, subject: AgentApiSubject): voi
           { sessionId, content: [{ type: "image", mimeType: "image/png", ref: "x:1" }] },
           { sessionId, content: "keyed", idempotencyKey: "" },
           { sessionId, content: "keyed", idempotencyKey: "k".repeat(257) },
+          { sessionId, content: "keyed", idempotencyKey: "bad\0key" },
+          { sessionId, content: "keyed", idempotencyKey: "bad\ud800key" },
           { sessionId, content: "hi", whenBusy: "later" },
           {
             sessionId,
@@ -167,6 +169,16 @@ export function agentApiConformance(name: string, subject: AgentApiSubject): voi
             code: "invalid_request",
             retryable: false,
           });
+        }
+        for (const badKey of ["bad\0key", "bad\ud800key"]) {
+          await expect(agent.messages.get({ sessionId, idempotencyKey: badKey as never })).rejects.toMatchObject({
+            code: "invalid_request",
+            retryable: false,
+          });
+          const iter = agent.messages
+            .stream({ sessionId, content: "keyed", idempotencyKey: badKey as never })
+            [Symbol.asyncIterator]();
+          await expect(iter.next()).rejects.toMatchObject({ code: "invalid_request", retryable: false });
         }
         expect((await agent.sessions.entries(sessionId)).data).toEqual([]);
         expect(await agent.sessions.get(sessionId)).toMatchObject({ status: "idle" });

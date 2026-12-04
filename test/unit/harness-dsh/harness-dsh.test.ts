@@ -1447,6 +1447,14 @@ export default defineTool({
     });
     expect(classifyPiAiError(errMsg("Forbidden"), 401)).toEqual({ code: "AUTH", status: 401 });
     expect(classifyPiAiError(errMsg("Too many requests"), 429)).toEqual({ code: "RATE_LIMIT", status: 429 });
+    expect(classifyPiAiError(errMsg("Throttling error: Too many tokens, please wait before trying again."))).toEqual({
+      code: "RATE_LIMIT",
+      status: 429,
+    });
+    expect(classifyPiAiError(errMsg("Invalid parameter: throttling_mode is not supported"), 400)).toEqual({
+      code: "PI_AI_ERROR",
+      status: 400,
+    });
     expect(classifyPiAiError(errMsg("You exceeded your current quota (insufficient_quota)"), 429)).toEqual({
       code: "PI_AI_ERROR",
       status: 429,
@@ -1470,6 +1478,64 @@ export default defineTool({
       message: "upstream 525",
       retryable: true,
     });
+  });
+
+  it("forwards sessionId from PiAiModelsAdapter to pi-ai models.streamSimple", async () => {
+    const { PiAiModelsAdapter } = await import("../../../packages/harness-dsh/src/llm-pi-ai.ts");
+    let capturedSessionId: string | undefined;
+    const fakeModel = {
+      id: "m1",
+      name: "M1",
+      api: "openai-responses",
+      provider: "test-prov",
+      baseUrl: "https://example.invalid",
+      reasoning: false,
+      input: ["text"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 128_000,
+      maxTokens: 4_096,
+    };
+    const fakeModels = {
+      getProviders: () => [{ id: "test-prov", name: "Test", getModels: () => [fakeModel] }],
+      getModel: (provider: string, id: string) => (provider === "test-prov" && id === "m1" ? fakeModel : undefined),
+      getAuth: async () => ({ apiKey: "k" }),
+      streamSimple: (_model: unknown, _ctx: unknown, opts?: { sessionId?: string }) => {
+        capturedSessionId = opts?.sessionId;
+        return (async function* () {
+          yield {
+            type: "done" as const,
+            reason: "stop" as const,
+            message: {
+              role: "assistant" as const,
+              content: [{ type: "text" as const, text: "ok" }],
+              api: "openai-responses" as const,
+              provider: "test-prov",
+              model: "m1",
+              usage: {
+                input: 1,
+                output: 1,
+                cacheRead: 0,
+                cacheWrite: 0,
+                totalTokens: 2,
+                cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+              },
+              stopReason: "stop" as const,
+              timestamp: Date.now(),
+            },
+          };
+        })();
+      },
+    };
+    const adapter = new PiAiModelsAdapter(fakeModels as never);
+    for await (const _chunk of adapter.stream({
+      provider: "test-prov",
+      model: "m1",
+      sessionId: "sess_forward_42" as never,
+      messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
+    })) {
+      // drain
+    }
+    expect(capturedSessionId).toBe("sess_forward_42");
   });
 
   it("resolveHarnessProvider falls back to projectDir, preserves inner ERR_MODULE_NOT_FOUND, and validates openAgent", async () => {

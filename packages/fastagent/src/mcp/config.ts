@@ -15,11 +15,13 @@ import { loadRawProgramConfig } from "../program-config.ts";
 
 const Strings = Schema.Record(Schema.String, Schema.String);
 const ApprovalRule = Schema.Union([Schema.Boolean, Schema.Array(Schema.String)]);
+const ProtocolRevision = Schema.Literal("2026-07-28");
 const Stdio = Schema.Struct({
   type: Schema.optional(Schema.Literal("stdio")),
   command: Schema.NonEmptyString,
   args: Schema.optional(Schema.Array(Schema.String)),
   env: Schema.optional(Strings),
+  protocol: Schema.optional(ProtocolRevision),
   requiresApproval: Schema.optional(ApprovalRule),
 });
 const HttpTransport = Schema.Literals(["http", "streamable-http"]).pipe(
@@ -35,6 +37,7 @@ const Http = Schema.Struct({
   type: HttpTransport,
   url: Schema.String,
   headers: Schema.optional(Strings),
+  protocol: Schema.optional(ProtocolRevision),
   requiresApproval: Schema.optional(ApprovalRule),
 });
 const Declaration = Schema.Union([Stdio, Http]);
@@ -51,6 +54,7 @@ export type McpServer =
       args: string[];
       env: Record<string, string>;
       cwd: string;
+      protocol?: "2026-07-28";
       requiresApproval?: boolean | readonly string[];
     }
   | {
@@ -58,6 +62,7 @@ export type McpServer =
       type: "http";
       url: string;
       headers: Record<string, string>;
+      protocol?: "2026-07-28";
       requiresApproval?: boolean | readonly string[];
     };
 
@@ -331,6 +336,7 @@ export function resolveMcpServers(
           type: "http",
           url: checkMcpUrl(server.url, name, file).href,
           headers,
+          ...(server.protocol === undefined ? {} : { protocol: server.protocol }),
           ...(server.requiresApproval === undefined ? {} : { requiresApproval: server.requiresApproval }),
         };
       }
@@ -349,6 +355,7 @@ export function resolveMcpServers(
           ...processEnv,
           ...Object.fromEntries(Object.entries(server.env ?? {}).map(([key, value]) => [key, expand(value)])),
         },
+        ...(server.protocol === undefined ? {} : { protocol: server.protocol }),
         ...(server.requiresApproval === undefined ? {} : { requiresApproval: server.requiresApproval }),
       };
     });
