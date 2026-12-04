@@ -48,7 +48,7 @@ Most of the sidebar fills itself; the rest is one flag. What is automatic and wh
 | Field | Issues | Pull requests |
 | --- | --- | --- |
 | Type (`Bug` / `Feature` / `Task`) | Automatic in the browser — each issue form declares one | Not applicable |
-| Labels | Automatic in the browser — the form's `labels:` (Task files as `chore`) | Automatic — the branch prefix, via `.github/labeler.yml` |
+| Labels | Automatic in the browser — the form's `labels:` (Task files as `chore`) | Optional (`--label <name>` with push access) |
 | Reviewer | Not applicable | Automatic — CODEOWNERS |
 | Assignee | Whoever picks it up | `--assignee @me`, and only with push access |
 | Projects, Priority, Milestone | Board fields; set them on the board | Board fields too — `Closes #<n>` closes the issue, it does not carry them over |
@@ -57,12 +57,10 @@ The forms fill the sidebar only in the browser — which is where contributors w
 
 ```bash
 gh issue create --title "bug: <what>" --body "<detail>" --type Bug --label bug   # Feature/enhancement, Task/chore
-gh pr create --base main --assignee @me        # labels and reviewers are added for you
+gh pr create --base main --assignee @me        # reviewers are added via CODEOWNERS
 ```
 
 Without push access, drop `--assignee`: `gh` resolves the login against the repository's assignable users and aborts with `'<login>' not found` before the pull request is created.
-
-A PR whose branch prefix matches no rule in `.github/labeler.yml` gets no label, and nothing says so: the job stays green and the label field is silently empty.
 
 ### After a PR merges
 
