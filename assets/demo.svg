@@ -101,7 +101,7 @@
 
   <!-- Stage 2: Dev -->
   <text class="mono l a4" x="40" y="182"><tspan class="muted">// 2. develop locally with durable sessions, approvals &amp; sandboxes</tspan></text>
-  <text class="mono l a5" x="40" y="206"><tspan class="acc">$ </tspan><tspan class="ink">npm run dev</tspan></text>
+  <text class="mono l a5" x="40" y="206"><tspan class="acc">$ </tspan><tspan class="ink">npm run dev -- --protocols all</tspan></text>
   <text class="mono l a6" x="40" y="230"><tspan class="muted">ready  </tspan><tspan class="soft">3 tools · sentry MCP · </tspan><tspan class="str">Agent API (/v1) · useChat · AG-UI 1.0</tspan></text>
   <text class="mono l a7" x="40" y="254"><tspan class="muted">state  </tspan><tspan class="ink">durable SQLite / PostgreSQL</tspan><tspan class="muted"> · local OS &amp; cloud sandboxes — </tspan><tspan class="ok">:8787</tspan></text>
 
