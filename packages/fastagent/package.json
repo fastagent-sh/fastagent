@@ -86,6 +86,11 @@
       "types": "./dist/sandboxes/cloudflare.d.ts",
       "default": "./dist/sandboxes/cloudflare.js"
     },
+    "./sandboxes/sandboxplease": {
+      "@fastagent-sh/source": "./src/sandboxes/sandboxplease.ts",
+      "types": "./dist/sandboxes/sandboxplease.d.ts",
+      "default": "./dist/sandboxes/sandboxplease.js"
+    },
     "./internal": {
       "@fastagent-sh/source": "./src/internal.ts",
       "types": "./dist/internal.d.ts",
@@ -141,7 +146,8 @@
     "@cloudflare/sandbox": "^1.0.0",
     "@vercel/sandbox": "^5.0.0",
     "e2b": "^2.0.0",
-    "modal": "^0.12.0"
+    "modal": "^0.12.0",
+    "sandboxplease": "^0.5.0"
   },
   "peerDependenciesMeta": {
     "@alibaba-group/opensandbox": {
@@ -157,6 +163,9 @@
       "optional": true
     },
     "modal": {
+      "optional": true
+    },
+    "sandboxplease": {
       "optional": true
     }
   },

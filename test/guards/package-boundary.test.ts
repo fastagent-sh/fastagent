@@ -153,7 +153,9 @@ describe("package lines", () => {
       spec === "@alibaba-group/opensandbox" ||
       spec.startsWith("@alibaba-group/opensandbox/") ||
       spec === "@cloudflare/sandbox" ||
-      spec.startsWith("@cloudflare/sandbox/");
+      spec.startsWith("@cloudflare/sandbox/") ||
+      spec === "sandboxplease" ||
+      spec.startsWith("sandboxplease/");
 
     // Client core (excluding src/agentcore/ lazy adapter)
     const clientAcDir = resolve(srcOf("client"), "agentcore");
@@ -203,12 +205,19 @@ describe("package lines", () => {
       peerDependenciesMeta?: Record<string, { optional?: boolean }>;
       exports: Record<string, unknown>;
     };
-    const expectedPeers = ["@alibaba-group/opensandbox", "@cloudflare/sandbox", "@vercel/sandbox", "e2b", "modal"];
+    const expectedPeers = [
+      "@alibaba-group/opensandbox",
+      "@cloudflare/sandbox",
+      "@vercel/sandbox",
+      "e2b",
+      "modal",
+      "sandboxplease",
+    ];
     expect(Object.keys(manifest.peerDependencies ?? {}).toSorted()).toEqual(expectedPeers);
     for (const peer of expectedPeers) {
       expect(manifest.peerDependenciesMeta?.[peer]?.optional).toBe(true);
     }
-    const adapters = ["e2b", "vercel", "modal", "opensandbox", "cloudflare"] as const;
+    const adapters = ["e2b", "vercel", "modal", "opensandbox", "cloudflare", "sandboxplease"] as const;
     for (const name of adapters) {
       expect(manifest.exports[`./sandboxes/${name}`]).toBeDefined();
     }

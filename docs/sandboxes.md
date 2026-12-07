@@ -15,7 +15,7 @@ FastAgent decouples tool execution confinement from the agent loop through a sin
 | **Single-tenant container / MicroVM** (Docker, Fly.io, Railway, AWS AgentCore, K8s `agent-sandbox`) | `sandbox: "off"` *(default)* | Container/VM boundary; FastAgent still strips ambient `process.env` from child processes and protects `.state`, `.fastagent`, and `.env*`. |
 | **Multi-tenant embedded SaaS copilot** (no arbitrary shell/file access) | `codingTools: false` | Removes `read`, `write`, `edit`, and `bash` completely; custom `defineTool`s enforce tenant scoping via `sessionIdOf()`. |
 | **Local dev or single-host confinement** (macOS / Linux) | `sandbox: "workspace"` or `"read-only"` | Canonical `realpath` path confinement + OS kernel shell sandboxing (`sandbox-exec` Seatbelt on macOS; `bwrap` or `landlock-run` on Linux). Fails closed if unavailable. |
-| **Multi-tenant cloud coding / shell agents** (untrusted code execution) | `sandbox: "e2b"` / `"vercel"` / `"modal"` / `"opensandbox"` / `"cloudflare"` (or `:read-only`) | Ephemeral remote Firecracker MicroVMs or isolated containers per instance; host secrets and `.env*` never enter the sandbox. |
+| **Multi-tenant cloud coding / shell agents** (untrusted code execution) | `sandbox: "e2b"` / `"vercel"` / `"modal"` / `"opensandbox"` / `"cloudflare"` / `"sandboxplease"` (or `:read-only`) | Ephemeral remote Firecracker MicroVMs or isolated containers per instance; host secrets and `.env*` never enter the sandbox. |
 
 Precedence (highest first):
 
@@ -38,7 +38,7 @@ fastagent invoke "Audit dependencies for CVEs" --sandbox read-only
 
 ## 3. Cloud MicroVM sandboxes (`@fastagent-sh/fastagent/sandboxes/*`)
 
-All five built-in cloud sandbox adapters ship as zero-runtime-dependency subpaths on `@fastagent-sh/fastagent` with optional vendor `peerDependencies`—install **only** the SDK you use:
+All six built-in cloud sandbox adapters ship as zero-runtime-dependency subpaths on `@fastagent-sh/fastagent` with optional vendor `peerDependencies`—install **only** the SDK you use:
 
 | Provider spec | Subpath | Optional peer package | Control-plane secret(s) |
 | --- | --- | --- | --- |
@@ -46,6 +46,7 @@ All five built-in cloud sandbox adapters ship as zero-runtime-dependency subpath
 | `"vercel"` / `"vercel:read-only"` | `@fastagent-sh/fastagent/sandboxes/vercel` | `@vercel/sandbox@^5.0.0` | `VERCEL_OIDC_TOKEN` *(or `VERCEL_TOKEN` + `VERCEL_TEAM_ID` + `VERCEL_PROJECT_ID`)* |
 | `"modal"` / `"modal:read-only"` | `@fastagent-sh/fastagent/sandboxes/modal` | `modal@^0.12.0` | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` *(optional `MODAL_ENVIRONMENT`)* |
 | `"opensandbox"` / `"opensandbox:read-only"` | `@fastagent-sh/fastagent/sandboxes/opensandbox` | `@alibaba-group/opensandbox@^1.3.0` | `OPEN_SANDBOX_API_KEY`, `OPEN_SANDBOX_DOMAIN` |
+| `"sandboxplease"` / `"sandboxplease:read-only"` | `@fastagent-sh/fastagent/sandboxes/sandboxplease` | `sandboxplease@^0.5.0` | `SANDBOXPLEASE_API_KEY` *(optional `SANDBOXPLEASE_BASE_URL`)* |
 | `"cloudflare"` / `"cloudflare:read-only"` | `@fastagent-sh/fastagent/sandboxes/cloudflare` | `@cloudflare/sandbox@^1.0.0` *(Worker side only)* | `CLOUDFLARE_SANDBOX_URL`, `CLOUDFLARE_SANDBOX_TOKEN` |
 
 ### Declarative config or CLI
@@ -118,6 +119,22 @@ export default {
 ```
 
 Set `CLOUDFLARE_SANDBOX_URL` and `CLOUDFLARE_SANDBOX_TOKEN` in `.env` or `openAgent({ secrets })` and pass `sandbox: "cloudflare"` (when co-located inside a Worker, pass `createContainer` directly to `createCloudflareSandboxProvider` for zero HTTP hops).
+
+### SandboxPlease
+
+SandboxPlease starts each sandbox on one of several upstream providers (E2B, Blaxel, Fly.io Sprites, Northflank, Tensorlake, onshore.sh and others, plus Daytona and Modal with your own keys) behind one API key. `sandbox`, `size`, `template`, and the router's `provider` preferences pass through to `sandboxes.create`:
+
+```ts
+import { createSandboxPleaseSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/sandboxplease";
+
+const sandbox = createSandboxPleaseSandboxProvider({
+  size: "small",
+  provider: { only: ["e2b"], allow_fallbacks: false },
+  timeoutMs: 600_000,
+});
+```
+
+The SDK has no file stat, mkdir, remove, or rename calls, so the adapter runs `stat`, `find`, `mkdir`, `rm`, and `mv` inside the sandbox (the image needs GNU coreutils and findutils, as the default base image has). An aborted `exec` returns at once, but the remote command keeps running until its `timeoutMs` (rounded up to whole seconds) or until the session closes and kills the sandbox.
 
 ## 4. Control-plane vs. data-plane credential isolation
 

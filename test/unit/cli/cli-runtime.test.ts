@@ -632,6 +632,10 @@ describe("cli: invoke --last, unified --sandbox <spec>, and interrupt <list|appr
     expect(resolvedOpenSandbox.code).toBe(1);
     expect(resolvedOpenSandbox.stderr).toMatch(/npm install @alibaba-group\/opensandbox/);
 
+    const resolvedSandboxPlease = await runInProcess(["-C", dir, "invoke", "--sandbox", "sandboxplease", "hi"]);
+    expect(resolvedSandboxPlease.code).toBe(1);
+    expect(resolvedSandboxPlease.stderr).toMatch(/npm install sandboxplease/);
+
     const resolvedCloudflare = await runInProcess(["-C", dir, "invoke", "--sandbox", "cloudflare", "hi"]);
     expect(resolvedCloudflare.code).toBe(1);
     expect(resolvedCloudflare.stderr).toMatch(/CLOUDFLARE_SANDBOX_URL/);

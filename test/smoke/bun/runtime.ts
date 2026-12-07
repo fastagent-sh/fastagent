@@ -90,6 +90,7 @@ await Promise.all([
   import("@fastagent-sh/fastagent/sandboxes/modal"),
   import("@fastagent-sh/fastagent/sandboxes/opensandbox"),
   import("@fastagent-sh/fastagent/sandboxes/cloudflare"),
+  import("@fastagent-sh/fastagent/sandboxes/sandboxplease"),
   import("@fastagent-sh/harness-dsh"),
   import("@fastagent-sh/harness-dsh/provider"),
 ]);

@@ -15,7 +15,7 @@ FastAgent 通过正交的 **`SandboxProvider`** 契约将工具执行隔离与�
 | **单租户容器 / MicroVM**（Docker、Fly.io、Railway、AWS AgentCore、K8s `agent-sandbox`） | `sandbox: "off"` *（默认）* | 以容器/VM 自身为隔离边界；仍清洗子进程 `process.env` 并保护 `.state`、`.fastagent` 与 `.env*`。 |
 | **多租户内嵌 SaaS 助手**（无需任意 Shell / 文件访问） | `codingTools: false` | 彻底移除 `read`、`write`、`edit`、`bash`；自定义 `defineTool` 通过 `sessionIdOf()` 做租户鉴权。 |
 | **本地开发或单机内核限制**（macOS / Linux） | `sandbox: "workspace"` 或 `"read-only"` | 规范化 `realpath` 路径限制 + OS 内核沙箱（macOS `sandbox-exec` Seatbelt；Linux `bwrap` 或 `landlock-run`），不可用时默认拒绝启动（fail-closed）。 |
-| **多租户云端编码 / Shell Agent**（执行不可信代码） | `sandbox: "e2b"` / `"vercel"` / `"modal"` / `"opensandbox"` / `"cloudflare"`（或 `:read-only`） | 按实例分配远程 Firecracker MicroVM 或隔离容器；宿主机密钥与 `.env*` 绝不进入沙箱。 |
+| **多租户云端编码 / Shell Agent**（执行不可信代码） | `sandbox: "e2b"` / `"vercel"` / `"modal"` / `"opensandbox"` / `"cloudflare"` / `"sandboxplease"`（或 `:read-only`） | 按实例分配远程 Firecracker MicroVM 或隔离容器；宿主机密钥与 `.env*` 绝不进入沙箱。 |
 
 优先级（从高到低）：
 
@@ -38,7 +38,7 @@ fastagent invoke "Audit dependencies for CVEs" --sandbox read-only
 
 ## 3. 云端 MicroVM 沙箱（`@fastagent-sh/fastagent/sandboxes/*`）
 
-内置的 5 个云端沙箱适配器均作为零运行时依赖子入口发布，厂商 SDK 均为可选 `peerDependencies`——只需按需安装所选厂商包：
+内置的 6 个云端沙箱适配器均作为零运行时依赖子入口发布，厂商 SDK 均为可选 `peerDependencies`——只需按需安装所选厂商包：
 
 | 配置标识 | 子路径入口 | 可选 Peer 依赖 | 控制面密钥变量 |
 | --- | --- | --- | --- |
@@ -46,6 +46,7 @@ fastagent invoke "Audit dependencies for CVEs" --sandbox read-only
 | `"vercel"` / `"vercel:read-only"` | `@fastagent-sh/fastagent/sandboxes/vercel` | `@vercel/sandbox@^5.0.0` | `VERCEL_OIDC_TOKEN` *（或 `VERCEL_TOKEN` + `VERCEL_TEAM_ID` + `VERCEL_PROJECT_ID`）* |
 | `"modal"` / `"modal:read-only"` | `@fastagent-sh/fastagent/sandboxes/modal` | `modal@^0.12.0` | `MODAL_TOKEN_ID`、`MODAL_TOKEN_SECRET` *（可选 `MODAL_ENVIRONMENT`）* |
 | `"opensandbox"` / `"opensandbox:read-only"` | `@fastagent-sh/fastagent/sandboxes/opensandbox` | `@alibaba-group/opensandbox@^1.3.0` | `OPEN_SANDBOX_API_KEY`、`OPEN_SANDBOX_DOMAIN` |
+| `"sandboxplease"` / `"sandboxplease:read-only"` | `@fastagent-sh/fastagent/sandboxes/sandboxplease` | `sandboxplease@^0.5.0` | `SANDBOXPLEASE_API_KEY`（可选 `SANDBOXPLEASE_BASE_URL`） |
 | `"cloudflare"` / `"cloudflare:read-only"` | `@fastagent-sh/fastagent/sandboxes/cloudflare` | `@cloudflare/sandbox@^1.0.0` *（仅 Worker 端需要）* | `CLOUDFLARE_SANDBOX_URL`、`CLOUDFLARE_SANDBOX_TOKEN` |
 
 ### CLI 或声明式配置
@@ -112,6 +113,22 @@ export default {
 ```
 
 在 `.env` 或 `openAgent({ secrets })` 中配置 `CLOUDFLARE_SANDBOX_URL` 与 `CLOUDFLARE_SANDBOX_TOKEN`，并指定 `sandbox: "cloudflare"` 即可。
+
+### SandboxPlease
+
+SandboxPlease 通过一个 API Key 在多个上游提供商（E2B、Blaxel、Fly.io Sprites、Northflank、Tensorlake、onshore.sh 等，以及使用自有密钥的 Daytona 与 Modal）上启动沙箱。`sandbox`、`size`、`template` 与路由偏好 `provider` 原样传给 `sandboxes.create`：
+
+```ts
+import { createSandboxPleaseSandboxProvider } from "@fastagent-sh/fastagent/sandboxes/sandboxplease";
+
+const sandbox = createSandboxPleaseSandboxProvider({
+  size: "small",
+  provider: { only: ["e2b"], allow_fallbacks: false },
+  timeoutMs: 600_000,
+});
+```
+
+该 SDK 没有 stat、mkdir、remove、rename 接口，因此适配器在沙箱内执行 `stat`、`find`、`mkdir`、`rm` 与 `mv`（镜像需包含 GNU coreutils 与 findutils，默认基础镜像已具备）。被中止的 `exec` 会立即返回，但远端命令会继续运行，直到其 `timeoutMs`（向上取整到秒）到期或会话关闭并销毁沙箱。
 
 ## 4. 控制面与数据面密钥严格隔离
 

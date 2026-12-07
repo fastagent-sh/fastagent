@@ -29,6 +29,10 @@ import {
   type OpenSandboxProviderOptions,
 } from "@fastagent-sh/fastagent/sandboxes/opensandbox";
 import {
+  createSandboxPleaseSandboxProvider,
+  type SandboxPleaseSandboxLike,
+} from "@fastagent-sh/fastagent/sandboxes/sandboxplease";
+import {
   createVercelSandboxProvider,
   type VercelSandboxLike,
   type VercelSandboxProviderOptions,
@@ -877,6 +881,105 @@ function createFakeCloudflareTarget(opts?: { readonly failOnWrite?: boolean }): 
 }
 
 // 1. Run shared SandboxProvider conformance suite across doubles and all 5 cloud adapters (including Cloudflare direct + gateway).
+function createFakeSandboxPleaseSandbox(opts?: { readonly failOnWrite?: boolean }): {
+  readonly sandbox: SandboxPleaseSandboxLike;
+  readonly getKillCount: () => number;
+} {
+  const fs = new InMemoryPosixFs(["/home/user"]);
+  let killCount = 0;
+  const killed = new AbortController();
+
+  const runHelper = (tokens: readonly string[]): { stdout: string; stderr: string; exitCode: number } | undefined => {
+    const [cmd, ...rest] = tokens;
+    const args = rest.filter((arg) => arg !== "--");
+    const fail = (err: unknown) => ({
+      stdout: "",
+      stderr: `${cmd}: ${err instanceof Error ? err.message : String(err)}\n`,
+      exitCode: 1,
+    });
+    try {
+      switch (cmd) {
+        case "stat": {
+          const target = args.at(-1) ?? "";
+          const node = fs.get(target);
+          if (node === undefined) return fail(`cannot statx '${target}': No such file or directory`);
+          const type = node.kind === "directory" ? "directory" : "regular file";
+          return {
+            stdout: `${type}\t${node.bytes?.byteLength ?? 0}\t${node.mtimeMs / 1000}\n`,
+            stderr: "",
+            exitCode: 0,
+          };
+        }
+        case "find": {
+          const entries = fs.list(args[0] ?? "");
+          const stdout = entries
+            .map(
+              ({ name, node }) =>
+                `${node.kind === "directory" ? "d" : "f"}\t${node.bytes?.byteLength ?? 0}\t${node.mtimeMs / 1000}\t${name}\0`,
+            )
+            .join("");
+          return { stdout, stderr: "", exitCode: 0 };
+        }
+        case "mkdir":
+          fs.mkdir(args.at(-1) ?? "", args.includes("-p"));
+          return { stdout: "", stderr: "", exitCode: 0 };
+        case "rm":
+          fs.remove(args.at(-1) ?? "", args.includes("-r"), args.includes("-f"));
+          return { stdout: "", stderr: "", exitCode: 0 };
+        case "mv":
+          fs.rename(args[0] ?? "", args[1] ?? "");
+          return { stdout: "", stderr: "", exitCode: 0 };
+        default:
+          return undefined;
+      }
+    } catch (err) {
+      return fail(err);
+    }
+  };
+
+  const sandbox: SandboxPleaseSandboxLike = {
+    id: "sbx_sandboxplease_mock_1",
+    files: {
+      async write(path, content): Promise<void> {
+        if (opts?.failOnWrite) throw new Error("Simulated SandboxPlease staging upload error");
+        fs.write(path, content);
+      },
+      async readBytes(path): Promise<Uint8Array> {
+        return fs.read(path);
+      },
+    },
+    async exec(cmd, execOpts) {
+      const helper = runHelper(splitShellArgs(cmd));
+      if (helper !== undefined) return helper;
+      let stdout = "";
+      let stderr = "";
+      const exitCode = await runMockShell({
+        fs,
+        command: cmd,
+        cwd: execOpts?.cwd ?? "/home/user/workspace",
+        env: execOpts?.env ?? {},
+        signal: killed.signal,
+        emit: (stream, text) => {
+          if (stream === "stdout") {
+            stdout += text;
+            execOpts?.onStdout?.(text);
+          } else {
+            stderr += text;
+            execOpts?.onStderr?.(text);
+          }
+        },
+      });
+      return { stdout, stderr, exitCode };
+    },
+    async kill(): Promise<void> {
+      killCount += 1;
+      killed.abort();
+    },
+  };
+
+  return { sandbox, getKillCount: () => killCount };
+}
+
 sandboxProviderConformance("local sandbox double", () => ({
   createProvider: () => createSandboxDouble(),
   remote: false,
@@ -1019,6 +1122,25 @@ sandboxProviderConformance("@fastagent-sh/fastagent/sandboxes/cloudflare (Worker
   };
 });
 
+sandboxProviderConformance("@fastagent-sh/fastagent/sandboxes/sandboxplease", () => {
+  let latestKillCount = () => 0;
+  return {
+    createProvider: () =>
+      createSandboxPleaseSandboxProvider({
+        createSandbox: async () => {
+          const fake = createFakeSandboxPleaseSandbox();
+          latestKillCount = fake.getKillCount;
+          return fake.sandbox;
+        },
+      }),
+    remote: true,
+    readOnlyRefusesExec: true,
+    assertCleanedUp: () => {
+      expect(latestKillCount()).toBe(1);
+    },
+  };
+});
+
 // 2. Adapter-specific lifecycle, rollback, missing peerDependency, and cross-harness integration tests.
 describe("commercial cloud sandbox adapters: rollback, peerDependency errors, and cross-harness openAgent()", () => {
   const tempDirs: string[] = [];
@@ -1083,6 +1205,18 @@ describe("commercial cloud sandbox adapters: rollback, peerDependency errors, an
         err instanceof SandboxError && err.message.includes("Simulated Cloudflare staging upload error"),
     );
     expect(fakeCloudflare.getDestroyCount()).toBe(1);
+
+    const fakeSandboxPlease = createFakeSandboxPleaseSandbox({ failOnWrite: true });
+    const sandboxPleaseProvider = createSandboxPleaseSandboxProvider({
+      createSandbox: async () => fakeSandboxPlease.sandbox,
+    });
+    await expect(
+      sandboxPleaseProvider.open({ instanceName: "rb-sp", workdir, mode: "workspace", requiresShell: true }),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof SandboxError && err.message.includes("Simulated SandboxPlease staging upload error"),
+    );
+    expect(fakeSandboxPlease.getKillCount()).toBe(1);
   });
 
   it("fails visibly with install instructions when optional peerDependencies are missing", async () => {
@@ -1134,6 +1268,18 @@ describe("commercial cloud sandbox adapters: rollback, peerDependency errors, an
         err.code === "unavailable" &&
         err.message.includes("npm install @alibaba-group/opensandbox"),
     );
+
+    await expect(
+      createSandboxPleaseSandboxProvider().open({
+        instanceName: "no-sp",
+        workdir,
+        mode: "workspace",
+        requiresShell: true,
+      }),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof SandboxError && err.code === "unavailable" && err.message.includes("npm install sandboxplease"),
+    );
   });
 
   it.each([
@@ -1147,6 +1293,8 @@ describe("commercial cloud sandbox adapters: rollback, peerDependency errors, an
     { adapter: "opensandbox", harness: "dsh" as const },
     { adapter: "cloudflare", harness: "pi-durable" as const },
     { adapter: "cloudflare", harness: "dsh" as const },
+    { adapter: "sandboxplease", harness: "pi-durable" as const },
+    { adapter: "sandboxplease", harness: "dsh" as const },
   ])(
     "runs $adapter end-to-end inside openAgent() on harness=$harness (read, write, bash, skills, protected paths)",
     async ({ adapter, harness }) => {
@@ -1207,18 +1355,22 @@ export default defineAgent({
               ? createModalSandboxProvider({ createSandbox: async () => createFakeModalSandbox().sandbox })
               : adapter === "opensandbox"
                 ? createOpenSandboxProvider({ createSandbox: async () => createFakeOpenSandbox().sandbox })
-                : (() => {
-                    const fake = createFakeCloudflareTarget();
-                    const handler = cloudflareSandboxWorkerHandler({
-                      apiKey: "cf-e2e-token",
-                      getSandbox: () => fake.target,
-                    });
-                    return createCloudflareSandboxProvider({
-                      url: "https://sandbox.example.workers.dev",
-                      apiKey: "cf-e2e-token",
-                      fetch: (input, init) => handler(new Request(input, init)),
-                    });
-                  })();
+                : adapter === "sandboxplease"
+                  ? createSandboxPleaseSandboxProvider({
+                      createSandbox: async () => createFakeSandboxPleaseSandbox().sandbox,
+                    })
+                  : (() => {
+                      const fake = createFakeCloudflareTarget();
+                      const handler = cloudflareSandboxWorkerHandler({
+                        apiKey: "cf-e2e-token",
+                        getSandbox: () => fake.target,
+                      });
+                      return createCloudflareSandboxProvider({
+                        url: "https://sandbox.example.workers.dev",
+                        apiKey: "cf-e2e-token",
+                        fetch: (input, init) => handler(new Request(input, init)),
+                      });
+                    })();
 
       const agent = await openAgent(definition, {
         root,
@@ -1665,7 +1817,7 @@ export const Sandbox = {
     }
   });
 
-  it("fails closed across all 5 cloud sandbox providers when ctx.secrets is scoped and credentials are missing", async () => {
+  it("fails closed across all 6 cloud sandbox providers when ctx.secrets is scoped and credentials are missing", async () => {
     const project = freshDir("fa-cloud-fail-closed-");
     const writeFakePkg = (pkgPath: string[], pkgName: string, body: string) => {
       const dir = join(project, "node_modules", ...pkgPath);
@@ -1793,6 +1945,26 @@ export const Sandbox = {
 `,
     );
 
+    writeFakePkg(
+      ["sandboxplease"],
+      "sandboxplease",
+      `export class SandboxPlease {
+  constructor(opts) {
+    if (!opts?.apiKey) throw new Error("SDK_CALLED_WITHOUT_EXPLICIT_KEY");
+    this.opts = opts;
+  }
+  sandboxes = {
+    create: async (params) => ({
+      id: JSON.stringify({ baseURL: this.opts.baseURL ?? null, ...params }),
+      files: { write: async () => {}, readBytes: async () => new Uint8Array() },
+      exec: async () => ({ stdout: "", stderr: "", exitCode: 0 }),
+      kill: async () => {},
+    }),
+  };
+}
+`,
+    );
+
     const prevCfUrl = process.env.CLOUDFLARE_SANDBOX_URL;
     const prevCfToken = process.env.CLOUDFLARE_SANDBOX_TOKEN;
     const fakeCf = createFakeCloudflareTarget();
@@ -1813,7 +1985,7 @@ export const Sandbox = {
         secrets: {},
       };
 
-      // All 5 providers must fail closed on empty scoped `ctx.secrets: {}` without invoking vendor SDKs or host process.env.
+      // All 6 providers must fail closed on empty scoped `ctx.secrets: {}` without invoking vendor SDKs or host process.env.
       await expect(createE2bSandboxProvider({ syncWorkspace: false }).open(scopedEmpty)).rejects.toSatisfy(
         (err: unknown) => err instanceof SandboxError && err.code === "unavailable" && /E2B_API_KEY/.test(err.message),
       );
@@ -1834,6 +2006,11 @@ export const Sandbox = {
       ).rejects.toSatisfy(
         (err: unknown) =>
           err instanceof SandboxError && err.code === "unavailable" && /CLOUDFLARE_SANDBOX_URL/.test(err.message),
+      );
+
+      await expect(createSandboxPleaseSandboxProvider({ syncWorkspace: false }).open(scopedEmpty)).rejects.toSatisfy(
+        (err: unknown) =>
+          err instanceof SandboxError && err.code === "unavailable" && /SANDBOXPLEASE_API_KEY/.test(err.message),
       );
 
       // Whitespace-only or malformed Vercel OIDC credentials must also fail closed under scoped `ctx.secrets`.
@@ -1899,7 +2076,7 @@ export const Sandbox = {
         await osbExistingDomainOnly.close();
       }
 
-      // Passing explicit scoped credentials succeeds across all 5 providers.
+      // Passing explicit scoped credentials succeeds across all 6 providers.
       const s1 = await createE2bSandboxProvider({ syncWorkspace: false }).open({
         ...scopedEmpty,
         secrets: { E2B_API_KEY: "tenant-e2b" },
@@ -1942,6 +2119,26 @@ export const Sandbox = {
         },
       });
       await s5.close();
+
+      const s6 = await createSandboxPleaseSandboxProvider({
+        syncWorkspace: false,
+        provider: { only: ["e2b"], allow_fallbacks: false },
+        size: "small",
+        timeoutMs: 120_500,
+      }).open({
+        ...scopedEmpty,
+        secrets: { SANDBOXPLEASE_API_KEY: "sp-tenant", SANDBOXPLEASE_BASE_URL: "https://sp.example" },
+      });
+      try {
+        expect(JSON.parse(s6.id.replace(/^sandboxplease:/, ""))).toEqual({
+          baseURL: "https://sp.example",
+          provider: { only: ["e2b"], allow_fallbacks: false },
+          size: "small",
+          timeout: 121,
+        });
+      } finally {
+        await s6.close();
+      }
 
       // Standalone `provider.open()` without `ctx.secrets` still inherits ambient CLOUDFLARE_SANDBOX_URL/TOKEN.
       const standaloneCf = await createCloudflareSandboxProvider({ syncWorkspace: false, fetch: cfFetch }).open({

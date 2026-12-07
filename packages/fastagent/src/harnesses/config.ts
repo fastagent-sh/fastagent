@@ -98,6 +98,8 @@ export function sandboxVendorPackage(provider: SandboxProviderName | undefined):
       return "modal";
     case "opensandbox":
       return "@alibaba-group/opensandbox";
+    case "sandboxplease":
+      return "sandboxplease";
     default:
       return undefined;
   }
