@@ -86,37 +86,37 @@
   <g transform="translate(154, 30)" class="ui" font-size="11.5" font-weight="600">
     <rect x="0" y="0" width="236" height="24" rx="2" fill="#131118" stroke="#ffffff" stroke-opacity="0.13"/>
     <rect x="2" y="2" width="56" height="20" rx="1.5" fill="#ff2e63"/>
-    <text x="30" y="16" text-anchor="middle" fill="#09080c" font-weight="700">Define</text>
-    <text x="88" y="16" text-anchor="middle" fill="#888296">Serve</text>
-    <text x="147" y="16" text-anchor="middle" fill="#888296">Govern</text>
-    <text x="206" y="16" text-anchor="middle" fill="#888296">Package</text>
+    <text x="30" y="16" text-anchor="middle" fill="#09080c" font-weight="700">Create</text>
+    <text x="88" y="16" text-anchor="middle" fill="#888296">Dev</text>
+    <text x="147" y="16" text-anchor="middle" fill="#888296">Ship</text>
+    <text x="206" y="16" text-anchor="middle" fill="#888296">Connect</text>
   </g>
 
   <text x="820" y="47" text-anchor="end" class="mono" font-size="12" fill="#888296">incident-triage-agent</text>
 
-  <!-- Stage 1: Scaffold & Define -->
-  <text class="mono l a1" x="40" y="96"><tspan class="muted">// 1. define with skills, MCP &amp; typed tools (zero graph boilerplate)</tspan></text>
+  <!-- Stage 1: Create -->
+  <text class="mono l a1" x="40" y="96"><tspan class="muted">// 1. create with Markdown, skills, MCP &amp; typed tools (no graph DSL)</tspan></text>
   <text class="mono l a2" x="40" y="120"><tspan class="acc">$ </tspan><tspan class="ink">npm create fastagent@latest </tspan><tspan class="str">incident-agent</tspan></text>
   <text class="mono l a3" x="40" y="144"><tspan class="ok">✓ </tspan><tspan class="soft">SYSTEM.md · </tspan><tspan class="str">skills/</tspan><tspan class="soft"> · </tspan><tspan class="str">.mcp.json</tspan><tspan class="soft"> · </tspan><tspan class="str">src/tools/</tspan><tspan class="soft"> · </tspan><tspan class="ink">fastagent.config.ts</tspan></text>
 
-  <!-- Stage 2: Serve HTTP/SSE & Protocols -->
-  <text class="mono l a4" x="40" y="182"><tspan class="muted">// 2. serve resumable streams with durable state &amp; isolated sandboxes</tspan></text>
-  <text class="mono l a5" x="40" y="206"><tspan class="acc">$ </tspan><tspan class="ink">fastagent dev --protocols all</tspan></text>
-  <text class="mono l a6" x="40" y="230"><tspan class="muted">ready  </tspan><tspan class="soft">codemode · 3 tools · sentry MCP · </tspan><tspan class="str">Agent API (/v1) · useChat · AG-UI 1.0</tspan></text>
-  <text class="mono l a7" x="40" y="254"><tspan class="muted">state  </tspan><tspan class="ink">single-writer SQLite / PostgreSQL</tspan><tspan class="muted"> · OS &amp; cloud MicroVM sandboxes — </tspan><tspan class="ok">:8787</tspan></text>
+  <!-- Stage 2: Dev -->
+  <text class="mono l a4" x="40" y="182"><tspan class="muted">// 2. develop locally with durable sessions, approvals &amp; sandboxes</tspan></text>
+  <text class="mono l a5" x="40" y="206"><tspan class="acc">$ </tspan><tspan class="ink">npm run dev</tspan></text>
+  <text class="mono l a6" x="40" y="230"><tspan class="muted">ready  </tspan><tspan class="soft">3 tools · sentry MCP · </tspan><tspan class="str">Agent API (/v1) · useChat · AG-UI 1.0</tspan></text>
+  <text class="mono l a7" x="40" y="254"><tspan class="muted">state  </tspan><tspan class="ink">durable SQLite / PostgreSQL</tspan><tspan class="muted"> · local OS &amp; cloud sandboxes — </tspan><tspan class="ok">:8787</tspan></text>
 
-  <!-- Stage 3: $0-Idle Human-in-the-Loop Approval & Resume -->
-  <text class="mono l a8" x="40" y="292"><tspan class="muted">// 3. pause risky actions at $0 idle compute, then verify &amp; resume</tspan></text>
-  <text class="mono l a9" x="40" y="316"><tspan class="acc">$ </tspan><tspan class="ink">fastagent invoke --conversation inc-415 </tspan><tspan class="str">"503 spike on /api/checkout"</tspan></text>
-  <text class="mono l a10" x="40" y="340"><tspan class="str">codemode  </tspan><tspan class="muted">-&gt; </tspan><tspan class="soft">probe_endpoint + recent_commits (deploy #842 exhausted pool)</tspan></text>
-  <text class="mono l a11" x="40" y="364"><tspan class="warn">approval  </tspan><tspan class="muted">|| </tspan><tspan class="warn">rollback_service</tspan><tspan class="ink"> { release: </tspan><tspan class="str">"#841"</tspan><tspan class="ink"> } </tspan><tspan class="muted">[awaiting_approval · $0 idle]</tspan></text>
-  <text class="mono l a12" x="40" y="388"><tspan class="acc">$ </tspan><tspan class="ink">fastagent interrupt approve int_415 --session ses_9a</tspan></text>
-  <text class="mono l a13" x="40" y="412"><tspan class="ok">✓ </tspan><tspan class="soft">resumed at seq=15 · verified authority, rolled back #841 &amp; posted RCA </tspan><tspan class="muted">(0 re-runs)</tspan></text>
+  <!-- Stage 3: Ship -->
+  <text class="mono l a8" x="40" y="292"><tspan class="muted">// 3. build standard npm package &amp; check for leaked secrets</tspan></text>
+  <text class="mono l a9" x="40" y="316"><tspan class="acc">$ </tspan><tspan class="ink">fastagent build --json &amp;&amp; fastagent deploy check --json</tspan></text>
+  <text class="mono l a10" x="40" y="340"><tspan class="ok">✓ </tspan><tspan class="ink">dist/index.js (SHA-256)</tspan><tspan class="soft"> · 0 leaked secrets · ready for any host</tspan></text>
 
-  <!-- Stage 4: Deterministic Build & Security Gate -->
-  <text class="mono l a14" x="40" y="450"><tspan class="muted">// 4. compile immutable ESM package &amp; run preflight security gate</tspan></text>
-  <text class="mono l a15" x="40" y="474"><tspan class="acc">$ </tspan><tspan class="ink">fastagent build --json &amp;&amp; fastagent deploy check --json</tspan></text>
-  <text class="mono l a16" x="40" y="496"><tspan class="ok">✓ </tspan><tspan class="ink">dist/index.js (SHA-256)</tspan><tspan class="soft"> · 0 leaked secrets · embed, self-host, or scale to zero</tspan></text>
+  <!-- Stage 4: Connect -->
+  <text class="mono l a11" x="40" y="378"><tspan class="muted">// 4. connect apps, webhooks &amp; approvals (scales to zero when idle)</tspan></text>
+  <text class="mono l a12" x="40" y="402"><tspan class="acc">$ </tspan><tspan class="ink">fastagent invoke --conversation inc-415 </tspan><tspan class="str">"503 spike on /api/checkout"</tspan></text>
+  <text class="mono l a13" x="40" y="426"><tspan class="str">codemode  </tspan><tspan class="muted">-&gt; </tspan><tspan class="soft">probe_endpoint + recent_commits (deploy #842 exhausted pool)</tspan></text>
+  <text class="mono l a14" x="40" y="450"><tspan class="warn">approval  </tspan><tspan class="muted">|| </tspan><tspan class="warn">rollback_service</tspan><tspan class="ink"> { release: </tspan><tspan class="str">"#841"</tspan><tspan class="ink"> } </tspan><tspan class="muted">[paused · $0 idle]</tspan></text>
+  <text class="mono l a15" x="40" y="474"><tspan class="acc">$ </tspan><tspan class="ink">fastagent interrupt approve int_415 --session ses_9a</tspan></text>
+  <text class="mono l a16" x="40" y="496"><tspan class="ok">✓ </tspan><tspan class="soft">resumed at seq=15 · verified role, rolled back #841 &amp; posted RCA </tspan><tspan class="muted">(0 re-runs)</tspan></text>
 
   <!-- CodeWindow Footer Bar -->
   <rect x="20.5" y="514" width="819" height="33.5" fill="#100e15"/>

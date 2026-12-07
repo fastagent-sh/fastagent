@@ -34,7 +34,7 @@
 </p>
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/fastagent-sh/fastagent@main/assets/demo.svg" alt="FastAgent workflow: author in Markdown and TypeScript, run locally with durable sessions, gate high-risk actions with $0-idle approvals, and deploy to any host." width="860">
+  <img src="https://cdn.jsdelivr.net/gh/fastagent-sh/fastagent@main/assets/demo.svg" alt="FastAgent workflow: create in Markdown and TypeScript, run locally with durable sessions, build and ship safely, and connect any frontend or backend." width="860">
 </p>
 
 ## Quickstart (5 minutes)
@@ -56,25 +56,25 @@ Read https://raw.githubusercontent.com/fastagent-sh/fastagent/main/docs/ai-start
 
 ## Why FastAgent?
 
-FastAgent is **server-grade agent infrastructure** for shipping real backend and cloud services — **not** weekend toy loops, laptop CLI coding agents, or desktop chat clients. Turn plain `SYSTEM.md`, `AGENTS.md`, AAIF `skills/`, `.mcp.json`, and typed TypeScript tools into durable services for **any model, any stack, and any cloud**:
+FastAgent is **server-grade agent infrastructure** built for production backend applications and cloud services. Turn plain `SYSTEM.md`, `AGENTS.md`, AAIF `skills/`, `.mcp.json`, and typed TypeScript tools into durable services for **any model, any stack, and any cloud**:
 
 | Production requirement | How FastAgent solves it |
 | --- | --- |
 | **Define & scale tools without graph boilerplate** | Plain `SYSTEM.md`, `AGENTS.md`, AAIF `skills/`, `.mcp.json`, and typed `defineTool()` + QuickJS-WASM **`codemode`** to batch dozens of tools in one turn across any LLM |
-| **Survive timeouts, deploys & duplicate webhooks** | **Durable sessions** (SQLite or PostgreSQL) with single-writer lease fencing, `idempotencyKey` deduplication, mid-run `steer`, and `rewind` forks |
-| **Gate risky actions without burning idle compute** | **`$0`-idle human-in-the-loop approvals** (`requiresApproval`), structured mid-run `api.requestInput()`, and wake-time RBAC **`verifyApproval`** |
-| **Run code, `bash` & file tools safely** | Unified **`SandboxProvider`** across local OS sandboxes (Seatbelt / Bubblewrap / Landlock) and 5 cloud MicroVMs (`E2B`, `Vercel`, `Modal`, `OpenSandbox`, `Cloudflare`) + `needs()` secret isolation |
-| **Connect any frontend or polyglot backend** | Open HTTP/SSE **Agent API** with gapless **`?after=` stream replay**, plus zero-dep **`useChat()`**, **`AG-UI 1.0`** (with HITL resume), and **`A2A 1.0`** |
-| **Deploy anywhere without vendor lock-in** | **Embed in-process** (`openAgent()`), **self-host privately** (Docker / on-prem), or **scale to zero on any cloud** (Fly.io, Railway, Cloud Run, AWS Bedrock AgentCore) with zero-content **OpenTelemetry** |
+| **Durable state & automatic scale to zero** | Persist sessions in SQLite or PostgreSQL with single-writer lease locks, `idempotencyKey` deduplication, crash recovery, and `$0` idle compute whenever no task is running |
+| **Approve risky actions safely** | Pause sensitive tool calls for human review (`requiresApproval`) or structured input (`api.requestInput()`), sleep at `$0` while waiting, verify approver roles (`verifyApproval`), and resume cleanly |
+| **Any sandbox, zero API keys inside** | One unified **`SandboxProvider`** config across local OS sandboxes (Seatbelt / Bubblewrap / Landlock) and 5 cloud providers (`E2B`, `Vercel`, `Modal`, `OpenSandbox`, `Cloudflare`); API keys stay in the runtime (`needs()`) and never enter the sandbox |
+| **Connect any frontend or backend** | Open HTTP/SSE **Agent API** with gapless **`?after=` stream replay**, plus zero-Node-dep **`useChat()`**, **`AG-UI 1.0`** (with approval resume), and **`A2A 1.0`** |
+| **Deploy anywhere without lock-in** | **Embed in-process** (`openAgent()`), **self-host over HTTP** (Docker / K8s / on-prem), or **scale to zero on any cloud** (Fly.io, Railway, Cloud Run, AWS Bedrock AgentCore) with **OpenTelemetry** tracing |
 
-### By the numbers (verified in CI)
+### Built for scale and low cloud bills
 
-- **~57 kB gzipped edge client:** `@fastagent-sh/client` depends solely on `effect` with zero Node.js or cloud SDKs.
-- **~0.5 MB RSS per additional tenant:** ~290 ms cold `openAgent()` open in hermetic benchmarks (`npm run bench -- --budget`), coalescing up to **500 active tenant leases** per PostgreSQL heartbeat query.
-- **Mechanically enforced security:** 7 targeted mutation checks (`npm run test:mutations`) continuously falsify lease fencing, `.env*` sandbox exclusion, child-env isolation, wake-time `verifyApproval`, and `codemode` HITL/allowlist guards.
-- **100% dual-harness parity:** Both default `pi-durable` and optional `@fastagent-sh/harness-dsh` pass the same conformance suite (`test/harnesses/agent-api-conformance.ts`).
+- **Works at the Edge (~57 kB gzipped):** `@fastagent-sh/client` runs in browsers and Cloudflare Workers with zero Node.js or cloud SDK dependencies.
+- **High tenant density (~0.5 MB RSS per tenant):** ~290 ms cold `openAgent()` open in hermetic benchmarks (`npm run bench -- --budget`), coalescing up to **500 active tenant leases** per PostgreSQL heartbeat query.
+- **Pay only for active work ($0 idle):** Because state persists in SQLite or PostgreSQL, runners scale to zero automatically between requests and while waiting on human approval.
+- **Automated security & conformance guards:** 7 targeted CI mutation checks (`npm run test:mutations`) verify lease fencing, `.env*` sandbox exclusion, child-env secret isolation, wake-time `verifyApproval`, and `codemode` guards across both `pi-durable` and `@fastagent-sh/harness-dsh`.
 
-## Author in Markdown & TypeScript — ship as a SemVer npm package
+## Write in Markdown & TypeScript. Ship anywhere.
 
 ```text
 my-agent/
@@ -114,7 +114,7 @@ export default needs(["STRIPE_SECRET_KEY"], ({ STRIPE_SECRET_KEY }) =>
 );
 ```
 
-Compile into an immutable SemVer ESM package (`dist/`) with deterministic CI gates:
+Build and check a standard npm package (`dist/`) before shipping:
 
 ```bash
 npm exec -- fastagent info --json
@@ -123,7 +123,7 @@ npm exec -- fastagent deploy check --json   # blocks builds if .env*, .fastagent
 ```
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/lifecycle.svg" alt="FastAgent engineering lifecycle: author in Markdown and TypeScript, gate and package into dist/, and run embedded or scale-to-zero." width="860">
+  <img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/lifecycle.svg" alt="FastAgent workflow: write in Markdown and TypeScript, build and test into a standard npm package, and embed, self-host, or scale to zero." width="860">
 </p>
 
 ## Two ways teams adopt FastAgent

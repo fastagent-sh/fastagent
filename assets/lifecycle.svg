@@ -39,12 +39,12 @@
   <line x1="268" y1="54" x2="268" y2="396" stroke="#2e283b" stroke-width="1" stroke-dasharray="3 3" opacity="0.55"/>
   <line x1="540" y1="54" x2="540" y2="396" stroke="#2e283b" stroke-width="1" stroke-dasharray="3 3" opacity="0.55"/>
 
-  <!-- COLUMN 1: ChamferPanel — Define & Govern -->
+  <!-- COLUMN 1: ChamferPanel — 1. Write -->
   <g transform="translate(24, 74)">
     <polygon points="0,0 202,0 224,22 224,310 0,310" fill="#131118" stroke="#ffffff" stroke-opacity="0.13"/>
     <rect x="0" y="0" width="56" height="2" fill="#ff2e63"/>
-    <text x="18" y="32" class="ui" font-size="17" font-weight="600" fill="#ffffff">Define &amp; Govern</text>
-    <text x="18" y="52" class="ui" font-size="12.5" fill="#888296">Plain files &amp; typed TypeScript</text>
+    <text x="18" y="32" class="ui" font-size="17" font-weight="600" fill="#ffffff">1. Write</text>
+    <text x="18" y="52" class="ui" font-size="12.5" fill="#888296">Plain Markdown &amp; TypeScript</text>
 
     <!-- Recessed Spec Window -->
     <rect x="16" y="68" width="192" height="148" fill="#060508" stroke="#ffffff" stroke-opacity="0.11"/>
@@ -66,12 +66,12 @@
   <line x1="248" y1="229" x2="288" y2="229" stroke="#ff2e63" stroke-width="1.5" marker-end="url(#arrowCrimson)"/>
   <text x="268" y="218" text-anchor="middle" class="mono" font-size="10.5" fill="#ff2e63">build</text>
 
-  <!-- COLUMN 2: ChamferPanel — Verify & Package -->
+  <!-- COLUMN 2: ChamferPanel — 2. Build & test -->
   <g transform="translate(294, 74)">
     <polygon points="0,0 202,0 224,22 224,310 0,310" fill="#131118" stroke="#ffffff" stroke-opacity="0.13"/>
     <rect x="0" y="0" width="56" height="2" fill="#ff2e63"/>
-    <text x="18" y="32" class="ui" font-size="17" font-weight="600" fill="#ffffff">Verify &amp; Package</text>
-    <text x="18" y="52" class="ui" font-size="12.5" fill="#888296">Immutable ESM artifact</text>
+    <text x="18" y="32" class="ui" font-size="17" font-weight="600" fill="#ffffff">2. Build &amp; test</text>
+    <text x="18" y="52" class="ui" font-size="12.5" fill="#888296">Standard npm package</text>
 
     <!-- Recessed Artifact Checks -->
     <rect x="16" y="68" width="192" height="148" fill="#060508" stroke="#ffffff" stroke-opacity="0.11"/>
@@ -86,7 +86,7 @@
     <!-- Industrial Hatched Security Bar -->
     <rect x="16" y="230" width="192" height="62" fill="#100e15" stroke="#ffffff" stroke-opacity="0.1"/>
     <rect x="28" y="244" width="168" height="7" rx="1" fill="url(#crimsonHatch)"/>
-    <text x="28" y="274" class="mono" font-size="11.5" fill="#ffffff">0 ambient env leaks</text>
+    <text x="28" y="274" class="mono" font-size="11.5" fill="#ffffff">Zero secret leaks in CI</text>
   </g>
 
   <!-- Branching Orthogonal Connectors 2 -> 3 -->
@@ -120,7 +120,7 @@
     <polygon points="0,0 252,0 270,18 270,94 0,94" fill="#131118" stroke="#ffffff" stroke-opacity="0.14"/>
     <rect x="0" y="0" width="48" height="2" fill="#ff2e63"/>
     <text x="16" y="27" class="ui" font-size="15.5" font-weight="600" fill="#ffffff">Scale to Zero on Any Cloud</text>
-    <text x="16" y="47" class="ui" font-size="12" fill="#c7c4d1">$0-idle HITL pause · cloud MicroVM sandboxes</text>
+    <text x="16" y="47" class="ui" font-size="12" fill="#c7c4d1">$0 idle &amp; approvals · cloud MicroVMs</text>
     <rect x="16" y="59" width="238" height="23" fill="#060508" stroke="#ffffff" stroke-opacity="0.1"/>
     <text x="24" y="74.5" class="mono" font-size="10.6" fill="#ff2e63">Fly.io · Cloud Run · AgentCore</text>
   </g>

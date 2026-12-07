@@ -10,7 +10,7 @@ status: current
 
 开箱内置人工审批、隔离沙箱、Agent Skills 与 MCP 及断点续传流。支持嵌入自有应用、通过 HTTP 私有化服务任意技术栈，或在任意云端按需缩容至零。
 
-FastAgent 是**服务端生产级 Agent 基础设施**——专为交付真实线上后端与云服务设计，**而非**玩具级 Demo 循环、本地命令行 Coding Agent 或桌面聊天客户端。不同于绑定单一模型与公有云的黑盒托管平台，也无需编写繁琐的状态机图（Graph DSL）或维护额外消息队列，FastAgent 将符合开放标准的目录（`SYSTEM.md`、`AGENTS.md`、`skills/`、`.mcp.json`、强类型 TypeScript 工具）编译为确定性生产服务，并在统一契约 [Agent API](agent-api.md) 背后提供跨任意技术栈与任意云端的单写安全运行时。
+FastAgent 是面向线上后端应用与云服务的**生产级 Agent 基础设施**。不同于绑定单一模型与公有云的封闭平台，也无需编写繁琐的状态机图（Graph DSL）或维护额外消息队列，FastAgent 将符合开放标准的目录（`SYSTEM.md`、`AGENTS.md`、`skills/`、`.mcp.json`、强类型 TypeScript 工具）打包为持久化生产服务，并在统一契约 [Agent API](agent-api.md) 背后提供跨任意技术栈与任意云端的单写安全运行时。
 
 ## 两条即开即用的生产切入路径
 

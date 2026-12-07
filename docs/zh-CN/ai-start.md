@@ -254,7 +254,7 @@ npm test
 # 3. 只读检查工具、技能、MCP 服务器、codemode 状态与缺失密钥
 npx @fastagent-sh/fastagent info --json
 
-# 4. 编译并输出不可变 SemVer 制品至 dist/
+# 4. 类型检查并构建标准 npm 包至 dist/
 npx @fastagent-sh/fastagent build --json
 
 # 5. 非阻塞检查模型提供商认证就绪状态
