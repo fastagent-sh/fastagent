@@ -10,7 +10,7 @@ status: current
 
 Built-in human-in-the-loop approvals, isolated sandboxes, agent skills & MCP, and resumable streams. Embed it in your app, self-host over HTTP for any stack, or scale to zero on any cloud.
 
-FastAgent is **server-grade agent infrastructure** — built for real backend applications and cloud services, **not** weekend toy loops, laptop CLI coding agents, or desktop chat clients. Unlike closed vendor clouds that lock you into one model and host, or heavy state-machine graph DSLs (`StateGraph` boilerplate + external queues), FastAgent turns an open-standard directory (`SYSTEM.md`, `AGENTS.md`, `skills/`, `.mcp.json`, typed TypeScript tools) into a deterministic production service behind one contract, the [Agent API](agent-api.md).
+FastAgent is **server-grade agent infrastructure** built for production backend applications and cloud services. Instead of locking you into one model and host or requiring hand-wired state-graph DSLs (`StateGraph` boilerplate + external queues), FastAgent turns an open-standard directory (`SYSTEM.md`, `AGENTS.md`, `skills/`, `.mcp.json`, typed TypeScript tools) into a durable production service behind one contract, the [Agent API](agent-api.md).
 
 ## Two immediate paths to production
 

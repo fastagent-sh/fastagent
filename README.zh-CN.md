@@ -34,7 +34,7 @@
 </p>
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/fastagent-sh/fastagent@main/assets/demo.svg" alt="FastAgent 工作流：用 Markdown 与 TypeScript 编写，本地持久化运行，以 $0 算力休眠等待人工审批，并部署至任意宿主。" width="860">
+  <img src="https://cdn.jsdelivr.net/gh/fastagent-sh/fastagent@main/assets/demo.svg" alt="FastAgent 工作流：用 Markdown 与 TypeScript 创建，本地持久化调试，安全构建部署，并接入任意前端或后端。" width="860">
 </p>
 
 ## 5 分钟快速上手
@@ -56,25 +56,25 @@ Read https://raw.githubusercontent.com/fastagent-sh/fastagent/main/docs/ai-start
 
 ## 为什么选择 FastAgent？
 
-FastAgent 是**服务端生产级 Agent 基础设施**，专为交付真实线上后端与云服务而生，**而非**玩具级 Demo 循环、本地命令行 Coding Agent 或桌面聊天客户端。将纯 `SYSTEM.md`、`AGENTS.md`、AAIF `skills/`、`.mcp.json` 与强类型 TypeScript 工具直接变为跨**任意模型、任意技术栈与任意云端**的持久化服务：
+FastAgent 是专为线上后端应用与云服务打造的生产级 Agent 基础设施。将纯 `SYSTEM.md`、`AGENTS.md`、AAIF `skills/`、`.mcp.json` 与强类型 TypeScript 工具直接变为跨**任意模型、任意技术栈与任意云端**的持久化服务：
 
 | 生产级核心需求 | FastAgent 的内置解法 |
 | --- | --- |
 | **零状态机样板定义与大规模工具编排** | 纯 `SYSTEM.md`、`AGENTS.md`、AAIF `skills/`、`.mcp.json` 与强类型 `defineTool()` + QuickJS-WASM **`codemode`** 单轮并发编排大批量工具，支持任意主流/自托管模型 |
-| **请求超时、发版重启与重复推送不丢状态** | **持久化会话**（SQLite 或 PostgreSQL）+ 单写者租约锁、`idempotencyKey` 幂等去重、运行中 `steer` 纠偏与 `rewind` 历史分叉 |
-| **高危操作人工拍板且等待期零算力消耗** | **`$0` 休眠人工审批**（`requiresApproval`）、结构化运行中追问 `api.requestInput()` 与唤醒前权限复核 **`verifyApproval`** |
-| **安全隔离执行代码、`bash` 与文件读写** | 统一 **`SandboxProvider`** 覆盖本地 OS 内核沙箱（Seatbelt / Bubblewrap / Landlock）与 5 大云端 MicroVM（`E2B`、`Vercel`、`Modal`、`OpenSandbox`、`Cloudflare`）+ `needs()` 密钥零泄漏隔离 |
-| **无缝接入任意前端或异构语言后端** | 开放 HTTP/SSE **Agent API**（支持 **`?after=` 断点续传重放**），零依赖直出 **`useChat()`**、**`AG-UI 1.0`**（含审批卡片恢复）与 **`A2A 1.0`** |
-| **全场景无锁定交付与全链路可观测** | 支持**进程内嵌入**（`openAgent()`）、**私有化自托管**（Docker / 内网）或**任意云端按需缩容至零**（Fly.io、Railway、Cloud Run、AWS Bedrock AgentCore），内置零内容 **OpenTelemetry** 追踪 |
+| **持久化状态与自动 Scale to Zero** | 会话状态持久化至 SQLite 或 PostgreSQL，内置单写租约锁、`idempotencyKey` 幂等去重与崩溃恢复；无任务运行时自动缩容至 `$0` |
+| **高危操作安全审批与断点恢复** | 对敏感工具暂停等待人工审批（`requiresApproval`）或结构化输入（`api.requestInput()`），等待期同样 `$0` 空闲，唤醒前复核权限（`verifyApproval`）并接着执行 |
+| **一行切换任意沙箱，密钥永不进入沙箱** | 统一 **`SandboxProvider`** 覆盖本地 OS 沙箱（Seatbelt / Bubblewrap / Landlock）与 5 大云端沙箱（`E2B`、`Vercel`、`Modal`、`OpenSandbox`、`Cloudflare`）；API 密钥留在运行时内（`needs()`），不注入沙箱环境 |
+| **无缝接入任意前端或后端** | 开放 HTTP/SSE **Agent API**（支持 **`?after=` 断点续传重放**），零 Node 依赖直出 **`useChat()`**、**`AG-UI 1.0`**（含审批恢复）与 **`A2A 1.0`** |
+| **无锁定部署到任意环境** | 支持**进程内嵌入**（`openAgent()`）、**HTTP 私有化自托管**（Docker / K8s / 内网）或**云端按需缩容至零**（Fly.io、Railway、Cloud Run、AWS Bedrock AgentCore），内置 **OpenTelemetry** 追踪 |
 
-### 可验证的工程指标（CI 持续守卫）
+### 为多租户规模与低云成本而设计
 
-- **约 57 kB 零 Node 依赖边缘客户端**：`@fastagent-sh/client` 仅依赖 `effect`，不含任何 Node.js 或云厂商 SDK。
-- **单租户增量内存约 0.5 MB RSS**：离线基准实测 `openAgent()` 冷启动约 290 ms（`npm run bench -- --budget`），PostgreSQL 单条心跳 SQL 合并续租多达 **500 个活跃租户租约**。
-- **安全边界变异测试门禁**：7 项定向变异检查（`npm run test:mutations`）持续校验租约围栏、沙箱 `.env*` 排除、子进程环境隔离、唤醒前 `verifyApproval` 与 `codemode` HITL/白名单边界。
-- **双 Harness 100% 契约一致性**：默认 `pi-durable` 与可选 `@fastagent-sh/harness-dsh` 均完整通过同一套一致性套件（`test/harnesses/agent-api-conformance.ts`）。
+- **直跑边缘与浏览器（约 57 kB gzipped）**：`@fastagent-sh/client` 零 Node.js 与云厂商 SDK 依赖，可直接运行在浏览器与 Cloudflare Workers。
+- **单机高租户密度（约 0.5 MB RSS / 租户）**：离线基准实测 `openAgent()` 冷启动约 290 ms（`npm run bench -- --budget`），单条 PostgreSQL 心跳 SQL 可合并续租多达 **500 个活跃租户**。
+- **只为活跃任务付费（空闲 `$0`）**：状态持久化在 SQLite 或 PostgreSQL，在请求间隙与等待人工审批期间算力均自动缩容至零。
+- **自动化安全与一致性门禁**：7 项定向 CI 变异检查（`npm run test:mutations`）持续校验租约锁、沙箱 `.env*` 排除、密钥隔离、唤醒前 `verifyApproval` 与 `codemode` 护栏，覆盖 `pi-durable` 与 `@fastagent-sh/harness-dsh`。
 
-## 用 Markdown 与 TypeScript 编写，按 SemVer npm 包发布
+## 用 Markdown 与 TypeScript 编写，部署到任意环境
 
 ```text
 my-agent/
@@ -114,7 +114,7 @@ export default needs(["STRIPE_SECRET_KEY"], ({ STRIPE_SECRET_KEY }) =>
 );
 ```
 
-在 CI 中执行确定性门禁并编译为不可变 SemVer ESM 包（`dist/`）：
+在发布前打包为标准 npm 包（`dist/`）并运行密钥防泄漏检查：
 
 ```bash
 npm exec -- fastagent info --json
@@ -123,7 +123,7 @@ npm exec -- fastagent deploy check --json   # 若 .env*、.fastagent/ 或 .state
 ```
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/lifecycle.svg" alt="FastAgent 软件工程生命周期：编写、编译门禁、嵌入或按需缩容部署。" width="860">
+  <img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/lifecycle.svg" alt="FastAgent 工作流：用 Markdown 与 TypeScript 编写、构建与测试标准 npm 包、并支持嵌入应用、HTTP 自托管或云端缩容至零。" width="860">
 </p>
 
 ## 团队采用 FastAgent 的两种主要方式

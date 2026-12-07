@@ -8,7 +8,7 @@ status: current
 
 [English](../README.md) · **简体中文**
 
-FastAgent 让你用 TypeScript 交付持久化、生产级的 AI Agent——专为真实后端与云服务打造，而非玩具级 Demo、本地命令行 Coding Agent 或桌面聊天客户端。开箱内置人工审批、隔离沙箱、Agent Skills 与 MCP 及断点续传流。支持嵌入自有应用、通过 HTTP 私有化服务任意技术栈，或在任意云端按需缩容至零。
+FastAgent 让你用 TypeScript 为后端应用与云服务交付持久化、生产级的 AI Agent。开箱内置人工审批、隔离沙箱、Agent Skills 与 MCP 及断点续传流。支持嵌入自有应用、通过 HTTP 私有化服务任意技术栈，或在任意云端按需缩容至零。
 
 ## 从这里开始
 
@@ -19,17 +19,17 @@ FastAgent 让你用 TypeScript 交付持久化、生产级的 AI Agent——专�
 | 提供给 Coding Agent（Claude Code、Codex、Cursor、Pi）的端到端构建手册 | [Agent 开发指南](ai-start.md) |
 | 浏览完整生产示例（`saas-copilot`、`pr-review-agent`、`incident-triage-agent`、`deep-research-agent`） | [示例项目](../../examples/README.md) |
 
-## 编写、治理与隔离
+## 构建与配置
 
 | 目标 | 指南 |
 | --- | --- |
 | 配置模型、自定义网关、`codemode`、`needs()` 密钥、运行时 `layers`（`layer.json`）、PostgreSQL 与 OTLP 追踪 | [配置指南](configuration.md) |
-| 以 `$0` 算力持久化休眠等待人工审批与结构化输入，并在唤醒前校验权限（`verifyApproval`） | [人类在环治理（HITL）](human-in-the-loop.md) |
-| 通过本地 OS 内核沙箱或 5 大云微虚拟机（`E2B`、`Vercel`、`Modal`、`OpenSandbox`、`Cloudflare`）隔离工具执行 | [沙箱与执行隔离](sandboxes.md) |
+| 暂停敏感工具等待人工审批与结构化输入，空闲与等待期自动缩容至 `$0`，并在唤醒前复核权限（`verifyApproval`） | [人类在环治理（HITL）](human-in-the-loop.md) |
+| 一行配置切换本地 OS 沙箱与 5 大云端沙箱（`E2B`、`Vercel`、`Modal`、`OpenSandbox`、`Cloudflare`），密钥留在运行时绝不进入沙箱 | [沙箱与执行隔离](sandboxes.md) |
 | 接入本地 `stdio` 与远程 Streamable HTTP MCP 工具服务器 | [MCP 服务器](mcp.md) |
-| 编译版本化 npm 制品（`dist/`）、编写工具单测与配置 CI/CD 门禁 | [打包、分发与 CI/CD](packaging-and-ci.md) |
+| 打包为标准 npm 包（`dist/`）、编写工具单测与配置 CI/CD 门禁 | [打包、分发与 CI/CD](packaging-and-ci.md) |
 
-## 嵌入、协议与部署
+## 接入与部署
 
 | 目标 | 指南 |
 | --- | --- |

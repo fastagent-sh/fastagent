@@ -255,7 +255,7 @@ npm test
 # 3. Inspect resolved tools, skills, MCP servers, codemode, and required secrets (read-only)
 npx @fastagent-sh/fastagent info --json
 
-# 4. Compile and emit immutable SemVer package in dist/
+# 4. Type-check and build a standard npm package in dist/
 npx @fastagent-sh/fastagent build --json
 
 # 5. Check model-provider auth readiness without blocking on a terminal

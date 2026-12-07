@@ -51,7 +51,7 @@ export default defineAgent({
 npx @fastagent-sh/fastagent invoke "Summarize SYSTEM.md in one sentence"
 ```
 
-## 3. 添加带 `$0` 休眠审批的强类型工具
+## 3. 添加带人工审批的强类型工具
 
 新建 `src/tools/send-credit.ts`。`src/tools/` 下的文件会自动发现加载，`defineTool` 同时兼容 `pi-durable` 与 `dsh`，支持 JSON Schema（`as const`）或任意 Standard JSON Schema v1（Zod v4、Valibot、ArkType、Effect Schema）：
 
@@ -115,7 +115,7 @@ npm run dev
 ## 5. 生产编译与启动
 
 ```bash
-npm run build                                    # 类型检查并原子输出不可变 SemVer 包至 dist/
+npm run build                                    # 类型检查并构建标准 npm 包至 dist/
 npx @fastagent-sh/fastagent start                # 以生产模式启动编译后的 dist/ 制品
 ```
 

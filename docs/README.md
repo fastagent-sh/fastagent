@@ -8,7 +8,7 @@ status: current
 
 **English** · [简体中文](zh-CN/README.md)
 
-FastAgent lets you ship durable, production-grade AI agents in TypeScript — built for real backend and cloud services, not toy loops, local CLI coding agents, or chat clients. Built-in human-in-the-loop approvals, isolated sandboxes, agent skills & MCP, and resumable streams. Embed it in your app, self-host over HTTP for any stack, or scale to zero on any cloud.
+FastAgent lets you ship durable, production-grade AI agents in TypeScript for backend applications and cloud services. Built-in human-in-the-loop approvals, isolated sandboxes, agent skills & MCP, and resumable streams. Embed it in your app, self-host over HTTP for any stack, or scale to zero on any cloud.
 
 ## Start here
 
@@ -19,17 +19,17 @@ FastAgent lets you ship durable, production-grade AI agents in TypeScript — bu
 | Give a coding agent (Claude Code, Codex, Cursor, Pi) a complete build playbook | [Agent development guide](ai-start.md) |
 | Explore working production agents (`saas-copilot`, `pr-review-agent`, `incident-triage-agent`, `deep-research-agent`) | [Examples](../examples/README.md) |
 
-## Author, govern & isolate
+## Build & configure
 
 | Goal | Guide |
 | --- | --- |
 | Configure models, custom gateways, `codemode`, `needs()` secrets, runtime `layers` (`layer.json`), PostgreSQL, and OTLP traces | [Configuration](configuration.md) |
-| Pause at `$0` compute for human approvals & structured input, and re-verify authority on wake (`verifyApproval`) | [Human-in-the-loop governance](human-in-the-loop.md) |
-| Confine `read`, `write`, `edit`, and `bash` via local OS sandboxes or cloud MicroVMs (`E2B`, `Vercel`, `Modal`, `OpenSandbox`, `Cloudflare`) | [Sandboxes & isolation](sandboxes.md) |
+| Pause risky tool calls for human approvals & structured input, scale to zero while idle or waiting, and re-verify roles on wake (`verifyApproval`) | [Human-in-the-loop governance](human-in-the-loop.md) |
+| Swap between local OS sandboxes and 5 cloud providers (`E2B`, `Vercel`, `Modal`, `OpenSandbox`, `Cloudflare`) while keeping API keys in the runtime | [Sandboxes & isolation](sandboxes.md) |
 | Connect local `stdio` and remote Streamable HTTP MCP tool servers | [MCP servers](mcp.md) |
-| Compile SemVer npm artifacts (`dist/`), unit-test tools, and gate CI/CD pipelines | [Packaging, Distribution & CI/CD](packaging-and-ci.md) |
+| Build standard npm packages (`dist/`), unit-test tools, and gate CI/CD pipelines | [Packaging, Distribution & CI/CD](packaging-and-ci.md) |
 
-## Embed, connect & deploy
+## Connect & deploy
 
 | Goal | Guide |
 | --- | --- |

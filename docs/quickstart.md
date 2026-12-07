@@ -51,7 +51,7 @@ Verify your first durable turn:
 npx @fastagent-sh/fastagent invoke "Summarize SYSTEM.md in one sentence"
 ```
 
-## 3. Add a typed tool with `$0`-idle human approval
+## 3. Add a typed tool with human approval
 
 Create `src/tools/send-credit.ts`. Every file in `src/tools/` is discovered automatically—no manual registration needed. `defineTool` works identically across `pi-durable` and `dsh` and accepts JSON Schema (`as const`) or Standard JSON Schema v1 (Zod v4, Valibot, ArkType, Effect Schema):
 
@@ -115,7 +115,7 @@ npm run dev
 ## 5. Compile & verify for production
 
 ```bash
-npm run build                                    # type-checks and emits immutable SemVer package in dist/
+npm run build                                    # type-checks and builds a standard npm package in dist/
 npx @fastagent-sh/fastagent start                # serves compiled dist/ in production posture
 ```
 
