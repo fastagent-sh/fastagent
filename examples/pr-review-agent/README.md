@@ -11,7 +11,7 @@ A background code-review agent designed for GitHub Actions and CI webhooks:
 ```bash
 npm install
 npx @fastagent-sh/fastagent info
-# Sign in once (or set ANTHROPIC_API_KEY / OPENAI_API_KEY in .env) and pick a model:
+# Sign in once (or set a provider API key in .env — OpenAI, Anthropic, Gemini, DeepSeek) and pick a model:
 npx @fastagent-sh/fastagent login
 npx @fastagent-sh/fastagent invoke --model anthropic/claude-sonnet-4-6 "Review PR #1140 in fastagent-sh/fastagent"
 ```
