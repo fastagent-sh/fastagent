@@ -1,7 +1,7 @@
 {
   "name": "@fastagent-sh/fastagent",
   "version": "0.43.0",
-  "description": "Ship durable, production-grade AI agents in TypeScript. Built-in human-in-the-loop approvals, isolated sandboxes, agent skills & MCP, and resumable streams — embed it in your app, self-host over HTTP for any stack, or scale to zero on any cloud.",
+  "description": "Ship durable, production-grade AI agents in TypeScript. Built-in Human-in-the-Loop (HITL), isolated sandboxes, agent skills & MCP, and resumable streams — embed it in your app, self-host over HTTP for any stack, or scale to zero on any cloud.",
   "keywords": [
     "ai-agent",
     "ai-agents",
@@ -103,6 +103,7 @@
   },
   "files": [
     "dist",
+    "docs",
     "LICENSE",
     "README.md"
   ],
@@ -114,7 +115,7 @@
     "prebuild": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
     "build": "tsc -p tsconfig.build.json",
     "postbuild": "node ../../scripts/copy-scaffold-assets.mjs",
-    "prepack": "node ../../scripts/prepack.mjs --readme && npm run build"
+    "prepack": "node ../../scripts/prepack.mjs --readme --docs && npm run build"
   },
   "dependencies": {
     "@clack/prompts": "^1.6.0",

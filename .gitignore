@@ -13,3 +13,4 @@ test-reports/
 
 packages/*/LICENSE
 packages/fastagent/README.md
+packages/fastagent/docs/
