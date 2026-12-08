@@ -1,12 +1,12 @@
 ---
 title: 嵌入指南
-description: "在 Node 或 Bun 后端（Next.js、Hono、Express、Fastify）中直接嵌入编译后的 FastAgent，复用自有鉴权体系、多租户规则与 PostgreSQL 连接池。"
+description: "在 Node 或 Bun 后端（Next.js、Hono、Express、Fastify）中直接嵌入编译后的 FastAgent，复用自有鉴权体系、多租户规则与数据库连接池。"
 status: current
 ---
 
 # 嵌入指南
 
-将编译后的 FastAgent 直接嵌入 Node（`≥ 22.22`）或 Bun（`≥ 1.4.4`）后端，在完整保留你自己的用户鉴权、VPC 与 PostgreSQL 数据库的同时，开箱获得持久化会话、崩溃恢复、`$0` 休眠人工审批、`codemode` 与断线可续传事件流。
+将编译后的 FastAgent 直接嵌入 Node（`≥ 22.22`）或 Bun（`≥ 1.4.4`）后端，在完整保留你自己的用户鉴权、VPC 与共享数据库的同时，开箱获得持久化会话、崩溃恢复、`$0` 空闲 HITL 暂停、`codemode` 与断线可续传事件流。
 
 ```bash
 npm i @fastagent-sh/fastagent
@@ -44,15 +44,15 @@ await agent.close();
 
 `openAgent(definition, options)` 关键选项：
 
-- **`root` *（绝对路径；纯 PostgreSQL 模式下可省略）*：** 工作目录与本地 SQLite 根目录（`<root>/.state/`）。当配置了 PostgreSQL（`database` 或 `secrets.FASTAGENT_DATABASE_URL`）**且**满足 `codingTools: false` 或配置了远程[云端 `sandbox`](sandboxes.md)（未配本地 `workspace` 钩子）时，可完全省略 `root`。
-- **`name`：** 实例标识名（使用 PostgreSQL 时必填）。
-- **`secrets`：** `needs()`、MCP `${VAR}`、模型环境变量密钥、云沙箱控制面凭据及 `OTEL_*` 变量的唯一来源；`openAgent` **绝不**读取宿主机 `process.env`、`.env`、`.fastagent/` 或 `~/.fastagent`。
+- **`root` *（绝对路径；使用共享数据库且无需本地磁盘工具时可省略）*：** 工作目录与本地 SQLite 根目录（`<root>/.state/`）。当配置了共享 PostgreSQL（`database` 或 `secrets.FASTAGENT_DATABASE_URL`）**且**满足 `codingTools: false` 或配置了远程[云端 `sandbox`](sandboxes.md)（未配本地 `workspace` 钩子）时，可完全省略 `root`。
+- **`name`：** 实例标识名（使用共享 PostgreSQL 时必填）。
+- **`secrets`：** `needs()`、MCP `${VAR}`、模型环境变量密钥、云沙箱厂商凭据及 `OTEL_*` 变量的唯一来源；`openAgent` **绝不**隐式读取宿主机 `process.env`、`.env`、`.fastagent/` 或 `~/.fastagent`。
 - **`env`：** 子进程（`bash`、技能脚本、`stdio` MCP）的清洗基础环境，默认为空；传 `baseEnv(process.env)` 注入标准 `PATH`、`HOME`、语言区域与代理变量。
 - **`model` / `harness` / `sandbox` / `codemode`：** 覆盖 `fastagent.config.ts` 中的对应配置。
 - **`database`：** `{ url }` 或 `openPostgresDatabase(...)` 共享池句柄。
 - **`layers`：** 按从宽到窄顺序叠加的只读[运行时上下文层](configuration.md#运行时上下文层layers)。
-- **`verifyApproval`：** 唤醒 `awaiting_approval` 工具调用前的宿主权限校验钩子（见[人类在环治理](human-in-the-loop.md#5-唤醒前权限与策略二次重检verifyapproval)）。
-- **`workspace`：** 受单写租约栅栏保护的 `{ hydrate?(ctx), flush?(ctx) }` 对象存储同步钩子（见[沙箱与执行隔离](sandboxes.md#5-工作区持久化生命周期钩子hydrate-与-flush)）。
+- **`verifyApproval`：** 唤醒 `awaiting_approval` 工具调用前的宿主权限校验钩子（见 [HITL（人类在环）治理](human-in-the-loop.md#5-唤醒前权限与策略二次重检verifyapproval)）。
+- **`workspace`：** 受单写一致性保护的 `{ hydrate?(ctx), flush?(ctx) }` 对象存储同步钩子（见[沙箱与执行隔离](sandboxes.md#5-工作区持久化生命周期钩子hydrate-与-flush)）。
 
 ### 在单一 PostgreSQL 连接池上托管多实例
 
@@ -80,8 +80,8 @@ await db.close(); // 进程退出时关闭一次共享池
 ```
 
 多租户连接池特性（完整缓存参考实现见 [`examples/saas-copilot/server.ts`](../../examples/saas-copilot/server.ts)）：
-- **合并租约心跳：** 共享同一 `openPostgresDatabase()` 的实例自动将租约续期合并为每周期单条 SQL（最多 500 个租户/次）。
-- **协同空闲让渡：** 滚动发布或多副本流量漂移时，空闲持有者（`!agent.busy()`）会在下一心跳主动让渡租约，不中断活跃轮次。
+- **批量租约心跳：** 共享同一 `openPostgresDatabase()` 的数百个活跃租户（单周期最多 500 个）自动合并为单条批量数据库续期查询。
+- **滚动发布零中断移交：** 滚动发布或多副本流量漂移时，空闲持有者（`!agent.busy()`）会在下一心跳主动移交所有权，而不中断活跃轮次。
 
 ## 2. 调用 Agent API 与生命周期管理
 
@@ -91,7 +91,7 @@ await db.close(); // 进程退出时关闭一次共享池
 - **`await agent.updateSecrets(nextSecrets)`：** 在不释放租约、不断开 SSE 流的情况下原子热轮换密钥。
 - **`agent.closed` / `await agent.close()`：** 优雅停机与租约丢失通知。
 
-前端流式协议投影见[前端与多智能体协议](protocols.md)；卸载编码工具至云端 MicroVM 见[沙箱与执行隔离](sandboxes.md)。
+前端流式协议适配器见[前端与多智能体协议](protocols.md)；卸载编码工具至云端或自定义沙箱见[沙箱与执行隔离](sandboxes.md)。
 
 ## 3. 在 Web 框架中挂载 `service.fetch`
 

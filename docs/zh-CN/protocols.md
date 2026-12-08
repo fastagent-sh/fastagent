@@ -1,17 +1,17 @@
 ---
 title: 前端与多智能体协议
-description: "通过零 Node 依赖的无状态协议投影直连 React useChat()（UIMessageStream v1）、CopilotKit / AG-UI 1.0（含 HITL 中断恢复）以及 A2A 1.0 多智能体网络。"
+description: "通过零 Node 依赖的无状态协议适配器直连 React useChat()（UIMessageStream v1）、CopilotKit / AG-UI 1.0（含 HITL 中断恢复）以及 A2A 1.0 多智能体网络。"
 status: current
 ---
 
 # 前端与多智能体协议
 
-FastAgent 以唯一的 [Agent API](agent-api.md) 作为持久化事实源，并在 `@fastagent-sh/client` 中提供**零 Node.js 依赖的无状态协议投影**，让你无需维护第二套会话数据库，即可在 Next.js、Hono 或边缘路由中直接对接主流前端组件与多智能体协议。
+FastAgent 以唯一的 [Agent API](agent-api.md) 作为持久化事实源，并在 `@fastagent-sh/client` 中提供**零 Node.js 依赖的无状态协议适配器**，让你无需维护第二套会话存储，即可在 Next.js、Hono 或边缘路由中直接对接主流前端组件与多智能体协议。
 
 | 子路径入口 | 标准规范 | 适用场景 |
 | --- | --- | --- |
 | `@fastagent-sh/client/ui-stream` | Vercel AI SDK `UIMessageStream` v1 | Next.js / Remix / Hono / Cloudflare Workers 中的 `@ai-sdk/react` `useChat()` |
-| `@fastagent-sh/client/ag-ui` | **AG-UI 1.0**（`docs.ag-ui.com/spec/1.0`） | CopilotKit、多 Agent 审批收件箱以及需要原生 HITL 中断与 `resume` 恢复的流式前端 |
+| `@fastagent-sh/client/ag-ui` | **AG-UI 1.0**（`docs.ag-ui.com/spec/1.0`） | CopilotKit、多 Agent HITL 收件箱以及需要原生 HITL 中断与 `resume` 恢复的流式前端 |
 | `@fastagent-sh/client/a2a` | **AAIF A2A 1.0**（Agent Card + JSON-RPC 2.0） | 跨团队、跨框架的智能体能力发现与任务协同 |
 
 三个子路径同时支持远程 `connectAgent()`（BFF / Edge 仅需安装 **`@fastagent-sh/client`**）与进程内 `openAgent()`。
@@ -77,7 +77,7 @@ export function CopilotChat() {
 
 ## 2. AG-UI 1.0（`@fastagent-sh/client/ag-ui`）
 
-将 FastAgent 事件流与[人类在环中断](human-in-the-loop.md)投影为严格配对的 **AG-UI 1.0** SSE 事件（`RUN_STARTED`、`TEXT_MESSAGE_*`、`REASONING_*`、`TOOL_CALL_*`、`RUN_FINISHED`、`RUN_ERROR`）：
+将 FastAgent 事件流与 [HITL（人类在环）中断](human-in-the-loop.md)映射为严格配对的 **AG-UI 1.0** SSE 事件（`RUN_STARTED`、`TEXT_MESSAGE_*`、`REASONING_*`、`TOOL_CALL_*`、`RUN_FINISHED`、`RUN_ERROR`）：
 
 ```ts
 import { connectAgent } from "@fastagent-sh/client";
@@ -95,7 +95,7 @@ export const POST = agUiHandler(agent, {
 });
 ```
 
-### AG-UI 1.0 下的人工审批与结构化输入恢复
+### AG-UI 1.0 下的 HITL 中断与恢复
 
 1. **触发中断：** 当工具命中 `requiresApproval` 或 `api.requestInput()` 时，流以 `outcome.type = "interrupt"` 正常结束：
    ```json

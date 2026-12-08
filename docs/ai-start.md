@@ -30,8 +30,8 @@ Never invent framework glue. Reuse an existing agent directory if `fastagent.con
 
 - **Tool-only / embedded SaaS agent:** Set `codingTools: false`.
 - **File/shell agent in local or read-only mode:** Set `codingTools: ["read", "bash"]` and `sandbox: "read-only"` (or `"workspace"`).
-- **Multi-tenant untrusted code execution:** Offload coding tools to a cloud MicroVM (`sandbox: "e2b"` / `"vercel"` / `"modal"` / `"opensandbox"` / `"cloudflare"`).
-- **Data-heavy multi-hop read/filter workflows:** Set `codemode: true` so the model batches parallel non-interactive calls in QuickJS-WASM while keeping `requiresApproval` mutations as top-level calls.
+- **Multi-tenant untrusted code execution:** Offload coding tools to a cloud sandbox (`sandbox: "e2b"` / `"vercel"` / `"modal"` / `"opensandbox"` / `"cloudflare"`).
+- **Data-heavy multi-hop read/filter workflows:** Set `codemode: true` so the model batches parallel non-interactive calls in one turn while keeping `requiresApproval` HITL gates as top-level calls.
 
 ## 2. Scaffold or adopt the directory
 
@@ -79,7 +79,7 @@ import { defineAgent, defineOpenAICompatibleProvider, needs } from "@fastagent-s
 export default defineAgent({
   model: "anthropic/claude-sonnet-4-6",
   codingTools: false,
-  codemode: true, // optional: QuickJS-WASM batching/filtering for non-interactive tools
+  codemode: true, // optional: safe single-turn batching/filtering for non-interactive tools
   starters: ["Audit open enterprise renewals"],
   // Optional: custom vLLM / Ollama / LiteLLM gateway (no @earendil-works/pi-ai dependency needed)
   providers: [

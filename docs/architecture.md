@@ -1,74 +1,74 @@
 ---
 title: Technical Architecture
-description: "System layers, single Agent API contract, dual server-grade harnesses (pi-durable & dsh), shared SandboxProvider, HITL & codemode runtime planes, single-writer fencing, and package boundaries."
+description: "System layers, single Agent API contract, pluggable server-grade harnesses (pi-durable & dsh), SandboxProvider isolation, HITL & codemode runtime plane, single-writer consistency, and package boundaries."
 status: current
 ---
 
 # Technical Architecture
 
-FastAgent solves six engineering problems required to run AI agents reliably in production:
+FastAgent is designed around six production requirements for server-grade AI agents:
 
-1. **One contract across every topology** so callers never break when you swap models, sandboxes, harnesses, or clouds.
+1. **One contract across every topology** so callers never break when you swap models, sandboxes, harnesses, or hosts.
 2. **Crash-proof, single-writer durability** across deploys, disconnects, and scale-to-zero suspends.
-3. **First-class human governance** (`requiresApproval`, `api.requestInput`, `$0`-idle hibernation, `verifyApproval` wake re-checks).
-4. **Low-latency multi-tool batching** (`codemode` QuickJS-WASM fan-out & local filtering without bypassing HITL gates).
-5. **Defense-in-depth secret & sandbox isolation** across local OS kernels and pluggable cloud MicroVMs.
-6. **Zero-bloat package boundaries** so browsers and Edge Workers never pull in Node, cloud, or harness SDKs.
+3. **First-class HITL governance** (`requiresApproval`, `api.requestInput`, `$0`-idle pauses, `verifyApproval` wake re-checks).
+4. **Low-latency multi-tool batching** (`codemode` single-turn read/filter orchestration that cannot bypass HITL gates).
+5. **Defense-in-depth secret & sandbox isolation** across local OS sandboxes, cloud sandboxes, or custom `SandboxProvider` adapters.
+6. **Zero-bloat package boundaries** so browsers and edge workers never pull in Node, cloud, or harness SDKs.
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ Callers & Protocol Projections (@fastagent-sh/client — zero Node deps)       │
+│ Callers & Protocol Adapters (@fastagent-sh/client — zero Node deps)          │
 │  CLI · openAgent · connectAgent · connectAgentCore · ui-stream · ag-ui · a2a │
 └──────────────────────────────────────┬───────────────────────────────────────┘
                                        │  One Contract: Agent API (/v1)
 ┌──────────────────────────────────────▼───────────────────────────────────────┐
 │ Shared Serving Layer (@fastagent-sh/fastagent)                               │
 │  Build & Layers · needs() & Live updateSecrets() · Durable Auth · MCP        │
-│  HITL Coordinator (verifyApproval) · QuickJS-WASM codemode · OTLP Tracing    │
-│  Orthogonal SandboxProvider (off | OS Seatbelt/bwrap/Landlock | 5 Cloud VMs) │
+│  HITL Coordinator (verifyApproval) · codemode · Privacy-safe OpenTelemetry   │
+│  Pluggable SandboxProvider (off | Local OS | Cloud Sandboxes | Custom)       │
 └────────────────────┬────────────────────────────────────┬────────────────────┘
                      │ (lazy)                             │ (optional, lazy)
 ┌────────────────────▼───────────────────┐ ┌──────────────▼────────────────────┐
 │ Harness: pi-durable (default)          │ │ Harness: @fastagent-sh/harness-dsh│
-│  Durable loop · SQLite (EXCLUSIVE)     │ │  @deepseek-ai/dsh · SQLite        │
-│  PostgreSQL (shared fenced leases)     │ │  PostgreSQL (shared fenced leases)│
+│  Durable loop · single-writer state    │ │  @deepseek-ai/dsh · single-writer │
+│  Built-in SQLite / PostgreSQL          │ │  Built-in SQLite / PostgreSQL     │
 └────────────────────────────────────────┘ └───────────────────────────────────┘
 ```
 
 ## 1. One schema-defined contract: the Agent API
 
-Every interaction—in-process `openAgent()`, HTTP/SSE, AWS AgentCore SigV4, CLI, or stateless `ui-stream` / `ag-ui` / `a2a` projections—passes through Effect Schemas in `@fastagent-sh/client`:
+Every interaction — in-process `openAgent()`, HTTP/SSE, AWS AgentCore SigV4, CLI, or `ui-stream` / `ag-ui` / `a2a` protocol adapters — shares one schema-defined contract in `@fastagent-sh/client`:
 - Request/response codecs, SSE frames, error taxonomy, and `GET /v1/openapi.json` derive from one source of truth.
-- Zero harness or cloud types ever leak into `@fastagent-sh/client` (enforced statically by `test/guards/package-boundary.test.ts`).
+- Harness and cloud runtime dependencies are statically blocked from ever entering `@fastagent-sh/client`.
 
-## 2. Shared serving layer & dual server-grade harnesses
+## 2. Shared serving layer & pluggable runtime harnesses
 
-All platform capabilities live once in the shared serving layer; harnesses own only the turn execution loop and session event log:
+All platform capabilities live once in the shared serving layer; harnesses own only the turn execution loop and session event storage:
 
 | Capability | Shared serving layer | Harness-specific |
 | --- | --- | --- |
 | Prompts, AAIF `skills/`, `prompts/`, `fastagent.config.ts`, runtime `layers`, `fastagent build` | ✓ | — |
 | `defineTool` (Standard JSON Schema v1), `needs()`, live `updateSecrets()`, `.mcp.json` & MCP clients | ✓ | — |
-| Durable [HITL interrupts](human-in-the-loop.md) (`requiresApproval`, `requestInput`, `verifyApproval`, native `toolResult` resume rewriting) | ✓ | — |
-| QuickJS-WASM [`codemode`](configuration.md#codemode-tool-aggregation) (Okapi BM25 + `$ref` search, durable fork-accurate `store`/`load`) | ✓ | — |
-| Orthogonal [`SandboxProvider`](sandboxes.md) (local OS + E2B, Vercel, Modal, OpenSandbox, Cloudflare) | ✓ | — |
-| `pi-ai` providers, `defineOpenAICompatibleProvider`, durable `/v1/auth/*` (`AES-256-GCM`), OTLP traces | ✓ | — |
-| Execution loop & session event log (`durable_*` vs `dsh_*` tables) | — | `pi-durable` or `dsh` |
+| Durable [HITL interrupts](human-in-the-loop.md) (`requiresApproval`, `requestInput`, `verifyApproval`, native `toolResult` resume) | ✓ | — |
+| [`codemode`](configuration.md#codemode-tool-aggregation) (sandboxed single-turn read/filter orchestration with fork-accurate `store`/`load`) | ✓ | — |
+| Pluggable [`SandboxProvider`](sandboxes.md) (local OS, cloud adapters, or custom implementations) | ✓ | — |
+| Model providers (OpenAI, Anthropic, Gemini, DeepSeek, local OpenAI-compatible gateways), durable `/v1/auth/*` (`AES-256-GCM`), OpenTelemetry tracing | ✓ | — |
+| Turn execution loop & isolated session event storage | — | `pi-durable` or `dsh` |
 
-Both harnesses pass 100% of `test/harnesses/agent-api-conformance.ts`.
+Both built-in harnesses pass the same full Agent API conformance suite.
 
-## 3. Single-writer fencing & crash recovery
+## 3. Single-writer consistency & crash recovery
 
-Every accepted message and interrupt record commits to durable storage before acknowledgment:
-- **Local SQLite (`<root>/.state/`):** Lazy-loaded `node:sqlite` in `EXCLUSIVE` lock mode with WAL.
-- **Shared PostgreSQL (`FASTAGENT_DATABASE_URL` / `openPostgresDatabase`):** Partitioned by explicit instance `name`. Active writers hold time-bounded fenced leases (batched up to 500 instances/query), yield cooperatively when idle during rolling deploys, and block zombie workspace flushes and sidecar writes (`interrupts`, `conversations`, `codemode`) immediately on lease loss (`leaseFenceBroken`).
+Every accepted message and HITL interrupt commits to durable storage before acknowledgment so sessions survive crashes, restarts, and scale-to-zero pauses. Today FastAgent ships two built-in storage backends:
+- **Local SQLite (`<root>/.state/`):** Zero-config embedded storage using exclusive single-writer locking with WAL.
+- **Shared PostgreSQL (`FASTAGENT_DATABASE_URL` / `openPostgresDatabase`):** Multi-tenant storage partitioned by instance `name`. Active writers hold time-bounded leases (batched over a shared pool), hand off cleanly when idle during rolling deploys, and block stale workspace flushes or sidecar writes (`interrupts`, `conversations`, `codemode`) immediately if a lease is lost.
 
 ## 4. Defense-in-depth security boundaries
 
 1. **Artifact vs. environment:** `dist/` and container images never include `~/.pi/agent`, `.env*`, `.fastagent/`, or `.state/` (`fastagent deploy check`).
-2. **Sanitized subprocess & sandbox envs:** `bash`, skill scripts, `stdio` MCP servers, and remote cloud sandboxes never inherit ambient host `process.env`; cloud `SandboxProvider`s fail closed (`SandboxError("unavailable")`) when control-plane keys are omitted under `openAgent({ secrets })`.
-3. **HITL & session-scope enforcement inside `codemode`:** QuickJS-WASM runs with frozen intrinsics and zero host I/O, strictly refusing `requiresApproval` tools, `api.requestInput()`, recursive `codemode`, and tools outside `session.tools` (verified continuously by targeted mutation gates).
-4. **Zero-content observability:** OTLP spans (`fastagent.*`, `gen_ai.*`) export latency, tokens, cost, and `traceparent` links without ever recording prompt text, replies, tool arguments, or script source.
+2. **Explicit secrets & sanitized subprocesses:** `bash`, skill scripts, `stdio` MCP servers, and remote cloud sandboxes never inherit host `process.env`; cloud `SandboxProvider` adapters refuse to start (`SandboxError("unavailable")`) rather than falling back to host credentials when secrets are omitted under `openAgent({ secrets })`.
+3. **HITL & session-scope enforcement inside `codemode`:** Sandboxed `codemode` scripts (currently powered by QuickJS-WASM with zero host I/O) strictly refuse `requiresApproval` tools, `api.requestInput()`, recursive `codemode`, and tools outside `session.tools`.
+4. **Privacy-safe observability:** OpenTelemetry spans (`fastagent.*`, `gen_ai.*`) export latency, tokens, cost, and `traceparent` links without recording prompt text, replies, tool arguments, or script source.
 
 ## 5. Four lockstep npm packages
 

@@ -1,16 +1,16 @@
 ---
-title: 人类在环治理（HITL）
-description: "以 $0 算力持久化休眠等待人工审批与结构化输入，在唤醒前二次重检参数、策略版本与审批人权限，并通过 CLI、Agent API 或 AG-UI 1.0 无缝恢复。"
+title: HITL（人类在环）治理
+description: "以 $0 算力持久化休眠等待 HITL 审批与结构化输入，在唤醒前二次重检参数、策略版本与响应者权限，并通过 CLI、Agent API 或 AG-UI 1.0 无缝恢复。"
 status: current
 ---
 
-# 人类在环治理（HITL）
+# HITL（人类在环）治理
 
-生产环境中的 Agent 正从只读分析走向真实业务写操作：发起退款、合并 PR、修改 CRM 记录或执行线上变更。FastAgent 将人类在环（HITL）治理直接内建在共享服务层，使 **`pi-durable` 与 `dsh` 两个 Harness 执行完全一致的审批门禁与结构化输入休眠**。
+生产环境中的 Agent 正从只读分析走向真实业务写操作：发起退款、合并 PR、修改 CRM 记录或执行线上变更。FastAgent 将 HITL（人类在环）治理直接内建在共享服务层，使**每个运行时 Harness（`pi-durable` 与 `dsh`）执行完全一致的审批门禁与结构化输入暂停**。
 
 当轮次等待人工确认时：
-- 每个待处理中断在向调用方确认前已持久化至 SQLite 或 PostgreSQL。
-- **`agent.busy()` 返回 `false`**，Scale-to-Zero 容器（Fly.io、Railway、FastAgent Cloud、AWS AgentCore）会自动休眠至 **$0 算力**，即使数小时或数天后人工批复也能原位唤醒续跑。
+- 每个待处理中断在向调用方确认前已写入持久化存储（SQLite 或 PostgreSQL）。
+- **`agent.busy()` 返回 `false`**，Scale-to-Zero 托管环境（Fly.io、Railway、Cloud Run、AWS AgentCore）会自动休眠至 **$0 算力**，即使数小时或数天后人工批复也能原位唤醒续跑。
 - 唤醒执行前，FastAgent 会自动二次校验归一化参数哈希、审批策略版本、并行工具轮次中的同批审批项，以及可选的宿主权限回调（`verifyApproval`）。
 
 ## 1. 为写操作配置审批门禁（`requiresApproval`）
@@ -109,10 +109,10 @@ export default defineTool({
 
 `schema` 支持 JSON Schema（`as const` 类型推导）或任意 Standard JSON Schema v1（Zod v4、Valibot、ArkType、Effect Schema）。提交值未通过校验时，`messages.resolve` 会返回 `AgentError("invalid_request")`（`400`）并保持原中断挂起状态。
 
-## 3. 与 `codemode` 组合：批量只读过滤 + 顶层审批落库
+## 3. 与 `codemode` 组合：批量只读过滤 + 顶层 HITL 门禁
 
 开启 [`codemode`](configuration.md#codemode-工具聚合) 后，FastAgent 强制执行读写分离：
-- 非交互只读工具在 QuickJS-WASM 沙箱内通过 `Promise.all` 单轮并发扇出并在本地裁剪大体积 JSON；
+- 非交互只读工具在沙箱化的 `codemode` 运行时内通过 `Promise.all` 单轮并发扇出并在本地裁剪大体积 JSON；
 - 声明了 `requiresApproval` 或调用 `api.requestInput()` 的工具会自动从 `<codemode>` 声明中排除，若在脚本内强行调用会立即报错拒绝，引导模型将写操作作为顶层工具调用发起，完整走 `awaiting_approval`（`$0` 休眠）与 `verifyApproval` 二次重检。
 
 ## 4. 从代码、CLI 或 AG-UI 1.0 处理中断

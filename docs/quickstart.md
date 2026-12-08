@@ -1,12 +1,12 @@
 ---
 title: Quickstart
-description: "Go from zero to a durable, approval-gated FastAgent service compiled into an npm artifact in five minutes."
+description: "Go from zero to a durable, HITL-gated FastAgent service compiled into an npm artifact in five minutes."
 status: current
 ---
 
 # Quickstart
 
-In five minutes you will scaffold an agent, sign in to a model provider, add a typed TypeScript tool with human-in-the-loop approval, run locally with live reload, and compile a production `dist/` artifact.
+In five minutes you will scaffold an agent, sign in to a model provider, add a typed TypeScript tool with Human-in-the-Loop (HITL) approval, run locally with live reload, and compile a production `dist/` artifact.
 
 **Prerequisite:** Node ≥ 22.22 (Node 24/26 LTS recommended) or Bun ≥ 1.4.4.
 
@@ -27,7 +27,7 @@ Already have `AGENTS.md`, `SYSTEM.md`, `skills/`, or `.mcp.json`? Run `npm creat
 
 ## 2. Configure credentials & default model
 
-Sign in interactively (or set `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` in `.env`, or point at local Ollama / vLLM with [`defineOpenAICompatibleProvider`](configuration.md#custom-models-openai-compatible-gateways) with zero cloud API keys):
+Sign in interactively to OpenAI, Anthropic, Gemini, DeepSeek, or other supported providers (or set provider API keys in `.env`, or point at local Ollama / vLLM with [`defineOpenAICompatibleProvider`](configuration.md#custom-models-openai-compatible-gateways) with zero cloud API keys):
 
 ```bash
 npx @fastagent-sh/fastagent login
@@ -51,7 +51,7 @@ Verify your first durable turn:
 npx @fastagent-sh/fastagent invoke "Summarize SYSTEM.md in one sentence"
 ```
 
-## 3. Add a typed tool with human approval
+## 3. Add a typed tool with HITL approval
 
 Create `src/tools/send-credit.ts`. Every file in `src/tools/` is discovered automatically—no manual registration needed. `defineTool` works identically across `pi-durable` and `dsh` and accepts JSON Schema (`as const`) or Standard JSON Schema v1 (Zod v4, Valibot, ArkType, Effect Schema):
 
@@ -125,4 +125,4 @@ npx @fastagent-sh/fastagent start                # serves compiled dist/ in prod
 - **Configure custom gateways, `codemode`, secrets & `layers`:** [Configuration](configuration.md)
 - **Confine shell & file tools in OS or cloud sandboxes:** [Sandboxes & isolation](sandboxes.md)
 - **Connect React `useChat()`, `AG-UI 1.0`, or `A2A 1.0`:** [Frontend & multi-agent protocols](protocols.md)
-- **Embed in Node/Bun & Postgres or deploy containers / AgentCore:** [Embedding](embedding.md) · [Deploy](deploy.md)
+- **Embed in Node/Bun backends or deploy containers / AgentCore:** [Embedding](embedding.md) · [Deploy](deploy.md)

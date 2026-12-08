@@ -1,12 +1,12 @@
 ---
 title: Deploy
-description: "Deploy FastAgent along three production tracks: stateless PostgreSQL containers (Kubernetes / Cloud Run / ECS), scale-to-zero containers (Fly.io / Railway / Docker), and Amazon Bedrock AgentCore MicroVMs."
+description: "Deploy FastAgent along three production tracks: stateless containers backed by shared storage (Kubernetes / Cloud Run / ECS), scale-to-zero containers (Fly.io / Railway / Docker), and Amazon Bedrock AgentCore runtimes."
 status: current
 ---
 
 # Deploy
 
-Ship the same compiled FastAgent artifact across standard container orchestrators, scale-to-zero PaaS hosts, or regulated AWS MicroVMs—behind the identical [Agent API](agent-api.md) and zero-leak CI gates.
+Ship the same compiled FastAgent artifact across standard container orchestrators, scale-to-zero PaaS hosts, or regulated AWS runtimes — behind the identical [Agent API](agent-api.md) and zero-leak CI gates.
 
 ## Pick your deployment track
 
@@ -66,7 +66,7 @@ fly secrets set FASTAGENT_API_KEY="$(openssl rand -hex 32)" ANTHROPIC_API_KEY="$
 fly deploy --ha=false
 ```
 
-`fly.toml` configures **1 machine** (`--ha=false`), a `/data` volume, `GET /health` readiness checks, and `min_machines_running = 0` with `suspend`. While a turn parks on a [human-in-the-loop interrupt](human-in-the-loop.md) (`awaiting_approval` / `input_required`), the HTTP response settles and Fly suspends the machine at **$0 compute** until `messages.resolve` wakes it.
+`fly.toml` configures **1 machine** (`--ha=false`), a `/data` volume, `GET /health` readiness checks, and `min_machines_running = 0` with `suspend`. While a turn parks on a [HITL interrupt](human-in-the-loop.md) (`awaiting_approval` / `input_required`), the HTTP response settles and Fly suspends the machine at **$0 compute** until `messages.resolve` wakes it.
 
 ### Railway & Docker Compose
 

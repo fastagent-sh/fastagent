@@ -1,21 +1,21 @@
 ---
 title: Sandboxes & Isolation
-description: "Isolate read, write, edit, and bash identically across pi-durable and dsh using container boundaries, local OS kernel sandboxes, or pluggable cloud microVMs (E2B, Vercel, Modal, OpenSandbox, Cloudflare)."
+description: "Isolate read, write, edit, and bash identically across runtime harnesses through the pluggable SandboxProvider contract: container boundaries, local OS sandboxes, built-in cloud adapters, or custom providers."
 status: current
 ---
 
 # Sandboxes & Isolation
 
-FastAgent decouples tool execution confinement from the agent loop through a single orthogonal contract: **`SandboxProvider`**. Every sandbox mode and cloud adapter works identically on both `pi-durable` and `@fastagent-sh/harness-dsh`, without changing prompts, skills, or caller code.
+FastAgent decouples tool execution confinement from the agent loop through one pluggable contract: **`SandboxProvider`**. Every sandbox mode, built-in cloud adapter, and custom provider works identically across `pi-durable` and `@fastagent-sh/harness-dsh` without changing prompts, skills, or caller code.
 
 ## 1. Pick the right isolation posture
 
 | Workload | Recommended setting | Enforcement boundary |
 | --- | --- | --- |
-| **Single-tenant container / MicroVM** (Docker, Fly.io, Railway, AWS AgentCore, K8s `agent-sandbox`) | `sandbox: "off"` *(default)* | Container/VM boundary; FastAgent still strips ambient `process.env` from child processes and protects `.state`, `.fastagent`, and `.env*`. |
+| **Single-tenant container / isolated VM** (Docker, Fly.io, Railway, AWS AgentCore, K8s `agent-sandbox`) | `sandbox: "off"` *(default)* | Container/VM boundary; FastAgent still strips host `process.env` from child processes and protects `.state`, `.fastagent`, and `.env*`. |
 | **Multi-tenant embedded SaaS copilot** (no arbitrary shell/file access) | `codingTools: false` | Removes `read`, `write`, `edit`, and `bash` completely; custom `defineTool`s enforce tenant scoping via `sessionIdOf()`. |
-| **Local dev or single-host confinement** (macOS / Linux) | `sandbox: "workspace"` or `"read-only"` | Canonical `realpath` path confinement + OS kernel shell sandboxing (`sandbox-exec` Seatbelt on macOS; `bwrap` or `landlock-run` on Linux). Fails closed if unavailable. |
-| **Multi-tenant cloud coding / shell agents** (untrusted code execution) | `sandbox: "e2b"` / `"vercel"` / `"modal"` / `"opensandbox"` / `"cloudflare"` (or `:read-only`) | Ephemeral remote Firecracker MicroVMs or isolated containers per instance; host secrets and `.env*` never enter the sandbox. |
+| **Local dev or single-host confinement** (macOS / Linux) | `sandbox: "workspace"` or `"read-only"` | Canonical `realpath` path confinement + OS kernel shell sandboxing (`sandbox-exec` Seatbelt on macOS; `bwrap` or `landlock-run` on Linux). Refuses to start if unavailable. |
+| **Multi-tenant cloud coding / shell agents** (untrusted code execution) | `sandbox: "e2b"` / `"vercel"` / `"modal"` / `"opensandbox"` / `"cloudflare"` (or `:read-only`) | Ephemeral remote isolated sandboxes per instance; host secrets and `.env*` never enter the sandbox. |
 
 Precedence (highest first):
 
@@ -40,7 +40,7 @@ fastagent invoke "Audit dependencies for CVEs" --sandbox read-only
 
 All five built-in cloud sandbox adapters ship as zero-runtime-dependency subpaths on `@fastagent-sh/fastagent` with optional vendor `peerDependencies`—install **only** the SDK you use:
 
-| Provider spec | Subpath | Optional peer package | Control-plane secret(s) |
+| Provider spec | Subpath | Optional peer package | Provider secret(s) |
 | --- | --- | --- | --- |
 | `"e2b"` / `"e2b:read-only"` | `@fastagent-sh/fastagent/sandboxes/e2b` | `e2b@^2.0.0` | `E2B_API_KEY` |
 | `"vercel"` / `"vercel:read-only"` | `@fastagent-sh/fastagent/sandboxes/vercel` | `@vercel/sandbox@^5.0.0` | `VERCEL_OIDC_TOKEN` *(or `VERCEL_TOKEN` + `VERCEL_TEAM_ID` + `VERCEL_PROJECT_ID`)* |
@@ -84,7 +84,7 @@ import coder from "@acme/coding-agent";
 
 const agent = await openAgent(coder, {
   name: "tenant-acme",
-  database: sharedPg, // rootless PostgreSQL + remote sandbox needs no local `root` directory!
+  database: sharedPg, // shared database + remote sandbox needs no local `root` directory
   secrets: {
     ANTHROPIC_API_KEY: vault.read("anthropic"),
   },
@@ -119,12 +119,12 @@ export default {
 
 Set `CLOUDFLARE_SANDBOX_URL` and `CLOUDFLARE_SANDBOX_TOKEN` in `.env` or `openAgent({ secrets })` and pass `sandbox: "cloudflare"` (when co-located inside a Worker, pass `createContainer` directly to `createCloudflareSandboxProvider` for zero HTTP hops).
 
-## 4. Control-plane vs. data-plane credential isolation
+## 4. Runtime vs. sandbox secret isolation
 
-Every remote `SandboxProvider` enforces strict multi-tenant secret boundaries:
+Every remote `SandboxProvider` enforces three multi-tenant secret boundaries:
 1. **Zero `.env*` or state staging:** Workspace staging (`syncWorkspace: true`, default) copies workspace files into the remote sandbox while unconditionally excluding `.env`, `.env.*` (except `.env.example`), `.fastagent/`, `.state/`, `.git/`, and `node_modules/`.
-2. **Control-plane keys never enter sandbox commands:** Provider credentials (`E2B_API_KEY`, `VERCEL_OIDC_TOKEN`, `MODAL_TOKEN_SECRET`, `CLOUDFLARE_SANDBOX_TOKEN`, model API keys, `FASTAGENT_DATABASE_URL`) authenticate only control-plane SDK calls and are **never** injected into remote `bash` `exec` environments.
-3. **Fail-closed multi-tenant credentials:** Under `openAgent()` and CLI commands, cloud providers read control-plane credentials strictly from explicit provider `options` (shared platform key) or `openAgent({ secrets })` / `.env` (tenant BYOK). If neither is supplied, `openAgent()` fails closed with `SandboxError("unavailable")` instead of silently inheriting ambient host `process.env` or `~/.modal.toml` credentials across tenants.
+2. **Runtime keys never enter sandbox commands:** Provider credentials (`E2B_API_KEY`, `VERCEL_OIDC_TOKEN`, `MODAL_TOKEN_SECRET`, `CLOUDFLARE_SANDBOX_TOKEN`, model API keys, `FASTAGENT_DATABASE_URL`) authenticate only host-side SDK calls and are **never** injected into remote `bash` `exec` environments.
+3. **Explicit multi-tenant credentials (no host fallback):** Under `openAgent()` and CLI commands, cloud providers read credentials strictly from explicit provider `options` (shared platform key) or `openAgent({ secrets })` / `.env` (tenant BYOK). If neither is supplied, `openAgent()` refuses to start with `SandboxError("unavailable")` instead of silently reading host `process.env` or `~/.modal.toml` across tenants.
 
 ## 5. Durable workspace persistence hooks (`hydrate` & `flush`)
 
@@ -147,9 +147,9 @@ const agent = await openAgent(coder, {
 });
 ```
 
-- `hydrate` runs once **after** acquiring the single-writer SQLite/PostgreSQL lock/lease and before resuming turns.
-- `flush` runs after active turns settle to idle and once more during clean `agent.close()` before releasing the lease.
-- **Zombie-write fencing:** If a stalled process loses its PostgreSQL single-writer lease (`leaseFenceBroken`), `flush` is automatically skipped so a zombie container can never overwrite a successor's workspace files.
+- `hydrate` runs once **after** acquiring the single-writer storage lock/lease and before resuming turns.
+- `flush` runs after active turns settle to idle and once more during clean `agent.close()` before releasing ownership.
+- **Stale-writer protection:** If a stalled process loses its single-writer lease, `flush` is automatically skipped so an old container can never overwrite a newer instance's workspace files.
 
 ## 6. Build a custom `SandboxProvider`
 

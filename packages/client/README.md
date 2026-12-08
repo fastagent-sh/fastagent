@@ -3,7 +3,7 @@
 [![npm version](https://img.shields.io/npm/v/@fastagent-sh/client.svg)](https://www.npmjs.com/package/@fastagent-sh/client)
 [![MIT License](https://img.shields.io/npm/l/@fastagent-sh/client.svg)](https://github.com/fastagent-sh/fastagent/blob/main/LICENSE)
 
-Call any HTTP or AWS Bedrock AgentCore [FastAgent](https://github.com/fastagent-sh/fastagent) service — and project it onto `useChat()`, `AG-UI 1.0`, or `A2A 1.0` — from Node, Bun, Deno, browsers, or edge workers. **~57 kB gzipped, zero Node.js dependencies** (depends solely on `effect`; requires only `fetch`).
+Call any HTTP or AWS Bedrock AgentCore [FastAgent](https://github.com/fastagent-sh/fastagent) service — and adapt it for `useChat()`, `AG-UI 1.0`, or `A2A 1.0` — from Node, Bun, Deno, browsers, or edge workers. **~57 kB gzipped, zero Node.js dependencies** (depends solely on `effect`; requires only `fetch`).
 
 ```bash
 npm i @fastagent-sh/client
@@ -29,7 +29,7 @@ const reply = await agent.invoke(
   { wait: 120 },
 );
 
-// Resolve a durable human-in-the-loop approval or input interrupt
+// Resolve a durable HITL approval or input interrupt
 if (reply.status === "awaiting_approval" && reply.interrupts?.[0]) {
   await agent.messages.resolve(
     {
@@ -49,7 +49,7 @@ const auth = connectAuth("https://agent.example.com", {
 const providers = await auth.providers();
 ```
 
-## One-line frontend & multi-agent projections (Edge / BFF ready)
+## One-line frontend & multi-agent protocol adapters (Edge / BFF ready)
 
 ```ts
 // app/api/chat/route.ts — Next.js App Router, Hono, or Cloudflare Worker

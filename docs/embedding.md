@@ -1,12 +1,12 @@
 ---
 title: Embedding
-description: "Embed compiled FastAgents inside Node or Bun backends (Next.js, Hono, Express, Fastify) sharing your own authentication, tenancy rules, and PostgreSQL connection pool."
+description: "Embed compiled FastAgents inside Node or Bun backends (Next.js, Hono, Express, Fastify) sharing your own authentication, tenancy rules, and database connection pool."
 status: current
 ---
 
 # Embedding
 
-Embed a compiled FastAgent directly inside your Node (`≥ 22.22`) or Bun (`≥ 1.4.4`) backend to keep your existing authentication, VPC, and PostgreSQL database—while getting durable sessions, crash recovery, `$0`-idle human approvals, `codemode`, and resumable streaming out of the box.
+Embed a compiled FastAgent directly inside your Node (`≥ 22.22`) or Bun (`≥ 1.4.4`) backend to keep your existing authentication, VPC, and shared database — while getting durable sessions, crash recovery, `$0`-idle HITL pauses, `codemode`, and resumable streaming out of the box.
 
 ```bash
 npm i @fastagent-sh/fastagent
@@ -44,15 +44,15 @@ await agent.close();
 
 Key `openAgent(definition, options)` options:
 
-- **`root` *(absolute; optional for rootless PostgreSQL)*:** Working directory and local SQLite root (`<root>/.state/`). Omit `root` completely when backed by PostgreSQL (`database` or `secrets.FASTAGENT_DATABASE_URL`) **and** either `codingTools: false` or a remote [cloud `sandbox`](sandboxes.md) is configured (without local `workspace` hooks).
-- **`name`:** Instance name (required when using PostgreSQL).
-- **`secrets`:** Sole secret source for `needs()`, MCP `${VAR}`, env-based model keys, cloud sandbox control-plane keys, and `OTEL_*` variables. `openAgent` **never** inherits ambient `process.env`, `.env`, `.fastagent/`, or `~/.fastagent`.
+- **`root` *(absolute; optional when using shared database storage without local disk tools)*:** Working directory and local SQLite root (`<root>/.state/`). Omit `root` completely when backed by shared PostgreSQL (`database` or `secrets.FASTAGENT_DATABASE_URL`) **and** either `codingTools: false` or a remote [cloud `sandbox`](sandboxes.md) is configured (without local `workspace` hooks).
+- **`name`:** Instance name (required when using shared PostgreSQL).
+- **`secrets`:** Sole secret source for `needs()`, MCP `${VAR}`, env-based model keys, cloud sandbox provider keys, and `OTEL_*` variables. `openAgent` **never** reads host `process.env`, `.env`, `.fastagent/`, or `~/.fastagent` implicitly.
 - **`env`:** Sanitized base environment for spawned subprocesses (`bash`, skill scripts, `stdio` MCP). Defaults to `{}`; pass `baseEnv(process.env)` for `PATH`, `HOME`, locale, and proxy vars.
 - **`model` / `harness` / `sandbox` / `codemode`:** Runtime overrides over `fastagent.config.ts`.
 - **`database`:** `{ url }` or shared `openPostgresDatabase(...)` handle.
 - **`layers`:** Ordered read-only [runtime context layers](configuration.md#runtime-context-layers) (`instructions`, `skills`, `hideSkills`, `defaults`, `mcpServers`) overlaid broadest-to-narrowest over the artifact.
-- **`verifyApproval`:** Host responder-authority callback invoked before waking parked `awaiting_approval` calls ([Human-in-the-loop governance](human-in-the-loop.md#5-enforce-responder-authority-wake-re-verification-verifyapproval)).
-- **`workspace`:** `{ hydrate?(ctx), flush?(ctx) }` object-storage sync hooks fenced by the single-writer lease ([Sandboxes & isolation](sandboxes.md#5-durable-workspace-persistence-hooks-hydrate-flush)).
+- **`verifyApproval`:** Host responder-authority callback invoked before waking parked `awaiting_approval` calls ([HITL governance](human-in-the-loop.md#5-enforce-responder-authority-wake-re-verification-verifyapproval)).
+- **`workspace`:** `{ hydrate?(ctx), flush?(ctx) }` object-storage sync hooks protected by single-writer ownership ([Sandboxes & isolation](sandboxes.md#5-durable-workspace-persistence-hooks-hydrate-flush)).
 
 ### Hosting multiple instances on one PostgreSQL pool
 
@@ -68,7 +68,7 @@ import copilot from "@acme/saas-copilot";
 const db = openPostgresDatabase({ url: process.env.DATABASE_URL! }, { max: 20 });
 
 const tenantA = await openAgent(copilot, {
-  name: "tenant-acme", // rootless PostgreSQL when codingTools: false or remote cloud sandbox!
+  name: "tenant-acme", // no local `root` needed when codingTools: false or using a remote sandbox
   database: db,
   secrets: { ANTHROPIC_API_KEY: tenantSecrets.anthropic },
   env: baseEnv(process.env),
@@ -80,8 +80,8 @@ await db.close(); // close once on process shutdown
 ```
 
 Multi-tenant pool guarantees (reference host cache in [`examples/saas-copilot/server.ts`](../examples/saas-copilot/server.ts)):
-- **Coalesced lease heartbeats:** Up to **500 active tenant leases** renew in a single batched PostgreSQL query per tick.
-- **Cooperative idle handoff:** During rolling deploys or replica shifts, an idle holder (`!agent.busy()`) yields its lease on the next tick instead of blocking for 30 s, while active turns are never interrupted.
+- **Batched lease heartbeats:** Hundreds of active tenant leases (up to 500 per tick) renew in a single batched database query.
+- **Zero-downtime rolling handoff:** During rolling deploys or replica shifts, an idle holder (`!agent.busy()`) yields ownership on the next tick instead of waiting out the full lease timeout, while active turns are never interrupted.
 - **Host cache checklist:** Deduplicate concurrent `openAgent()` calls per tenant, check `agent.ready()` synchronously on cache hits, evict when `agent.closed` settles, and evict long-idle (`!agent.busy()`) handles via TTL/LRU.
 
 ## 2. Call the Agent API & live lifecycle hooks
@@ -93,7 +93,7 @@ Multi-tenant pool guarantees (reference host cache in [`examples/saas-copilot/se
 - **`await agent.updateSecrets(nextSecrets)`:** Atomically rotates `needs()` tools/providers, model env keys, HTTP MCP headers, and changed `stdio` MCP processes in place—without dropping storage leases or active SSE streams.
 - **`agent.closed` / `await agent.close()`:** Clean shutdown and lease-loss notification.
 
-To stream directly to `@ai-sdk/react` `useChat()`, `AG-UI 1.0`, or `A2A 1.0` clients, wrap `agent` with [`uiMessageStreamHandler`, `agUiHandler`, or `a2aHandler`](protocols.md). To offload `read`/`write`/`edit`/`bash` to cloud MicroVMs (`E2B`, `Vercel`, `Modal`, `OpenSandbox`, `Cloudflare`), pass `sandbox` to `openAgent` ([Sandboxes & isolation](sandboxes.md)).
+To stream directly to `@ai-sdk/react` `useChat()`, `AG-UI 1.0`, or `A2A 1.0` clients, wrap `agent` with [`uiMessageStreamHandler`, `agUiHandler`, or `a2aHandler`](protocols.md). To offload `read`/`write`/`edit`/`bash` to cloud sandboxes (`E2B`, `Vercel`, `Modal`, `OpenSandbox`, `Cloudflare`, or custom `SandboxProvider`), pass `sandbox` to `openAgent` ([Sandboxes & isolation](sandboxes.md)).
 
 ## 3. Mount `service.fetch` in web frameworks
 

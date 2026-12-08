@@ -1,12 +1,12 @@
 ---
 title: 快速上手
-description: "5 分钟从零创建、登录、编写带人工审批门禁的强类型工具，并编译运行生产级 FastAgent 服务。"
+description: "5 分钟从零创建、登录、编写带 HITL（人类在环）门禁的强类型工具，并编译运行生产级 FastAgent 服务。"
 status: current
 ---
 
 # 快速上手
 
-只需 5 分钟，你将完成 Agent 脚手架初始化、模型登录、添加带人类在环审批的强类型 TypeScript 工具、本地热重载运行以及生产包编译。
+只需 5 分钟，你将完成 Agent 脚手架初始化、模型登录、添加带 HITL（人类在环）门禁的强类型 TypeScript 工具、本地热重载运行以及生产包编译。
 
 **环境要求：** Node ≥ 22.22（推荐 Node 24/26 LTS）或 Bun ≥ 1.4.4。
 
@@ -27,7 +27,7 @@ cd my-agent
 
 ## 2. 登录模型提供商并配置默认模型
 
-完成一次登录（或在 `.env` 中配置 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`，也可通过 [`defineOpenAICompatibleProvider`](configuration.md#自定义模型与自托管兼容网关) 零成本直连本地 Ollama / vLLM）：
+完成一次登录，支持 OpenAI、Anthropic、Gemini、DeepSeek 等主流模型提供商（或在 `.env` 中配置对应 API Key，也可通过 [`defineOpenAICompatibleProvider`](configuration.md#自定义模型与自托管兼容网关) 零成本直连本地 Ollama / vLLM）：
 
 ```bash
 npx @fastagent-sh/fastagent login
@@ -51,7 +51,7 @@ export default defineAgent({
 npx @fastagent-sh/fastagent invoke "Summarize SYSTEM.md in one sentence"
 ```
 
-## 3. 添加带人工审批的强类型工具
+## 3. 添加带 HITL 审批门禁的强类型工具
 
 新建 `src/tools/send-credit.ts`。`src/tools/` 下的文件会自动发现加载，`defineTool` 同时兼容 `pi-durable` 与 `dsh`，支持 JSON Schema（`as const`）或任意 Standard JSON Schema v1（Zod v4、Valibot、ArkType、Effect Schema）：
 
@@ -123,6 +123,6 @@ npx @fastagent-sh/fastagent start                # 以生产模式启动编译�
 
 - **交给 Coding Agent 自动开发与验证：** [Agent 开发指南](ai-start.md)
 - **配置自定义模型网关、`codemode`、密钥与 `layers`：** [配置指南](configuration.md)
-- **在本地 OS 或云端微虚拟机沙箱中隔离工具：** [沙箱与执行隔离](sandboxes.md)
+- **在本地 OS 或云端沙箱中隔离工具：** [沙箱与执行隔离](sandboxes.md)
 - **接入 React `useChat()`、`AG-UI 1.0` 或 `A2A 1.0`：** [前端与多智能体协议](protocols.md)
 - **嵌入 Node/Bun 后端或部署容器 / AgentCore：** [嵌入指南](embedding.md) · [部署指南](deploy.md)

@@ -1,16 +1,16 @@
 ---
-title: Human-in-the-Loop Governance
-description: "Durably pause agent turns at $0 compute for human tool approvals and structured input, re-verify permissions and arguments on wake, and resume over CLI, Agent API, or AG-UI 1.0."
+title: Human-in-the-Loop (HITL) Governance
+description: "Durably pause agent turns at $0 compute for HITL approvals and structured input, re-verify permissions and arguments on wake, and resume over CLI, Agent API, or AG-UI 1.0."
 status: current
 ---
 
-# Human-in-the-Loop Governance
+# Human-in-the-Loop (HITL) Governance
 
-Production agents move from read-only analysis to real-world mutations: issuing refunds, merging pull requests, updating CRM records, or rotating infrastructure. FastAgent builds human-in-the-loop (HITL) governance directly into the shared serving layer so **both `pi-durable` and `dsh` enforce identical approval and structured-input pauses**.
+Production agents move from read-only analysis to real-world actions: issuing refunds, merging pull requests, updating CRM records, or rotating infrastructure. FastAgent builds Human-in-the-Loop (HITL) governance directly into the shared serving layer so **every runtime harness (`pi-durable` and `dsh`) enforces identical approval and structured-input pauses**.
 
 While a turn waits for a human decision:
-- Every pending interrupt is persisted in SQLite or PostgreSQL before acknowledgment.
-- **`agent.busy()` returns `false`**, so scale-to-zero containers (Fly.io, Railway, FastAgent Cloud, AWS AgentCore) suspend cleanly to **$0 compute** until a human responds hours or days later.
+- Every pending interrupt is persisted in durable storage (SQLite or PostgreSQL) before acknowledgment.
+- **`agent.busy()` returns `false`**, so scale-to-zero hosts (Fly.io, Railway, Cloud Run, AWS AgentCore) suspend cleanly to **$0 compute** until a human responds hours or days later.
 - On wake, FastAgent re-verifies normalized arguments, approval policy metadata, sibling approvals in parallel rounds, and optional host responder authority (`verifyApproval`) before executing a single line of tool code.
 
 ## 1. Gate mutating tools (`requiresApproval`)
@@ -114,10 +114,10 @@ export default defineTool({
 
 `schema` accepts any JSON Schema (`as const` inferred) or Standard JSON Schema v1 (Zod v4, Valibot, ArkType, Effect Schema). Submitted input is validated against `schema` before `messages.resolve` accepts it—invalid input rejects with `AgentError("invalid_request")` (`400`) while keeping the interrupt parked.
 
-## 3. Combine `codemode` fan-out reads with top-level approvals
+## 3. Combine `codemode` fan-out reads with top-level HITL gates
 
 When [`codemode`](configuration.md#codemode-tool-aggregation) is enabled, FastAgent enforces strict read/write separation:
-- Non-interactive read/query tools run inside the QuickJS-WASM `codemode` sandbox (`Promise.all` fan-out and local JSON filtering in one model turn).
+- Non-interactive read/query tools run inside the sandboxed `codemode` runtime (`Promise.all` fan-out and local JSON filtering in one model turn).
 - Tools with `requiresApproval` or `api.requestInput()` are automatically excluded from `<codemode>` inline declarations and fail closed if called inside a script, instructing the model to invoke mutating tools as top-level tool calls where `awaiting_approval` (`$0` idle) and `verifyApproval` apply.
 
 ## 4. Resolve interrupts from callers, CLI, or AG-UI 1.0
