@@ -34,7 +34,7 @@ fastagent info --remote prod --json
 # Send a message or reuse a caller-named conversation
 fastagent invoke --remote prod --conversation daily-brief "/daily-brief"
 
-# List and resolve parked human-in-the-loop approvals or input requests
+# List and resolve parked HITL approvals or input requests
 fastagent interrupt list --remote prod
 fastagent interrupt approve int_01J... --session ses_... --remote prod
 
@@ -80,5 +80,5 @@ const auth = connectAuth("https://agent.example.com", {
 const providers = await auth.providers();
 ```
 
-- **Frontend & multi-agent projections:** Expose `agent` to `@ai-sdk/react` `useChat()`, `AG-UI 1.0`, or `A2A 1.0` via `@fastagent-sh/client/{ui-stream,ag-ui,a2a}` ([Frontend & multi-agent protocols](protocols.md)).
+- **Frontend & multi-agent protocol adapters:** Expose `agent` to `@ai-sdk/react` `useChat()`, `AG-UI 1.0`, or `A2A 1.0` via `@fastagent-sh/client/{ui-stream,ag-ui,a2a}` ([Frontend & multi-agent protocols](protocols.md)).
 - **AWS Bedrock AgentCore (IAM SigV4):** Call per-session AgentCore MicroVMs via `connectAgentCore` and `connectAgentCoreAuth` from `@fastagent-sh/client/agentcore` ([Deploy — Track 3](deploy.md#track-3-amazon-bedrock-agentcore-microvms)).

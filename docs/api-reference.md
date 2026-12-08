@@ -28,9 +28,9 @@ FastAgent publishes four version-locked npm packages with isolated dependency tr
 | --- | --- | --- |
 | **`@fastagent-sh/client`** | Calling any HTTP FastAgent from Node, Bun, Deno, browsers, or edge workers (zero Node deps) | `connectAgent`, `ConnectOptions`, `AgentError`, `LIMITS`, `hasEnded`, and all core Agent API types |
 | **`@fastagent-sh/client/auth`** | Remote OAuth / API-key provider login over HTTP (zero Node deps) | `connectAuth`, `ConnectOptions`, `AuthApi`, `AuthFlowState`, `AuthProviderStatus`, `StartAuthLoginRequest`, `AuthLoginInput` |
-| **`@fastagent-sh/client/ui-stream`** | Stateless Vercel AI SDK `UIMessageStream` v1 projection for `useChat()` (zero Node/React deps) | `uiMessageStreamHandler`, `createUIMessageStreamResponse`, `toUIMessageStream`, `UI_MESSAGE_STREAM_HEADER` |
-| **`@fastagent-sh/client/ag-ui`** | Stateless AG-UI 1.0 SSE projection for CopilotKit / AG-UI clients (zero Node deps) | `agUiHandler`, `createAgUiResponse`, `toAgUiEvents`, `AG_UI_PROTOCOL_VERSION` |
-| **`@fastagent-sh/client/a2a`** | Stateless AAIF A2A 1.0 Agent Card & JSON-RPC 2.0 projection (zero Node deps) | `a2aHandler`, `agentCardFromInfo`, `messageToA2aTask`, `A2A_PROTOCOL_VERSION` |
+| **`@fastagent-sh/client/ui-stream`** | Stateless Vercel AI SDK `UIMessageStream` v1 adapter for `useChat()` (zero Node/React deps) | `uiMessageStreamHandler`, `createUIMessageStreamResponse`, `toUIMessageStream`, `UI_MESSAGE_STREAM_HEADER` |
+| **`@fastagent-sh/client/ag-ui`** | Stateless AG-UI 1.0 SSE adapter for CopilotKit / AG-UI clients (zero Node deps) | `agUiHandler`, `createAgUiResponse`, `toAgUiEvents`, `AG_UI_PROTOCOL_VERSION` |
+| **`@fastagent-sh/client/a2a`** | Stateless AAIF A2A 1.0 Agent Card & JSON-RPC 2.0 adapter (zero Node deps) | `a2aHandler`, `agentCardFromInfo`, `messageToA2aTask`, `A2A_PROTOCOL_VERSION` |
 | **`@fastagent-sh/client/agentcore`** | Calling an AWS AgentCore-deployed FastAgent over IAM SigV4 (zero Node/server deps; `@aws-sdk/client-bedrock-agentcore` optional peer) | `connectAgentCore`, `connectAgentCoreAuth`, `AgentCoreConnection` |
 
 ## Extending FastAgent (harness & protocol authors)
@@ -48,14 +48,14 @@ FastAgent publishes four version-locked npm packages with isolated dependency tr
 | Task | Guide |
 | --- | --- |
 | Call sessions, messages, `POST /v1/invoke`, streaming, interrupts, or remote auth | [Agent API](agent-api.md) |
-| Pause at `$0` compute for human approvals / input & enforce `verifyApproval` | [Human-in-the-loop governance](human-in-the-loop.md) |
-| Isolate `read`/`write`/`edit`/`bash` in OS sandboxes or cloud MicroVMs | [Sandboxes & isolation](sandboxes.md) |
+| Pause at `$0` compute for HITL approvals / input & enforce `verifyApproval` | [HITL governance](human-in-the-loop.md) |
+| Isolate `read`/`write`/`edit`/`bash` in OS sandboxes, cloud sandboxes, or custom `SandboxProvider` adapters | [Sandboxes & isolation](sandboxes.md) |
 | Connect `useChat()`, `AG-UI 1.0`, or `A2A 1.0` clients | [Frontend & multi-agent protocols](protocols.md) |
 | Package as a versioned npm artifact & gate releases in CI | [Packaging, Distribution & CI/CD](packaging-and-ci.md) |
-| Configure models, `codemode`, `needs`, `layers` (`layer.json`), PostgreSQL, and traces | [Configuration](configuration.md) |
+| Configure models, `codemode`, `needs`, `layers` (`layer.json`), shared databases, and OpenTelemetry traces | [Configuration](configuration.md) |
 | Embed `openAgent`, `openPostgresDatabase`, and `service.fetch` | [Embedding](embedding.md) |
 | Manage saved remotes, remote login, and client SDKs | [Remotes & clients](remotes.md) |
-| Deploy stateless PG containers, Fly.io / Railway, or AWS Bedrock AgentCore | [Deploy](deploy.md) |
+| Deploy stateless containers, Fly.io / Railway, or AWS Bedrock AgentCore | [Deploy](deploy.md) |
 | Understand system architecture and isolation boundaries | [Technical architecture](architecture.md) |
 
 FastAgent is pre-1.0. The [Agent API](agent-api.md) is the stable contract at the center of all packages.

@@ -100,7 +100,7 @@ const msg = await agent.invoke(
 | `sessions.cancel` | 停止活跃与排队中的任务；落盘后返回 `{ stopped: string[] }` |
 | `sessions.compact` | 压缩较早的上下文（支持 `instructions?`），产生一条 `compaction` 条目 |
 | `sessions.attachment` | 按条目中的图片 `ref` 下载二进制字节与 `mimeType` |
-| `messages.send` | 提交消息；立即返回或最长等待 `wait` 秒（遇到人工审批/输入挂起时立即返回） |
+| `messages.send` | 提交消息；立即返回或最长等待 `wait` 秒（遇到 HITL 审批/输入挂起时立即返回） |
 | `messages.stream` | 提交消息并流式接收该消息直至 `done` 的全部事件 |
 | `messages.get` | 按 `{ sessionId, messageId }` 或 `{ sessionId, idempotencyKey }` 查询消息，支持 `wait` |
 | `messages.resolve` | 对挂起的 `PendingInterrupt` 执行批准（`approve`）、拒绝（`deny`）或提交结构化输入（`submit`，支持可选 `responder` 响应者标识），按 `idempotencyKey` 幂等去重。`approve` 唤醒前会自动重校验规范化参数、审批摘要、`policy`（`ruleId`/`ruleVersion`/`requiredRole`）、并行轮次先前已批项与可选宿主 `verifyApproval`——若漂移或权限失效则标记为 `superseded` 并重新挂起审批而非执行；并发冲突（`409 conflict`）与 `interrupt_resolved` 事件统一携带标准 `InterruptOutcome`。 |

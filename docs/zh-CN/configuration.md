@@ -99,7 +99,7 @@ export default defineAgent({
 --sandbox > FASTAGENT_SANDBOX > fastagent.config.ts 中的 sandbox > "off"
 ```
 
-`pi-durable` 与 `dsh` 通过 `SandboxProvider` 执行完全一致的隔离规则，并在同一 SQLite / PostgreSQL 数据库中使用互不干扰的表前缀（`durable_*` vs `dsh_*`），共享持久化凭据、中断记录、`codemode` 存储与会话映射。详细隔离方案见[沙箱与执行隔离](sandboxes.md)。
+`pi-durable` 与 `dsh` 通过 `SandboxProvider` 执行完全一致的隔离规则，并在同一 SQLite / PostgreSQL 存储中使用相互隔离的会话命名空间，同时共享持久化凭据、中断记录、`codemode` 存储与会话映射。详细隔离方案见[沙箱与执行隔离](sandboxes.md)。
 
 ## `codemode` 工具聚合
 
@@ -166,7 +166,7 @@ FASTAGENT_LAYERS=/etc/layers/org-acme fastagent start --layer ./layers/workspace
 
 ## 可移植工具（`src/tools/`）与技能（`skills/`）
 
-- **`src/tools/`：** 按默认导出自动加载 `defineTool`（支持 JSON Schema `as const` 或 Zod v4 / Valibot / ArkType / Effect Schema）。可配置 `requiresApproval` 或 `await api.requestInput({ prompt, schema })` 实现[持久化人工审批](human-in-the-loop.md)，通过 `await sessionIdOf(api, context)` 获取当前会话 ID。
+- **`src/tools/`：** 按默认导出自动加载 `defineTool`（支持 JSON Schema `as const` 或 Zod v4 / Valibot / ArkType / Effect Schema）。可配置 `requiresApproval` 或 `await api.requestInput({ prompt, schema })` 实现[持久化 HITL 门禁](human-in-the-loop.md)，通过 `await sessionIdOf(api, context)` 获取当前会话 ID。
 - **`skills/<name>/SKILL.md`：** 严格校验 AAIF `Agent Skills` 规范；当 `codingTools: false` 禁用 `read` 时，自动挂载受限的 `read_skill` 工具以实现零宿主机路径暴露的渐进式技能加载。
 
 ## 认证与密钥
@@ -220,7 +220,7 @@ FASTAGENT_NAME=support-prod \
 fastagent start
 ```
 
-单写带限期租约栅栏防止多副本脑裂写入；多租户宿主通过 `openPostgresDatabase()`（见[嵌入指南](embedding.md#在单一-postgresql-连接池上托管多实例)）共享单一连接池，单次查询最多合并续期 500 个租户租约。
+单写带限期租约防止多副本并发写入冲突；多租户宿主通过 `openPostgresDatabase()`（见[嵌入指南](embedding.md#在单一-postgresql-连接池上托管多实例)）共享单一连接池，单次查询最多批量续期 500 个租户租约。
 
 ## 日志与 OpenTelemetry 追踪
 

@@ -1,6 +1,6 @@
 ---
 title: MCP 服务器
-description: "接入本地 stdio 或远程 Streamable HTTP MCP 工具服务器：支持密钥安全插值、在线热轮换、人类在环审批门禁与渐进式能力网关对接。"
+description: "接入本地 stdio 或远程 Streamable HTTP MCP 工具服务器：支持密钥安全插值、在线热轮换、HITL（人类在环）门禁与渐进式能力网关对接。"
 status: current
 ---
 
@@ -30,7 +30,7 @@ export default defineAgent({
       headers: {
         Authorization: "Bearer ${CATALOG_SCOPED_TOKEN}",
       },
-      requiresApproval: ["send_outreach", "update_crm_record"], // 为高危写工具加装人工审批
+      requiresApproval: ["send_outreach", "update_crm_record"], // 为高危写工具加装 HITL 审批门禁
     },
   },
 });
@@ -61,9 +61,9 @@ export default defineAgent({
 - 在实例工作目录下不经 Shell 直接启动，仅接收最小清洗基础环境（`PATH`、`HOME`、临时目录、语言区域）与显式声明的 `env`，绝不继承宿主机杂项密钥。
 - 执行 `agent.updateSecrets()` 时，仅当某个 `stdio` 服务器解析后的命令、参数或 `env` 值发生变化时才会平滑重启该子进程。
 
-## 3. 人工审批与 `codemode` 协同
+## 3. HITL 审批与 `codemode` 协同
 
-- **`requiresApproval`：** 设置 `requiresApproval: true`（整服全部工具）或 `requiresApproval: ["tool_a", "tool_b"]`（指定工具名），调用前会持久化挂起至 `awaiting_approval`（见[人类在环治理](human-in-the-loop.md)）。
+- **`requiresApproval`：** 设置 `requiresApproval: true`（整服全部工具）或 `requiresApproval: ["tool_a", "tool_b"]`（指定工具名），调用前会持久化挂起至 `awaiting_approval`（见 [HITL（人类在环）治理](human-in-the-loop.md)）。
 - **`codemode` 命名空间：** 开启 [`codemode`](configuration.md#codemode-工具聚合) 后，非审批 MCP 工具自动归入 `<server>` 命名空间（支持 `await describeNamespace("catalog")` 与 `await searchTools("query", { namespace: "catalog" })`），带审批门禁的 MCP 工具自动从脚本可调面剔除并强制走顶层审批调用。
 
 ## 4. 超时与错误处理
