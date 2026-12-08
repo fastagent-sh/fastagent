@@ -1,26 +1,26 @@
 ---
 title: Frontend & Multi-Agent Protocols
-description: "Connect React useChat() (UIMessageStream v1), CopilotKit / AG-UI 1.0 clients (with HITL interrupts & resume), and A2A 1.0 agent meshes using zero-Node-dependency projections."
+description: "Connect React useChat() (UIMessageStream v1), CopilotKit / AG-UI 1.0 clients (with HITL interrupts & resume), and A2A 1.0 agent meshes using zero-Node-dependency protocol adapters."
 status: current
 ---
 
 # Frontend & Multi-Agent Protocols
 
-FastAgent keeps one durable source of truth—the [Agent API](agent-api.md)—and ships **stateless, zero-Node-dependency protocol projections** in `@fastagent-sh/client` so you can connect standard UI kits and multi-agent meshes without running a second session database or pulling runtime dependencies into Edge routes.
+FastAgent keeps one durable source of truth — the [Agent API](agent-api.md) — and ships **stateless, zero-Node-dependency protocol adapters** in `@fastagent-sh/client` so you can connect standard UI kits and multi-agent meshes without running a second session store or pulling runtime dependencies into edge routes.
 
 | Subpath | Standard | Best for |
 | --- | --- | --- |
 | `@fastagent-sh/client/ui-stream` | Vercel AI SDK `UIMessageStream` v1 | `@ai-sdk/react` `useChat()` in Next.js, Remix, Hono, or Cloudflare Workers |
-| `@fastagent-sh/client/ag-ui` | **AG-UI 1.0** (`docs.ag-ui.com/spec/1.0`) | CopilotKit, multi-agent approval inboxes, and custom SSE UIs needing first-class HITL `interrupt` & `resume` |
+| `@fastagent-sh/client/ag-ui` | **AG-UI 1.0** (`docs.ag-ui.com/spec/1.0`) | CopilotKit, multi-agent HITL inboxes, and custom SSE UIs needing first-class HITL `interrupt` & `resume` |
 | `@fastagent-sh/client/a2a` | **AAIF A2A 1.0** (Agent Card + JSON-RPC 2.0) | Cross-organization / cross-framework agent discovery and task delegation |
 
-Every projection works identically over a remote `connectAgent()` handle (BFF / Edge Worker installing **only `@fastagent-sh/client`**) or an in-process `openAgent()` handle.
+Every adapter works identically over a remote `connectAgent()` handle (BFF / Edge Worker installing **only `@fastagent-sh/client`**) or an in-process `openAgent()` handle.
 
 ## Choose how to mount protocols
 
 ### Option A: BFF / Edge route (recommended for web apps)
 
-Your Next.js App Router, Hono, or Cloudflare Worker route authenticates the end user, maps them to a FastAgent `conversation` or `sessionId` via `resolveTarget`, and streams the projected response—keeping `FASTAGENT_API_KEY` strictly server-side:
+Your Next.js App Router, Hono, or Cloudflare Worker route authenticates the end user, maps them to a FastAgent `conversation` or `sessionId` via `resolveTarget`, and streams the adapted response — keeping `FASTAGENT_API_KEY` strictly server-side:
 
 ```ts
 // app/api/chat/route.ts (installs ONLY `@fastagent-sh/client`)
@@ -41,7 +41,7 @@ export const POST = uiMessageStreamHandler(agent, {
 
 ### Option B: Direct standalone server (`--protocols`)
 
-For internal tools, agent-to-agent services, or multi-agent supervision clients authenticating with Bearer keys, mount all projections directly on `fastagent dev` / `fastagent start` or `agent.serve()`:
+For internal tools, agent-to-agent services, or multi-agent supervision clients authenticating with Bearer keys, mount all protocol adapters directly on `fastagent dev` / `fastagent start` or `agent.serve()`:
 
 ```bash
 fastagent start --protocols all
@@ -84,7 +84,7 @@ Low-level helpers when building custom responses:
 
 ## 2. AG-UI 1.0 (`@fastagent-sh/client/ag-ui`)
 
-Projects FastAgent's stream and [Human-in-the-Loop interrupts](human-in-the-loop.md) onto normative **AG-UI 1.0** SSE events with balanced `START`/`END` triads (`RUN_STARTED`, `TEXT_MESSAGE_*`, `REASONING_*`, `TOOL_CALL_*`, `RUN_FINISHED`, `RUN_ERROR`):
+Translates FastAgent's stream and [HITL interrupts](human-in-the-loop.md) onto normative **AG-UI 1.0** SSE events with balanced `START`/`END` triads (`RUN_STARTED`, `TEXT_MESSAGE_*`, `REASONING_*`, `TOOL_CALL_*`, `RUN_FINISHED`, `RUN_ERROR`):
 
 ```ts
 import { connectAgent } from "@fastagent-sh/client";

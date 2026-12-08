@@ -1,6 +1,6 @@
 # @fastagent-sh/harness-dsh
 
-Run any [FastAgent](https://github.com/fastagent-sh/fastagent) on [DeepSeek Harness (`@deepseek-ai/dsh`)](https://github.com/deepseek-ai/deepseek-harness) with 100% Agent API conformance parity, shared `SandboxProvider` confinement (local OS or cloud microVMs), durable HITL interrupts, and QuickJS-WASM `codemode`—with zero changes to your prompts, skills, tools, or callers.
+Run any [FastAgent](https://github.com/fastagent-sh/fastagent) on [DeepSeek Harness (`@deepseek-ai/dsh`)](https://github.com/deepseek-ai/deepseek-harness) with 100% Agent API conformance parity, shared `SandboxProvider` isolation (local OS, cloud sandboxes, or custom providers), durable HITL interrupts, and `codemode` — with zero changes to your prompts, skills, tools, or callers.
 
 ## Install
 
@@ -46,8 +46,8 @@ const agent = await openAgent(myAgent, {
 
 ## Full contract & storage parity
 
-- **Same Agent API:** Streaming, `steer` / `queue` / `reject`, idempotency, cancellation, historical rewind `forkFrom`, compaction, attachments, usage, runtime `layers`, durable HITL approvals & `verifyApproval`, `codemode` (including durable `store()` / `load()`), OTLP traces, and crash recovery pass 100% of `agent-api-conformance.ts`.
-- **Same storage:** Shares your SQLite file or PostgreSQL database in its own table namespace (`dsh_*`) without touching `pi-durable` sessions, while sharing durable credentials, interrupt records, and conversation mappings.
+- **Same Agent API:** Streaming, `steer` / `queue` / `reject`, idempotency, cancellation, historical rewind `forkFrom`, compaction, attachments, usage, runtime `layers`, durable HITL interrupts & `verifyApproval`, `codemode` (including durable `store()` / `load()`), OpenTelemetry traces, and crash recovery pass the full Agent API conformance suite.
+- **Same durable storage:** Shares your SQLite or PostgreSQL storage in an isolated namespace without touching `pi-durable` sessions, while sharing durable credentials, interrupt records, and conversation mappings.
 - **100% portable assets:** `SYSTEM.md`, `AGENTS.md`, `skills/`, `prompts/`, `.mcp.json`, `src/tools/`, and `mcpServers` run identically across `pi-durable` and `dsh`.
 
 Pins `@deepseek-ai/dsh@0.2.2-rc.5` while upstream matures toward 1.0. See [Configuration](https://github.com/fastagent-sh/fastagent/blob/main/docs/configuration.md) and [Sandboxes & Isolation](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md).

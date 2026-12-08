@@ -1,12 +1,12 @@
 ---
 title: 部署指南
-description: "沿着三条生产轨道部署 FastAgent：无状态 PostgreSQL 容器（Kubernetes / Cloud Run / ECS）、Scale-to-Zero 容器（Fly.io / Railway / Docker）以及 Amazon Bedrock AgentCore 微虚拟机。"
+description: "沿着三条生产轨道部署 FastAgent：外置共享状态的无状态容器（Kubernetes / Cloud Run / ECS）、Scale-to-Zero 容器（Fly.io / Railway / Docker）以及 Amazon Bedrock AgentCore 隔离运行时。"
 status: current
 ---
 
 # 部署指南
 
-同一份编译后的 FastAgent 制品可按需部署至标准容器编排集群、Scale-to-Zero PaaS 平台或强合规 AWS 微虚拟机——对外统一暴露相同的 [Agent API](agent-api.md) 与防泄漏 CI 门禁。
+同一份编译后的 FastAgent 制品可按需部署至标准容器编排集群、Scale-to-Zero PaaS 平台或强合规 AWS 隔离运行时——对外统一暴露相同的 [Agent API](agent-api.md) 与防泄漏 CI 门禁。
 
 ## 选择生产部署轨道
 
@@ -66,7 +66,7 @@ fly secrets set FASTAGENT_API_KEY="$(openssl rand -hex 32)" ANTHROPIC_API_KEY="$
 fly deploy --ha=false
 ```
 
-`fly.toml` 默认配置单实例（`--ha=false`）、`/data` 挂载卷、`GET /health` 探针以及 `min_machines_running = 0`（`suspend`）。当轮次进入[人类在环审批](human-in-the-loop.md)挂起状态时，HTTP 请求正常结束，机器自动休眠至 **$0 算力**，直到 `messages.resolve` 再次唤醒。
+`fly.toml` 默认配置单实例（`--ha=false`）、`/data` 挂载卷、`GET /health` 探针以及 `min_machines_running = 0`（`suspend`）。当轮次进入 [HITL（人类在环）](human-in-the-loop.md)挂起状态时，HTTP 请求正常结束，机器自动休眠至 **$0 算力**，直到 `messages.resolve` 再次唤醒。
 
 ### Railway 与 Docker Compose
 

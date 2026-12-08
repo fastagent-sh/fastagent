@@ -15,7 +15,7 @@ Then sign in once and start the live-reloading local Agent API server:
 
 ```bash
 cd my-agent
-npx @fastagent-sh/fastagent login   # or set ANTHROPIC_API_KEY / OPENAI_API_KEY in .env
+npx @fastagent-sh/fastagent login   # OpenAI, Anthropic, Gemini, DeepSeek, or set API keys in .env
 npm run dev
 ```
 

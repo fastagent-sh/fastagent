@@ -30,8 +30,8 @@ status: current
 
 - **纯业务工具 / 内嵌 SaaS 助手：** 设置 `codingTools: false`。
 - **本地只读分析或开发限制：** 设置 `codingTools: ["read", "bash"]` 与 `sandbox: "read-only"`（或 `"workspace"`）。
-- **多租户不可信代码执行：** 卸载至云端微虚拟机（`sandbox: "e2b"` / `"vercel"` / `"modal"` / `"opensandbox"` / `"cloudflare"`）。
-- **多跳数据扇出与本地过滤：** 设置 `codemode: true`，让模型在 QuickJS-WASM 沙箱内单轮并发查询并裁剪 JSON，而将带 `requiresApproval` 的写工具留在顶层执行。
+- **多租户不可信代码执行：** 卸载至云端沙箱（`sandbox: "e2b"` / `"vercel"` / `"modal"` / `"opensandbox"` / `"cloudflare"`）。
+- **多跳数据扇出与本地过滤：** 设置 `codemode: true`，让模型在单轮内并发查询并过滤非交互式工具，而将带 `requiresApproval` 的 HITL 写工具留在顶层执行。
 
 ## 2. 创建或接管项目目录
 
@@ -79,7 +79,7 @@ import { defineAgent, defineOpenAICompatibleProvider, needs } from "@fastagent-s
 export default defineAgent({
   model: "anthropic/claude-sonnet-4-6",
   codingTools: false,
-  codemode: true, // 可选：开启非交互工具的 QuickJS-WASM 批处理裁剪
+  codemode: true, // 可选：开启非交互工具的安全单轮批处理裁剪
   starters: ["Audit open enterprise renewals"],
   // 可选：接入 vLLM / Ollama / LiteLLM 兼容网关（无需直接依赖 @earendil-works/pi-ai）
   providers: [
