@@ -8,7 +8,7 @@ import { INSTANCES_DIRNAME, displayPath, exists } from "../../paths.ts";
 import { readPackageManagerUserAgent } from "../../process-env.ts";
 import { detectRuntime, isBunRuntime, type PackageManager, readPackageJson } from "../../runtime.ts";
 import { assertCompatibleDepSpec, assertSafeWriteTarget, initRepository, scaffoldAgent } from "../../scaffold/init.ts";
-import { expectedManifestDeps } from "../../scaffold/templates.ts";
+import { expectedManifestDeps, optionalManifestDevDeps } from "../../scaffold/templates.ts";
 import { fastagentBuild } from "../../version.ts";
 import { failStartup } from "../fail.ts";
 
@@ -46,6 +46,7 @@ export async function runInit(dirArg = ".", opts: InitOptions = { install: true 
   const build = await fastagentBuild();
   const deps = expectedManifestDeps(build);
   const requiredSpecs: Record<string, string> = { ...deps.dependencies, ...deps.devDependencies };
+  const optionalDevNames = Object.keys(optionalManifestDevDeps(build));
   const pendingPath = join(dir, PENDING_MARKER);
   const hadPending = await exists(pendingPath);
 
@@ -59,7 +60,9 @@ export async function runInit(dirArg = ".", opts: InitOptions = { install: true 
   let installState: "installed" | "skipped" | "satisfied" = "skipped";
   if (opts.install) {
     const needInstall =
-      hadPending || result.dependenciesChanged || !(await areDependenciesInstalled(dir, requiredSpecs, pm));
+      hadPending ||
+      result.dependenciesChanged ||
+      !(await areDependenciesInstalled(dir, requiredSpecs, optionalDevNames, pm));
     if (needInstall) {
       await assertSafeWriteTarget(dir, PENDING_MARKER, hadPending ? "update" : "create").catch(failStartup);
       writeFileAtomic(pendingPath, "pending\n");
@@ -142,17 +145,26 @@ function findEnclosingWorkspaceRoot(targetRealPath: string): string | undefined 
   }
 }
 
-/** Check whether every required package is installed, version-compatible, and workspace-linked without spawning `npm ls`. */
+/** Check whether every required and declared optional package is installed and workspace-linked without spawning `npm ls`. */
 async function areDependenciesInstalled(
   dir: string,
   requiredSpecs: Readonly<Record<string, string>>,
+  optionalNames: readonly string[],
   pm: PackageManager,
 ): Promise<boolean> {
   let targetName: string | undefined;
   let targetRealPath: string;
+  let declaredDeps: Record<string, unknown> | undefined;
+  let declaredDevDeps: Record<string, unknown> | undefined;
   try {
-    const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8")) as { name?: unknown };
+    const pkg = JSON.parse(await readFile(join(dir, "package.json"), "utf8")) as {
+      name?: unknown;
+      dependencies?: Record<string, unknown>;
+      devDependencies?: Record<string, unknown>;
+    };
     if (typeof pkg.name === "string" && pkg.name.trim() !== "") targetName = pkg.name;
+    declaredDeps = pkg.dependencies;
+    declaredDevDeps = pkg.devDependencies;
     targetRealPath = realpathSync(dir);
   } catch {
     return false;
@@ -173,6 +185,14 @@ async function areDependenciesInstalled(
     } catch {
       return false;
     }
+  }
+
+  for (const pkgName of optionalNames) {
+    if (declaredDevDeps?.[pkgName] === undefined && declaredDeps?.[pkgName] === undefined) continue;
+    const manifestPath = candidateRoots
+      .map((root) => join(root, "node_modules", pkgName, "package.json"))
+      .find((candidate) => existsSync(candidate));
+    if (manifestPath === undefined) return false;
   }
 
   if (pm === "npm" && targetName !== undefined) {
