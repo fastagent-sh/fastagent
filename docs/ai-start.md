@@ -1,54 +1,69 @@
 ---
 title: Develop an Agent with FastAgent
-description: "Complete executable playbook for coding agents (Claude Code, Codex, Cursor, Pi) and engineers to design, build, unit-test, gate, and ship a production FastAgent."
+description: "Concise coding-agent playbook for Claude Code, Codex, Cursor, and Pi to scope, build, test, and verify a production FastAgent project."
 status: current
 ---
 
 # Develop an Agent with FastAgent
 
-Executable end-to-end workflow for **coding agents** (Claude Code, Codex, Cursor, Pi) and human engineers. Every step ends with a deterministic, non-interactive CLI check (`exit 0` pass, `exit 1` runtime/check failure, `exit 2` missing flag or human action required).
+Operational guideline for **coding agents** (Claude Code, Codex, Cursor, Pi) building or updating a FastAgent project. Keep edits minimal, follow the boundaries below, and read the linked reference docs on demand rather than guessing APIs.
 
 ```text
-scope & boundaries → scaffold / adopt → prompts, skills, tools & config → unit test
-  → info & build --json → live invoke & interrupt check → deploy check --json
+scope → scaffold / adopt → author files → unit test → CLI gates → deploy check
 ```
 
-## 1. Map responsibilities to files
+## Boundaries & rules
 
-Never invent framework glue. Reuse an existing agent directory if `fastagent.config.ts`, `AGENTS.md`, or `SYSTEM.md` is already present.
+- **Reuse before scaffolding:** If `fastagent.config.ts`, `AGENTS.md`, or `SYSTEM.md` already exists, adopt and edit in place. Never invent custom framework glue.
+- **CLI invocation:** Always run `npx @fastagent-sh/fastagent <cmd>` or `pnpm exec fastagent <cmd>` (never `npx fastagent`, an unrelated npm package).
+- **Secrets hygiene:** Never ask the user to paste API keys into chat, and never hardcode secrets in `SYSTEM.md`, `AGENTS.md`, `.mcp.json`, or `src/`. Use `needs([...], fn)` in TypeScript and `${VAR}` placeholders in MCP configs.
+- **Tool layout & TS rules:** Put shared helpers in `lib/`, never directly in `src/tools/` (every file in `src/tools/` is auto-loaded as a tool). Use `.ts` extensions on relative imports, `import type` for type-only imports, and erasable TypeScript syntax only (no `enum`, `namespace`, or parameter properties).
+- **Caller package boundary:** Remote UIs, BFFs, and edge workers install **only `@fastagent-sh/client`** (never `@fastagent-sh/fastagent`).
+- **Non-blocking verification:** Never block on interactive terminal input. CLI exit codes are deterministic: `0` pass, `1` failure or missing credentials, `2` missing flag or HITL pause (`awaiting_approval` / `input_required`).
+- **Progressive disclosure:** Read the specific doc below before implementing that capability.
 
-| Concern | File | Rules |
+## Reference docs (read only when needed)
+
+When reading this file remotely, resolve relative links against `https://raw.githubusercontent.com/fastagent-sh/fastagent/main/docs/<file>`:
+
+- **Models, gateways, `codemode`, `needs()`, `layers`, shared storage, OpenTelemetry:** [Configuration](configuration.md)
+- **HITL (`requiresApproval`, `api.requestInput`, `verifyApproval`, `interrupt`):** [HITL governance](human-in-the-loop.md)
+- **Sandboxes (`SandboxProvider`, `codingTools`, local OS, cloud adapters, custom providers):** [Sandboxes & isolation](sandboxes.md)
+- **MCP servers (`.mcp.json`, `stdio` / Streamable HTTP, `${VAR}` secrets, `requiresApproval`):** [MCP servers](mcp.md)
+- **In-process embedding (`openAgent`, web framework mounts):** [Embedding](embedding.md)
+- **Frontend & multi-agent protocols (`@fastagent-sh/client`, `useChat`, `AG-UI 1.0`, `A2A 1.0`, `--protocols all`):** [Frontend & multi-agent protocols](protocols.md)
+- **Containers, scale-to-zero, AWS Bedrock AgentCore & CI gates:** [Deploy](deploy.md) · [Packaging, Distribution & CI/CD](packaging-and-ci.md)
+- **Flags, exit codes & error recovery:** [CLI reference](cli.md) · [Troubleshooting](troubleshooting.md)
+
+## 1. Scope & map responsibilities
+
+Confirm only what is not already clear from the user's request before editing:
+1. **Goal & playbooks** — system prompt (`SYSTEM.md` / `AGENTS.md`), reusable skills (`skills/<name>/SKILL.md`), slash templates (`prompts/<name>.md`).
+2. **Model** — any supported provider (`OpenAI`, `Anthropic`, `Gemini`, `DeepSeek`) or a local OpenAI-compatible gateway (`Ollama`, `vLLM`) via `defineOpenAICompatibleProvider`.
+3. **Tools & isolation** — typed tools in `src/tools/<name>.ts` (`defineTool` with JSON Schema `as const` or Standard JSON Schema v1 such as Zod v4), external MCP in `.mcp.json`; set `codingTools: false` for tool-only agents or pick `sandbox: "read-only" | "workspace" | "<cloud>"` when shell/file tools are needed.
+4. **HITL & batching** — gate risky or irreversible actions with `requiresApproval` or `api.requestInput()`; set `codemode: true` for multi-hop read/filter workflows (HITL tools remain top-level automatically).
+5. **Integration target** — standalone HTTP (`dev` / `start`; pass `--protocols all` when exposing `useChat`, `AG-UI 1.0`, or `A2A 1.0`), embedded `openAgent()`, or container / scale-to-zero deploy.
+
+| Concern | Path | Convention |
 | --- | --- | --- |
-| Identity, goal, approval boundaries | `SYSTEM.md` & `AGENTS.md` | Re-read on every turn; never hardcode secrets |
-| Reusable domain playbooks | `skills/<name>/SKILL.md` | AAIF frontmatter (`name` matching folder, `description` ≤ 1024 chars); progressive load |
-| Slash prompt templates | `prompts/<name>.md` | Expanded when a message starts with `/<name>` |
-| Typed in-process tools | `src/tools/<name>.ts` | Default-export `defineTool(...)` (optionally wrapped in `needs([...], fn)`). Put shared helpers in `lib/`, never directly in `src/tools/` |
-| External MCP servers | `.mcp.json` or `fastagent.config.ts` | Use `${SECRET_NAME}` placeholders for headers/env; gate mutating tools with `requiresApproval` |
-| Runtime settings | `fastagent.config.ts` | Default-export `defineAgent({ model, harness, sandbox, codingTools, codemode, providers, mcpServers, starters })` |
+| Role & boundaries | `SYSTEM.md`, `AGENTS.md` | Re-read on every turn; zero hardcoded secrets |
+| Reusable playbooks | `skills/<name>/SKILL.md` | AAIF frontmatter (`name` matches folder, `description` ≤ 1024 chars) |
+| Slash templates | `prompts/<name>.md` | Triggered when a message starts with `/<name>` |
+| Typed tools | `src/tools/<name>.ts` | Default-export `defineTool(...)` (wrap with `needs([...], fn)` for secrets); helpers go in `lib/` |
+| External MCP | `.mcp.json` or `fastagent.config.ts` | `${VAR}` placeholders for secrets; `requiresApproval` for mutating tools |
+| Runtime config | `fastagent.config.ts` | Default-export `defineAgent({ model, harness, sandbox, codingTools, codemode, providers, mcpServers, starters })` |
 
-### Choose isolation & tool batching up front
-
-- **Tool-only / embedded SaaS agent:** Set `codingTools: false`.
-- **File/shell agent in local or read-only mode:** Set `codingTools: ["read", "bash"]` and `sandbox: "read-only"` (or `"workspace"`).
-- **Multi-tenant untrusted code execution:** Offload coding tools to a cloud sandbox (`sandbox: "e2b"` / `"vercel"` / `"modal"` / `"opensandbox"` / `"cloudflare"`).
-- **Data-heavy multi-hop read/filter workflows:** Set `codemode: true` so the model batches parallel non-interactive calls in one turn while keeping `requiresApproval` HITL gates as top-level calls.
-
-## 2. Scaffold or adopt the directory
+## 2. Scaffold or adopt
 
 ```bash
 npm create fastagent@latest my-agent -- --no-input
 cd my-agent
-```
+# Or adopt an existing folder in place (preserves existing files):
+# npx @fastagent-sh/fastagent init . --no-input
 
-- Adopting an existing folder in place: `npx @fastagent-sh/fastagent init . --no-input` (preserves existing `AGENTS.md`, `SYSTEM.md`, `skills/`, `.mcp.json`, and `src/`).
-- Always run CLI commands via `npx @fastagent-sh/fastagent <cmd>` or `pnpm exec fastagent <cmd>` (never `npx fastagent`).
-- Use `.ts` extensions on relative imports (`../../lib/batches.ts`) and `import type` for type-only imports (`verbatimModuleSyntax` + erasable TypeScript syntax only: no `enum`, `namespace`, or parameter properties).
-- Install TypeScript and Node types for offline type-checking and zero-dependency `node:test` unit tests:
-  ```bash
-  npm install --save-dev typescript @types/node
-  npm pkg set 'scripts.typecheck=tsc --noEmit' 'scripts.test=node --test test/*.test.ts'
-  mkdir -p lib test skills/review-batches src/tools
-  ```
+npm install --save-dev typescript @types/node
+npm pkg set 'scripts.typecheck=tsc --noEmit' 'scripts.test=node --test test/*.test.ts'
+```
 
 **`tsconfig.json`**
 
@@ -69,105 +84,9 @@ cd my-agent
 }
 ```
 
-## 3. Author configuration, skills, and tools
+## 3. Minimal offline baseline & unit test
 
-### `fastagent.config.ts` (including custom OpenAI-compatible gateways & `codemode`)
-
-```ts
-import { defineAgent, defineOpenAICompatibleProvider, needs } from "@fastagent-sh/fastagent";
-
-export default defineAgent({
-  model: "anthropic/claude-sonnet-4-6",
-  codingTools: false,
-  codemode: true, // optional: safe single-turn batching/filtering for non-interactive tools
-  starters: ["Audit open enterprise renewals"],
-  // Optional: custom vLLM / Ollama / LiteLLM gateway (no @earendil-works/pi-ai dependency needed)
-  providers: [
-    needs(["INTERNAL_GW_KEY"], ({ INTERNAL_GW_KEY }) =>
-      defineOpenAICompatibleProvider({
-        id: "internal-gw",
-        baseUrl: "https://llm.internal.example.com/v1",
-        apiKey: INTERNAL_GW_KEY,
-        models: [{ id: "qwen-coder-32b", contextWindow: 131072, maxTokens: 8192 }],
-      }),
-    ),
-  ],
-});
-```
-
-*(For unauthenticated local gateways such as `http://127.0.0.1:11434/v1`, omit `apiKey` and `needs()`.)*
-
-### `src/tools/` (`defineTool`, `needs()`, `requiresApproval`, and `api.requestInput`)
-
-1. **Read-only tool with `needs()` secret declaration** (callable both directly and inside `codemode` scripts):
-   ```ts
-   // src/tools/lookup-account.ts
-   import { defineTool, needs } from "@fastagent-sh/fastagent";
-
-   export default needs(["CRM_API_KEY"], ({ CRM_API_KEY }) =>
-     defineTool({
-       name: "lookup_account",
-       description: "Fetch account ARR and renewal date by account ID.",
-       parameters: {
-         type: "object",
-         properties: { accountId: { type: "string" } },
-         required: ["accountId"],
-         additionalProperties: false,
-       } as const,
-       async execute({ accountId }) {
-         // Call external API using CRM_API_KEY
-         return JSON.stringify({ accountId, arrUsd: 48_000, keyLoaded: CRM_API_KEY.length > 0 });
-       },
-     }),
-   );
-   ```
-
-2. **Mutating / interactive tool with `requiresApproval` or `api.requestInput()`** (`api.requestInput` is required on `ToolExecutionApi`—call it directly without `?.`):
-   ```ts
-   // src/tools/apply-discount.ts
-   import { defineTool } from "@fastagent-sh/fastagent";
-
-   export default defineTool({
-     name: "apply_discount",
-     description: "Apply a renewal discount percentage to an account.",
-     parameters: {
-       type: "object",
-       properties: {
-         accountId: { type: "string" },
-         percent: { type: "number", minimum: 1, maximum: 50 },
-       },
-       required: ["accountId", "percent"],
-       additionalProperties: false,
-     } as const,
-     requiresApproval: ({ accountId, percent }) =>
-       percent > 15
-         ? {
-             summary: `Approve ${percent}% discount for ${accountId}`,
-             includeArgs: true,
-             policy: { ruleId: "renewal-discount", ruleVersion: "v1", requiredRole: "revops" },
-           }
-         : false,
-     async execute({ accountId, percent }, api) {
-       if (percent > 30) {
-         const note = await api.requestInput({
-           prompt: "Provide executive deal-desk justification",
-           schema: {
-             type: "object",
-             properties: { justification: { type: "string" } },
-             required: ["justification"],
-             additionalProperties: false,
-           } as const,
-         });
-         return `Applied ${percent}% to ${accountId} (${note.justification})`;
-       }
-       return `Applied ${percent}% to ${accountId}`;
-     },
-   });
-   ```
-
-## 4. Worked offline example & unit test (`ToolInvocationApi`)
-
-Below is a complete, credential-free agent (`SYSTEM.md` + `SKILL.md` + `lib/` helper + `defineTool` + `node:test` unit test using `ToolInvocationApi`) that type-checks and runs completely offline:
+Use this minimal structure as a verified starting pattern (compiles and runs completely offline; for `needs([...], fn)` tools, call `factory.build({ SECRET: "test" })` in unit tests; see [Configuration](configuration.md) and [HITL governance](human-in-the-loop.md) for `providers`, `codemode`, `requiresApproval`, and `api.requestInput`):
 
 **`SYSTEM.md`**
 
@@ -220,8 +139,6 @@ export default defineTool({
 
 **`test/batches.test.ts`**
 
-*(For `needs([...], fn)` tools like `lookup-account.ts` above, call `lookupFactory.build({ CRM_API_KEY: "test-key" })` first to obtain the `PortableTool`.)*
-
 ```ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -241,41 +158,24 @@ test("batch planning calculates counts, and the tool answers with them", async (
 });
 ```
 
-## 5. Run deterministic verification gates
+## 4. Verification gates (run in order)
 
-Run these commands in order before reporting completion:
+Run every gate before reporting completion:
 
 ```bash
-# 1. Type-check src/, lib/, test/, and fastagent.config.ts
 npm run typecheck
-
-# 2. Run offline unit tests
 npm test
-
-# 3. Inspect resolved tools, skills, MCP servers, codemode, and required secrets (read-only)
 npx @fastagent-sh/fastagent info --json
-
-# 4. Type-check and build a standard npm package in dist/
 npx @fastagent-sh/fastagent build --json
-
-# 5. Check model-provider auth readiness without blocking on a terminal
-npx @fastagent-sh/fastagent login anthropic/claude-sonnet-4-6 --check --json
+npx @fastagent-sh/fastagent login <provider/modelId> --check --json
 ```
 
-- **Never ask the human to paste API keys into chat.** If `info --json` reports `unsetSecrets` or `login --check --json` exits `1` (`not_ready`), instruct the human to set secrets in `.env` or run `npx @fastagent-sh/fastagent login` in their own terminal, then re-run `--check`.
-- When credentials are ready, smoke-test live execution (note: if a tool hits `requiresApproval` or `requestInput`, `invoke` exits `2` immediately and prints `{ "type": "unfinished", ... }` in `--json` mode—resolve it with `fastagent interrupt approve|submit`):
+- If `info --json` reports `unsetSecrets` or `login --check --json` exits `1` (`not_ready`), tell the user to set secrets in `.env` or run `npx @fastagent-sh/fastagent login` in their own terminal, then re-run `--check`.
+- Once credentials are ready, run a non-interactive smoke test (a HITL pause exits `2` with `{ "type": "unfinished", ... }`; resume via `fastagent interrupt list|approve|deny|submit --json`):
   ```bash
-  npx @fastagent-sh/fastagent invoke --no-input --json "Look up acc_1"
+  npx @fastagent-sh/fastagent invoke --no-input --json "Smoke-test prompt"
   ```
-
-## 6. Prepare deployment & leak checks
-
-```bash
-# Optional: scaffold Dockerfile / .dockerignore / fly.toml / compose.yml
-npx @fastagent-sh/fastagent deploy init docker
-
-# Verify zero .env*, .fastagent/, or .state/ files can leak into the container build context
-npx @fastagent-sh/fastagent deploy check --json
-```
-
-See [Deploy](deploy.md) for stateless PostgreSQL containers, Fly.io / Railway scale-to-zero, and AWS Bedrock AgentCore, or [Frontend & multi-agent protocols](protocols.md) to expose `useChat()`, `AG-UI 1.0`, and `A2A 1.0`.
+- Before shipping containers or images, scaffold if needed (`deploy init docker|fly|railway|compose`) and gate secret leaks:
+  ```bash
+  npx @fastagent-sh/fastagent deploy check --json
+  ```
