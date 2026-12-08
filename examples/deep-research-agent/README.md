@@ -2,7 +2,7 @@
 
 A long-running research agent that queries live Hacker News discussions and GitHub releases, writes cited Markdown reports to the workspace, and runs on a schedule over scale-to-zero `POST /v1/invoke`:
 
-- **Real external data + `codemode` fan-out:** `search_hacker_news` (Algolia HN API) and `github_releases` (GitHub REST API with optional `GITHUB_TOKEN` via `needs()`) fan out concurrently and filter in QuickJS-WASM (`codemode: true`) before entering model context.
+- **Real external data + `codemode` fan-out:** `search_hacker_news` (Algolia HN API) and `github_releases` (GitHub REST API with optional `GITHUB_TOKEN` via `needs()`) fan out concurrently and filter in one turn (`codemode: true`) before entering model context.
 - **Prompt templates + skills:** Run `/daily-brief` (`prompts/daily-brief.md`) to trigger the full multi-step research workflow formatted by `skills/synthesis-report/SKILL.md`.
 - **Crash-resilient & steerable:** Long research runs survive restarts and can be steered mid-run over the Agent API.
 
@@ -10,7 +10,7 @@ A long-running research agent that queries live Hacker News discussions and GitH
 
 ```bash
 npm install
-# Sign in once (or set ANTHROPIC_API_KEY / OPENAI_API_KEY in .env) and pick a model:
+# Sign in once (or set a provider API key in .env — OpenAI, Anthropic, Gemini, DeepSeek) and pick a model:
 npx @fastagent-sh/fastagent login
 npx @fastagent-sh/fastagent invoke --model anthropic/claude-sonnet-4-6 "/daily-brief"
 ```
