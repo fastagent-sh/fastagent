@@ -17,20 +17,20 @@ FastAgent 围绕生产级 AI Agent 的六项核心工程需求进行分层设计
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ 调用方与协议适配器 (@fastagent-sh/client — 零 Node 依赖)                      │
+│ 调用方与协议适配器 (@fastagent-sh/client — 零 Node 依赖)                     │
 │  CLI · openAgent · connectAgent · connectAgentCore · ui-stream · ag-ui · a2a │
 └──────────────────────────────────────┬───────────────────────────────────────┘
                                        │  单一契约: Agent API (/v1)
 ┌──────────────────────────────────────▼───────────────────────────────────────┐
-│ 统一共享服务层 (@fastagent-sh/fastagent)                                      │
-│  构建与 Layers · needs() 与 updateSecrets() · 持久化认证 · MCP 客户端         │
-│  HITL 协调器 (verifyApproval) · codemode · 隐私安全 OpenTelemetry 追踪        │
-│  可插拔 SandboxProvider (off | 本地 OS | 云端沙箱 | 自定义适配器)             │
+│ 统一共享服务层 (@fastagent-sh/fastagent)                                     │
+│  构建与 Layers · needs() 与 updateSecrets() · 持久化认证 · MCP 客户端        │
+│  HITL 协调器 (verifyApproval) · codemode · 隐私安全 OpenTelemetry 追踪       │
+│  可插拔 SandboxProvider (off | 本地 OS | 云端沙箱 | 自定义适配器)            │
 └────────────────────┬────────────────────────────────────┬────────────────────┘
                      │ (按需懒加载)                        │ (可选按需懒加载)
 ┌────────────────────▼───────────────────┐ ┌──────────────▼────────────────────┐
 │ Harness: pi-durable (默认)             │ │ Harness: @fastagent-sh/harness-dsh│
-│  持久化循环 · 单写一致性状态           │ │  @deepseek-ai/dsh · 单写一致性状态│
+│  持久化循环 · 单写一致性状态           │ │  @deepseek-ai/dsh · 单写持久化    │
 │  内置 SQLite / PostgreSQL              │ │  内置 SQLite / PostgreSQL         │
 └────────────────────────────────────────┘ └───────────────────────────────────┘
 ```

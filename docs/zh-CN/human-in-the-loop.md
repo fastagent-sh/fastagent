@@ -109,10 +109,10 @@ export default defineTool({
 
 `schema` 支持 JSON Schema（`as const` 类型推导）或任意 Standard JSON Schema v1（Zod v4、Valibot、ArkType、Effect Schema）。提交值未通过校验时，`messages.resolve` 会返回 `AgentError("invalid_request")`（`400`）并保持原中断挂起状态。
 
-## 3. 与 `codemode` 组合：批量只读过滤 + 顶层审批落库
+## 3. 与 `codemode` 组合：批量只读过滤 + 顶层 HITL 门禁
 
 开启 [`codemode`](configuration.md#codemode-工具聚合) 后，FastAgent 强制执行读写分离：
-- 非交互只读工具在 QuickJS-WASM 沙箱内通过 `Promise.all` 单轮并发扇出并在本地裁剪大体积 JSON；
+- 非交互只读工具在沙箱化的 `codemode` 运行时内通过 `Promise.all` 单轮并发扇出并在本地裁剪大体积 JSON；
 - 声明了 `requiresApproval` 或调用 `api.requestInput()` 的工具会自动从 `<codemode>` 声明中排除，若在脚本内强行调用会立即报错拒绝，引导模型将写操作作为顶层工具调用发起，完整走 `awaiting_approval`（`$0` 休眠）与 `verifyApproval` 二次重检。
 
 ## 4. 从代码、CLI 或 AG-UI 1.0 处理中断
