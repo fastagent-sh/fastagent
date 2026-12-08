@@ -29,7 +29,7 @@ fastagent <command> --help     # authoritative flags and examples generated from
 | Command | What it does |
 | --- | --- |
 | `invoke [message]` | Send one message (positional, `-`, or piped `stdin`), stream the answer to `stdout`, and exit (`--last`, `--session`, `--conversation`, `--url`, `--remote`, `--json`) |
-| `interrupt list\|approve\|deny\|submit` | List pending human-in-the-loop approvals or input requests and approve, deny, or submit JSON input (`--session`, `--data <json\|->`, `--reason`, `--wait`, `--json`) |
+| `interrupt list\|approve\|deny\|submit` | List pending HITL approvals or input requests and approve, deny, or submit JSON input (`--session`, `--data <json\|->`, `--reason`, `--wait`, `--json`) |
 | `session list\|export` | List sessions or export a credential-free `SessionSnapshot` JSON fixture locally or from `--url` / `--remote` (`-o <file>`, `--json`) |
 | `login [provider]` | Sign in to a model provider locally, globally (`-g`), or on a remote deployment (`--url` / `--remote`). With `--check`, report readiness (`ready`, `not_ready`, `invalid`) |
 | `logout [provider]` | Remove a stored provider credential locally, globally (`-g`), or on a remote deployment (`--url` / `--remote`) |
@@ -54,7 +54,7 @@ Global options (`-C <dir>`, `-v`/`--version`) come before the command name; comm
 | `--sandbox <spec>` | `dev`, `start`, `invoke`, `interrupt`, `session`, `info` | Sandbox setting across `pi-durable` and `dsh`: `off` (default), `workspace`, `read-only`, `local`, or `<provider>[:workspace\|read-only]` (e.g. `e2b`, `vercel:read-only`, resolved lazily from `@fastagent-sh/fastagent/sandboxes/<name>`; also `FASTAGENT_SANDBOX`) |
 | `--layer <path>` | `dev`, `start`, `invoke`, `interrupt`, `session`, `info` | Repeatable context layer directory (`SYSTEM.md`, `AGENTS.md`, `skills/`, `.mcp.json`, optional `layer.json`) or JSON file overlaid in order after `FASTAGENT_LAYERS` (path-delimiter separated) |
 | `--port <n>` | `dev`, `start` | HTTP port (`dev`: default `8787`; `start`: `--port` > `PORT` > `8787`) |
-| `--protocols <list>` | `dev`, `start` | Mount stateless protocol projections directly: `ui-stream`, `ag-ui`, `a2a`, or `all` (also `FASTAGENT_PROTOCOLS`) |
+| `--protocols <list>` | `dev`, `start` | Mount stateless protocol adapters directly: `ui-stream`, `ag-ui`, `a2a`, or `all` (also `FASTAGENT_PROTOCOLS`) |
 | `--bind <addr>` | `dev`, `start` | Bind IP or `localhost` (`dev`: `127.0.0.1`; `start`: `0.0.0.0`) |
 | `--root <dir>` | `dev`, `start`, `invoke`, `interrupt`, `session`, `info` | Instance root override (`--root` > `FASTAGENT_ROOT` > `.fastagent/<mode>`) |
 | `--name <name>` | `dev`, `start`, `invoke`, `interrupt`, `session`, `info` | Instance name override (`--name` > `FASTAGENT_NAME`) |

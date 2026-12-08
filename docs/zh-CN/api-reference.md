@@ -28,9 +28,9 @@ FastAgent 发布 4 个版本号同步锁定、依赖树彼此独立的 npm 包�
 | --- | --- | --- |
 | **`@fastagent-sh/client`** | 从 Node、Bun、Deno、浏览器或边缘函数调用任意 HTTP FastAgent（零 Node 依赖） | `connectAgent`、`ConnectOptions`、`AgentError`、`LIMITS`、`hasEnded` 及全部核心 Agent API 类型 |
 | **`@fastagent-sh/client/auth`** | 通过 HTTP 驱动远端 OAuth / API Key 登录（零 Node 依赖） | `connectAuth`、`ConnectOptions`、`AuthApi`、`AuthFlowState`、`AuthProviderStatus`、`StartAuthLoginRequest`、`AuthLoginInput` |
-| **`@fastagent-sh/client/ui-stream`** | 无状态 Vercel AI SDK `UIMessageStream` v1 投影，直连 `useChat()`（零 Node/React 依赖） | `uiMessageStreamHandler`、`createUIMessageStreamResponse`、`toUIMessageStream`、`UI_MESSAGE_STREAM_HEADER` |
-| **`@fastagent-sh/client/ag-ui`** | 无状态 AG-UI 1.0 SSE 投影，对接 CopilotKit / AG-UI 客户端（零 Node 依赖） | `agUiHandler`、`createAgUiResponse`、`toAgUiEvents`、`AG_UI_PROTOCOL_VERSION` |
-| **`@fastagent-sh/client/a2a`** | 无状态 AAIF A2A 1.0 Agent Card 与 JSON-RPC 2.0 投影（零 Node 依赖） | `a2aHandler`、`agentCardFromInfo`、`messageToA2aTask`、`A2A_PROTOCOL_VERSION` |
+| **`@fastagent-sh/client/ui-stream`** | 无状态 Vercel AI SDK `UIMessageStream` v1 适配器，直连 `useChat()`（零 Node/React 依赖） | `uiMessageStreamHandler`、`createUIMessageStreamResponse`、`toUIMessageStream`、`UI_MESSAGE_STREAM_HEADER` |
+| **`@fastagent-sh/client/ag-ui`** | 无状态 AG-UI 1.0 SSE 适配器，对接 CopilotKit / AG-UI 客户端（零 Node 依赖） | `agUiHandler`、`createAgUiResponse`、`toAgUiEvents`、`AG_UI_PROTOCOL_VERSION` |
+| **`@fastagent-sh/client/a2a`** | 无状态 AAIF A2A 1.0 Agent Card 与 JSON-RPC 2.0 适配器（零 Node 依赖） | `a2aHandler`、`agentCardFromInfo`、`messageToA2aTask`、`A2A_PROTOCOL_VERSION` |
 | **`@fastagent-sh/client/agentcore`** | 通过 AWS IAM SigV4 调用 AgentCore 实例与远端登录（零 Node/服务端依赖；`@aws-sdk/client-bedrock-agentcore` 为可选 peer） | `connectAgentCore`、`connectAgentCoreAuth`、`AgentCoreConnection` |
 
 ## 扩展 FastAgent（Harness 与协议作者）
@@ -48,14 +48,14 @@ FastAgent 发布 4 个版本号同步锁定、依赖树彼此独立的 npm 包�
 | 任务 | 指南 |
 | --- | --- |
 | 调用会话、消息、`POST /v1/invoke`、流式输出、中断恢复或远程认证 | [Agent API](agent-api.md) |
-| 配置 `$0` 算力人工审批 / 结构化输入与 `verifyApproval` 唤醒重检 | [人类在环治理（HITL）](human-in-the-loop.md) |
-| 在本地 OS 内核沙箱或 5 大云微虚拟机中隔离工具执行 | [沙箱与执行隔离](sandboxes.md) |
+| 配置 `$0` 空闲 HITL 审批 / 结构化输入与 `verifyApproval` 唤醒重检 | [HITL（人类在环）治理](human-in-the-loop.md) |
+| 在本地 OS 沙箱、云端沙箱或自定义 `SandboxProvider` 中隔离工具执行 | [沙箱与执行隔离](sandboxes.md) |
 | 对接 `useChat()`、`AG-UI 1.0` 或 `A2A 1.0` 客户端 | [前端与多智能体协议](protocols.md) |
 | 打包为版本化 npm 制品并在 CI 中设置门禁 | [打包、分发与 CI/CD](packaging-and-ci.md) |
-| 配置模型、`codemode`、`needs`、`layers`（`layer.json`）、PostgreSQL 与追踪 | [配置指南](configuration.md) |
+| 配置模型、`codemode`、`needs`、`layers`（`layer.json`）、共享数据库与 OpenTelemetry 追踪 | [配置指南](configuration.md) |
 | 使用 `openAgent`、`openPostgresDatabase` 与 `service.fetch` 嵌入应用 | [嵌入指南](embedding.md) |
 | 管理远程端点、远程登录与客户端 SDK | [远端与客户端](remotes.md) |
-| 部署无状态 PG 容器、Fly.io / Railway 或 AWS Bedrock AgentCore | [部署指南](deploy.md) |
+| 部署无状态容器、Fly.io / Railway 或 AWS Bedrock AgentCore | [部署指南](deploy.md) |
 | 理解系统架构与隔离边界 | [技术架构](architecture.md) |
 
 FastAgent 处于 1.0 前阶段，[Agent API](agent-api.md) 是所有包共享的稳定契约中心。

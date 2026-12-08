@@ -29,7 +29,7 @@ fastagent <command> --help     # 由源码生成的权威参数与示例
 | 命令 | 说明 |
 | --- | --- |
 | `invoke [message]` | 发送单条消息（位置参数、`-` 或管道 `stdin`），将回复流式输出到 `stdout` 后退出（`--last`、`--session`、`--conversation`、`--url`、`--remote`、`--json`） |
-| `interrupt list\|approve\|deny\|submit` | 列出挂起的人机审批或结构化输入中断，并执行批准、拒绝或提交 JSON 输入（`--session`、`--data <json\|->`、`--reason`、`--wait`、`--json`） |
+| `interrupt list\|approve\|deny\|submit` | 列出挂起的 HITL 审批或结构化输入中断，并执行批准、拒绝或提交 JSON 输入（`--session`、`--data <json\|->`、`--reason`、`--wait`、`--json`） |
 | `session list\|export` | 列出本地或远程（`--url` / `--remote`）会话，或将完整会话轨迹与用量脱敏导出为无凭证 `SessionSnapshot` JSON 文件（`-o <file>`、`--json`） |
 | `login [provider]` | 在本地、全局（`-g`）或远程部署（`--url` / `--remote`）登录模型提供商；搭配 `--check` 检查就绪状态（`ready`、`not_ready`、`invalid`） |
 | `logout [provider]` | 移除本地、全局（`-g`）或远程部署（`--url` / `--remote`）中存储的提供商凭证 |
@@ -54,7 +54,7 @@ fastagent <command> --help     # 由源码生成的权威参数与示例
 | `--sandbox <spec>` | `dev`、`start`、`invoke`、`interrupt`、`session`、`info` | `pi-durable` 与 `dsh` 通用的统一沙箱配置：`off`（默认）、`workspace`、`read-only`、`local` 或 `<provider>[:workspace\|read-only]`（如 `e2b`、`vercel:read-only`，从 `@fastagent-sh/fastagent/sandboxes/<name>` 懒加载；亦支持 `FASTAGENT_SANDBOX`） |
 | `--layer <path>` | `dev`、`start`、`invoke`、`interrupt`、`session`、`info` | 可重复传入的上下文层目录（`SYSTEM.md`、`AGENTS.md`、`skills/`、`.mcp.json`、可选 `layer.json`）或 JSON 文件，按顺序叠加在 `FASTAGENT_LAYERS`（以路径分隔符分隔）之后 |
 | `--port <n>` | `dev`、`start` | HTTP 端口（`dev` 默认 `8787`；`start`：`--port` > `PORT` > `8787`） |
-| `--protocols <list>` | `dev`、`start` | 直接挂载无状态协议投影：`ui-stream`、`ag-ui`、`a2a` 或 `all`（亦可通过 `FASTAGENT_PROTOCOLS` 设置） |
+| `--protocols <list>` | `dev`、`start` | 直接挂载无状态协议适配器：`ui-stream`、`ag-ui`、`a2a` 或 `all`（亦可通过 `FASTAGENT_PROTOCOLS` 设置） |
 | `--bind <addr>` | `dev`、`start` | 绑定 IP 或 `localhost`（`dev`：`127.0.0.1`；`start`：`0.0.0.0`） |
 | `--root <dir>` | `dev`、`start`、`invoke`、`interrupt`、`session`、`info` | 覆盖实例根目录（`--root` > `FASTAGENT_ROOT` > `.fastagent/<mode>`） |
 | `--name <name>` | `dev`、`start`、`invoke`、`interrupt`、`session`、`info` | 覆盖实例名称（`--name` > `FASTAGENT_NAME`） |

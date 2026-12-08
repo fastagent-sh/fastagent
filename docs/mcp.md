@@ -1,6 +1,6 @@
 ---
 title: MCP Servers
-description: "Connect external tools from local stdio or remote Streamable HTTP MCP servers with secret interpolation, live rotation, human-in-the-loop approvals, and progressive gateway patterns."
+description: "Connect external tools from local stdio or remote Streamable HTTP MCP servers with secret interpolation, live rotation, HITL approvals, and progressive gateway patterns."
 status: current
 ---
 
@@ -59,12 +59,12 @@ export default defineAgent({
 ```
 
 - Starts in the instance's working directory without a shell (`npx -y`, a dependency in `package.json`, an executable installed in your `Dockerfile`, or a relative binary under `assets/`).
-- Receives only a minimal sanitized base environment (`PATH`, `HOME`, temp, locale) plus its declared `env`—never ambient host secrets.
+- Receives only a minimal sanitized base environment (`PATH`, `HOME`, temp, locale) plus its declared `env` — never host `process.env` secrets.
 - During `agent.updateSecrets()`, only `stdio` servers whose resolved `command`, `args`, or `env` actually changed are restarted.
 
-## 3. Human approvals & `codemode` interaction
+## 3. HITL approvals & `codemode` interaction
 
-- **`requiresApproval`:** Set `requiresApproval: true` (all tools on that server) or `requiresApproval: ["tool_a", "tool_b"]` (specific MCP tool names) to pause turns durably in `awaiting_approval` until resolved via `messages.resolve` ([Human-in-the-loop governance](human-in-the-loop.md)).
+- **`requiresApproval`:** Set `requiresApproval: true` (all tools on that server) or `requiresApproval: ["tool_a", "tool_b"]` (specific MCP tool names) to pause turns durably in `awaiting_approval` until resolved via `messages.resolve` ([HITL governance](human-in-the-loop.md)).
 - **`codemode` grouping:** When [`codemode`](configuration.md#codemode-tool-aggregation) is enabled, non-approval MCP tools are grouped under namespace `<server>` (`await describeNamespace("catalog")`, `await searchTools("query", { namespace: "catalog" })`), while approval-gated MCP tools are automatically excluded from scripts and enforced as top-level calls.
 
 ## 4. Timeouts & failure handling

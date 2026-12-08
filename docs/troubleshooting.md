@@ -53,7 +53,7 @@ Look up the exact symptom or error message below. When filing an issue, include 
 
 ### Cloud `SandboxProvider` fails with `requires <SECRET_NAME>`
 
-**Why:** Under `openAgent()` and CLI runs, cloud sandboxes (`e2b`, `vercel`, `modal`, `opensandbox`, `cloudflare`) fail closed instead of inheriting ambient host `process.env` or `~/.modal.toml` credentials across tenants.
+**Why:** Under `openAgent()` and CLI runs, cloud sandboxes (`e2b`, `vercel`, `modal`, `opensandbox`, `cloudflare`) refuse to start instead of silently reading host `process.env` or `~/.modal.toml` credentials across tenants.
 **Fix:** Pass the credential explicitly in `.env` (CLI), `openAgent({ secrets })` (per-tenant BYOK), or provider `options` (shared platform key). On single-tenant Vercel hosts using OIDC (`VERCEL_OIDC_TOKEN`), pass `secrets: process.env` explicitly if desired.
 
 ### `MCP protocol version mismatch between client and server`

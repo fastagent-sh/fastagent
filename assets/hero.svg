@@ -40,7 +40,7 @@
   <rect x="1024" y="64" width="56" height="2" fill="#ff2e63"/>
   <g font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="11.2">
     <text x="1042" y="96" fill="#888296">// runtime guarantees</text>
-    <text x="1042" y="122" fill="#34d399">✓ <tspan fill="#c7c4d1">single-writer lease</tspan></text>
+    <text x="1042" y="122" fill="#34d399">✓ <tspan fill="#c7c4d1">single-writer state</tspan></text>
     <text x="1042" y="146" fill="#34d399">✓ <tspan fill="#c7c4d1">$0-idle HITL pause</tspan></text>
     <text x="1042" y="170" fill="#34d399">✓ <tspan fill="#c7c4d1">OS &amp; cloud sandboxes</tspan></text>
     <text x="1042" y="194" fill="#34d399">✓ <tspan fill="#c7c4d1">skills/ · MCP · codemode</tspan></text>
@@ -48,7 +48,7 @@
     <line x1="1042" y1="240" x2="1208" y2="240" stroke="#ffffff" stroke-opacity="0.1"/>
     <rect x="1042" y="256" width="166" height="8" rx="1" fill="url(#crimsonHatch)"/>
     <text x="1042" y="286" fill="#ffffff" font-weight="500">0 leaked secrets</text>
-    <text x="1042" y="305" fill="#888296">SQLite · PostgreSQL</text>
+    <text x="1042" y="305" fill="#888296">durable storage</text>
   </g>
 
   <!-- Top-left Architectural Crimson Index Bar -->
@@ -68,7 +68,7 @@
   <text x="76" y="206" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="35" font-weight="600" letter-spacing="-0.7" fill="#ffffff">Ship durable, production-grade AI agents in TypeScript.</text>
 
   <!-- Supporting Two-Line Value Proposition -->
-  <text x="76" y="254" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="18.8" font-weight="400" fill="#c7c4d1">Built-in human-in-the-loop approvals, isolated sandboxes, agent skills &amp; MCP, and resumable streams.</text>
+  <text x="76" y="254" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="18.8" font-weight="400" fill="#c7c4d1">Built-in Human-in-the-Loop (HITL), isolated sandboxes, agent skills &amp; MCP, and resumable streams.</text>
   <text x="76" y="285" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="18.8" font-weight="400" fill="#888296">Embed it in your app, self-host over HTTP for any stack, or scale to zero on any cloud.</text>
 
   <!-- Recessed Command Bar Pill -->

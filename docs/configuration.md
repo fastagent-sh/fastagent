@@ -99,7 +99,7 @@ Precedence (highest first):
 --sandbox > FASTAGENT_SANDBOX > sandbox in fastagent.config.ts > "off"
 ```
 
-Both `pi-durable` and `dsh` enforce `sandbox` identically through `SandboxProvider` and store session logs in disjoint table namespaces (`durable_*` vs `dsh_*`) while sharing durable credentials, interrupt state, `codemode` stores, and conversation mappings. See [Sandboxes & isolation](sandboxes.md) for local OS kernel confinement and all 5 cloud MicroVM adapters.
+Both `pi-durable` and `dsh` enforce `sandbox` identically through `SandboxProvider` and isolate their session event logs in separate namespaces while sharing durable credentials, interrupt state, `codemode` stores, and conversation mappings. See [Sandboxes & isolation](sandboxes.md) for local OS sandboxes, built-in cloud adapters, and custom `SandboxProvider` implementations.
 
 ## `codemode` tool aggregation
 
@@ -231,8 +231,8 @@ FASTAGENT_NAME=support-prod \
 fastagent start
 ```
 
-- Single-writer time-bounded leases prevent split-brain writes across replicas; idle holders hand off leases cooperatively during rolling deploys without interrupting active turns.
-- Multi-tenant hosts share one `pg` pool via `openPostgresDatabase()` ([Embedding](embedding.md#hosting-multiple-instances-on-one-postgresql-pool)), coalescing up to 500 lease renewals per query.
+- Single-writer time-bounded leases prevent concurrent write conflicts across replicas; idle holders hand off ownership cleanly during rolling deploys without interrupting active turns.
+- Multi-tenant hosts share one `pg` pool via `openPostgresDatabase()` ([Embedding](embedding.md#hosting-multiple-instances-on-one-postgresql-pool)), batching up to 500 tenant lease renewals per query.
 
 ## Logging & OpenTelemetry traces
 

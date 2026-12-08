@@ -34,7 +34,7 @@ fastagent info --remote prod --json
 # 发送消息或复用命名对话
 fastagent invoke --remote prod --conversation daily-brief "/daily-brief"
 
-# 查看并处理挂起的人工审批或结构化输入中断
+# 查看并处理挂起的 HITL 审批或结构化输入中断
 fastagent interrupt list --remote prod
 fastagent interrupt approve int_01J... --session ses_... --remote prod
 
@@ -80,5 +80,5 @@ const auth = connectAuth("https://agent.example.com", {
 const providers = await auth.providers();
 ```
 
-- **前端与多智能体协议投影：** 通过 `@fastagent-sh/client/{ui-stream,ag-ui,a2a}` 对接 `useChat()`、`AG-UI 1.0` 或 `A2A 1.0`（见[前端与多智能体协议](protocols.md)）。
+- **前端与多智能体协议适配器：** 通过 `@fastagent-sh/client/{ui-stream,ag-ui,a2a}` 对接 `useChat()`、`AG-UI 1.0` 或 `A2A 1.0`（见[前端与多智能体协议](protocols.md)）。
 - **AWS Bedrock AgentCore（IAM SigV4）：** 通过 `@fastagent-sh/client/agentcore` 的 `connectAgentCore` / `connectAgentCoreAuth` 调用 AgentCore 实例（见[部署指南 — 轨道 3](deploy.md#轨道-3amazon-bedrock-agentcore-微虚拟机)）。
