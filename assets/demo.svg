@@ -100,10 +100,10 @@
   <text class="mono l a3" x="40" y="144"><tspan class="ok">✓ </tspan><tspan class="soft">SYSTEM.md · </tspan><tspan class="str">skills/</tspan><tspan class="soft"> · </tspan><tspan class="str">.mcp.json</tspan><tspan class="soft"> · </tspan><tspan class="str">src/tools/</tspan><tspan class="soft"> · </tspan><tspan class="ink">fastagent.config.ts</tspan></text>
 
   <!-- Stage 2: Dev -->
-  <text class="mono l a4" x="40" y="182"><tspan class="muted">// 2. develop locally with durable sessions, approvals &amp; sandboxes</tspan></text>
+  <text class="mono l a4" x="40" y="182"><tspan class="muted">// 2. develop locally with durable sessions, HITL &amp; sandboxes</tspan></text>
   <text class="mono l a5" x="40" y="206"><tspan class="acc">$ </tspan><tspan class="ink">npm run dev -- --protocols all</tspan></text>
   <text class="mono l a6" x="40" y="230"><tspan class="muted">ready  </tspan><tspan class="soft">3 tools · sentry MCP · </tspan><tspan class="str">Agent API (/v1) · useChat · AG-UI 1.0</tspan></text>
-  <text class="mono l a7" x="40" y="254"><tspan class="muted">state  </tspan><tspan class="ink">durable SQLite / PostgreSQL</tspan><tspan class="muted"> · local OS &amp; cloud sandboxes — </tspan><tspan class="ok">:8787</tspan></text>
+  <text class="mono l a7" x="40" y="254"><tspan class="muted">state  </tspan><tspan class="ink">durable sessions</tspan><tspan class="muted"> · local OS &amp; cloud sandboxes — </tspan><tspan class="ok">:8787</tspan></text>
 
   <!-- Stage 3: Ship -->
   <text class="mono l a8" x="40" y="292"><tspan class="muted">// 3. build standard npm package &amp; check for leaked secrets</tspan></text>
@@ -111,10 +111,10 @@
   <text class="mono l a10" x="40" y="340"><tspan class="ok">✓ </tspan><tspan class="ink">dist/index.js (SHA-256)</tspan><tspan class="soft"> · 0 leaked secrets · ready for any host</tspan></text>
 
   <!-- Stage 4: Connect -->
-  <text class="mono l a11" x="40" y="378"><tspan class="muted">// 4. connect apps, webhooks &amp; approvals (scales to zero when idle)</tspan></text>
+  <text class="mono l a11" x="40" y="378"><tspan class="muted">// 4. connect apps, webhooks &amp; HITL (scales to zero when idle)</tspan></text>
   <text class="mono l a12" x="40" y="402"><tspan class="acc">$ </tspan><tspan class="ink">fastagent invoke --conversation inc-415 </tspan><tspan class="str">"503 spike on /api/checkout"</tspan></text>
   <text class="mono l a13" x="40" y="426"><tspan class="str">codemode  </tspan><tspan class="muted">-&gt; </tspan><tspan class="soft">probe_endpoint + recent_commits (deploy #842 exhausted pool)</tspan></text>
-  <text class="mono l a14" x="40" y="450"><tspan class="warn">approval  </tspan><tspan class="muted">|| </tspan><tspan class="warn">rollback_service</tspan><tspan class="ink"> { release: </tspan><tspan class="str">"#841"</tspan><tspan class="ink"> } </tspan><tspan class="muted">[paused · $0 idle]</tspan></text>
+  <text class="mono l a14" x="40" y="450"><tspan class="warn">hitl      </tspan><tspan class="muted">|| </tspan><tspan class="warn">rollback_service</tspan><tspan class="ink"> { release: </tspan><tspan class="str">"#841"</tspan><tspan class="ink"> } </tspan><tspan class="muted">[paused · $0 idle]</tspan></text>
   <text class="mono l a15" x="40" y="474"><tspan class="acc">$ </tspan><tspan class="ink">fastagent interrupt approve int_415 --session ses_9a</tspan></text>
   <text class="mono l a16" x="40" y="496"><tspan class="ok">✓ </tspan><tspan class="soft">resumed at seq=15 · verified role, rolled back #841 &amp; posted RCA </tspan><tspan class="muted">(0 re-runs)</tspan></text>
 

@@ -32,18 +32,18 @@
     <polygon points="0,9 19,9 14,15 0,15" fill="#ffffff" opacity="0.72"/>
     <polygon points="0,18 9,18 6,22 0,22" fill="#ff2e63"/>
   </g>
-  <text x="52" y="32.5" class="ui" font-size="16" font-weight="700" letter-spacing="-0.3" fill="#ffffff">Production Agent Architecture</text>
+  <text x="52" y="32.5" class="ui" font-size="16" font-weight="700" letter-spacing="-0.3" fill="#ffffff">Production Agent Lifecycle</text>
   <text x="836" y="32" text-anchor="end" class="mono" font-size="12" fill="#888296">Any model · Any stack · Any cloud</text>
 
   <!-- Subtle Background CAD Grid Lines -->
   <line x1="268" y1="54" x2="268" y2="396" stroke="#2e283b" stroke-width="1" stroke-dasharray="3 3" opacity="0.55"/>
   <line x1="540" y1="54" x2="540" y2="396" stroke="#2e283b" stroke-width="1" stroke-dasharray="3 3" opacity="0.55"/>
 
-  <!-- COLUMN 1: ChamferPanel — 1. Write -->
+  <!-- COLUMN 1: ChamferPanel — Write -->
   <g transform="translate(24, 74)">
     <polygon points="0,0 202,0 224,22 224,310 0,310" fill="#131118" stroke="#ffffff" stroke-opacity="0.13"/>
     <rect x="0" y="0" width="56" height="2" fill="#ff2e63"/>
-    <text x="18" y="32" class="ui" font-size="17" font-weight="600" fill="#ffffff">1. Write</text>
+    <text x="18" y="32" class="ui" font-size="17" font-weight="600" fill="#ffffff">Write</text>
     <text x="18" y="52" class="ui" font-size="12.5" fill="#888296">Plain Markdown &amp; TypeScript</text>
 
     <!-- Recessed Spec Window -->
@@ -53,24 +53,25 @@
       <text x="26" y="120"><tspan fill="#7de2ff">▸ </tspan><tspan fill="#c7c4d1">skills/ · .mcp.json</tspan></text>
       <text x="26" y="146"><tspan fill="#fbbf24">▸ </tspan><tspan fill="#c7c4d1">defineTool + HITL</tspan></text>
       <text x="26" y="172"><tspan fill="#34d399">▸ </tspan><tspan fill="#c7c4d1">sandbox · codemode</tspan></text>
-      <text x="26" y="198"><tspan fill="#888296">▸ </tspan><tspan fill="#888296">runtime layers</tspan></text>
+      <text x="26" y="198"><tspan fill="#888296">▸ </tspan><tspan fill="#888296">context layers</tspan></text>
     </g>
 
     <!-- Bottom Matte Callout -->
     <rect x="16" y="230" width="192" height="62" fill="#100e15" stroke="#ffffff" stroke-opacity="0.1"/>
-    <text x="26" y="254" class="mono" font-size="11.2" fill="#ffffff">Zero graph boilerplate</text>
-    <text x="26" y="274" class="mono" font-size="10.5" fill="#888296">OpenAI · Anthropic · Gemini</text>
+    <text x="26" y="249" class="mono" font-size="11.2" fill="#ffffff">Zero graph boilerplate</text>
+    <text x="26" y="267" class="mono" font-size="9.8" fill="#888296">OpenAI · Anthropic · Gemini</text>
+    <text x="26" y="282" class="mono" font-size="9.8" fill="#888296">DeepSeek · local &amp; more</text>
   </g>
 
   <!-- Connector 1 -> 2 -->
   <line x1="248" y1="229" x2="288" y2="229" stroke="#ff2e63" stroke-width="1.5" marker-end="url(#arrowCrimson)"/>
   <text x="268" y="218" text-anchor="middle" class="mono" font-size="10.5" fill="#ff2e63">build</text>
 
-  <!-- COLUMN 2: ChamferPanel — 2. Build & test -->
+  <!-- COLUMN 2: ChamferPanel — Build & verify -->
   <g transform="translate(294, 74)">
     <polygon points="0,0 202,0 224,22 224,310 0,310" fill="#131118" stroke="#ffffff" stroke-opacity="0.13"/>
     <rect x="0" y="0" width="56" height="2" fill="#ff2e63"/>
-    <text x="18" y="32" class="ui" font-size="17" font-weight="600" fill="#ffffff">2. Build &amp; test</text>
+    <text x="18" y="32" class="ui" font-size="17" font-weight="600" fill="#ffffff">Build &amp; verify</text>
     <text x="18" y="52" class="ui" font-size="12.5" fill="#888296">Standard npm package</text>
 
     <!-- Recessed Artifact Checks -->
@@ -78,7 +79,7 @@
     <g class="mono" font-size="11.2">
       <text x="26" y="94"><tspan fill="#34d399">✓ </tspan><tspan fill="#ffffff">dist/index.js + .d.ts</tspan></text>
       <text x="26" y="120"><tspan fill="#34d399">✓ </tspan><tspan fill="#c7c4d1">build.json (SHA-256)</tspan></text>
-      <text x="26" y="146"><tspan fill="#34d399">✓ </tspan><tspan fill="#c7c4d1">needs() secret gate</tspan></text>
+      <text x="26" y="146"><tspan fill="#34d399">✓ </tspan><tspan fill="#c7c4d1">needs() secret checks</tspan></text>
       <text x="26" y="172"><tspan fill="#34d399">✓ </tspan><tspan fill="#c7c4d1">deploy check --json</tspan></text>
       <text x="26" y="198"><tspan fill="#34d399">✓ </tspan><tspan fill="#7de2ff">@acme/agent@1.4.2</tspan></text>
     </g>
@@ -86,7 +87,7 @@
     <!-- Industrial Hatched Security Bar -->
     <rect x="16" y="230" width="192" height="62" fill="#100e15" stroke="#ffffff" stroke-opacity="0.1"/>
     <rect x="28" y="244" width="168" height="7" rx="1" fill="url(#crimsonHatch)"/>
-    <text x="28" y="274" class="mono" font-size="11.5" fill="#ffffff">Zero secret leaks in CI</text>
+    <text x="28" y="274" class="mono" font-size="11.5" fill="#ffffff">0 leaked secrets</text>
   </g>
 
   <!-- Branching Orthogonal Connectors 2 -> 3 -->
@@ -100,7 +101,7 @@
     <polygon points="0,0 252,0 270,18 270,94 0,94" fill="#131118" stroke="#ffffff" stroke-opacity="0.14"/>
     <rect x="0" y="0" width="48" height="2" fill="#ff2e63"/>
     <text x="16" y="27" class="ui" font-size="15.5" font-weight="600" fill="#ffffff">Embed It in Your App</text>
-    <text x="16" y="47" class="ui" font-size="12" fill="#c7c4d1">openAgent() in-process · SQLite or Postgres</text>
+    <text x="16" y="47" class="ui" font-size="12" fill="#c7c4d1">openAgent() in-process · durable state</text>
     <rect x="16" y="59" width="238" height="23" fill="#060508" stroke="#ffffff" stroke-opacity="0.1"/>
     <text x="26" y="74.5" class="mono" font-size="11" fill="#7de2ff">Node.js · Bun · Next.js · Hono</text>
   </g>
@@ -120,12 +121,12 @@
     <polygon points="0,0 252,0 270,18 270,94 0,94" fill="#131118" stroke="#ffffff" stroke-opacity="0.14"/>
     <rect x="0" y="0" width="48" height="2" fill="#ff2e63"/>
     <text x="16" y="27" class="ui" font-size="15.5" font-weight="600" fill="#ffffff">Scale to Zero on Any Cloud</text>
-    <text x="16" y="47" class="ui" font-size="12" fill="#c7c4d1">$0 idle &amp; approvals · cloud MicroVMs</text>
+    <text x="16" y="47" class="ui" font-size="12" fill="#c7c4d1">$0-idle HITL pause · isolated sandboxes</text>
     <rect x="16" y="59" width="238" height="23" fill="#060508" stroke="#ffffff" stroke-opacity="0.1"/>
     <text x="24" y="74.5" class="mono" font-size="10.6" fill="#ff2e63">Fly.io · Cloud Run · AgentCore</text>
   </g>
 
   <!-- Footer Architectural Guarantees -->
   <line x1="24" y1="402" x2="836" y2="402" stroke="#ffffff" stroke-opacity="0.1"/>
-  <text x="24" y="424" class="mono" font-size="11.5" fill="#888296">Single-writer lease fencing · gapless SSE replay (?after=) · OpenTelemetry tracing across every target</text>
+  <text x="24" y="424" class="mono" font-size="11.5" fill="#888296">Single-writer consistency · resumable SSE streams (?after=) · OpenTelemetry tracing across every target</text>
 </svg>
