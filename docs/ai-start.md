@@ -10,17 +10,18 @@ Guideline for coding agents (Claude Code, Codex, Cursor, Pi) building or editing
 
 ## Rules & boundaries
 
+- **Trust bundled docs over training data:** FastAgent APIs evolve quickly; read the relevant doc below before implementing optional capabilities instead of guessing flags or signatures.
+- **Keep `AGENTS.md` / `SYSTEM.md` strictly for the deployed agent:** FastAgent loads `SYSTEM.md` and `AGENTS.md` as the *agent's own* runtime prompt on every turn — never put coding-agent or repo build instructions inside them.
 - If `SYSTEM.md`, `AGENTS.md`, or `fastagent.config.ts` already exists, edit in place instead of scaffolding a nested folder.
 - Always run the CLI as `npx @fastagent-sh/fastagent <cmd>` or `pnpm exec fastagent <cmd>` (`npx fastagent` is an unrelated npm package).
 - Every file directly inside `src/tools/` is auto-loaded and must default-export `defineTool(...)`; put shared helpers in `lib/`.
 - Node native TS and `fastagent build` enforce `--verbatimModuleSyntax --erasableSyntaxOnly --allowImportingTsExtensions`: use `.ts` relative extensions, `import type`, and no `enum`, `namespace`, or parameter properties.
 - Declare runtime secrets via `needs([...], fn)` (TypeScript) and `${VAR}` (`.mcp.json`). Remote UIs, BFFs, and edge workers install **only `@fastagent-sh/client`** (never `@fastagent-sh/fastagent`).
 - CLI commands never block on a terminal; exit codes are `0` pass, `1` error or `not_ready`, `2` missing flag or HITL pause (`awaiting_approval` / `input_required`).
-- Read the relevant doc below before implementing optional capabilities — do not guess flags or APIs.
 
 ## Reference docs (read on demand)
 
-Once dependencies are installed, read locally from `node_modules/@fastagent-sh/fastagent/docs/<file>` (before install, fetch `https://raw.githubusercontent.com/fastagent-sh/fastagent/main/docs/<file>`):
+Read locally from `node_modules/@fastagent-sh/fastagent/docs/<file>` when present (otherwise fetch `https://raw.githubusercontent.com/fastagent-sh/fastagent/main/docs/<file>`):
 
 - **Models (`OpenAI`, `Anthropic`, `Gemini`, `DeepSeek`, local Ollama/vLLM via `defineOpenAICompatibleProvider`), `codemode`, `needs()`, `layers`, shared storage, OpenTelemetry:** [Configuration](configuration.md)
 - **HITL (`requiresApproval`, `api.requestInput`, `verifyApproval`, `interrupt`):** [HITL governance](human-in-the-loop.md)
@@ -37,7 +38,7 @@ Before editing, clarify only what is unspecified: model provider, `codingTools: 
 
 | Path | Role |
 | --- | --- |
-| `SYSTEM.md`, `AGENTS.md` | System prompt & standing rules (re-read every turn) |
+| `SYSTEM.md`, `AGENTS.md` | Deployed agent's system prompt & standing rules (re-read every turn) |
 | `skills/<name>/SKILL.md` | AAIF reusable playbooks (`name` matches folder, `description` ≤ 1024 chars) |
 | `prompts/<name>.md` | Slash templates (`/name`) |
 | `src/tools/<name>.ts` | Default-export `defineTool(...)` (JSON Schema `as const` or Standard JSON Schema v1 like Zod v4); helpers in `lib/` |
@@ -49,28 +50,9 @@ Before editing, clarify only what is unspecified: model provider, `codingTools: 
 ```bash
 npm create fastagent@latest my-agent -- --no-input && cd my-agent
 # Or adopt in place: npx @fastagent-sh/fastagent init . --no-input
-npm install --save-dev typescript @types/node
-npm pkg set 'scripts.typecheck=tsc --noEmit' 'scripts.test=node --test test/*.test.ts'
 ```
 
-**`tsconfig.json`**
-
-```json
-{
-  "compilerOptions": {
-    "target": "ES2025",
-    "module": "NodeNext",
-    "strict": true,
-    "noEmit": true,
-    "allowImportingTsExtensions": true,
-    "verbatimModuleSyntax": true,
-    "erasableSyntaxOnly": true,
-    "skipLibCheck": true,
-    "types": ["node"]
-  },
-  "include": ["src/**/*.ts", "lib/**/*.ts", "test/**/*.ts", "fastagent.config.ts"]
-}
-```
+Scaffolding generates `tsconfig.json`, `typescript`, `@types/node`, and `typecheck` / `test` scripts ready for offline `tsc --noEmit` and `node:test`.
 
 Minimal tool + offline unit-test pattern (for `needs([...], fn)` tools, call `factory.build({ SECRET: "test" })` first):
 

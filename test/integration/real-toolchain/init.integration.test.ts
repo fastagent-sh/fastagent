@@ -178,6 +178,7 @@ describe("init: scaffoldAgent", () => {
     )}`;
     const registry = await startMockRegistry({
       "@fastagent-sh/fastagent": { version: exactVersion(build.version), postinstall: postinstallScript },
+      "@types/node": { version: exactVersion(build.nodeTypes) },
       typescript: { version: exactVersion(build.typescript) },
     });
 

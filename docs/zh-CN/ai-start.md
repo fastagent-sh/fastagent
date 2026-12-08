@@ -10,17 +10,18 @@ status: current
 
 ## 规则与边界
 
+- **以随包文档为准，而非预训练记忆：** FastAgent API 迭代快，实现可选能力前先读对应参考文档，不要猜测参数或签名。
+- **`AGENTS.md` / `SYSTEM.md` 仅用于被构建 Agent 的运行时提示词：** FastAgent 每轮都会把它们加载为*目标 Agent 自己*的系统指令，切勿往里面写面向 Coding Agent 的开发或构建规则。
 - 当前目录若已有 `SYSTEM.md`、`AGENTS.md` 或 `fastagent.config.ts`，直接原位修改，不要新建嵌套子目录。
 - 始终通过 `npx @fastagent-sh/fastagent <cmd>` 或 `pnpm exec fastagent <cmd>` 运行 CLI（`npx fastagent` 是无关包）。
 - `src/tools/` 下每个文件都会被自动加载并要求 default-export `defineTool(...)`；共享辅助代码必须放在 `lib/`。
 - Node 原生 TS 与 `fastagent build` 强制启用 `--verbatimModuleSyntax --erasableSyntaxOnly --allowImportingTsExtensions`：相对导入保留 `.ts` 后缀，纯类型用 `import type`，禁止 `enum`、`namespace` 与构造函数参数属性。
 - 运行时密钥用 `needs([...], fn)`（TypeScript）和 `${VAR}`（`.mcp.json`）声明；远端 UI、BFF 与边缘函数**只安装 `@fastagent-sh/client`**（绝不装 `@fastagent-sh/fastagent`）。
 - CLI 绝不阻塞终端；退出码含义确定：`0` 通过，`1` 报错或 `not_ready`，`2` 缺参或触发 HITL 暂停（`awaiting_approval` / `input_required`）。
-- 实现可选能力前，先阅读对应参考文档，不要猜测参数或 API。
 
 ## 参考文档（按需阅读）
 
-依赖安装后直接本地读取 `node_modules/@fastagent-sh/fastagent/docs/<file>`（安装前可远程读取 `https://raw.githubusercontent.com/fastagent-sh/fastagent/main/docs/zh-CN/<file>` 或英文版 `docs/<file>`）：
+优先本地读取 `node_modules/@fastagent-sh/fastagent/docs/<file>`（如本地不存在，远程读取 `https://raw.githubusercontent.com/fastagent-sh/fastagent/main/docs/zh-CN/<file>` 或英文版 `docs/<file>`）：
 
 - **模型（`OpenAI`、`Anthropic`、`Gemini`、`DeepSeek`、通过 `defineOpenAICompatibleProvider` 接本地 Ollama/vLLM）、`codemode`、`needs()`、`layers`、共享存储与 OpenTelemetry：** [配置指南](configuration.md)
 - **HITL（`requiresApproval`、`api.requestInput`、`verifyApproval`、`interrupt`）：** [HITL（人类在环）治理](human-in-the-loop.md)
@@ -37,7 +38,7 @@ status: current
 
 | 路径 | 用途 |
 | --- | --- |
-| `SYSTEM.md`、`AGENTS.md` | 系统提示词与常驻规则（每轮重读） |
+| `SYSTEM.md`、`AGENTS.md` | 被构建 Agent 的系统提示词与常驻规则（每轮重读） |
 | `skills/<name>/SKILL.md` | AAIF 可复用流程（`name` 与目录同名，`description` ≤ 1024 字符） |
 | `prompts/<name>.md` | 斜杠模板（`/<name>`） |
 | `src/tools/<name>.ts` | 默认导出 `defineTool(...)`（JSON Schema `as const` 或 Zod v4 等 Standard JSON Schema v1）；公共代码放 `lib/` |
@@ -49,28 +50,9 @@ status: current
 ```bash
 npm create fastagent@latest my-agent -- --no-input && cd my-agent
 # 或原位接管已有目录：npx @fastagent-sh/fastagent init . --no-input
-npm install --save-dev typescript @types/node
-npm pkg set 'scripts.typecheck=tsc --noEmit' 'scripts.test=node --test test/*.test.ts'
 ```
 
-**`tsconfig.json`**
-
-```json
-{
-  "compilerOptions": {
-    "target": "ES2025",
-    "module": "NodeNext",
-    "strict": true,
-    "noEmit": true,
-    "allowImportingTsExtensions": true,
-    "verbatimModuleSyntax": true,
-    "erasableSyntaxOnly": true,
-    "skipLibCheck": true,
-    "types": ["node"]
-  },
-  "include": ["src/**/*.ts", "lib/**/*.ts", "test/**/*.ts", "fastagent.config.ts"]
-}
-```
+脚手架已自动生成 `tsconfig.json`、`typescript`、`@types/node` 以及 `typecheck` / `test` 脚本，开箱即可离线运行 `tsc --noEmit` 与 `node:test`。
 
 最小工具与离线单测模板（测试 `needs([...], fn)` 工具时先调用 `factory.build({ SECRET: "test" })`）：
 
