@@ -7,7 +7,15 @@ import { BUILD_FILE, DIST_DIR } from "../definition/built.ts";
 import { GitNotInstalled, gitFor } from "../git.ts";
 import { AGENT_CONFIG_FILE, INSTANCES_DIRNAME, MCP_CONFIG_FILES, displayPath, enclosingAgentDir } from "../paths.ts";
 import { fastagentBuild } from "../version.ts";
-import { DEFAULT_SCRIPTS, baseTemplate, expectedManifestDeps, packageJson, toPackageName } from "./templates.ts";
+import {
+  DEFAULT_SCRIPTS,
+  OPTIONAL_SCRIPTS,
+  baseTemplate,
+  expectedManifestDeps,
+  optionalManifestDevDeps,
+  packageJson,
+  toPackageName,
+} from "./templates.ts";
 
 interface PlannedWrite {
   rel: string;
@@ -327,6 +335,12 @@ async function planPackageManifest(
       );
     }
   }
+  for (const key of Object.keys(OPTIONAL_SCRIPTS) as Array<keyof typeof OPTIONAL_SCRIPTS>) {
+    if (scripts[key] === undefined) {
+      scripts[key] = OPTIONAL_SCRIPTS[key];
+      scriptsChanged = true;
+    }
+  }
   if (scriptsChanged) {
     manifest.scripts = scripts;
     changed = true;
@@ -367,6 +381,13 @@ async function planPackageManifest(
       assertCompatibleDepSpec(name, deps[name], required);
     } else {
       devDeps[name] = required;
+      devDepsFieldChanged = true;
+      dependenciesChanged = true;
+    }
+  }
+  for (const [name, recommended] of Object.entries(optionalManifestDevDeps(build))) {
+    if (devDeps[name] === undefined && deps[name] === undefined) {
+      devDeps[name] = recommended;
       devDepsFieldChanged = true;
       dependenciesChanged = true;
     }
@@ -479,6 +500,7 @@ export async function scaffoldAgent(dir: string): Promise<ScaffoldResult> {
     writes.push(
       { rel: "SYSTEM.md", content: baseTemplate("SYSTEM.md"), mode: "create" },
       { rel: AGENT_CONFIG_FILE, content: baseTemplate(AGENT_CONFIG_FILE), mode: "create" },
+      { rel: "tsconfig.json", content: baseTemplate("tsconfig.json"), mode: "create" },
       { rel: ".gitignore", content: baseTemplate("gitignore"), mode: "create" },
       { rel: ".env.example", content: baseTemplate("env.example"), mode: "create" },
       { rel: "package.json", content: packageJson(toPackageName(dir), build), mode: "create" },
@@ -507,6 +529,7 @@ export async function scaffoldAgent(dir: string): Promise<ScaffoldResult> {
     const optionalCreates: Array<{ rel: string; content: string }> = [
       ...(hasAgentsMd ? [] : [{ rel: "SYSTEM.md", content: baseTemplate("SYSTEM.md") }]),
       { rel: AGENT_CONFIG_FILE, content: baseTemplate(AGENT_CONFIG_FILE) },
+      { rel: "tsconfig.json", content: baseTemplate("tsconfig.json") },
       { rel: ".env.example", content: baseTemplate("env.example") },
     ];
     for (const item of optionalCreates) {

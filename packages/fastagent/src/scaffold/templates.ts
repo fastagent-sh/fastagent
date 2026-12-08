@@ -15,6 +15,12 @@ export const DEFAULT_SCRIPTS = {
   start: "fastagent build && fastagent start",
 } as const;
 
+/** Convenience scripts filled on fresh scaffolds and when missing during in-place adoption (never overwriting existing). */
+export const OPTIONAL_SCRIPTS = {
+  typecheck: "tsc --noEmit",
+  test: "node --test test/*.test.ts",
+} as const;
+
 export function expectedManifestDeps(build: { version: string; typescript: string }): {
   dependencies: Record<string, string>;
   devDependencies: Record<string, string>;
@@ -25,20 +31,25 @@ export function expectedManifestDeps(build: { version: string; typescript: strin
   };
 }
 
+/** Dev dependencies added on fresh scaffolds and when absent on adoption without rejecting older Node majors. */
+export function optionalManifestDevDeps(build: { nodeTypes: string }): Record<string, string> {
+  return { "@types/node": build.nodeTypes };
+}
+
 /**
- * `package.json` for a scaffolded agent: `@fastagent-sh/fastagent` at this build's version and the TypeScript version
- * `fastagent build` compiles with.
+ * `package.json` for a scaffolded agent: `@fastagent-sh/fastagent` at this build's version, the TypeScript version
+ * `fastagent build` compiles with, and `@types/node` for editor typechecking and `node:test` unit tests.
  */
-export function packageJson(name: string, build: { version: string; typescript: string }): string {
+export function packageJson(name: string, build: { version: string; typescript: string; nodeTypes: string }): string {
   const { dependencies, devDependencies } = expectedManifestDeps(build);
   return `${JSON.stringify(
     {
       name,
       private: true,
       type: "module",
-      scripts: { ...DEFAULT_SCRIPTS },
+      scripts: { ...DEFAULT_SCRIPTS, ...OPTIONAL_SCRIPTS },
       dependencies,
-      devDependencies,
+      devDependencies: { ...optionalManifestDevDeps(build), ...devDependencies },
     },
     null,
     2,

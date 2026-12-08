@@ -4,7 +4,7 @@
  * by an app through the package's own entry across both `pi-durable` and `dsh`.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -44,6 +44,11 @@ export default { model: "e2e/m", providers: [faux.provider] } satisfies AgentCon
 `,
 );
 const fastagent = join(agent, "node_modules", ".bin", "fastagent");
+expectEqual(
+  "bundled local docs exist in installed @fastagent-sh/fastagent",
+  existsSync(join(agent, "node_modules", "@fastagent-sh", "fastagent", "docs", "ai-start.md")),
+  true,
+);
 
 expectEqual("invoke's answer", sh(fastagent, ["invoke", "ping", "--no-input"], agent).trim(), "pong");
 expectEqual(

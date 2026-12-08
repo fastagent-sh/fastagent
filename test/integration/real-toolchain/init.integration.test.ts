@@ -178,6 +178,7 @@ describe("init: scaffoldAgent", () => {
     )}`;
     const registry = await startMockRegistry({
       "@fastagent-sh/fastagent": { version: exactVersion(build.version), postinstall: postinstallScript },
+      "@types/node": { version: exactVersion(build.nodeTypes) },
       typescript: { version: exactVersion(build.typescript) },
     });
 
@@ -303,6 +304,14 @@ describe("init: scaffoldAgent", () => {
       expect(rerunSecond.code, rerunSecond.stderr).toBe(0);
       expect(rerunSecond.stderr).toContain("already ready (no changes)");
       expect(rerunSecond.stderr).not.toContain("installing dependencies");
+
+      // 6) Removing declared optional devDependency (@types/node) triggers reinstall instead of reporting already ready.
+      const nodeTypesDir = join(retryDir, "node_modules", "@types", "node");
+      await rm(nodeTypesDir, { recursive: true, force: true });
+      const restoreTypes = await runInProcess(["init", "retry-agent"], base, npmEnv);
+      expect(restoreTypes.code, restoreTypes.stderr).toBe(0);
+      expect(restoreTypes.stderr).toContain("installing dependencies (npm install)");
+      expect(await exists(join(nodeTypesDir, "package.json"))).toBe(true);
     } finally {
       await registry.close();
     }

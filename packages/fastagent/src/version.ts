@@ -15,6 +15,7 @@ export async function fastagentVersion(): Promise<string> {
 export async function fastagentBuild(): Promise<{
   version: string;
   typescript: string;
+  nodeTypes: string;
 }> {
   const pkgPath = fileURLToPath(new URL("../package.json", import.meta.url));
   const pkg = JSON.parse(await readFile(pkgPath, "utf8")) as {
@@ -24,5 +25,7 @@ export async function fastagentBuild(): Promise<{
   if (typeof pkg.version !== "string" || pkg.version === "") throw new Error(`no version in ${pkgPath}`);
   const typescript = pkg.devDependencies?.typescript;
   if (typescript === undefined) throw new Error(`${pkgPath} does not develop with typescript`);
-  return { version: pkg.version, typescript };
+  const nodeTypes = pkg.devDependencies?.["@types/node"];
+  if (nodeTypes === undefined) throw new Error(`${pkgPath} does not develop with @types/node`);
+  return { version: pkg.version, typescript, nodeTypes };
 }

@@ -17,7 +17,7 @@ describe("init: scaffoldAgent", () => {
     const { created, mode } = await scaffoldAgent(dir);
     expect(mode).toBe("fresh");
     expect(created.sort()).toEqual(
-      ["SYSTEM.md", "fastagent.config.ts", "package.json", ".gitignore", ".env.example"].sort(),
+      ["SYSTEM.md", "fastagent.config.ts", "tsconfig.json", "package.json", ".gitignore", ".env.example"].sort(),
     );
 
     const rootIgnore = await readFile(join(dir, ".gitignore"), "utf8");
@@ -47,6 +47,8 @@ describe("init: scaffoldAgent", () => {
       dev: "fastagent dev",
       build: "fastagent build",
       start: "fastagent build && fastagent start",
+      typecheck: "tsc --noEmit",
+      test: "node --test test/*.test.ts",
     });
     const real = JSON.parse(
       await readFile(fileURLToPath(new URL("../../../packages/fastagent/package.json", import.meta.url)), "utf8"),
@@ -58,7 +60,20 @@ describe("init: scaffoldAgent", () => {
     expect(pkg.dependencies).toEqual({
       "@fastagent-sh/fastagent": `^${real.version}`,
     });
-    expect(pkg.devDependencies).toEqual({ typescript: real.devDependencies.typescript });
+    expect(pkg.devDependencies).toEqual({
+      "@types/node": real.devDependencies["@types/node"],
+      typescript: real.devDependencies.typescript,
+    });
+    const tsconfig = JSON.parse(await readFile(join(dir, "tsconfig.json"), "utf8"));
+    expect(tsconfig.compilerOptions).toMatchObject({
+      target: "ES2025",
+      module: "NodeNext",
+      strict: true,
+      noEmit: true,
+      allowImportingTsExtensions: true,
+      verbatimModuleSyntax: true,
+      erasableSyntaxOnly: true,
+    });
     const standing = await readFile(join(dir, "SYSTEM.md"), "utf8");
     expect(standing).toContain("Use only the tools actually listed in your system prompt");
     expect(standing).not.toMatch(/workspace/i);
@@ -97,18 +112,22 @@ describe("init: scaffoldAgent", () => {
     await writeFile(join(dir, "SYSTEM.md"), promptBytes);
     await mkdir(join(dir, "skills", "triage"), { recursive: true });
     await writeFile(join(dir, "skills", "triage", "SKILL.md"), skillBytes);
+    const existingTsconfig = '{"compilerOptions":{"strict":true}}\n';
+    await writeFile(join(dir, "tsconfig.json"), existingTsconfig);
     await writeFile(
       join(dir, "package.json"),
-      `${JSON.stringify({ name: "billing-triage", scripts: { test: "vitest" }, customField: true }, null, 2)}\n`,
+      `${JSON.stringify({ name: "billing-triage", scripts: { test: "vitest" }, devDependencies: { "@types/node": "^22.0.0" }, customField: true }, null, 2)}\n`,
     );
 
     const adopted = await scaffoldAgent(dir);
     expect(adopted.mode).toBe("existing");
     expect(adopted.dependenciesChanged).toBe(true);
     expect(adopted.preserved).toContain("SYSTEM.md");
+    expect(adopted.preserved).toContain("tsconfig.json");
     expect(adopted.updated).toContain("package.json");
     expect(adopted.created).toContain("fastagent.config.ts");
     expect(await readFile(join(dir, "SYSTEM.md"), "utf8")).toBe(promptBytes);
+    expect(await readFile(join(dir, "tsconfig.json"), "utf8")).toBe(existingTsconfig);
     expect(await readFile(join(dir, "skills", "triage", "SKILL.md"), "utf8")).toBe(skillBytes);
     expect(await exists(join(dir, "skills", "writing-great-skills"))).toBe(false);
     expect(readSkills(dir).map((s) => s.name)).toEqual(["triage"]);
@@ -117,7 +136,13 @@ describe("init: scaffoldAgent", () => {
     expect(mergedPkg.name).toBe("billing-triage");
     expect(mergedPkg.customField).toBe(true);
     expect(mergedPkg.type).toBe("module");
-    expect(mergedPkg.scripts).toMatchObject({ test: "vitest", dev: "fastagent dev", build: "fastagent build" });
+    expect(mergedPkg.scripts).toMatchObject({
+      test: "vitest",
+      typecheck: "tsc --noEmit",
+      dev: "fastagent dev",
+      build: "fastagent build",
+    });
+    expect(mergedPkg.devDependencies["@types/node"]).toBe("^22.0.0");
 
     // Re-running on a ready directory makes zero changes and does not reserialize package.json.
     const rawManifest = await readFile(join(dir, "package.json"), "utf8");

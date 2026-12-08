@@ -29,14 +29,7 @@ it("the agent development guide's copied files typecheck, run, and reject a mist
   try {
     await node([join(root, "packages/fastagent/src/cli.ts"), "init", "my-agent", "--no-install"], parent);
     const config = await readFile(join(agentDir, "fastagent.config.ts"), "utf8");
-    for (const file of [
-      "tsconfig.json",
-      "SYSTEM.md",
-      "skills/review-batches/SKILL.md",
-      "lib/batches.ts",
-      "src/tools/plan-batches.ts",
-      "test/batches.test.ts",
-    ]) {
+    for (const file of ["lib/batches.ts", "src/tools/plan-batches.ts", "test/batches.test.ts"]) {
       const path = join(agentDir, file);
       await mkdir(dirname(path), { recursive: true });
       await writeFile(path, snippet(file));
@@ -65,7 +58,6 @@ it("the agent development guide's copied files typecheck, run, and reject a mist
     expect(info).toMatchObject({
       agentDir,
       tools: ["plan-batches"],
-      commands: expect.arrayContaining([expect.objectContaining({ name: "skill:review-batches" })]),
     });
     expect(await readFile(join(agentDir, "fastagent.config.ts"), "utf8")).toBe(config);
 

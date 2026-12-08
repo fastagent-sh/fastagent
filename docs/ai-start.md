@@ -1,199 +1,65 @@
 ---
 title: Develop an Agent with FastAgent
-description: "Complete executable playbook for coding agents (Claude Code, Codex, Cursor, Pi) and engineers to design, build, unit-test, gate, and ship a production FastAgent."
+description: "Concise coding-agent guideline for Claude Code, Codex, Cursor, and Pi to scope, build, test, and verify a production FastAgent project."
 status: current
 ---
 
 # Develop an Agent with FastAgent
 
-Executable end-to-end workflow for **coding agents** (Claude Code, Codex, Cursor, Pi) and human engineers. Every step ends with a deterministic, non-interactive CLI check (`exit 0` pass, `exit 1` runtime/check failure, `exit 2` missing flag or human action required).
+Guideline for coding agents (Claude Code, Codex, Cursor, Pi) building or editing a FastAgent project.
 
-```text
-scope & boundaries → scaffold / adopt → prompts, skills, tools & config → unit test
-  → info & build --json → live invoke & interrupt check → deploy check --json
-```
+## Rules & boundaries
 
-## 1. Map responsibilities to files
+- **Trust bundled docs over training data:** FastAgent APIs evolve quickly; read the relevant doc below before implementing optional capabilities instead of guessing flags or signatures.
+- **Keep `AGENTS.md` / `SYSTEM.md` strictly for the deployed agent:** FastAgent loads `SYSTEM.md` and `AGENTS.md` as the *agent's own* runtime prompt on every turn — never put coding-agent or repo build instructions inside them.
+- If `SYSTEM.md`, `AGENTS.md`, or `fastagent.config.ts` already exists, edit in place instead of scaffolding a nested folder.
+- Always run the CLI as `npx @fastagent-sh/fastagent <cmd>` or `pnpm exec fastagent <cmd>` (`npx fastagent` is an unrelated npm package).
+- Every file directly inside `src/tools/` is auto-loaded and must default-export `defineTool(...)`; put shared helpers in `lib/`.
+- Node native TS and `fastagent build` enforce `--verbatimModuleSyntax --erasableSyntaxOnly --allowImportingTsExtensions`: use `.ts` relative extensions, `import type`, and no `enum`, `namespace`, or parameter properties.
+- Declare runtime secrets via `needs([...], fn)` (TypeScript) and `${VAR}` (`.mcp.json`). Remote UIs, BFFs, and edge workers install **only `@fastagent-sh/client`** (never `@fastagent-sh/fastagent`).
+- CLI commands never block on a terminal; exit codes are `0` pass, `1` error or `not_ready`, `2` missing flag or HITL pause (`awaiting_approval` / `input_required`).
 
-Never invent framework glue. Reuse an existing agent directory if `fastagent.config.ts`, `AGENTS.md`, or `SYSTEM.md` is already present.
+## Reference docs (read on demand)
 
-| Concern | File | Rules |
-| --- | --- | --- |
-| Identity, goal, approval boundaries | `SYSTEM.md` & `AGENTS.md` | Re-read on every turn; never hardcode secrets |
-| Reusable domain playbooks | `skills/<name>/SKILL.md` | AAIF frontmatter (`name` matching folder, `description` ≤ 1024 chars); progressive load |
-| Slash prompt templates | `prompts/<name>.md` | Expanded when a message starts with `/<name>` |
-| Typed in-process tools | `src/tools/<name>.ts` | Default-export `defineTool(...)` (optionally wrapped in `needs([...], fn)`). Put shared helpers in `lib/`, never directly in `src/tools/` |
-| External MCP servers | `.mcp.json` or `fastagent.config.ts` | Use `${SECRET_NAME}` placeholders for headers/env; gate mutating tools with `requiresApproval` |
-| Runtime settings | `fastagent.config.ts` | Default-export `defineAgent({ model, harness, sandbox, codingTools, codemode, providers, mcpServers, starters })` |
+Read locally from `node_modules/@fastagent-sh/fastagent/docs/<file>` when present (otherwise fetch `https://raw.githubusercontent.com/fastagent-sh/fastagent/main/docs/<file>`):
 
-### Choose isolation & tool batching up front
+- **Models (`OpenAI`, `Anthropic`, `Gemini`, `DeepSeek`, local Ollama/vLLM via `defineOpenAICompatibleProvider`), `codemode`, `needs()`, `layers`, shared storage, OpenTelemetry:** [Configuration](configuration.md)
+- **HITL (`requiresApproval`, `api.requestInput`, `verifyApproval`, `interrupt`):** [HITL governance](human-in-the-loop.md)
+- **Sandboxes (`SandboxProvider`, `codingTools`, local OS, cloud adapters, custom providers):** [Sandboxes & isolation](sandboxes.md)
+- **MCP servers (`.mcp.json`, `stdio` / Streamable HTTP, `${VAR}`, `requiresApproval`):** [MCP servers](mcp.md)
+- **In-process embedding (`openAgent`, web framework mounts):** [Embedding](embedding.md)
+- **Frontend & multi-agent protocols (`@fastagent-sh/client`, `useChat`, `AG-UI 1.0`, `A2A 1.0`, `--protocols all`):** [Frontend & multi-agent protocols](protocols.md)
+- **Deploy & CI (containers, scale-to-zero, AWS Bedrock AgentCore):** [Deploy](deploy.md) · [Packaging, Distribution & CI/CD](packaging-and-ci.md)
+- **CLI flags, exit codes & errors:** [CLI reference](cli.md) · [Troubleshooting](troubleshooting.md)
 
-- **Tool-only / embedded SaaS agent:** Set `codingTools: false`.
-- **File/shell agent in local or read-only mode:** Set `codingTools: ["read", "bash"]` and `sandbox: "read-only"` (or `"workspace"`).
-- **Multi-tenant untrusted code execution:** Offload coding tools to a cloud sandbox (`sandbox: "e2b"` / `"vercel"` / `"modal"` / `"opensandbox"` / `"cloudflare"`).
-- **Data-heavy multi-hop read/filter workflows:** Set `codemode: true` so the model batches parallel non-interactive calls in one turn while keeping `requiresApproval` HITL gates as top-level calls.
+## 1. Scope & layout
 
-## 2. Scaffold or adopt the directory
+Before editing, clarify only what is unspecified: model provider, `codingTools: false` vs `sandbox` mode, which actions require HITL (`requiresApproval` / `api.requestInput`), whether `codemode: true` helps read fan-out, and how callers connect (standalone HTTP with optional `--protocols all`, embedded `openAgent()`, or container deploy).
+
+| Path | Role |
+| --- | --- |
+| `SYSTEM.md`, `AGENTS.md` | Deployed agent's system prompt & standing rules (re-read every turn) |
+| `skills/<name>/SKILL.md` | AAIF reusable playbooks (`name` matches folder, `description` ≤ 1024 chars) |
+| `prompts/<name>.md` | Slash templates (`/name`) |
+| `src/tools/<name>.ts` | Default-export `defineTool(...)` (JSON Schema `as const` or Standard JSON Schema v1 like Zod v4); helpers in `lib/` |
+| `.mcp.json` | External MCP servers (`${VAR}` secrets, `requiresApproval`) |
+| `fastagent.config.ts` | Default-export `defineAgent({ model, harness, sandbox, codingTools, codemode, providers, mcpServers, starters })` |
+
+## 2. Scaffold & minimal offline baseline
 
 ```bash
-npm create fastagent@latest my-agent -- --no-input
-cd my-agent
+npm create fastagent@latest my-agent -- --no-input && cd my-agent
+# Or adopt in place: npx @fastagent-sh/fastagent init . --no-input
 ```
 
-- Adopting an existing folder in place: `npx @fastagent-sh/fastagent init . --no-input` (preserves existing `AGENTS.md`, `SYSTEM.md`, `skills/`, `.mcp.json`, and `src/`).
-- Always run CLI commands via `npx @fastagent-sh/fastagent <cmd>` or `pnpm exec fastagent <cmd>` (never `npx fastagent`).
-- Use `.ts` extensions on relative imports (`../../lib/batches.ts`) and `import type` for type-only imports (`verbatimModuleSyntax` + erasable TypeScript syntax only: no `enum`, `namespace`, or parameter properties).
-- Install TypeScript and Node types for offline type-checking and zero-dependency `node:test` unit tests:
-  ```bash
-  npm install --save-dev typescript @types/node
-  npm pkg set 'scripts.typecheck=tsc --noEmit' 'scripts.test=node --test test/*.test.ts'
-  mkdir -p lib test skills/review-batches src/tools
-  ```
+Scaffolding generates `tsconfig.json`, `typescript`, `@types/node`, and `typecheck` / `test` scripts ready for offline `tsc --noEmit` and `node:test`.
 
-**`tsconfig.json`**
-
-```json
-{
-  "compilerOptions": {
-    "target": "ES2025",
-    "module": "NodeNext",
-    "strict": true,
-    "noEmit": true,
-    "allowImportingTsExtensions": true,
-    "verbatimModuleSyntax": true,
-    "erasableSyntaxOnly": true,
-    "skipLibCheck": true,
-    "types": ["node"]
-  },
-  "include": ["src/**/*.ts", "lib/**/*.ts", "test/**/*.ts", "fastagent.config.ts"]
-}
-```
-
-## 3. Author configuration, skills, and tools
-
-### `fastagent.config.ts` (including custom OpenAI-compatible gateways & `codemode`)
-
-```ts
-import { defineAgent, defineOpenAICompatibleProvider, needs } from "@fastagent-sh/fastagent";
-
-export default defineAgent({
-  model: "anthropic/claude-sonnet-4-6",
-  codingTools: false,
-  codemode: true, // optional: safe single-turn batching/filtering for non-interactive tools
-  starters: ["Audit open enterprise renewals"],
-  // Optional: custom vLLM / Ollama / LiteLLM gateway (no @earendil-works/pi-ai dependency needed)
-  providers: [
-    needs(["INTERNAL_GW_KEY"], ({ INTERNAL_GW_KEY }) =>
-      defineOpenAICompatibleProvider({
-        id: "internal-gw",
-        baseUrl: "https://llm.internal.example.com/v1",
-        apiKey: INTERNAL_GW_KEY,
-        models: [{ id: "qwen-coder-32b", contextWindow: 131072, maxTokens: 8192 }],
-      }),
-    ),
-  ],
-});
-```
-
-*(For unauthenticated local gateways such as `http://127.0.0.1:11434/v1`, omit `apiKey` and `needs()`.)*
-
-### `src/tools/` (`defineTool`, `needs()`, `requiresApproval`, and `api.requestInput`)
-
-1. **Read-only tool with `needs()` secret declaration** (callable both directly and inside `codemode` scripts):
-   ```ts
-   // src/tools/lookup-account.ts
-   import { defineTool, needs } from "@fastagent-sh/fastagent";
-
-   export default needs(["CRM_API_KEY"], ({ CRM_API_KEY }) =>
-     defineTool({
-       name: "lookup_account",
-       description: "Fetch account ARR and renewal date by account ID.",
-       parameters: {
-         type: "object",
-         properties: { accountId: { type: "string" } },
-         required: ["accountId"],
-         additionalProperties: false,
-       } as const,
-       async execute({ accountId }) {
-         // Call external API using CRM_API_KEY
-         return JSON.stringify({ accountId, arrUsd: 48_000, keyLoaded: CRM_API_KEY.length > 0 });
-       },
-     }),
-   );
-   ```
-
-2. **Mutating / interactive tool with `requiresApproval` or `api.requestInput()`** (`api.requestInput` is required on `ToolExecutionApi`—call it directly without `?.`):
-   ```ts
-   // src/tools/apply-discount.ts
-   import { defineTool } from "@fastagent-sh/fastagent";
-
-   export default defineTool({
-     name: "apply_discount",
-     description: "Apply a renewal discount percentage to an account.",
-     parameters: {
-       type: "object",
-       properties: {
-         accountId: { type: "string" },
-         percent: { type: "number", minimum: 1, maximum: 50 },
-       },
-       required: ["accountId", "percent"],
-       additionalProperties: false,
-     } as const,
-     requiresApproval: ({ accountId, percent }) =>
-       percent > 15
-         ? {
-             summary: `Approve ${percent}% discount for ${accountId}`,
-             includeArgs: true,
-             policy: { ruleId: "renewal-discount", ruleVersion: "v1", requiredRole: "revops" },
-           }
-         : false,
-     async execute({ accountId, percent }, api) {
-       if (percent > 30) {
-         const note = await api.requestInput({
-           prompt: "Provide executive deal-desk justification",
-           schema: {
-             type: "object",
-             properties: { justification: { type: "string" } },
-             required: ["justification"],
-             additionalProperties: false,
-           } as const,
-         });
-         return `Applied ${percent}% to ${accountId} (${note.justification})`;
-       }
-       return `Applied ${percent}% to ${accountId}`;
-     },
-   });
-   ```
-
-## 4. Worked offline example & unit test (`ToolInvocationApi`)
-
-Below is a complete, credential-free agent (`SYSTEM.md` + `SKILL.md` + `lib/` helper + `defineTool` + `node:test` unit test using `ToolInvocationApi`) that type-checks and runs completely offline:
-
-**`SYSTEM.md`**
-
-```markdown
-# Review assistant
-
-Help the owner review project proposals in manageable batches. Separate evidence from assumptions, use `review-batches` when planning a review, and call `plan-batches` for exact batch counts.
-```
-
-**`skills/review-batches/SKILL.md`**
-
-```markdown
----
-name: review-batches
-description: Plan manageable batches when the owner asks to review a set of proposals.
----
-
-Confirm which proposals are in scope and the preferred batch size. Call `plan-batches` for the count, group related proposals, and present a draft plan before any external action.
-```
+Minimal tool + offline unit-test pattern (for `needs([...], fn)` tools, call `factory.build({ SECRET: "test" })` first):
 
 **`lib/batches.ts`**
 
 ```ts
-export function batchCount(items: number, size: number): number {
-  return Math.ceil(items / size);
-}
+export const batchCount = (items: number, size: number) => Math.ceil(items / size);
 ```
 
 **`src/tools/plan-batches.ts`**
@@ -204,13 +70,10 @@ import { batchCount } from "../../lib/batches.ts";
 
 export default defineTool({
   name: "plan-batches",
-  description: "Count review batches for a non-negative item count and a positive batch size.",
+  description: "Count batches for a non-negative item count and positive batch size.",
   parameters: {
     type: "object",
-    properties: {
-      items: { type: "integer", minimum: 0 },
-      size: { type: "integer", minimum: 1 },
-    },
+    properties: { items: { type: "integer", minimum: 0 }, size: { type: "integer", minimum: 1 } },
     required: ["items", "size"],
     additionalProperties: false,
   } as const,
@@ -220,8 +83,6 @@ export default defineTool({
 
 **`test/batches.test.ts`**
 
-*(For `needs([...], fn)` tools like `lookup-account.ts` above, call `lookupFactory.build({ CRM_API_KEY: "test-key" })` first to obtain the `PortableTool`.)*
-
 ```ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -229,53 +90,30 @@ import type { ToolInvocationApi } from "@fastagent-sh/fastagent";
 import { batchCount } from "../lib/batches.ts";
 import planBatches from "../src/tools/plan-batches.ts";
 
-const stubApi: ToolInvocationApi = {
-  output: () => {},
-  executeTool: async () => ({}),
-};
+const stubApi: ToolInvocationApi = { output: () => {}, executeTool: async () => ({}) };
 
-test("batch planning calculates counts, and the tool answers with them", async () => {
+test("plan-batches computes batch counts", async () => {
   assert.equal(batchCount(5, 2), 3);
-  const result = await planBatches.execute({ items: 5, size: 2 }, stubApi, { sessionId: "ses_test" });
-  assert.deepEqual(result.output, [{ type: "text", text: '{"batches":3}' }]);
+  const res = await planBatches.execute({ items: 5, size: 2 }, stubApi, { sessionId: "ses_test" });
+  assert.deepEqual(res.output, [{ type: "text", text: '{"batches":3}' }]);
 });
 ```
 
-## 5. Run deterministic verification gates
+## 3. Verification gates
 
-Run these commands in order before reporting completion:
+Run in order before finishing:
 
 ```bash
-# 1. Type-check src/, lib/, test/, and fastagent.config.ts
 npm run typecheck
-
-# 2. Run offline unit tests
 npm test
-
-# 3. Inspect resolved tools, skills, MCP servers, codemode, and required secrets (read-only)
 npx @fastagent-sh/fastagent info --json
-
-# 4. Type-check and build a standard npm package in dist/
 npx @fastagent-sh/fastagent build --json
-
-# 5. Check model-provider auth readiness without blocking on a terminal
-npx @fastagent-sh/fastagent login anthropic/claude-sonnet-4-6 --check --json
+npx @fastagent-sh/fastagent login <provider/modelId> --check --json
 ```
 
-- **Never ask the human to paste API keys into chat.** If `info --json` reports `unsetSecrets` or `login --check --json` exits `1` (`not_ready`), instruct the human to set secrets in `.env` or run `npx @fastagent-sh/fastagent login` in their own terminal, then re-run `--check`.
-- When credentials are ready, smoke-test live execution (note: if a tool hits `requiresApproval` or `requestInput`, `invoke` exits `2` immediately and prints `{ "type": "unfinished", ... }` in `--json` mode—resolve it with `fastagent interrupt approve|submit`):
+- If `info --json` lists `unsetSecrets` or `login --check --json` exits `1`, ask the user to configure `.env` or run `npx @fastagent-sh/fastagent login` in their terminal, then re-check.
+- When credentials are ready, smoke-test live execution (`exit 2` with `{ "type": "unfinished", ... }` means a HITL pause — resolve via `fastagent interrupt approve|submit --json`):
   ```bash
-  npx @fastagent-sh/fastagent invoke --no-input --json "Look up acc_1"
+  npx @fastagent-sh/fastagent invoke --no-input --json "Smoke-test prompt"
   ```
-
-## 6. Prepare deployment & leak checks
-
-```bash
-# Optional: scaffold Dockerfile / .dockerignore / fly.toml / compose.yml
-npx @fastagent-sh/fastagent deploy init docker
-
-# Verify zero .env*, .fastagent/, or .state/ files can leak into the container build context
-npx @fastagent-sh/fastagent deploy check --json
-```
-
-See [Deploy](deploy.md) for stateless PostgreSQL containers, Fly.io / Railway scale-to-zero, and AWS Bedrock AgentCore, or [Frontend & multi-agent protocols](protocols.md) to expose `useChat()`, `AG-UI 1.0`, and `A2A 1.0`.
+- Before shipping containers, run `npx @fastagent-sh/fastagent deploy check --json` (after `deploy init docker|fly|railway|compose` if needed).
