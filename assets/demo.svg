@@ -75,15 +75,15 @@
   <rect x="20.5" y="20.5" width="819" height="44" fill="#100e15" fill-opacity="0.72"/>
   <line x1="20" y1="65" x2="840" y2="65" stroke="#ffffff" stroke-opacity="0.13"/>
 
-  <!-- BrandMark + Segmented Lifecycle Indicator -->
-  <g transform="translate(38, 33) scale(0.76)">
-    <polygon points="0,0 26,0 21,6 0,6" fill="#ffffff"/>
-    <polygon points="0,9 19,9 14,15 0,15" fill="#ffffff" opacity="0.72"/>
-    <polygon points="0,18 9,18 6,22 0,22" fill="#ff2e63"/>
+  <!-- BrandMark (F1 | FASTAGENT L3) + Segmented Lifecycle Indicator -->
+  <g transform="translate(38, 32) scale(0.48) translate(-9.09, -10)">
+    <polygon points="18.41,10 54.91,10 49.66,18.4 26.24,18.4 18.69,54 9.09,54" fill="#f5f3f7"/>
+    <polygon points="30.19,25.8 45.04,25.8 39.79,34.2 28.41,34.2" fill="#f5f3f7"/>
   </g>
-  <text x="66" y="47.5" class="ui" font-size="15" font-weight="700" letter-spacing="-0.4" fill="#ffffff">FastAgent</text>
+  <line x1="70" y1="35" x2="70" y2="50" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1"/>
+  <text x="80" y="46.5" class="ui" font-size="11.5" font-weight="600" letter-spacing="2.6" fill="#d4cedd">FASTAGENT</text>
 
-  <g transform="translate(154, 30)" class="ui" font-size="11.5" font-weight="600">
+  <g transform="translate(204, 30)" class="ui" font-size="11.5" font-weight="600">
     <rect x="0" y="0" width="236" height="24" rx="2" fill="#131118" stroke="#ffffff" stroke-opacity="0.13"/>
     <rect x="2" y="2" width="56" height="20" rx="1.5" fill="#ff2e63"/>
     <text x="30" y="16" text-anchor="middle" fill="#09080c" font-weight="700">Create</text>
