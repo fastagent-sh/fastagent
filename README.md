@@ -61,7 +61,7 @@ FastAgent is **server-grade agent infrastructure** built for production backend 
 | Production requirement | How FastAgent solves it |
 | --- | --- |
 | **Define & scale tools without graph boilerplate** | Plain `SYSTEM.md`, `AGENTS.md`, AAIF `skills/`, `.mcp.json`, and typed `defineTool()` — plus **`codemode`** to safely batch and filter read-only tools in one turn across any LLM |
-| **Durable state & automatic scale to zero** | Pluggable durable state (built-in SQLite and PostgreSQL) with single-writer consistency, `idempotencyKey` deduplication, crash recovery, and `$0` idle compute when no task is running |
+| **Durable state & automatic scale to zero** | Externalized durable state (built-in SQLite and PostgreSQL) with single-writer consistency, `idempotencyKey` deduplication, crash recovery, and `$0` idle compute when no task is running |
 | **Built-in HITL pauses & governance** | Pause sensitive tool calls for human approval (`requiresApproval`) or structured input (`api.requestInput()`), sleep at `$0` while waiting, verify responder roles on wake (`verifyApproval`), and resume cleanly |
 | **Isolated sandboxes with zero secret leaks** | One unified **`SandboxProvider`** boundary across local OS sandboxes, cloud sandbox providers, or custom adapters; runtime secrets (`needs()`) never enter the sandbox |
 | **Connect any frontend or backend** | Open HTTP/SSE **Agent API** with **resumable SSE streams (`?after=`)**, plus zero-Node-dep protocol adapters for **`useChat()`**, **`AG-UI 1.0`** (with HITL resume), and **`A2A 1.0`** |

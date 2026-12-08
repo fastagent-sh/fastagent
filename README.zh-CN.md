@@ -61,7 +61,7 @@ FastAgent 是专为线上后端应用与云服务打造的生产级 Agent 基础
 | 生产级核心需求 | FastAgent 的内置解法 |
 | --- | --- |
 | **零状态机样板定义与工具编排** | 纯 `SYSTEM.md`、`AGENTS.md`、AAIF `skills/`、`.mcp.json` 与强类型 `defineTool()`，配合 **`codemode`** 在单轮内安全并发编排和过滤只读工具，支持任意主流或本地模型 |
-| **持久化状态与自动 Scale to Zero** | 可插拔持久化状态层（内置 SQLite 与 PostgreSQL），具备单写一致性、`idempotencyKey` 幂等去重与崩溃恢复；无任务运行时自动缩容至 `$0` |
+| **持久化状态与自动 Scale to Zero** | 独立持久化状态层（内置 SQLite 与 PostgreSQL），具备单写一致性、`idempotencyKey` 幂等去重与崩溃恢复；无任务运行时自动缩容至 `$0` |
 | **内置 HITL 暂停与治理** | 对敏感工具暂停等待人工审批（`requiresApproval`）或结构化输入（`api.requestInput()`），等待期同样 `$0` 空闲，唤醒前复核权限（`verifyApproval`）并接着执行 |
 | **隔离沙箱，密钥永不进入沙箱** | 统一 **`SandboxProvider`** 隔离边界，支持本地 OS 沙箱、主流云端沙箱或自定义适配器；运行时密钥（`needs()`）绝不进入沙箱环境 |
 | **无缝接入任意前端或后端** | 开放 HTTP/SSE **Agent API**（支持 **`?after=` 断点续传流**），零 Node 依赖协议适配器直出 **`useChat()`**、**`AG-UI 1.0`**（含 HITL 恢复）与 **`A2A 1.0`** |

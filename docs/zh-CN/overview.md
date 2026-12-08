@@ -44,7 +44,7 @@ FastAgent 将通信协议、执行引擎、沙箱隔离与状态/托管解耦；
 | **1. 通信契约** | 统一 HTTP/SSE 与进程内契约，提供幂等发送、断点续传流（`?after=`）与持久化 HITL 中断 | [Agent API](agent-api.md)（`@fastagent-sh/client`）+ 零 Node 依赖协议适配器（[`useChat`、`AG-UI 1.0`、`A2A 1.0`](protocols.md)） |
 | **2. 运行时 Harness** | 可插拔的执行引擎层，100% 保持 Agent API、HITL、`codemode` 与沙箱行为一致 | `pi-durable` *（默认）* 或 `@fastagent-sh/harness-dsh`（`--harness dsh`） |
 | **3. 执行沙箱** | 统一 `SandboxProvider` 隔离边界，约束工具执行且运行时密钥绝不进入沙箱 | `"off"`、`codingTools: false`、本地 OS（`workspace` / `read-only`）、[云端沙箱](sandboxes.md)（`e2b`、`vercel`、`modal`、`opensandbox`、`cloudflare`）或自定义 `SandboxProvider` |
-| **4. 状态与宿主** | 可插拔持久化状态层与单写一致性保障，支持 `updateSecrets()` 在线轮换、上下文 [`layers`](configuration.md#运行时上下文层layers) 叠加与隐私安全的 OpenTelemetry 追踪 | 本地 SQLite 或共享 PostgreSQL；进程内 `openAgent()`、无状态容器、Fly.io / Railway 按需缩容或 [AWS Bedrock AgentCore](deploy.md#轨道-3amazon-bedrock-agentcore-微虚拟机) |
+| **4. 状态与宿主** | 独立持久化状态层与单写一致性保障，支持 `updateSecrets()` 在线轮换、上下文 [`layers`](configuration.md#运行时上下文层layers) 叠加与隐私安全的 OpenTelemetry 追踪 | 本地 SQLite 或共享 PostgreSQL；进程内 `openAgent()`、无状态容器、Fly.io / Railway 按需缩容或 [AWS Bedrock AgentCore](deploy.md#轨道-3amazon-bedrock-agentcore-微虚拟机) |
 
 ## 部署模式选型
 

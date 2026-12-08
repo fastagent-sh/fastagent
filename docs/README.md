@@ -35,7 +35,7 @@ FastAgent lets you ship durable, production-grade AI agents in TypeScript for ba
 | --- | --- |
 | Embed `openAgent()` inside Next.js, Hono, Express, or Fastify sharing your auth and database pool | [Embedding](embedding.md) |
 | Connect `@ai-sdk/react` `useChat()`, `AG-UI 1.0` (with HITL resume), and `A2A 1.0` agent meshes | [Frontend & multi-agent protocols](protocols.md) |
-| Ship stateless containers, scale-to-zero Fly.io / Railway / Docker services, or AWS Bedrock AgentCore sandboxes | [Deploy](deploy.md) |
+| Ship stateless containers, scale-to-zero Fly.io / Railway / Docker services, or AWS Bedrock AgentCore runtimes | [Deploy](deploy.md) |
 | Save remote endpoints, operate live deployments, and authenticate providers remotely | [Remotes & clients](remotes.md) |
 
 ## Architecture & reference
