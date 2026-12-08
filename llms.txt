@@ -1,16 +1,16 @@
 # FastAgent
 
-> Ship durable, production-grade AI agents in TypeScript. Built-in human-in-the-loop approvals (`requiresApproval`, `api.requestInput`, `verifyApproval`), isolated local OS & cloud MicroVM sandboxes, agent skills (`SKILL.md`) & MCP (plus QuickJS-WASM `codemode` tool batching), and resumable HTTP/SSE streams (`UIMessageStream` v1, `AG-UI 1.0`, `A2A 1.0`). Server-grade agent infrastructure — not toy loops, local CLI coding agents, or chat clients. Embed it in your app (`openAgent`), self-host over HTTP for any stack, or scale to zero on any cloud.
+> Ship durable, production-grade AI agents in TypeScript. Built-in Human-in-the-Loop (HITL) (`requiresApproval`, `api.requestInput`, `verifyApproval`), isolated local OS & cloud sandboxes (`SandboxProvider`), agent skills (`SKILL.md`) & MCP (plus `codemode` read-only tool batching), and resumable HTTP/SSE streams (`UIMessageStream` v1, `AG-UI 1.0`, `A2A 1.0`). Works across OpenAI, Anthropic, Gemini, DeepSeek, and local models. Server-grade agent infrastructure — not toy loops, local CLI coding agents, or chat clients. Embed it in your app (`openAgent`), self-host over HTTP for any stack, or scale to zero on any cloud.
 
 Key facts:
 
 - **Quickstart:** `npm create fastagent@latest my-agent` (`pnpm create fastagent@latest` / `bun create fastagent`). Runtime & CLI require Node >= 22.22 (Node 24/26 LTS recommended) or Bun >= 1.4.4. Remote UIs, BFFs, and Edge Workers install **only `npm i @fastagent-sh/client`** (zero Node.js deps; never install `@fastagent-sh/fastagent` on callers). Never run `npx fastagent` (unrelated package); use `npx @fastagent-sh/fastagent <cmd>`.
 - **Authoring & build:** Plain `AGENTS.md`, `SYSTEM.md`, `skills/<name>/SKILL.md`, `.mcp.json`, `fastagent.config.ts` (`defineAgent`, `defineOpenAICompatibleProvider`), and `src/tools/*.ts` (`defineTool`, `needs()`, `requiresApproval`, non-optional `await api.requestInput({ prompt, schema })`). `fastagent build` runs `tsc` and atomically emits a standalone SemVer ESM package in `dist/`.
-- **Four orthogonal axes:**
-  1. `Wire Contract`: Agent API (`/v1`) + zero-Node-dep `@fastagent-sh/client/{ui-stream,ag-ui,a2a,agentcore,auth}` projections (`--protocols all` or `agent.serve({ protocols: "all" })`).
-  2. `Harness`: `pi-durable` (default) or `@fastagent-sh/harness-dsh` (`--harness dsh`) with 100% conformance parity.
-  3. `Sandbox`: `SandboxProvider` (`"off"` container default, `codingTools: false`, local OS `workspace`/`read-only` via `sandbox-exec`/`bwrap`/`landlock-run`, or cloud MicroVMs `@fastagent-sh/fastagent/sandboxes/{e2b,vercel,modal,opensandbox,cloudflare}`).
-  4. `State & Governance`: SQLite (`EXCLUSIVE`) or shared PostgreSQL (`openPostgresDatabase` 500-tenant batched leases + stateless PG containers without `/data`), runtime context `layers` (`--layer` / `FASTAGENT_LAYERS` / `layer.json` / `openAgent({ layers })`), HITL wake re-verification (`verifyApproval`), QuickJS-WASM `codemode` (Okapi BM25 + `$ref` search + durable fork-accurate `store`/`load`, strictly refusing `requiresApproval`/`requestInput` bypass), live `agent.updateSecrets()`, and zero-content OTLP tracing.
+- **Four decoupled layers (swap any layer without rewriting agent or caller code):**
+  1. `Wire Contract`: Agent API (`/v1`) + zero-Node-dep `@fastagent-sh/client/{ui-stream,ag-ui,a2a,agentcore,auth}` protocol adapters (`--protocols all` or `agent.serve({ protocols: "all" })`).
+  2. `Runtime Harness`: `pi-durable` (default) or `@fastagent-sh/harness-dsh` (`--harness dsh`) with 100% conformance parity.
+  3. `Execution Sandbox`: Pluggable `SandboxProvider` (`"off"` container default, `codingTools: false`, local OS `workspace`/`read-only`, cloud adapters `@fastagent-sh/fastagent/sandboxes/{e2b,vercel,modal,opensandbox,cloudflare}`, or custom adapters).
+  4. `Durable State & Governance`: Pluggable single-writer durable state (built-in local SQLite and shared PostgreSQL for multi-tenant pools and stateless containers), runtime context `layers` (`--layer` / `FASTAGENT_LAYERS` / `layer.json` / `openAgent({ layers })`), HITL wake re-verification (`verifyApproval`), HITL-safe `codemode` read-only tool batching, live `agent.updateSecrets()`, and privacy-safe OpenTelemetry tracing.
 - **Core CLI:** `fastagent [-C <dir>] init | login | logout | dev | invoke | interrupt | session | info | models | build | start | deploy | remote`. Coding agents verify non-interactively with `fastagent info [--layer <path>] [--remote <name>] --json`, `fastagent login <provider/modelId> --check --json`, `fastagent build --json`, `fastagent invoke --no-input --json`, `fastagent interrupt list|approve|deny|submit --json`, and `fastagent deploy check --json`.
 
 ## Start here
@@ -21,18 +21,18 @@ Key facts:
 
 ## Guides
 
-- [Overview](https://github.com/fastagent-sh/fastagent/blob/main/docs/overview.md): two primary wedges, 4-axis architecture, topology matrix, and ecosystem boundaries.
-- [Quickstart](https://github.com/fastagent-sh/fastagent/blob/main/docs/quickstart.md): scaffold, sign in, add an approval-gated tool, run `dev`, and compile `dist/`.
-- [Human-in-the-loop governance](https://github.com/fastagent-sh/fastagent/blob/main/docs/human-in-the-loop.md): `requiresApproval` (tools & MCP), `api.requestInput`, `$0`-idle pauses, `verifyApproval` wake re-checks, CLI `interrupt`, and `AG-UI 1.0` resume.
-- [Sandboxes & isolation](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md): local OS confinement, 5 cloud MicroVM providers (`e2b`, `vercel`, `modal`, `opensandbox`, `cloudflare`), credential boundaries, and `workspace` `hydrate`/`flush`.
-- [Configuration](https://github.com/fastagent-sh/fastagent/blob/main/docs/configuration.md): `fastagent.config.ts`, `defineOpenAICompatibleProvider`, `codemode`, runtime `layers` & `layer.json`, `needs()` & `updateSecrets()`, PostgreSQL, and OTLP traces.
+- [Overview](https://github.com/fastagent-sh/fastagent/blob/main/docs/overview.md): adoption paths, decoupled layers, topology matrix, and ecosystem boundaries.
+- [Quickstart](https://github.com/fastagent-sh/fastagent/blob/main/docs/quickstart.md): scaffold, sign in, add a HITL-gated tool, run `dev`, and compile `dist/`.
+- [Human-in-the-Loop (HITL) governance](https://github.com/fastagent-sh/fastagent/blob/main/docs/human-in-the-loop.md): `requiresApproval` (tools & MCP), `api.requestInput`, `$0`-idle pauses, `verifyApproval` wake re-checks, CLI `interrupt`, and `AG-UI 1.0` resume.
+- [Sandboxes & isolation](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md): `SandboxProvider` contract, local OS confinement, built-in cloud adapters (`e2b`, `vercel`, `modal`, `opensandbox`, `cloudflare`), secret boundaries, and `workspace` `hydrate`/`flush`.
+- [Configuration](https://github.com/fastagent-sh/fastagent/blob/main/docs/configuration.md): `fastagent.config.ts`, `defineOpenAICompatibleProvider`, `codemode`, runtime `layers` & `layer.json`, `needs()` & `updateSecrets()`, shared databases, and OpenTelemetry traces.
 - [MCP servers](https://github.com/fastagent-sh/fastagent/blob/main/docs/mcp.md): `stdio` and Streamable HTTP MCP servers, `${VAR}` secrets, `requiresApproval`, and progressive capability gateways.
 - [Packaging, Distribution & CI/CD](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md): `fastagent build` (`dist/`), `ToolInvocationApi` unit tests, Promptfoo evals, and `--json` CI gates.
-- [Embedding](https://github.com/fastagent-sh/fastagent/blob/main/docs/embedding.md): `openAgent()`, rootless PostgreSQL, 500-tenant `openPostgresDatabase()`, `layers`, `verifyApproval`, and framework mounts.
+- [Embedding](https://github.com/fastagent-sh/fastagent/blob/main/docs/embedding.md): `openAgent()`, shared database pools, multi-tenant isolation, `layers`, `verifyApproval`, and framework mounts.
 - [Frontend & multi-agent protocols](https://github.com/fastagent-sh/fastagent/blob/main/docs/protocols.md): `@ai-sdk/react` `useChat()` (`./ui-stream`), `AG-UI 1.0` (`./ag-ui` with HITL resume), and `A2A 1.0` (`./a2a`).
-- [Deploy](https://github.com/fastagent-sh/fastagent/blob/main/docs/deploy.md): stateless PostgreSQL containers (no `/data` volume), Fly.io / Railway / Docker scale-to-zero, and Amazon Bedrock AgentCore (`./agentcore` + SigV4).
+- [Deploy](https://github.com/fastagent-sh/fastagent/blob/main/docs/deploy.md): stateless containers with shared state (no `/data` volume), Fly.io / Railway / Docker scale-to-zero, and Amazon Bedrock AgentCore (`./agentcore` + SigV4).
 - [Remotes & clients](https://github.com/fastagent-sh/fastagent/blob/main/docs/remotes.md): `remotes.json`, remote CLI ops & OAuth, and `@fastagent-sh/client`.
-- [Technical architecture](https://github.com/fastagent-sh/fastagent/blob/main/docs/architecture.md): system layers, dual harnesses, single-writer fencing, and security boundaries.
+- [Technical architecture](https://github.com/fastagent-sh/fastagent/blob/main/docs/architecture.md): system layers, pluggable harnesses, single-writer consistency, and security boundaries.
 - [Troubleshooting](https://github.com/fastagent-sh/fastagent/blob/main/docs/troubleshooting.md): setup, `pnpm`, OS/cloud sandboxes, HITL `exit 2`, MCP negotiation, and container `/data` diagnostics.
 
 ## Reference
