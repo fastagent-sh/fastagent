@@ -146,7 +146,11 @@ export class CommitState {
     this.current = current;
   }
 
-  static async read(tx: PgExecutor, instance: string, batches: readonly (readonly StorageWrite[])[]) {
+  static async readWithMetadata(
+    tx: PgExecutor,
+    instance: string,
+    batches: readonly (readonly StorageWrite[])[],
+  ): Promise<{ metadata: { next_id: number; next_seq: number } | undefined; state: CommitState }> {
     const ids = new Set<number>();
     const documentIds = new Set<number>();
     const deltaIds = new Set<number>();
@@ -173,68 +177,93 @@ export class CommitState {
         }
       }
     }
-    const recordIds = new Map<number, string>();
+
+    // Fetch durable_metadata and all touched commit-check sets in a single PostgreSQL round-trip.
+    const params: unknown[] = [instance];
+    const bind = (value: unknown): string => {
+      params.push(value);
+      return `$${params.length}`;
+    };
+    const selects: string[] = [
+      "(SELECT json_build_object('next_id', next_id, 'next_seq', next_seq) FROM durable_metadata WHERE instance = $1) AS metadata",
+    ];
     if (ids.size > 0) {
-      const rows = await tx.query<{ id: number; record_type: string }>(
-        "SELECT id, record_type FROM durable_record_ids WHERE instance = $1 AND id = ANY($2::bigint[])",
-        [instance, [...ids]],
+      const idsParam = bind([...ids]);
+      selects.push(
+        `COALESCE((SELECT json_agg(json_build_object('id', id, 'record_type', record_type))
+          FROM durable_record_ids WHERE instance = $1 AND id = ANY(${idsParam}::bigint[])), '[]'::json) AS record_ids`,
       );
-      for (const row of rows) recordIds.set(row.id, row.record_type);
     }
-    const documents = new Map<number, DocumentRecord>();
     if (documentIds.size > 0) {
-      const rows = await tx.query<{ record: string }>(
-        "SELECT record FROM durable_documents WHERE instance = $1 AND id = ANY($2::bigint[])",
-        [instance, [...documentIds]],
+      const docIdsParam = bind([...documentIds]);
+      selects.push(
+        `COALESCE((SELECT json_agg(record)
+          FROM durable_documents WHERE instance = $1 AND id = ANY(${docIdsParam}::bigint[])), '[]'::json) AS documents`,
       );
-      for (const row of rows) {
-        const record = parseJson<DocumentRecord>(row.record);
-        documents.set(record.id, record);
-      }
     }
-    const versions = new Map<number, number>();
     if (deltaIds.size > 0) {
-      const rows = await tx.query<{ document_id: number; version: number | null }>(
-        `SELECT requested.id AS document_id, (
+      const deltaIdsParam = bind([...deltaIds]);
+      selects.push(
+        `COALESCE((SELECT json_agg(json_build_object('document_id', requested.id, 'version', (
           SELECT version FROM durable_document_revisions
             WHERE instance = $1 AND document_id = requested.id ORDER BY seq DESC LIMIT 1
-        ) AS version FROM unnest($2::bigint[]) AS requested(id)`,
-        [instance, [...deltaIds]],
+        ))) FROM unnest(${deltaIdsParam}::bigint[]) AS requested(id)), '[]'::json) AS versions`,
       );
-      for (const row of rows) if (row.version !== null) versions.set(row.document_id, row.version);
     }
-    const current = new Map<string, number | undefined>();
-    for (const key of addresses.keys()) current.set(key, undefined);
     if (addresses.size > 0) {
       const parts = [...addresses.values()];
-      const rows = await tx.query<{
+      const pKind = bind(parts.map((p) => p.kind));
+      const pScope = bind(parts.map((p) => p.scopeKind));
+      const pOwner = bind(parts.map((p) => p.ownerId));
+      const pFamily = bind(parts.map((p) => p.family));
+      const pKey = bind(parts.map((p) => p.keyValue));
+      selects.push(
+        `COALESCE((SELECT json_agg(json_build_object(
+          'id', d.id, 'kind', d.kind, 'scope_kind', d.scope_kind,
+          'owner_id', d.owner_id, 'family', d.family, 'key_value', d.key_value
+        )) FROM unnest(${pKind}::text[], ${pScope}::text[], ${pOwner}::bigint[], ${pFamily}::smallint[], ${pKey}::text[])
+          AS a(kind, scope_kind, owner_id, family, key_value)
+        JOIN durable_documents AS d ON d.instance = $1 AND d.kind = a.kind AND d.scope_kind = a.scope_kind
+          AND d.owner_id = a.owner_id AND d.family = a.family AND d.key_value = a.key_value
+        WHERE d.retired_at IS NULL), '[]'::json) AS current_docs`,
+      );
+    }
+
+    const [row] = await tx.query<{
+      metadata: { next_id: number; next_seq: number } | null;
+      record_ids?: { id: number; record_type: string }[];
+      documents?: string[];
+      versions?: { document_id: number; version: number | null }[];
+      current_docs?: {
         id: number;
         kind: string;
         scope_kind: string;
         owner_id: number;
         family: number;
         key_value: string;
-      }>(
-        `SELECT d.id, d.kind, d.scope_kind, d.owner_id, d.family, d.key_value
-          FROM unnest($2::text[], $3::text[], $4::bigint[], $5::smallint[], $6::text[])
-            AS a(kind, scope_kind, owner_id, family, key_value)
-          JOIN durable_documents AS d ON d.instance = $1 AND d.kind = a.kind AND d.scope_kind = a.scope_kind
-            AND d.owner_id = a.owner_id AND d.family = a.family AND d.key_value = a.key_value
-          WHERE d.retired_at IS NULL`,
-        [
-          instance,
-          parts.map((p) => p.kind),
-          parts.map((p) => p.scopeKind),
-          parts.map((p) => p.ownerId),
-          parts.map((p) => p.family),
-          parts.map((p) => p.keyValue),
-        ],
-      );
-      for (const row of rows) {
-        current.set(addressColumnsKey(row.kind, row.scope_kind, row.owner_id, row.family, row.key_value), row.id);
-      }
+      }[];
+    }>(`SELECT ${selects.join(", ")}`, params);
+
+    const recordIds = new Map<number, string>();
+    for (const item of row?.record_ids ?? []) recordIds.set(item.id, item.record_type);
+    const documents = new Map<number, DocumentRecord>();
+    for (const raw of row?.documents ?? []) {
+      const record = parseJson<DocumentRecord>(raw);
+      documents.set(record.id, record);
     }
-    return new CommitState(recordIds, documents, versions, current);
+    const versions = new Map<number, number>();
+    for (const item of row?.versions ?? []) {
+      if (item.version !== null) versions.set(item.document_id, item.version);
+    }
+    const current = new Map<string, number | undefined>();
+    for (const key of addresses.keys()) current.set(key, undefined);
+    for (const item of row?.current_docs ?? []) {
+      current.set(addressColumnsKey(item.kind, item.scope_kind, item.owner_id, item.family, item.key_value), item.id);
+    }
+    return {
+      metadata: row?.metadata ?? undefined,
+      state: new CommitState(recordIds, documents, versions, current),
+    };
   }
 
   check(writes: readonly StorageWrite[], actions: Map<number, DocumentAction>): void {
@@ -318,21 +347,24 @@ export class CommitState {
 }
 
 /** Inserts `rows` into `table` for `instance`: one typed array per column, through `unnest`. */
-async function insertRows(
-  tx: PgExecutor,
-  instance: string,
+function pushInsertCte(
+  ctes: string[],
+  params: unknown[],
+  cteName: string,
   table: string,
   columns: readonly (readonly [name: string, type: string])[],
   rows: readonly (readonly Cell[])[],
   conflict = "",
-): Promise<void> {
+): void {
   if (rows.length === 0) return;
   const names = ["instance", ...columns.map(([name]) => name)].join(", ");
-  const arrays = columns.map(([, type], index) => `$${index + 2}::${type}[]`).join(", ");
-  await tx.query(`INSERT INTO ${table} (${names}) SELECT $1, * FROM unnest(${arrays}) ${conflict}`, [
-    instance,
-    ...columns.map((_, index) => rows.map((row) => row[index])),
-  ]);
+  const arrays = columns
+    .map(([, type], index) => {
+      params.push(rows.map((row) => row[index]));
+      return `$${params.length}::${type}[]`;
+    })
+    .join(", ");
+  ctes.push(`${cteName} AS (INSERT INTO ${table} (${names}) SELECT $1, * FROM unnest(${arrays}) ${conflict})`);
 }
 
 function documentRow(record: DocumentRecord): Cell[] {
@@ -438,10 +470,21 @@ export class PendingWrites {
     return this.cleared;
   }
 
-  async flush(tx: PgExecutor, instance: string): Promise<void> {
-    await insertRows(
-      tx,
-      instance,
+  /**
+   * Flush all pending table writes in one PostgreSQL writable-CTE round-trip. When `fence` is provided,
+   * the lease-fenced `durable_metadata` update executes in the same statement and returns whether it matched.
+   */
+  async flush(
+    tx: PgExecutor,
+    instance: string,
+    fence?: { readonly nextId: number; readonly nextSeq: number; readonly owner: string },
+  ): Promise<boolean> {
+    const ctes: string[] = [];
+    const params: unknown[] = [instance];
+    pushInsertCte(
+      ctes,
+      params,
+      "w_ids",
       "durable_record_ids",
       [
         ["id", "bigint"],
@@ -450,9 +493,10 @@ export class PendingWrites {
       [...this.recordIds],
       "ON CONFLICT (instance, id) DO NOTHING",
     );
-    await insertRows(
-      tx,
-      instance,
+    pushInsertCte(
+      ctes,
+      params,
+      "w_conv",
       "durable_conversations",
       [
         ["id", "bigint"],
@@ -462,9 +506,10 @@ export class PendingWrites {
       ],
       this.conversations,
     );
-    await insertRows(
-      tx,
-      instance,
+    pushInsertCte(
+      ctes,
+      params,
+      "w_entries",
       "durable_entries",
       [
         ["id", "bigint"],
@@ -475,9 +520,10 @@ export class PendingWrites {
       ],
       this.entries,
     );
-    await insertRows(
-      tx,
-      instance,
+    pushInsertCte(
+      ctes,
+      params,
+      "w_tasks",
       "durable_tasks",
       [
         ["id", "bigint"],
@@ -493,9 +539,10 @@ export class PendingWrites {
         status = excluded.status, abort_requested = excluded.abort_requested, background = excluded.background,
         record = excluded.record`,
     );
-    await insertRows(
-      tx,
-      instance,
+    pushInsertCte(
+      ctes,
+      params,
+      "w_subs",
       "durable_submissions",
       [
         ["id", "bigint"],
@@ -508,9 +555,10 @@ export class PendingWrites {
       `ON CONFLICT (instance, id) DO UPDATE SET conversation_id = excluded.conversation_id,
         request_id = excluded.request_id, status = excluded.status, record = excluded.record`,
     );
-    await insertRows(
-      tx,
-      instance,
+    pushInsertCte(
+      ctes,
+      params,
+      "w_docs",
       "durable_documents",
       [
         ["id", "bigint"],
@@ -526,9 +574,10 @@ export class PendingWrites {
       [...this.documents.values()].map(documentRow),
       "ON CONFLICT (instance, id) DO UPDATE SET retired_at = excluded.retired_at, record = excluded.record",
     );
-    await insertRows(
-      tx,
-      instance,
+    pushInsertCte(
+      ctes,
+      params,
+      "w_revs",
       "durable_document_revisions",
       [
         ["document_id", "bigint"],
@@ -539,6 +588,23 @@ export class PendingWrites {
       ],
       [...this.revisions.values()].flat(),
     );
+
+    const prefix = ctes.length > 0 ? `WITH ${ctes.join(", ")} ` : "";
+    let fenced = true;
+    if (fence !== undefined) {
+      params.push(fence.nextId, fence.nextSeq, fence.owner);
+      const pNextId = `$${params.length - 2}`;
+      const pNextSeq = `$${params.length - 1}`;
+      const pOwner = `$${params.length}`;
+      const rows = await tx.query(
+        `${prefix}UPDATE durable_metadata SET next_id = ${pNextId}, next_seq = ${pNextSeq} WHERE instance = $1 AND owner = ${pOwner} RETURNING instance`,
+        params,
+      );
+      fenced = rows.length > 0;
+    } else if (ctes.length > 0) {
+      await tx.query(`${prefix}SELECT 1`, params);
+    }
+
     this.recordIds.clear();
     this.conversations.length = 0;
     this.entries.length = 0;
@@ -546,5 +612,6 @@ export class PendingWrites {
     this.submissions.clear();
     this.documents.clear();
     this.revisions.clear();
+    return fenced;
   }
 }

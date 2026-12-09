@@ -197,13 +197,9 @@ export class PostgresStorage implements Storage {
 
     await this.db
       .transaction(async (tx) => {
-        const [metadata] = await tx.query<{ next_id: number; next_seq: number }>(
-          "SELECT next_id, next_seq FROM durable_metadata WHERE instance = $1",
-          [this.instance],
-        );
+        const { metadata, state } = await CommitState.readWithMetadata(tx, this.instance, batches);
         if (metadata === undefined) throw new Error(`the instance "${this.instance}" has no metadata row`);
         let next = metadata.next_seq;
-        const state = await CommitState.read(tx, this.instance, batches);
         for (const writes of batches) {
           const checked = await this.checkBatch(tx, state, pending, writes);
           if ("refused" in checked) {
@@ -216,13 +212,13 @@ export class PostgresStorage implements Storage {
           seqs.push(seq);
           candidateNextId = Math.max(candidateNextId, this.candidateNextId(writes));
         }
-        await pending.flush(tx, this.instance);
         if (seqs.length === 0) return;
-        const [fenced] = await tx.query(
-          "UPDATE durable_metadata SET next_id = $2, next_seq = $3 WHERE instance = $1 AND owner = $4 RETURNING instance",
-          [this.instance, Math.max(metadata.next_id, candidateNextId), next, this.lease.owner],
-        );
-        if (fenced === undefined) throw this.lease.lose();
+        const fenced = await pending.flush(tx, this.instance, {
+          nextId: Math.max(metadata.next_id, candidateNextId),
+          nextSeq: next,
+          owner: this.lease.owner,
+        });
+        if (!fenced) throw this.lease.lose();
       })
       .catch((error: unknown) => {
         if (isPgConflict(error)) throw this.lease.lose();

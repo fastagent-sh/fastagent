@@ -47,10 +47,10 @@ Pass `--json` or `--out report.json` to export machine-readable JSON (used for c
 
 | Path | Median Latency | Settled RSS | What it measures |
 | --- | ---: | ---: | --- |
-| Cold container wake (pre-warmed read-only `NODE_COMPILE_CACHE`) | **~75–100 ms** | **56.0 MB** | Fresh Node process: `import` -> `openAgent()` -> `serve()` -> `GET /v1/agent` `200` |
-| Cold process wake (no compile cache) | **~104–120 ms** | **68.1 MB** | Same cold path without bytecode cache |
-| Warm-pool tenant mount (`openAgent()`, SQLite) | **2.8 ms** (P95: 4.2 ms) | — | Mounting a new tenant inside an already running host |
-| Warm-pool tenant mount (`openAgent()`, PostgreSQL) | **16.3 ms** (P95: 20.3 ms) | — | Acquiring single-writer Postgres lease & opening tenant |
+| Cold container wake (pre-warmed read-only `NODE_COMPILE_CACHE`) | **82.8–87.1 ms** | **56.3 MB** | Fresh Node process: `import` -> `openAgent()` -> `serve()` -> `GET /v1/agent` `200` |
+| Cold process wake (no compile cache) | **119.8–127.4 ms** | **68.0 MB** | Same cold path with `NODE_DISABLE_COMPILE_CACHE=1` |
+| Warm-pool tenant mount (`openAgent()`, SQLite) | **3.2 ms** (P95: 7.6 ms) | — | Mounting a new tenant inside an already running host |
+| Warm-pool tenant mount (`openAgent()`, PostgreSQL) | **16.9 ms** (P95: 21.9 ms) | — | Acquiring single-writer Postgres lease & opening tenant |
 
 ---
 
@@ -60,13 +60,13 @@ A single Node.js process mounting **1 -> 500 independent Always-On Agent tenants
 
 | Active Tenants | Total RSS | Marginal RSS / Tenant | V8 Heap | Marginal Heap / Tenant | PG Pool Connections |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 59.7 MB | baseline | 17.9 MB | baseline | 1 / 10 |
-| 10 | 69.0 MB | 1.03 MB | 21.9 MB | 0.44 MB | 1 / 10 |
-| 100 | 121.0 MB | 0.62 MB | 42.0 MB | 0.24 MB | 1 / 10 |
-| 250 | 160.8 MB | 0.41 MB | 74.5 MB | 0.23 MB | 1 / 10 |
-| **500** | **231.1 MB** | **0.34 MB** | **128.6 MB** | **0.22 MB** | **1 / 10** (idle) |
+| 1 | 59.6 MB | baseline | 17.9 MB | baseline | 1 / 10 |
+| 10 | 68.6 MB | 1.00 MB | 21.8 MB | 0.44 MB | 1 / 10 |
+| 100 | 118.3 MB | 0.59 MB | 42.0 MB | 0.24 MB | 1 / 10 |
+| 250 | 173.9 MB | 0.46 MB | 74.4 MB | 0.23 MB | 1 / 10 |
+| **500** | **238.0 MB** | **0.36 MB** | **128.5 MB** | **0.22 MB** | **1 / 10** (idle) |
 
-A single **512 MB** container holds **500 active Always-On tenants** with more than 280 MB of RAM headroom.
+A single **512 MB** container holds **500 active Always-On tenants** with more than 270 MB of RAM headroom.
 
 ### Concurrent 9:00 AM storm telemetry (100 simultaneous runs, 500 ms simulated LLM wait)
 
@@ -74,14 +74,14 @@ Includes 10 groups of **3x concurrent duplicate webhook retries** (same `idempot
 
 | Metric | PostgreSQL 18 (`max: 10`) | SQLite WAL |
 | --- | ---: | ---: |
-| Event loop lag (P95 / P99) | **11.0 ms / 11.5 ms** | 15.0 ms / 111.0 ms |
-| 100-way storm runtime overhead (P50 / P95)\* | 1,376.8 ms / 1,391.8 ms | 437.0 ms / 528.1 ms |
+| Event loop lag (P95 / P99) | **11.2 ms / 12.7 ms** | 12.9 ms / 30.7 ms |
+| 100-way storm runtime overhead (P50 / P95)\* | 1,421.5 ms / 1,431.1 ms | 456.6 ms / 551.3 ms |
 | Peak PostgreSQL connections | **10 / 10** (strictly bounded) | n/a |
 | Idle batched lease-renewal load (all 500 tenants) | **3.33 tx/s total** | 0 (local lock) |
 | Duplicate executions under 10x3 webhook retries | **0** | **0** |
-| 100-cycle tenant churn (`open -> turn -> close`) post-GC heap delta | **+0.94 MB** (flat) | **+2.11 MB** (flat) |
+| 100-cycle tenant churn (`open -> turn -> close`) post-GC heap delta | **+0.97 MB** (flat) | **+2.11 MB** (flat) |
 
-*\* Under 100 simultaneous tool-calling turns sharing 10 PostgreSQL connections, each `pi-durable` turn currently commits ~45 fine-grained transactions for crash safety; reducing intra-commit SQL round-trips is tracked in [issue #1293](https://github.com/fastagent-sh/fastagent/issues/1293).*
+*\* Under 100 simultaneous tool-calling turns sharing 10 PostgreSQL connections, each `pi-durable` turn currently commits ~45 fine-grained transactions for crash safety; coalescing those checkpoints further is tracked in [issue #1293](https://github.com/fastagent-sh/fastagent/issues/1293).*
 
 ---
 
@@ -92,7 +92,7 @@ Parking **100 sessions** in `awaiting_approval` state, shutting down the process
 | Metric | PostgreSQL 18 | SQLite WAL |
 | --- | ---: | ---: |
 | Resident compute RAM while 100 approvals wait (hours/days) | **0 MB** | **0 MB** |
-| Cold process wake + `verifyApproval` + tool resume | **201.1 ms** (open 116 ms + resolve 65 ms) | **113.9 ms** (open 75 ms + resolve 20 ms) |
+| Cold process wake + `verifyApproval` + tool resume | **321.9 ms** (71.1 MB RSS, cold PG connect + 100-session DB) | **110.4 ms** (66.7 MB RSS) |
 | Lost or duplicated tool calls across restart | **0** | **0** |
 
 ---
