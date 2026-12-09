@@ -32,8 +32,6 @@ const ENTRIES = {
   internal: resolve(SRC_DIR, "internal.ts"),
   "run-cli": resolve(SRC_DIR, "run-cli.ts"),
   cli: resolve(SRC_DIR, "cli.ts"),
-  // Internal entry used by `scripts/bench.mjs` to measure source-directory cold open.
-  "harnesses/assembly": resolve(SRC_DIR, "harnesses/assembly.ts"),
 };
 
 /**
