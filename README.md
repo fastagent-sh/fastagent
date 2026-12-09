@@ -70,7 +70,7 @@ FastAgent is **server-grade agent infrastructure** built for production backend 
 ### Built for scale and low cloud bills
 
 - **Works at the Edge (~57 kB gzipped):** `@fastagent-sh/client` runs in browsers and edge workers with zero Node.js or cloud SDK dependencies.
-- **Fast cold starts & high tenant density:** ~100 ms cold start and ~0.3 MB memory per tenant, letting one small server run hundreds of active tenants over a single shared database pool.
+- **Fast cold starts & high tenant density:** ~100 ms cold start and ~0.3 MB memory per tenant, letting one small server run hundreds of active tenants over a single shared database pool ([benchmarks →](docs/benchmarks.md)).
 - **Pay only for active work ($0 idle):** Because session state lives in durable storage outside the compute process, runners scale to zero automatically between requests and while paused on HITL interrupts.
 - **Security & runtime parity by default:** Automated security and conformance suites enforce single-writer isolation, `.env*` and subprocess secret boundaries, pre-resume `verifyApproval` checks, and HITL-safe `codemode` across every supported runtime harness.
 

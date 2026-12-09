@@ -51,6 +51,7 @@ FastAgent lets you ship durable, production-grade AI agents in TypeScript for ba
 | --- | --- |
 | Build versioned npm packages (`dist/`), unit-test tools, and gate CI/CD pipelines | [Packaging, Distribution & CI/CD](packaging-and-ci.md) |
 | Ship stateless Kubernetes/ECS containers, scale-to-zero Fly.io/Railway/Docker hosts, or AWS AgentCore | [Deploy](deploy.md) |
+| Reproduce wake-up latency, 500-tenant PostgreSQL density, wake storms, and Brain-vs-Hands TCO | [Benchmarks & Cost Model](benchmarks.md) |
 | Export privacy-safe OpenTelemetry traces, W3C `traceparent` links, logs, and usage metrics | [Observability & OpenTelemetry](observability.md) |
 | Save named HTTP deployments, approve interrupts remotely, and sign providers in from CLI | [Remotes & Clients](remotes.md) |
 
