@@ -51,6 +51,7 @@ FastAgent 让你用 TypeScript 为后端应用与云服务交付持久化、生�
 | --- | --- |
 | 打包为标准 npm 包（`dist/`）、编写工具单测与配置 CI/CD 门禁 | [打包、分发与 CI/CD](packaging-and-ci.md) |
 | 部署无状态容器、Fly.io / Railway / Docker 缩容服务或 AWS Bedrock AgentCore 隔离环境 | [部署指南](deploy.md) |
+| 复现唤醒延迟、500 租户 PostgreSQL 密度、并发唤醒风暴与 Brain vs. Hands 成本模型 | [基准测试与成本模型](benchmarks.md) |
 | 导出隐私安全的 OpenTelemetry 链路追踪、W3C `traceparent`、结构化日志与用量统计 | [可观测性与 OpenTelemetry](observability.md) |
 | 管理远端端点、远程运维与远程模型登录 | [远端与客户端](remotes.md) |
 
