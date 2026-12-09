@@ -1,12 +1,12 @@
 ---
 title: Frontend & Multi-Agent Protocols
-description: "Connect React useChat() (UIMessageStream v1), CopilotKit / AG-UI 1.0 clients (with HITL interrupts & resume), and A2A 1.0 agent meshes using zero-Node-dependency protocol adapters."
+description: "Connect React useChat() (UIMessageStream v1), CopilotKit / AG-UI 1.0 clients (with HITL interrupts & resume), and A2A 1.0 agent meshes using edge-ready protocol adapters."
 status: current
 ---
 
 # Frontend & Multi-Agent Protocols
 
-FastAgent keeps one durable source of truth — the [Agent API](agent-api.md) — and ships **stateless, zero-Node-dependency protocol adapters** in `@fastagent-sh/client` so you can connect standard UI kits and multi-agent meshes without running a second session store or pulling runtime dependencies into edge routes.
+FastAgent keeps one durable source of truth — the [Agent API](agent-api.md) — and ships **stateless, edge-ready protocol adapters (zero Node.js dependencies)** in `@fastagent-sh/client` so you can connect standard UI kits and multi-agent meshes without running a second session store or pulling runtime dependencies into edge routes.
 
 | Subpath | Standard | Best for |
 | --- | --- | --- |
@@ -14,11 +14,11 @@ FastAgent keeps one durable source of truth — the [Agent API](agent-api.md) �
 | `@fastagent-sh/client/ag-ui` | **AG-UI 1.0** (`docs.ag-ui.com/spec/1.0`) | CopilotKit, multi-agent HITL inboxes, and custom SSE UIs needing first-class HITL `interrupt` & `resume` |
 | `@fastagent-sh/client/a2a` | **AAIF A2A 1.0** (Agent Card + JSON-RPC 2.0) | Cross-organization / cross-framework agent discovery and task delegation |
 
-Every adapter works identically over a remote `connectAgent()` handle (BFF / Edge Worker installing **only `@fastagent-sh/client`**) or an in-process `openAgent()` handle.
+Every adapter works identically over a remote `connectAgent()` handle (API route or Edge Worker installing **only `@fastagent-sh/client`**) or an in-process `openAgent()` handle.
 
 ## Choose how to mount protocols
 
-### Option A: BFF / Edge route (recommended for web apps)
+### Option A: API route / Edge proxy (recommended for web apps)
 
 Your Next.js App Router, Hono, or Cloudflare Worker route authenticates the end user, maps them to a FastAgent `conversation` or `sessionId` via `resolveTarget`, and streams the adapted response — keeping `FASTAGENT_API_KEY` strictly server-side:
 

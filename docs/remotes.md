@@ -6,7 +6,7 @@ status: current
 
 # Remotes & Clients
 
-Operate live FastAgent deployments from your terminal through `~/.config/fastagent/remotes.json`, and call them from any Node, Bun, Deno, browser BFF, or Edge Worker using zero-Node-dependency `@fastagent-sh/client`.
+Operate live FastAgent deployments from your terminal through `~/.config/fastagent/remotes.json`, and call them from any Node, Bun, Deno, web API route, or Edge Worker using `@fastagent-sh/client` (zero Node.js dependencies).
 
 ## 1. Save named deployments (`fastagent remote`)
 
@@ -34,7 +34,7 @@ fastagent info --remote prod --json
 # Send a message or reuse a caller-named conversation
 fastagent invoke --remote prod --conversation daily-brief "/daily-brief"
 
-# List and resolve parked HITL approvals or input requests
+# List and resolve paused HITL approvals or input requests
 fastagent interrupt list --remote prod
 fastagent interrupt approve int_01J... --session ses_... --remote prod
 

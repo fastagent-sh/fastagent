@@ -62,17 +62,17 @@ FastAgent is **server-grade agent infrastructure** built for production backend 
 | --- | --- |
 | **Define & scale tools without graph boilerplate** | Plain `SYSTEM.md`, `AGENTS.md`, AAIF `skills/`, `.mcp.json`, and typed `defineTool()` — plus **`codemode`** to safely batch and filter read-only tools in one turn across any LLM |
 | **Durable state & automatic scale to zero** | Externalized durable state (built-in SQLite and PostgreSQL) with single-writer consistency, `idempotencyKey` deduplication, crash recovery, and `$0` idle compute when no task is running |
-| **Built-in HITL pauses & governance** | Pause sensitive tool calls for human approval (`requiresApproval`) or structured input (`api.requestInput()`), sleep at `$0` while waiting, verify responder roles on wake (`verifyApproval`), and resume cleanly |
+| **Built-in HITL pauses & governance** | Pause sensitive tool calls for human approval (`requiresApproval`) or structured input (`api.requestInput()`), sleep at `$0` while waiting, re-verify permissions before resuming (`verifyApproval`), and continue cleanly |
 | **Isolated sandboxes with zero secret leaks** | One unified **`SandboxProvider`** boundary across local OS sandboxes, cloud sandbox providers, or custom adapters; runtime secrets (`needs()`) never enter the sandbox |
-| **Connect any frontend or backend** | Open HTTP/SSE **Agent API** with **resumable SSE streams (`?after=`)**, plus zero-Node-dep protocol adapters for **`useChat()`**, **`AG-UI 1.0`** (with HITL resume), and **`A2A 1.0`** |
+| **Connect any frontend or backend** | Open HTTP/SSE **Agent API** with **resumable SSE streams (`?after=`)**, plus edge-ready protocol adapters (zero Node.js dependencies) for **`useChat()`**, **`AG-UI 1.0`** (with HITL resume), and **`A2A 1.0`** |
 | **Deploy anywhere without lock-in** | **Embed in-process** (`openAgent()`), **self-host over HTTP** (Docker / K8s / on-prem), or **scale to zero on any cloud** (Fly.io, Railway, Cloud Run, AWS Bedrock AgentCore) with privacy-safe **OpenTelemetry** tracing |
 
 ### Built for scale and low cloud bills
 
 - **Works at the Edge (~57 kB gzipped):** `@fastagent-sh/client` runs in browsers and edge workers with zero Node.js or cloud SDK dependencies.
-- **High tenant density (~0.5 MB RSS per tenant):** ~290 ms cold `openAgent()` open, multiplexing hundreds of active tenants over a shared database connection pool.
+- **High tenant density (~0.5 MB memory per tenant):** ~290 ms cold start, multiplexing hundreds of active tenants over a shared database connection pool.
 - **Pay only for active work ($0 idle):** Because session state lives in durable storage outside the compute process, runners scale to zero automatically between requests and while paused on HITL interrupts.
-- **Security & runtime parity by default:** Automated security and conformance suites enforce single-writer isolation, `.env*` and subprocess secret boundaries, wake-time `verifyApproval`, and HITL-safe `codemode` across every supported runtime harness.
+- **Security & runtime parity by default:** Automated security and conformance suites enforce single-writer isolation, `.env*` and subprocess secret boundaries, pre-resume `verifyApproval` checks, and HITL-safe `codemode` across every supported runtime harness.
 
 ## Write in Markdown & TypeScript. Ship anywhere.
 
@@ -139,7 +139,7 @@ import billingAgent from "@acme/billing-agent"; // built via `fastagent build`
 const db = openPostgresDatabase({ url: process.env.DATABASE_URL! }, { max: 20 });
 
 const agent = await openAgent(billingAgent, {
-  name: "tenant-acme", // rootless PostgreSQL when codingTools: false or remote cloud sandbox
+  name: "tenant-acme", // no local disk directory needed when codingTools: false or using a cloud sandbox
   database: db,
   secrets: { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY!, STRIPE_SECRET_KEY: vault.read("stripe") },
   env: baseEnv(process.env),
@@ -168,7 +168,7 @@ fastagent dev --sandbox e2b
 
 Need regulated AWS isolation (HIPAA / SOC 2 / FedRAMP)? Serve the exact same `dist/` package inside per-session **Amazon Bedrock AgentCore** MicroVMs via `@fastagent-sh/fastagent/agentcore` and call over IAM SigV4 with `@fastagent-sh/client/agentcore` ([Deploy — Track 3](https://github.com/fastagent-sh/fastagent/blob/main/docs/deploy.md#track-3-amazon-bedrock-agentcore-microvms)).
 
-### Connect any UI, Edge BFF, or multi-agent inbox (`@fastagent-sh/client`)
+### Connect any UI, API route, or multi-agent inbox (`@fastagent-sh/client`)
 
 ```ts
 import { connectAgent } from "@fastagent-sh/client";
@@ -208,7 +208,7 @@ FastAgent complements UI libraries like `@ai-sdk/react` and focuses strictly on 
 
 | If you are evaluating… | Where FastAgent fits |
 | --- | --- |
-| **Vercel AI SDK (`ai` / `useChat`)** | **Works together.** Use `@ai-sdk/react` `useChat()` on the frontend and `@fastagent-sh/client/ui-stream` on your BFF route to get durable sessions, crash recovery, `$0`-idle HITL pauses, and isolated sandboxes without building a custom persistence layer. |
+| **Vercel AI SDK (`ai` / `useChat`)** | **Works together.** Use `@ai-sdk/react` `useChat()` on the frontend and `@fastagent-sh/client/ui-stream` on your API route to get durable sessions, crash recovery, `$0`-idle HITL pauses, and isolated sandboxes without building a custom persistence layer. |
 | **Workflow graphs (LangGraph, etc.)** | **Zero graph DSL.** Author plain Markdown (`SYSTEM.md`, `skills/`) + typed `defineTool()` modules instead of wiring state-graph nodes and checkpointers by hand. |
 | **Closed vendor agent clouds** | **Open & portable.** Same artifact embeds in-process, runs on your own Docker/K8s/Fly.io/Railway, or deploys to AWS Bedrock AgentCore across OpenAI, Anthropic, Gemini, DeepSeek, or local vLLM / Ollama. |
 | **Local CLI coding agents** | **Server-grade multi-caller runtime.** Built for HTTP/SSE APIs, multi-tenant shared backends, webhook idempotency, and CI gates rather than interactive laptop terminals. |
@@ -230,7 +230,7 @@ Clone a complete working agent from [`examples/`](https://github.com/fastagent-s
 | --- | --- | --- |
 | [`create-fastagent`](https://github.com/fastagent-sh/fastagent/blob/main/packages/create-fastagent/README.md) | One-command project scaffolder (`npm create fastagent@latest`) | Node ≥ 22.22 or Bun ≥ 1.4.4 |
 | [`@fastagent-sh/fastagent`](https://www.npmjs.com/package/@fastagent-sh/fastagent) | Runtime, `openAgent`, `defineTool`, `defineOpenAICompatibleProvider`, `openPostgresDatabase`, CLI, `./harness`, `./agentcore`, and `./sandboxes/{e2b,vercel,modal,opensandbox,cloudflare}` | Node ≥ 22.22 (24/26 LTS recommended) or Bun ≥ 1.4.4 |
-| [`@fastagent-sh/client`](https://github.com/fastagent-sh/fastagent/blob/main/packages/client/README.md) | Zero-Node-dep Agent API client (`connectAgent`, `./auth`, `./agentcore`) & protocol adapters (`./ui-stream`, `./ag-ui`, `./a2a`) | Node 22+, Browsers, Edge, Deno, Bun (ES2024) |
+| [`@fastagent-sh/client`](https://github.com/fastagent-sh/fastagent/blob/main/packages/client/README.md) | Edge-ready Agent API client (`connectAgent`, `./auth`, `./agentcore`) & protocol adapters (`./ui-stream`, `./ag-ui`, `./a2a`) with zero Node.js dependencies | Node 22+, Browsers, Edge, Deno, Bun (ES2024) |
 | [`@fastagent-sh/harness-dsh`](https://github.com/fastagent-sh/fastagent/blob/main/packages/harness-dsh/README.md) | Optional DeepSeek Harness (`@deepseek-ai/dsh`) server adapter with 100% Agent API, HITL, `codemode`, and `SandboxProvider` parity | Node ≥ 22.22 (24/26 LTS recommended) or Bun ≥ 1.4.4 |
 
 **Documentation ([docs/](https://github.com/fastagent-sh/fastagent/blob/main/docs/README.md)):**

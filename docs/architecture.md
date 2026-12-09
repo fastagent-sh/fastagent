@@ -76,5 +76,5 @@ Every accepted message and HITL interrupt commits to durable storage before ackn
 | --- | --- | --- |
 | `create-fastagent` | `npm create fastagent@latest` scaffolder | Node ≥ 22.22 or Bun ≥ 1.4.4 |
 | `@fastagent-sh/fastagent` | Runtime, `openAgent`, `defineTool`, `openPostgresDatabase`, CLI, `./harness`, `./agentcore`, `./sandboxes/{e2b,vercel,modal,opensandbox,cloudflare}` | Node ≥ 22.22 (24/26 LTS recommended) or Bun ≥ 1.4.4 |
-| `@fastagent-sh/client` | Zero-Node-dep client (`connectAgent`, `./auth`, `./ui-stream`, `./ag-ui`, `./a2a`, `./agentcore`) | Node 22+, Browsers, Edge Workers, Deno, Bun (ES2024) |
+| `@fastagent-sh/client` | Edge-ready client (`connectAgent`, `./auth`, `./ui-stream`, `./ag-ui`, `./a2a`, `./agentcore`) with zero Node.js dependencies | Node 22+, Browsers, Edge Workers, Deno, Bun (ES2024) |
 | `@fastagent-sh/harness-dsh` | Optional DeepSeek Harness (`--harness dsh`) server adapter | Node ≥ 22.22 or Bun ≥ 1.4.4 |

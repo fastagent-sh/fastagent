@@ -96,10 +96,10 @@ const msg = await agent.invoke(
 | `sessions.cancel` | Stop active and queued work; resolves with `{ stopped: string[] }` once recorded |
 | `sessions.compact` | Compact older context (`instructions?`); emits a `compaction` entry |
 | `sessions.attachment` | Download binary bytes and `mimeType` for an image `ref` in an entry |
-| `messages.send` | Admit a message; returns immediately or waits up to `wait` seconds (or until it parks on an interrupt) |
+| `messages.send` | Admit a message; returns immediately or waits up to `wait` seconds (or until it pauses on an interrupt) |
 | `messages.stream` | Admit a message and stream its events through `done` |
 | `messages.get` | Look up a message by `{ sessionId, messageId }` or `{ sessionId, idempotencyKey }`, with optional `wait` |
-| `messages.resolve` | Approve, deny, or submit structured input for a parked `PendingInterrupt` (with optional `responder` identity), deduplicated by `idempotencyKey`. On `approve`, re-verifies normalized arguments, approval summary, `policy` (`ruleId`/`ruleVersion`/`requiredRole`), sibling approvals in parallel rounds, and optional host `verifyApproval` — superseding drifted or revoked approvals instead of executing them, and reporting the winning `InterruptOutcome` on concurrent `conflict` (409) and `interrupt_resolved` events. |
+| `messages.resolve` | Approve, deny, or submit structured input for a paused `PendingInterrupt` (with optional `responder` identity), deduplicated by `idempotencyKey`. On `approve`, re-verifies normalized arguments, approval summary, `policy` (`ruleId`/`ruleVersion`/`requiredRole`), sibling approvals in parallel rounds, and optional host `verifyApproval` — superseding drifted or revoked approvals instead of executing them, and reporting the winning `InterruptOutcome` on concurrent `conflict` (409) and `interrupt_resolved` events. |
 
 Passing an `AbortSignal` (`signal`) stops your client wait or stream without canceling the agent's work—only `sessions.cancel` stops execution. `wait` is an upper bound in seconds, so always check `message.status` (or `hasEnded(message)`) when it returns.
 
@@ -117,8 +117,8 @@ Passing an `AbortSignal` (`signal`) stops your client wait or stream without can
 | --- | --- | --- | --- |
 | `queued` | No | — | Accepted and waiting its turn |
 | `running` | No | — | Executing now |
-| `awaiting_approval` | No | — | Durably parked awaiting human tool approval (`message.interrupts`); `busy()` is `false` |
-| `input_required` | No | — | Durably parked awaiting structured human input (`message.interrupts`); `busy()` is `false` |
+| `awaiting_approval` | No | — | Durably paused awaiting human tool approval (`message.interrupts`); `busy()` is `false` |
+| `input_required` | No | — | Durably paused awaiting structured human input (`message.interrupts`); `busy()` is `false` |
 | `completed` | Yes | Final `assistant` entry | Answered normally |
 | `incomplete` | Yes | Partial `assistant` entry (token limit) or absent (`maxSteps`) | Hit model output token limit or `maxSteps` turn-step cap |
 | `failed` | Yes | — | Failed; `message.error` explains why (`missing_model`, `auth_required`, `model_error`, `internal`) |
@@ -126,7 +126,7 @@ Passing an `AbortSignal` (`signal`) stops your client wait or stream without can
 
 ## Streaming & reconnection
 
-`sessions.events(sessionId, { after, signal })` guarantees gapless ordering:
+`sessions.events(sessionId, { after, signal })` guarantees resumable ordered delivery (no missed events on reconnect):
 
 1. **Replay:** Durable `entry` events after `after` (or all entries with `after: "start"`, none when omitted).
 2. **Snapshot:** One `state` event with the current `Session` (including in-flight `reply`, `activeTools`, `queuedMessages`, and `compacting`).

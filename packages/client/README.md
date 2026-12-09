@@ -49,7 +49,7 @@ const auth = connectAuth("https://agent.example.com", {
 const providers = await auth.providers();
 ```
 
-## One-line frontend & multi-agent protocol adapters (Edge / BFF ready)
+## One-line frontend & multi-agent protocol adapters (Edge & API route ready)
 
 ```ts
 // app/api/chat/route.ts — Next.js App Router, Hono, or Cloudflare Worker

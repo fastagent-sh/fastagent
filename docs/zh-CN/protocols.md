@@ -14,11 +14,11 @@ FastAgent 以唯一的 [Agent API](agent-api.md) 作为持久化事实源，并�
 | `@fastagent-sh/client/ag-ui` | **AG-UI 1.0**（`docs.ag-ui.com/spec/1.0`） | CopilotKit、多 Agent HITL 收件箱以及需要原生 HITL 中断与 `resume` 恢复的流式前端 |
 | `@fastagent-sh/client/a2a` | **AAIF A2A 1.0**（Agent Card + JSON-RPC 2.0） | 跨团队、跨框架的智能体能力发现与任务协同 |
 
-三个子路径同时支持远程 `connectAgent()`（BFF / Edge 仅需安装 **`@fastagent-sh/client`**）与进程内 `openAgent()`。
+三个子路径同时支持远程 `connectAgent()`（API 路由 / 边缘代理仅需安装 **`@fastagent-sh/client`**）与进程内 `openAgent()`。
 
 ## 选择挂载方式
 
-### 方式 A：BFF / 边缘路由代理（Web 应用推荐）
+### 方式 A：API 路由 / 边缘代理（Web 应用推荐）
 
 在 Next.js App Router、Hono 或 Cloudflare Worker 路由中完成终端用户鉴权，通过 `resolveTarget` 映射会话，将 `FASTAGENT_API_KEY` 严格保留在服务端：
 
