@@ -1,12 +1,14 @@
 ---
 title: Sessions, Memory & Storage
-description: "Persist durable agent conversations in SQLite WAL or shared PostgreSQL pools with single-writer consistency, session forking, and compaction."
+description: "Zero-config SQLite locally and Bring Your Own PostgreSQL (Neon, Supabase, AWS RDS, Cloud SQL) in production with single-writer consistency and forking."
 status: current
 ---
 
 # Sessions, Memory & Storage
 
-FastAgent stores every conversation turn, tool result, approval interrupt, and `codemode` scratchpad entry outside the compute process. Sessions survive crashes, deploys, and `$0`-idle container suspends automatically.
+**Zero-config SQLite locally. Bring Your Own PostgreSQL in production.**
+
+FastAgent stores every conversation turn, tool result, approval interrupt, and `codemode` scratchpad entry outside the compute process—inside your own SQLite file or existing PostgreSQL database, with no second database or vendor lock-in. Sessions survive crashes, deploys, and `$0`-idle container suspends automatically.
 
 ```ts
 import { openAgent, openPostgresDatabase } from "@fastagent-sh/fastagent";
@@ -30,6 +32,28 @@ const agent = await openAgent(supportAgent, {
 
 > [!NOTE]
 > Multi-tenant hosts can multiplex hundreds of active tenant instances (~0.5 MB memory per tenant) over a single `openPostgresDatabase()` pool. Active instances batch lease renewals in one query and hand off ownership cleanly during rolling deploys without dropping in-flight turns.
+
+## Bring Your Own PostgreSQL (Neon, Supabase, AWS RDS)
+
+FastAgent connects over a standard `pg` pool (`FASTAGENT_DATABASE_URL`), so it works out of the box with **Neon**, **Supabase**, **AWS RDS / Aurora**, **Google Cloud SQL**, **Railway Postgres**, or self-hosted PostgreSQL—sharing your existing application database with zero extra state service to operate:
+
+```bash
+# Works with any standard PostgreSQL connection string (Neon, Supabase, RDS, Railway, self-hosted)
+export FASTAGENT_DATABASE_URL="postgres://user:pass@ep-cool-branch.us-east-2.aws.neon.tech/neondb?sslmode=require"
+export FASTAGENT_NAME="support-agent"
+npx @fastagent-sh/fastagent start ./dist
+```
+
+For **AWS RDS / Aurora IAM authentication** (short-lived rotating tokens), pass an async `password` callback to `openPostgresDatabase()`:
+
+```ts
+import { openPostgresDatabase } from "@fastagent-sh/fastagent";
+
+const db = openPostgresDatabase({
+  url: process.env.DATABASE_URL!,
+  password: async () => process.env.RDS_IAM_TOKEN ?? "",
+});
+```
 
 ## Caller-named conversations
 

@@ -1,12 +1,14 @@
 ---
 title: 会话、记忆与持久化存储
-description: "基于 SQLite WAL 或共享 PostgreSQL 连接池持久化 Agent 会话，具备单写一致性、会话分叉、上下文压缩与无停机滚动交接能力。"
+description: "本地零配置 SQLite，生产直连自有 PostgreSQL（Neon、Supabase、AWS RDS、Cloud SQL），具备单写一致性、会话分叉与压缩能力。"
 status: current
 ---
 
 # 会话、记忆与持久化存储
 
-FastAgent 将每一轮对话、工具结果、审批中断与 `codemode` 状态都存储在计算进程之外。无论是进程崩溃、滚动发布还是 `$0` 闲置挂起，会话历史都会自动完整保留。
+**本地零配置 SQLite；生产直连你自己的任意 PostgreSQL（BYODB）。**
+
+FastAgent 将每一轮对话、工具结果、审批中断与 `codemode` 状态都存储在计算进程之外——直接写入本地 SQLite 或你现有的 PostgreSQL 数据库，无需额外运维第二套数据库，也无数据锁定。无论进程崩溃、滚动发布还是 `$0` 闲置挂起，会话历史都会自动完整保留。
 
 ```ts
 import { openAgent, openPostgresDatabase } from "@fastagent-sh/fastagent";
@@ -30,6 +32,28 @@ const agent = await openAgent(supportAgent, {
 
 > [!NOTE]
 > 多租户宿主可在单个 `openPostgresDatabase()` 连接池上复用数百个活跃租户实例（每租户约 0.5 MB 内存），批量续约并在滚动发布时平滑交接单写所有权，不中断进行中的对话。
+
+## 直连自有 PostgreSQL（Neon、Supabase、AWS RDS）
+
+FastAgent 基于标准 `pg` 连接池（`FASTAGENT_DATABASE_URL`），天然开箱兼容 **Neon**、**Supabase**、**AWS RDS / Aurora**、**Google Cloud SQL**、**Railway Postgres** 与自建 PostgreSQL——直接与现有业务库共存，零额外状态中间件：
+
+```bash
+# 兼容任意标准 PostgreSQL 连接串（Neon、Supabase、RDS、Railway、自建）
+export FASTAGENT_DATABASE_URL="postgres://user:pass@ep-cool-branch.us-east-2.aws.neon.tech/neondb?sslmode=require"
+export FASTAGENT_NAME="support-agent"
+npx @fastagent-sh/fastagent start ./dist
+```
+
+针对 **AWS RDS / Aurora IAM 动态令牌认证**，`openPostgresDatabase()` 原生支持异步 `password` 回调：
+
+```ts
+import { openPostgresDatabase } from "@fastagent-sh/fastagent";
+
+const db = openPostgresDatabase({
+  url: process.env.DATABASE_URL!,
+  password: async () => process.env.RDS_IAM_TOKEN ?? "",
+});
+```
 
 ## 调用方命名会话（`conversation`）
 
