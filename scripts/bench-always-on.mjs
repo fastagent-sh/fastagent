@@ -701,16 +701,24 @@ export function computeBrainVsHandsCostModel(measured) {
       ? roundUsd(p.tenants * pricing.rates.flyShared1x256MBMonthly)
       : null;
 
-    // 2. Per-session Serverless microVM (AWS Bedrock AgentCore v2, 1 GB microVM):
-    //    Active CPU billed during orchestration + sandbox code execution; memory billed for active LLM wait,
-    //    code execution, and one idle keepalive window per interactive session (0 min for batch cron sessions).
+    const postgresMonthly =
+      totalTurns <= 100_000
+        ? pricing.rates.managedPostgresSmallMonthly
+        : totalTurns <= 300_000
+          ? pricing.rates.managedPostgresMediumMonthly
+          : pricing.rates.managedPostgresLargeMonthly;
+
+    // 2. Per-session Serverless microVM (AWS Bedrock AgentCore v2, 1 GB microVM) + same Managed Postgres:
+    //    MicroVMs discard memory/disk when stopped, so durable sessions/HITL require external persistence too.
+    //    Using the same managed Postgres tier (cheaper than AgentCore Memory event billing) keeps the comparison apples-to-apples.
     const activeCpuHours = (totalTurns * p.cpuSecPerTurn + sandboxSeconds) / 3600;
     const activeMemHours = (totalTurns * (p.llmWaitSecPerTurn + p.cpuSecPerTurn) + sandboxSeconds) / 3600;
     const sessionKeepAliveHours = (totalSessions * p.agentCoreSessionKeepAliveMinutes * 60) / 3600;
     const agentCoreMemGBHours = (activeMemHours + sessionKeepAliveHours) * 1; // 1 GB microVM
-    const perSessionMicroVmMonthly = roundUsd(
+    const microVmComputeMonthly = roundUsd(
       activeCpuHours * pricing.rates.agentCoreVcpuPerHour + agentCoreMemGBHours * pricing.rates.agentCoreMemPerGBHour,
     );
+    const perSessionMicroVmMonthly = roundUsd(microVmComputeMonthly + postgresMonthly);
 
     // 3. FastAgent Open-Source Brain (2-replica HA shared pool) + Managed Postgres (sized by write volume)
     //    + On-Demand Modal Sandbox (1 vCPU / 1 GiB, $0 base fee).
@@ -723,12 +731,6 @@ export function computeBrainVsHandsCostModel(measured) {
           : pricing.rates.flyShared1x1GBMonthly * Math.ceil(neededMemMB / 900);
     const haReplicas = 2;
     const brainComputeMonthly = roundUsd(replicaCost * haReplicas);
-    const postgresMonthly =
-      totalTurns <= 100_000
-        ? pricing.rates.managedPostgresSmallMonthly
-        : totalTurns <= 300_000
-          ? pricing.rates.managedPostgresMediumMonthly
-          : pricing.rates.managedPostgresLargeMonthly;
     const sandboxMonthly = roundUsd(
       sandboxSeconds * (pricing.rates.modalSandboxVcpuPerSec + pricing.rates.modalSandboxGiBPerSec),
     );
@@ -742,6 +744,10 @@ export function computeBrainVsHandsCostModel(measured) {
       monthlyCostUSD: {
         perTenantAlwaysOnContainer: perTenantAlwaysOnMonthly,
         perSessionMicroVM: perSessionMicroVmMonthly,
+        perSessionMicroVMBreakdown: {
+          microVmCompute: microVmComputeMonthly,
+          managedPostgres: postgresMonthly,
+        },
         fastagentBrainPlusHands: {
           total: fastagentTotalMonthly,
           breakdown: {
