@@ -169,24 +169,14 @@ CLI 启动的实例（`fastagent dev` / `start`）以及通过 `agent.serve({ ap
 
 ## 错误处理
 
-被拒绝的操作会抛出 `AgentError`（`{ code, message, retryable, details? }`）；执行失败的消息在 `message.error` 中携带相同结构的 `AgentErrorData`。完整错误码与恢复策略请参阅[错误码参考](errors.md)。
+被拒绝的操作会抛出 `AgentError`（`{ code, message, retryable, details? }`）；执行失败的消息在 `message.error` 中携带相同结构的 `AgentErrorData`。
 
-| 错误码 | 触发场景 | 可重试 | HTTP 状态码 |
-| --- | --- | --- | --- |
-| `invalid_request` | 参数格式错误或超出大小限制（`details.reason: "too_large"`） | 否 | 400、413 |
-| `unauthorized` | 缺少或无效的 Bearer Key / AWS IAM 凭证 | 否 | 401 |
-| `not_found` | 会话、消息、挂起中断、认证流程、分叉源或游标不存在 | 否 | 404 |
-| `conflict` | 挂起中断已被其他 `idempotencyKey` 处理或取消 | 否 | 409 |
-| `busy` | `details.reason`：`"running"`、`"awaiting_approval"`、`"input_required"`、`"queue_full"` 或 `"capacity"` | 是 | 409、429、503（带 `Retry-After`） |
-| `missing_model` | 未指定有效模型且无可用默认模型（`info().unusableDefault` 说明原因） | 否 | 409 |
-| `missing_tool` | 会话启用了实例中不存在的工具 | 否 | 409 |
-| `auth_required` | 模型提供商缺少有效凭证（位于 `message.error`） | 否 | — |
-| `model_error` | 上游模型提供商报错（位于 `message.error`） | 否 | — |
-| `unconfirmed` | 写入结果不确定；请携带相同 `idempotencyKey` 重试 | 否 | 500 |
-| `unavailable` | 临时性服务或存储不可用；可直接原样重试 | 是 | 503（带 `Retry-After`） |
-| `internal` | 未预期的内部错误 | 否 | 500 |
+- **可重试错误：** `busy`（`409`/`429`/`503`）与 `unavailable`（`503`）遵循 `Retry-After`，携带相同 `idempotencyKey` 可安全重试。
+- **写入状态未确认：** 遇到 `unconfirmed`（`500`）时，请携带**完全相同的 `idempotencyKey`** 重发以安全对账。
+- **向前兼容约定：** 忽略未知的事件类型或条目 `kind`，将未知会话状态视为繁忙，使用 `hasEnded(message)` 判断终态，对未知错误码依据 `error.retryable` 决定是否重试。
 
-**向前兼容约定：** 忽略未知的事件类型或条目 `kind`，将未知会话状态视为繁忙，使用 `hasEnded(message)` 判断终态，对未知错误码依据 `error.retryable` 决定是否重试。
+> [!TIP]
+> 完整 12 项 `AgentError` 与 `SandboxError` 错误码速查表及恢复建议，请参阅[错误码参考](errors.md)。
 
 ## HTTP 绑定
 

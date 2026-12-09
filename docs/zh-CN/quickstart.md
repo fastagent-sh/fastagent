@@ -123,8 +123,9 @@ npx @fastagent-sh/fastagent start                # 以生产模式启动编译�
 
 ## 下一步
 
-- **交给 Coding Agent 自动开发与验证：** [Agent 开发指南](ai-start.md)
-- **配置自定义模型网关、`codemode`、密钥与 `layers`：** [配置指南](configuration.md)
+- **用纯文件编写提示词、规则与渐进式 Skills：** [提示词、规则与 Agent Skills](prompts-and-skills.md)
+- **编写更多强类型工具或开启单轮 `codemode`：** [工具与单轮工具批处理（Codemode）](tools.md)
+- **配置模型、本地 Ollama/vLLM 与密钥隔离：** [模型与提供商](models.md) · [密钥与运行时上下文层](secrets.md)
 - **在本地 OS 或云端沙箱中隔离工具：** [沙箱与执行隔离](sandboxes.md)
 - **接入 React `useChat()`、`AG-UI 1.0` 或 `A2A 1.0`：** [前端与多智能体协议](protocols.md)
 - **嵌入 Node/Bun 后端或部署容器 / AgentCore：** [嵌入指南](embedding.md) · [部署指南](deploy.md)

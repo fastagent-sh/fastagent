@@ -61,7 +61,7 @@ export default defineTool({
 import { defineAgent } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
-  model: "anthropic/claude-sonnet-4-6",
+  model: "anthropic/claude-opus-5-5",
   mcpServers: {
     github: {
       type: "http",
