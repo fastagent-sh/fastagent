@@ -8,7 +8,7 @@ status: current
 
 **English** · [简体中文](zh-CN/benchmarks.md)
 
-Always-on (persistent) agents spend **over 95% of wall time asleep** or waiting on upstream LLM replies and deferred human approvals. FastAgent follows the industry **Brain vs. Hands** split: a lightweight, high-density control plane (`openAgent()`) multiplexed over a shared PostgreSQL pool, paired with isolated cloud sandboxes (`SandboxProvider`) billed only for the seconds untrusted code executes.
+Always-on (persistent) agents spend **over 95% of wall time asleep** or waiting on upstream LLM replies and deferred human approvals. FastAgent follows the **Brain vs. Hands** split described in [Anthropic's *Building Always-On Agents*](https://claude.com/resources/articles/building-always-on-agents) and [LangChain's *Building Persistent Agents*](https://www.langchain.com/blog/building-persistent-agents): a lightweight, high-density control plane (`openAgent()`) multiplexed over a shared PostgreSQL pool, paired with isolated cloud sandboxes (`SandboxProvider`) billed only for the seconds untrusted code executes.
 
 Every number on this page is measured hermetically (zero external network, local faux model provider) and can be reproduced on your own machine with one command.
 
