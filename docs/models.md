@@ -1,0 +1,80 @@
+---
+title: Models & Providers
+description: "Configure OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter, local Ollama, on-premise vLLM, and custom OpenAI-compatible gateways."
+status: current
+---
+
+# Models & Providers
+
+FastAgent selects models using a uniform `provider/modelId` string so you can switch between cloud providers, aggregators, and private GPU servers without changing prompts, tools, or caller code.
+
+```ts
+// fastagent.config.ts
+import { defineAgent } from "@fastagent-sh/fastagent";
+
+export default defineAgent({
+  model: "anthropic/claude-sonnet-4-6",
+  thinkingLevel: "high",
+});
+```
+
+## Model selection precedence
+
+When multiple sources specify a model, the most specific override wins:
+
+```text
+--model / openAgent({ model }) > FASTAGENT_MODEL > runtime layer defaults.model > fastagent.config.ts
+```
+
+You can also override `model` or `thinkingLevel` per conversation session through `sessions.create({ model })` or `POST /v1/invoke`.
+
+## Built-in providers
+
+Supply the corresponding provider API key in `.env` (local dev) or `openAgent({ secrets })` (production):
+
+| Provider | Model format example | Credential |
+| --- | --- | --- |
+| **Anthropic** | `anthropic/claude-sonnet-4-6` | `ANTHROPIC_API_KEY` |
+| **OpenAI** | `openai/gpt-5` | `OPENAI_API_KEY` |
+| **Google Gemini** | `google/gemini-2.5-pro` | `GEMINI_API_KEY` |
+| **DeepSeek** | `deepseek/deepseek-chat` | `DEEPSEEK_API_KEY` |
+| **OpenRouter** | `openrouter/anthropic/claude-sonnet-4` | `OPENROUTER_API_KEY` |
+
+Run `fastagent models [filter]` to list every available `provider/modelId` and check which credentials are currently active.
+
+> [!TIP]
+> Use `fastagent login` locally—or `fastagent login --remote <name>` / `connectAuth()` in production—to sign an instance into OAuth or API-key providers with encrypted durable storage.
+
+## Custom & private gateways (Ollama, vLLM, LiteLLM)
+
+Register any OpenAI-compatible endpoint with `defineOpenAICompatibleProvider()` in `fastagent.config.ts`. Wrap secret-bearing gateways in [`needs()`](secrets.md):
+
+```ts
+import { defineAgent, defineOpenAICompatibleProvider, needs } from "@fastagent-sh/fastagent";
+
+const internalVllm = needs(["VLLM_API_KEY"], ({ VLLM_API_KEY }) =>
+  defineOpenAICompatibleProvider({
+    name: "vllm",
+    baseUrl: "http://vllm.internal:8000/v1",
+    apiKey: VLLM_API_KEY,
+    models: [{ id: "Qwen/Qwen2.5-Coder-32B-Instruct" }],
+  }),
+);
+
+export default defineAgent({
+  model: "vllm/Qwen/Qwen2.5-Coder-32B-Instruct",
+  providers: [internalVllm],
+});
+```
+
+For local Ollama development with no API key, omit `needs()` and point `baseUrl` at `http://127.0.0.1:11434/v1`.
+
+## Pluggable runtime harnesses
+
+FastAgent defaults to its durable Pi runtime (`harness: "pi-durable"`). To run on DeepSeek's native harness instead, install `@fastagent-sh/harness-dsh` and pass `--harness dsh` or `harness: "dsh"`. Both harnesses share identical Agent API, HITL, sandbox, and `codemode` behavior.
+
+## Next steps
+
+- Manage API keys and live rotation in [Secrets & Context Layers](secrets.md).
+- Inspect token counts and per-session spend in [Observability & OpenTelemetry](observability.md).
+- Review full config keys in [Configuration](configuration.md).
