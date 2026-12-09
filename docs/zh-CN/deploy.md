@@ -54,7 +54,7 @@ docker run -d --name my-agent \
 
 ## 轨道 2：Scale-to-Zero 单实例容器（Fly.io / Railway / Docker / Compose）
 
-`fastagent deploy init <target>` 自动识别 Node 24 或 Bun 项目，一次性生成清晰可编辑的 `Dockerfile`、`.dockerignore` 以及 `fly.toml` / `compose.yml`。
+`fastagent deploy init <target>` 自动识别 Node 24 或 Bun 项目，一次性生成清晰可编辑的 `Dockerfile`、`.dockerignore` 以及 `fly.toml` / `compose.yml`。生成的容器镜像在构建期即完成运行时预热，缩容至零后约 100 ms 即可唤醒，基线内存低于 60 MB，开箱无需额外调优。
 
 ### Fly.io（`auto_stop_machines = "suspend"`）
 

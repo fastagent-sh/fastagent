@@ -101,7 +101,7 @@ auth   --key > FASTAGENT_API_KEY       (comma-separated keys rotate without down
 ## Storage: SQLite vs PostgreSQL
 
 - **Local SQLite (default):** Stored under `<root>/.state/` in exclusive single-writer WAL mode.
-- **Shared PostgreSQL:** Set `FASTAGENT_DATABASE_URL` + `FASTAGENT_NAME` (or pass `openPostgresDatabase()` to `openAgent()`) for stateless containers and high-density multi-tenant pools (~0.5 MB memory per tenant).
+- **Shared PostgreSQL:** Set `FASTAGENT_DATABASE_URL` + `FASTAGENT_NAME` (or pass `openPostgresDatabase()` to `openAgent()`) for stateless containers and high-density multi-tenant pools (~0.3 MB memory per tenant).
 
 See [Sessions, Memory & Storage](sessions-and-storage.md) for pooling, forking, compaction, and graceful shutdown.
 

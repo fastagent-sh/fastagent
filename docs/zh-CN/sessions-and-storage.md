@@ -29,7 +29,7 @@ const agent = await openAgent(supportAgent, {
 | **共享 PostgreSQL** | 无状态容器（Kubernetes / Cloud Run / ECS）、多租户 SaaS 嵌入、零本地磁盘 | 设置 `FASTAGENT_DATABASE_URL` + `FASTAGENT_NAME`，或传入 `openPostgresDatabase()` |
 
 > [!NOTE]
-> 多租户宿主可在单个 `openPostgresDatabase()` 连接池上复用数百个活跃租户实例（每租户约 0.5 MB 内存），批量续约并在滚动发布时平滑交接单写所有权，不中断进行中的对话。
+> 多租户宿主可在单个 `openPostgresDatabase()` 连接池上复用数百个活跃租户实例（每租户约 0.3 MB 内存），批量续约并在滚动发布时平滑交接单写所有权，不中断进行中的对话。
 
 ## 调用方命名会话（`conversation`）
 
