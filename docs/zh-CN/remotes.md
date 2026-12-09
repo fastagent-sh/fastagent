@@ -6,7 +6,7 @@ status: current
 
 # 远端与客户端
 
-通过 `~/.config/fastagent/remotes.json` 在终端统一管理多套线上部署，并在任意 Node、Bun、Deno、浏览器 BFF 或边缘函数中使用零 Node.js 依赖的 `@fastagent-sh/client` 发起调用。
+通过 `~/.config/fastagent/remotes.json` 在终端统一管理多套线上部署，并在任意 Node、Bun、Deno、Web API 路由或边缘函数中使用零 Node.js 依赖的 `@fastagent-sh/client` 发起调用。
 
 ## 1. 保存命名远端（`fastagent remote`）
 

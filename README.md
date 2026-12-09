@@ -208,7 +208,7 @@ FastAgent complements UI libraries like `@ai-sdk/react` and focuses strictly on 
 
 | If you are evaluating… | Where FastAgent fits |
 | --- | --- |
-| **Vercel AI SDK (`ai` / `useChat`)** | **Works together.** Use `@ai-sdk/react` `useChat()` on the frontend and `@fastagent-sh/client/ui-stream` on your BFF route to get durable sessions, crash recovery, `$0`-idle HITL pauses, and isolated sandboxes without building a custom persistence layer. |
+| **Vercel AI SDK (`ai` / `useChat`)** | **Works together.** Use `@ai-sdk/react` `useChat()` on the frontend and `@fastagent-sh/client/ui-stream` on your API route to get durable sessions, crash recovery, `$0`-idle HITL pauses, and isolated sandboxes without building a custom persistence layer. |
 | **Workflow graphs (LangGraph, etc.)** | **Zero graph DSL.** Author plain Markdown (`SYSTEM.md`, `skills/`) + typed `defineTool()` modules instead of wiring state-graph nodes and checkpointers by hand. |
 | **Closed vendor agent clouds** | **Open & portable.** Same artifact embeds in-process, runs on your own Docker/K8s/Fly.io/Railway, or deploys to AWS Bedrock AgentCore across OpenAI, Anthropic, Gemini, DeepSeek, or local vLLM / Ollama. |
 | **Local CLI coding agents** | **Server-grade multi-caller runtime.** Built for HTTP/SSE APIs, multi-tenant shared backends, webhook idempotency, and CI gates rather than interactive laptop terminals. |
