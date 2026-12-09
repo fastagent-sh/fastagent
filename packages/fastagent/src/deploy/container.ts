@@ -93,6 +93,10 @@ const SAFE_DOCKER_TAG = /^\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.-]+)?$/;
 const BUILD_STEP_NOTE =
   "# `start` opens dist/, which a build context that follows .gitignore leaves out: build it here.";
 
+/** Image-baked V8 compile cache populated during `fastagent build` and readable by non-root runtime UIDs. */
+const V8_CACHE_DIR = `${IMAGE_APP_DIR}/.v8-cache`;
+const V8_CACHE_CHMOD = `mkdir -p ${V8_CACHE_DIR} && chmod -R a+rX ${V8_CACHE_DIR}`;
+
 function dockerfile(input: ContainerInput): string {
   // The build context is the agent directory, baked at IMAGE_APP_DIR; deps install (and the local bin lives)
   // there.
@@ -113,10 +117,10 @@ function dockerfile(input: ContainerInput): string {
     pm === "bun"
       ? "ENV BUN_INSTALL_CACHE_DIR=/tmp/fastagent/bun\n"
       : pm === "pnpm"
-        ? "ENV PNPM_HOME=/tmp/fastagent/pnpm\n"
+        ? `ENV PNPM_HOME=/tmp/fastagent/pnpm\nENV NODE_COMPILE_CACHE=${V8_CACHE_DIR}\n`
         : pm === "yarn"
-          ? "ENV YARN_CACHE_FOLDER=/tmp/fastagent/yarn\n"
-          : "ENV npm_config_cache=/tmp/fastagent/npm\n";
+          ? `ENV YARN_CACHE_FOLDER=/tmp/fastagent/yarn\nENV NODE_COMPILE_CACHE=${V8_CACHE_DIR}\n`
+          : `ENV npm_config_cache=/tmp/fastagent/npm\nENV NODE_COMPILE_CACHE=${V8_CACHE_DIR}\n`;
   if (input.bunVersion !== undefined && !SAFE_DOCKER_TAG.test(input.bunVersion)) {
     throw new Error(`invalid Bun Docker tag: ${JSON.stringify(input.bunVersion)}`);
   }
@@ -159,7 +163,7 @@ COPY package.json pnpm-lock.yaml* *.tgz ./
 RUN ${install}
 COPY . .
 ${BUILD_STEP_NOTE}
-RUN ./node_modules/.bin/fastagent build
+RUN ./node_modules/.bin/fastagent build && ${V8_CACHE_CHMOD}
 ${expose}CMD [${target.command.map((part) => JSON.stringify(part)).join(", ")}]
 `;
   }
@@ -180,7 +184,7 @@ COPY package.json yarn.lock* .yarnrc.yml* *.tgz ./
 RUN ${install}
 COPY . .
 ${BUILD_STEP_NOTE}
-RUN ${buildCmd}
+RUN ${buildCmd} && ${V8_CACHE_CHMOD}
 ${expose}CMD [${startCmd.map((part) => JSON.stringify(part)).join(", ")}]
 `;
   }
@@ -191,7 +195,7 @@ ${expose}CMD [${startCmd.map((part) => JSON.stringify(part)).join(", ")}]
 RUN ${install}
 COPY . .
 ${BUILD_STEP_NOTE}
-RUN ./node_modules/.bin/fastagent build
+RUN ./node_modules/.bin/fastagent build && ${V8_CACHE_CHMOD}
 ${expose}CMD [${target.command.map((part) => JSON.stringify(part)).join(", ")}]
 `;
 }
@@ -211,6 +215,7 @@ const DOCKERIGNORE_BASE = `**/node_modules
 **/${STATE_DIRNAME}
 /${INSTANCES_DIRNAME}
 **/.cache
+**/.v8-cache
 **/.env
 **/.env.*
 **/*.env

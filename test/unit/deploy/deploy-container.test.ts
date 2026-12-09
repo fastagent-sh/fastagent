@@ -29,6 +29,7 @@ describe("deploy/container: the portable image", () => {
       ".state/sessions/demo.json",
       ".fastagent/dev/.state/agent.sqlite",
       ".fastagent/start/.state/agent.sqlite",
+      ".v8-cache/entry",
     ];
 
     expect(tracked.filter((path) => !ships(path))).toEqual([]);
@@ -41,6 +42,10 @@ describe("deploy/container: the portable image", () => {
     expect(dockerfile).toMatch(/^ENV FASTAGENT_DEPLOYED=1$/m);
     expect(dockerfile).toMatch(/^ENV FASTAGENT_NAME=reviewer$/m);
     expect(dockerfile).toMatch(/^ENV FASTAGENT_ROOT=\/data$/m);
+    expect(dockerfile).toMatch(/^ENV NODE_COMPILE_CACHE=\/app\/\.v8-cache$/m);
+    expect(dockerfile).toContain(
+      "RUN ./node_modules/.bin/fastagent build && mkdir -p /app/.v8-cache && chmod -R a+rX /app/.v8-cache",
+    );
     expect(dockerfile).toMatch(/^EXPOSE 8787$/m);
     for (const name of ["FASTAGENT_MODEL", "FASTAGENT_API_KEY"]) expect(dockerfile).not.toContain(name);
   });
@@ -58,6 +63,7 @@ describe("deploy/container: the portable image", () => {
     expect(locked).toMatch(/^COPY package\.json bun\.lock\* \*\.tgz \.\/$/m);
     expect(locked).toMatch(/^RUN bun install --frozen-lockfile$/m);
     expect(locked).toMatch(/^RUN bun \.\/node_modules\/\.bin\/fastagent build$/m);
+    expect(locked).not.toContain("NODE_COMPILE_CACHE");
     expect(locked).toMatch(/^CMD \["bun", "\.\/node_modules\/\.bin\/fastagent", "start"\]$/m);
 
     const unlocked = containerArtifacts({
@@ -137,8 +143,12 @@ describe("deploy init: ownership decides what --force may replace", () => {
       hasLockfile: true,
     })[0]!.content;
     expect(pnpmLocked).toContain("RUN corepack enable");
+    expect(pnpmLocked).toContain("ENV NODE_COMPILE_CACHE=/app/.v8-cache");
     expect(pnpmLocked).toContain("COPY package.json pnpm-lock.yaml* *.tgz ./");
     expect(pnpmLocked).toContain("RUN pnpm install --frozen-lockfile");
+    expect(pnpmLocked).toContain(
+      "RUN ./node_modules/.bin/fastagent build && mkdir -p /app/.v8-cache && chmod -R a+rX /app/.v8-cache",
+    );
 
     const pnpmUnlocked = containerArtifacts({
       target: DOCKER_TARGET,
@@ -156,9 +166,12 @@ describe("deploy init: ownership decides what --force may replace", () => {
       hasLockfile: true,
     })[0]!.content;
     expect(yarnClassicLocked).toContain("RUN corepack enable");
+    expect(yarnClassicLocked).toContain("ENV NODE_COMPILE_CACHE=/app/.v8-cache");
     expect(yarnClassicLocked).toContain("COPY package.json yarn.lock* .yarnrc.yml* *.tgz ./");
     expect(yarnClassicLocked).toContain("RUN yarn install --frozen-lockfile");
-    expect(yarnClassicLocked).toContain("RUN ./node_modules/.bin/fastagent build");
+    expect(yarnClassicLocked).toContain(
+      "RUN ./node_modules/.bin/fastagent build && mkdir -p /app/.v8-cache && chmod -R a+rX /app/.v8-cache",
+    );
 
     const yarnBerryLocked = containerArtifacts({
       target: DOCKER_TARGET,
@@ -168,8 +181,11 @@ describe("deploy init: ownership decides what --force may replace", () => {
       hasLockfile: true,
     })[0]!.content;
     expect(yarnBerryLocked).toContain("RUN corepack enable");
+    expect(yarnBerryLocked).toContain("ENV NODE_COMPILE_CACHE=/app/.v8-cache");
     expect(yarnBerryLocked).toContain("RUN yarn install --immutable");
-    expect(yarnBerryLocked).toContain("RUN yarn fastagent build");
+    expect(yarnBerryLocked).toContain(
+      "RUN yarn fastagent build && mkdir -p /app/.v8-cache && chmod -R a+rX /app/.v8-cache",
+    );
     expect(yarnBerryLocked).toContain('CMD ["yarn", "fastagent", "start"]');
   });
 });

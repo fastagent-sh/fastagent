@@ -43,6 +43,11 @@ function hasAuthHeader(headers: Readonly<Record<string, string>> | undefined): b
   );
 }
 
+/** Pre-load the built-in model catalog chunk (used by `fastagent build` when warming `NODE_COMPILE_CACHE`). */
+export async function preloadBuiltinCatalog(): Promise<void> {
+  await loadBuiltinCatalog();
+}
+
 /** Materialize a declarative {@link OpenAICompatibleProvider} into a lazy-streaming pi-ai `Provider`. */
 export function materializeOpenAICompatibleProvider(spec: OpenAICompatibleProvider): Provider {
   const providerName = spec.name ?? spec.id;

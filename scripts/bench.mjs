@@ -15,16 +15,20 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FASTAGENT_DIST = resolve(REPO, "packages/fastagent/dist/index.js");
+const FASTAGENT_INTERNAL = resolve(REPO, "packages/fastagent/dist/internal.js");
+const FASTAGENT_PKG = JSON.parse(readFileSync(resolve(REPO, "packages/fastagent/package.json"), "utf8"));
 const PI_AI_URL = pathToFileURL(resolve(REPO, "node_modules/@earendil-works/pi-ai/dist/index.js")).href;
+/** Must stay in sync with `DEFINITION_FORMAT` in `packages/fastagent/src/definition/definition.ts`. */
+const DEFINITION_FORMAT = 3;
 
-/** Generous regression budgets designed to catch real leaks / eager-import regressions without CI flake. */
+/** Tight regression budgets calibrated for bundled dist/ with generous CI runner headroom. */
 const DEFAULT_BUDGETS = {
-  importMs: 1500,
-  importRssMB: 130,
-  coldOpenMs: 2500,
-  coldOpenRssMB: 220,
-  burst20HeapDeltaMB: 45,
-  perInstanceHeapMB: 10,
+  importMs: 300,
+  importRssMB: 65,
+  coldOpenMs: 900,
+  coldOpenRssMB: 150,
+  burst20HeapDeltaMB: 25,
+  perInstanceHeapMB: 5,
 };
 
 function requireValue(argv, index, flag) {
@@ -67,45 +71,59 @@ function settledMemory() {
 
 function createBenchAgentDir(base, index) {
   const dir = join(base, `agent-${index}`);
-  mkdirSync(join(dir, "src", "tools"), { recursive: true });
-  writeFileSync(join(dir, "package.json"), JSON.stringify({ name: `bench-agent-${index}`, type: "module" }));
+  mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "SYSTEM.md"), `You are benchmark agent ${index}.\n`);
-  writeFileSync(
-    join(dir, "src", "tools", "echo.mjs"),
-    `export default {
-  name: "echo",
-  description: "Echo a payload",
-  parameters: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
-  async execute(args) { return { output: [{ type: "text", text: "echo:" + String(args.value ?? "") }] }; },
-};\n`,
-  );
-  writeFileSync(
-    join(dir, "fastagent.config.js"),
-    `import { createFauxCore, createProvider, fauxAssistantMessage, fauxToolCall } from ${JSON.stringify(PI_AI_URL)};
-const core = createFauxCore({ provider: "bench", api: "bench" });
-const stream = (model, context, options) => {
-  const last = context.messages.at(-1);
-  if (last?.role === "toolResult") {
-    core.appendResponses([fauxAssistantMessage("done")]);
-  } else {
-    core.appendResponses([fauxAssistantMessage([fauxToolCall("echo", { value: "ok" })], { stopReason: "toolUse" })]);
-  }
-  return core.streamSimple(model, context, options);
-};
-export default {
-  model: "bench/" + core.getModel().id,
-  codingTools: false,
-  providers: [
-    createProvider({
-      id: "bench",
-      auth: { apiKey: { name: "BENCH", resolve: async () => ({ auth: {} }) } },
-      models: core.models,
-      api: { stream, streamSimple: stream },
-    }),
-  ],
-};\n`,
-  );
   return dir;
+}
+
+function createBenchDefinition(defineDefinition, piAi, dir, index) {
+  const core = piAi.createFauxCore({ provider: "bench", api: "bench" });
+  const stream = (model, context, options) => {
+    const last = context.messages.at(-1);
+    if (last?.role === "toolResult") {
+      core.appendResponses([piAi.fauxAssistantMessage("done")]);
+    } else {
+      core.appendResponses([
+        piAi.fauxAssistantMessage([piAi.fauxToolCall("echo", { value: "ok" })], { stopReason: "toolUse" }),
+      ]);
+    }
+    return core.streamSimple(model, context, options);
+  };
+  return defineDefinition({
+    format: DEFINITION_FORMAT,
+    builtWith: FASTAGENT_PKG.version,
+    name: `bench-agent-${index}`,
+    version: "0.0.0",
+    dir,
+    config: {
+      model: `bench/${core.getModel().id}`,
+      codingTools: false,
+      providers: [
+        piAi.createProvider({
+          id: "bench",
+          auth: { apiKey: { name: "BENCH", resolve: async () => ({ auth: {} }) } },
+          models: core.models,
+          api: { stream, streamSimple: stream },
+        }),
+      ],
+    },
+    registry: {
+      tools: [
+        {
+          file: "src/tools/echo.mjs",
+          name: "echo",
+          value: {
+            name: "echo",
+            description: "Echo a payload",
+            parameters: { type: "object", properties: { value: { type: "string" } }, required: ["value"] },
+            async execute(args) {
+              return { output: [{ type: "text", text: `echo:${String(args.value ?? "")}` }] };
+            },
+          },
+        },
+      ],
+    },
+  });
 }
 
 async function runImportProbe() {
@@ -119,15 +137,18 @@ async function runImportProbe() {
 async function runLifecycleProbe() {
   const base = mkdtempSync(join(tmpdir(), "fa-bench-"));
   try {
-    const t0 = performance.now();
-    const { openAgent } = await import(pathToFileURL(FASTAGENT_DIST).href);
-    const { loadSourceDefinition } = await import(
-      pathToFileURL(resolve(REPO, "packages/fastagent/dist/harnesses/assembly.js")).href
-    );
+    // Load the test-double faux provider helper before timing so coldOpen measures FastAgent itself.
+    const piAi = await import(PI_AI_URL);
     const agentDir = createBenchAgentDir(base, 0);
-    const definition = await loadSourceDefinition(agentDir);
     const root = join(base, "root-0");
     mkdirSync(root, { recursive: true });
+
+    const t0 = performance.now();
+    const [{ openAgent }, { defineDefinition }] = await Promise.all([
+      import(pathToFileURL(FASTAGENT_DIST).href),
+      import(pathToFileURL(FASTAGENT_INTERNAL).href),
+    ]);
+    const definition = createBenchDefinition(defineDefinition, piAi, agentDir, 0);
     const agent = await openAgent(definition, { root });
     const service = await agent.serve({ apiKeys: ["bench-key"] });
     const infoRes = await service.fetch(
@@ -164,7 +185,7 @@ async function runLifecycleProbe() {
     const agents = [];
     for (let i = 1; i <= 10; i++) {
       const dir = createBenchAgentDir(base, i);
-      const def = await loadSourceDefinition(dir);
+      const def = createBenchDefinition(defineDefinition, piAi, dir, i);
       const instRoot = join(base, `root-${i}`);
       mkdirSync(instRoot, { recursive: true });
       agents.push(await openAgent(def, { root: instRoot }));
