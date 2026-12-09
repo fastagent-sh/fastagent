@@ -10,6 +10,7 @@ status: current
 
 **环境要求：** Node ≥ 22.22（推荐 Node 24/26 LTS）或 Bun ≥ 1.4.4。
 
+> [!NOTE]
 > **仅从前端或边缘函数调用远端 Agent？** 只需安装 **`npm i @fastagent-sh/client`**（零 Node.js 依赖；切勿在调用端安装 `@fastagent-sh/fastagent`）。
 
 ## 1. 创建或接管 Agent 目录
@@ -23,7 +24,8 @@ cd my-agent
 
 已有包含 `AGENTS.md`、`SYSTEM.md`、`skills/` 或 `.mcp.json` 的目录？直接在该目录执行 `npm create fastagent@latest`（或在现有应用内执行 `npm create fastagent@latest agents/support`），即可原位保留原有文件并补齐项目配置。
 
-> **CLI 提示：** 在项目目录内通过 `npx @fastagent-sh/fastagent <cmd>`、`pnpm exec fastagent <cmd>` 调用，或全局安装 `npm i -g @fastagent-sh/fastagent`（会自动转发到项目本地版本）。切勿运行 `npx fastagent`（同名无关包）。
+> [!TIP]
+> 在项目目录内通过 `npx @fastagent-sh/fastagent <cmd>`、`pnpm exec fastagent <cmd>` 调用，或全局安装 `npm i -g @fastagent-sh/fastagent`（会自动转发到项目本地版本）。切勿运行 `npx fastagent`（同名无关包）。
 
 ## 2. 登录模型提供商并配置默认模型
 
@@ -40,7 +42,7 @@ npx @fastagent-sh/fastagent login
 import { defineAgent } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
-  model: "anthropic/claude-sonnet-4-6",
+  model: "anthropic/claude-opus-5-5",
   codingTools: false, // 需要操作工作区文件时设为 `true` 或 `["read", "bash"]`
 });
 ```

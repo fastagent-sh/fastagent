@@ -66,7 +66,7 @@ Gate an entire [MCP server](mcp.md) or specific mutating tools without writing w
 import { defineAgent } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
-  model: "anthropic/claude-sonnet-4-6",
+  model: "anthropic/claude-opus-5-5",
   mcpServers: {
     github: {
       type: "http",
@@ -116,7 +116,7 @@ export default defineTool({
 
 ## 3. Combine `codemode` fan-out reads with top-level HITL gates
 
-When [`codemode`](configuration.md#codemode-tool-aggregation) is enabled, FastAgent enforces strict read/write separation:
+When [`codemode`](tools.md#single-turn-tool-batching-codemode) is enabled, FastAgent enforces strict read/write separation:
 - Non-interactive read/query tools run inside the sandboxed `codemode` runtime (`Promise.all` fan-out and local JSON filtering in one model turn).
 - Tools with `requiresApproval` or `api.requestInput()` are automatically excluded from `<codemode>` inline declarations and fail closed if called inside a script, instructing the model to invoke mutating tools as top-level tool calls where `awaiting_approval` (`$0` idle) and `verifyApproval` apply.
 

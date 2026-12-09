@@ -99,7 +99,7 @@ const msg = await agent.invoke(
 | `messages.send` | Admit a message; returns immediately or waits up to `wait` seconds (or until it pauses on an interrupt) |
 | `messages.stream` | Admit a message and stream its events through `done` |
 | `messages.get` | Look up a message by `{ sessionId, messageId }` or `{ sessionId, idempotencyKey }`, with optional `wait` |
-| `messages.resolve` | Approve, deny, or submit structured input for a paused `PendingInterrupt` (with optional `responder` identity), deduplicated by `idempotencyKey`. On `approve`, re-verifies normalized arguments, approval summary, `policy` (`ruleId`/`ruleVersion`/`requiredRole`), sibling approvals in parallel rounds, and optional host `verifyApproval` — superseding drifted or revoked approvals instead of executing them, and reporting the winning `InterruptOutcome` on concurrent `conflict` (409) and `interrupt_resolved` events. |
+| `messages.resolve` | Approve, deny, or submit structured input for a paused `PendingInterrupt` (with optional `responder` identity and `idempotencyKey`). On `approve`, re-verifies argument hashes, policy metadata, sibling approvals, and optional host `verifyApproval` before executing. |
 
 Passing an `AbortSignal` (`signal`) stops your client wait or stream without canceling the agent's work—only `sessions.cancel` stops execution. `wait` is an upper bound in seconds, so always check `message.status` (or `hasEnded(message)`) when it returns.
 
@@ -165,24 +165,14 @@ CLI-served instances (`fastagent dev` / `start`) and embedded instances opting i
 
 ## Error handling
 
-Refused operations reject with `AgentError` (`{ code, message, retryable, details? }`); failed messages carry the same `AgentErrorData` shape in `message.error`. See the dedicated [Error Codes reference](errors.md) for recovery guidance and `SandboxError` behavior.
+Refused operations reject with `AgentError` (`{ code, message, retryable, details? }`); failed messages carry the same `AgentErrorData` shape in `message.error`.
 
-| Code | When it happens | Retryable | HTTP |
-| --- | --- | --- | --- |
-| `invalid_request` | Malformed input or size limit exceeded (`details.reason: "too_large"`) | No | 400, 413 |
-| `unauthorized` | Missing or invalid bearer key / AWS IAM credentials | No | 401 |
-| `not_found` | Unknown session, message, interrupt, auth flow, fork source, or cursor | No | 404 |
-| `conflict` | Interrupt was already resolved or canceled under a different `idempotencyKey` | No | 409 |
-| `busy` | `details.reason`: `"running"`, `"awaiting_approval"`, `"input_required"`, `"queue_full"`, or `"capacity"` | Yes | 409, 429, 503 (`Retry-After`) |
-| `missing_model` | No valid model selected and no usable default (`info().unusableDefault` explains why) | No | 409 |
-| `missing_tool` | Session enables a tool the instance does not have | No | 409 |
-| `auth_required` | Model provider lacks a valid credential (in `message.error`) | No | — |
-| `model_error` | Upstream model provider error (in `message.error`) | No | — |
-| `unconfirmed` | Write outcome uncertain; resend with the same `idempotencyKey` | No | 500 |
-| `unavailable` | Transient service/storage outage; safe to retry unchanged | Yes | 503 (`Retry-After`) |
-| `internal` | Unexpected internal error | No | 500 |
+- **Retryable codes:** `busy` (`409`/`429`/`503`) and `unavailable` (`503`) honor `Retry-After` and are safe to retry with the same `idempotencyKey`.
+- **Uncertain writes:** `unconfirmed` (`500`) should be resent with the exact same `idempotencyKey` to reconcile safely.
+- **Forward compatibility:** Ignore unknown event types or entry kinds, treat unknown session statuses as busy, use `hasEnded(message)` to detect terminal states, and branch on `error.retryable`.
 
-**Forward compatibility:** Ignore unknown event types or entry kinds, treat unknown session statuses as busy, use `hasEnded(message)` to detect terminal states, and branch on `error.retryable` for unrecognized error codes.
+> [!TIP]
+> See [Error Codes](errors.md) for the complete 12-code `AgentError` & `SandboxError` reference table with HTTP statuses and recovery actions.
 
 ## HTTP binding
 

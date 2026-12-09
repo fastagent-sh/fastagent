@@ -50,7 +50,7 @@ Key `openAgent(definition, options)` options:
 - **`env`:** Sanitized base environment for spawned subprocesses (`bash`, skill scripts, `stdio` MCP). Defaults to `{}`; pass `baseEnv(process.env)` for `PATH`, `HOME`, locale, and proxy vars.
 - **`model` / `harness` / `sandbox` / `codemode`:** Runtime overrides over `fastagent.config.ts`.
 - **`database`:** `{ url }` or shared `openPostgresDatabase(...)` handle.
-- **`layers`:** Ordered read-only [runtime context layers](configuration.md#runtime-context-layers) (`instructions`, `skills`, `hideSkills`, `defaults`, `mcpServers`) overlaid broadest-to-narrowest over the artifact.
+- **`layers`:** Ordered read-only [runtime context layers](secrets.md#runtime-context-layers-layers) (`instructions`, `skills`, `hideSkills`, `defaults`, `mcpServers`) overlaid broadest-to-narrowest over the artifact.
 - **`verifyApproval`:** Host responder-authority callback invoked before resuming paused `awaiting_approval` calls ([HITL governance](human-in-the-loop.md#5-enforce-responder-authority-wake-re-verification-verifyapproval)).
 - **`workspace`:** `{ hydrate?(ctx), flush?(ctx) }` object-storage sync hooks protected by single-writer ownership ([Sandboxes & isolation](sandboxes.md#5-durable-workspace-persistence-hooks-hydrate-flush)).
 

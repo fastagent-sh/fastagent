@@ -23,6 +23,7 @@ FastAgent lets you ship durable, production-grade AI agents in TypeScript for ba
 
 | Goal | Guide |
 | --- | --- |
+| Author plain-file `SYSTEM.md`, `AGENTS.md`, progressive AAIF `skills/`, and `/slash` prompt templates | [Prompts, Rules & Agent Skills](prompts-and-skills.md) |
 | Write typed TypeScript tools (`defineTool`) and batch read-only fan-out with QuickJS-WASM `codemode` | [Tools & Tool Batching (Codemode)](tools.md) |
 | Configure OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, Ollama, vLLM, and custom gateways | [Models & Providers](models.md) |
 | Connect local `stdio` and remote Streamable HTTP MCP tool servers | [MCP Servers](mcp.md) |

@@ -23,6 +23,7 @@ FastAgent 让你用 TypeScript 为后端应用与云服务交付持久化、生�
 
 | 目标 | 指南 |
 | --- | --- |
+| 用纯文件编写 `SYSTEM.md`、`AGENTS.md`、渐进式 AAIF `skills/` 与 `/slash` 提示词模板 | [提示词、规则与 Agent Skills](prompts-and-skills.md) |
 | 编写类型安全的 `defineTool()` 工具，并按需开启 QuickJS-WASM `codemode` 单轮批处理 | [工具与单轮工具批处理（Codemode）](tools.md) |
 | 配置 OpenAI、Anthropic、Gemini、DeepSeek、OpenRouter、本地 Ollama、vLLM 与自定义网关 | [模型与提供商](models.md) |
 | 接入本地 `stdio` 与远程 Streamable HTTP MCP 工具服务器 | [MCP 服务器](mcp.md) |
