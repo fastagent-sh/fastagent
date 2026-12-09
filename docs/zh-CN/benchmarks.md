@@ -8,7 +8,7 @@ status: current
 
 [English](../benchmarks.md) · **简体中文**
 
-Always-On（持久化）Agent **超过 95% 的时间处于睡眠或等待状态**（等待模型回复或人工审批）。FastAgent 采用业界共识的 **Brain vs. Hands（控制面与执行面分离）** 架构：轻量的控制面（`openAgent()`）在共享 PostgreSQL 连接池之上高密度复用，仅在需要执行不可信代码时按秒调用隔离云沙箱（`SandboxProvider`）。
+Always-On（持久化）Agent **超过 95% 的时间处于睡眠或等待状态**（等待模型回复或人工审批）。FastAgent 采用 [Anthropic《Building Always-On Agents》](https://claude.com/resources/articles/building-always-on-agents) 与 [LangChain《Building Persistent Agents》](https://www.langchain.com/blog/building-persistent-agents) 共同确立的 **Brain vs. Hands（控制面与执行面分离）** 架构：轻量的控制面（`openAgent()`）在共享 PostgreSQL 连接池之上高密度复用，仅在需要执行不可信代码时按秒调用隔离云沙箱（`SandboxProvider`）。
 
 本页所有数据均在零外部网络、确定性本地环境实测得出，均可通过一条命令在本地复现。
 
