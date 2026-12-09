@@ -24,7 +24,7 @@ npm run bench -- --budget
 # 3. 完整 Always-On 基准（SQLite：500 租户、100 并发唤醒、100 挂起审批）
 npm run bench:always-on
 
-# 4. 针对真实 PostgreSQL 18 运行完整 Always-On 基准（共享连接池 max: 10）
+# 4. 针对一次性 PostgreSQL 18 测试容器运行完整 Always-On 基准（共享池 max: 10；会写入 bench_*/hitl_* 测试实例行）
 docker run -d --name fa-pg -e POSTGRES_PASSWORD=fastagent -p 55432:5432 postgres:18
 npm run bench:always-on -- --postgres postgres://postgres:fastagent@127.0.0.1:55432/postgres
 docker rm -f fa-pg
@@ -75,10 +75,13 @@ docker rm -f fa-pg
 | 指标 | PostgreSQL 18（`max: 10`） | SQLite WAL |
 | --- | ---: | ---: |
 | Event Loop 延迟（P95 / P99） | **11.0 ms / 11.5 ms** | 15.0 ms / 111.0 ms |
+| 100 并发风暴运行时开销（P50 / P95）\* | 1,376.8 ms / 1,391.8 ms | 437.0 ms / 528.1 ms |
 | PostgreSQL 峰值连接数 | **10 / 10**（严格封顶） | 不适用 |
 | 500 租户空闲批量租约续约压力 | **总计 3.33 tx/s** | 0（本地文件锁） |
 | 10×3 并发 Webhook 重试下的重复执行次数 | **0** | **0** |
 | 100 轮租户频繁启停（`open -> turn -> close`）GC 后堆增量 | **+0.94 MB**（平坦无泄漏） | **+2.11 MB**（平坦） |
+
+*\* 在 100 路并发工具调用共用 10 个 PostgreSQL 连接时，单轮 `pi-durable` 执行为保障崩溃恢复当前会提交约 45 个细粒度事务；合并单事务 SQL 往返的优化已在 [Issue #1293](https://github.com/fastagent-sh/fastagent/issues/1293) 追踪。*
 
 ---
 
@@ -98,17 +101,17 @@ docker rm -f fa-pg
 
 以下 30 天基础设施月账单（美元）直接由 `scripts/bench-always-on.mjs` 透明公式计算得出，不含所有架构一致的上游 LLM Token 费。
 
-**适用范围说明：** 大多数 B2B SaaS Copilot 团队原本就会在几台 Web 服务器上复用无状态接口，并不会给每个客户单独起一台容器。下表的费用差距主要面向 **有状态、带代码沙箱或每会话独占 microVM 的 Agent 场景**（这类场景在等待 LLM 和人工审批时容易产生高额闲置内存费用）；而对于 B2B SaaS 团队，FastAgent 的核心价值是 **免去 Redis / BullMQ / Workflow 引擎等额外中间件**、严格封顶数据库连接数与约 100 ms 冷启动。
+**适用范围说明：** 大多数客服或内部 SaaS Agent 团队原本就会在几台 Web 服务器上复用无状态接口，并不会给每个客户单独起一台容器。下表的费用差距主要面向 **有状态、带代码沙箱或每会话独占 microVM 的 Agent 场景**（这类场景在等待 LLM 和人工审批时容易产生高额闲置内存费用）；而对于已有共享 Web 服务器的 SaaS 团队，FastAgent 的核心价值是 **免去 Redis / BullMQ / Workflow 引擎等额外中间件**、严格封顶数据库连接数与约 100 ms 冷启动。
 
-| 典型 Always-On 业务场景 | FastAgent 开源控制面 + Postgres + 按需沙箱 | 每会话 Serverless MicroVM（1 GB，15 分钟保活） | 每租户 Brain+Hands 常驻容器（256 MB） |
+| 典型 Always-On 业务场景 | FastAgent 开源控制面 + Postgres + 按需沙箱 | 每会话 Serverless MicroVM（1 GB，每会话 15 分钟保活） | 每租户 Brain+Hands 常驻容器（256 MB） |
 | --- | --- | ---: | ---: |
-| **客服工单与退款处理 Agent**<br>1,000 商户 · 日均 20 轮 · 10% 退款审批（等 4h）· 无沙箱 | **$38 / 月**<br>*（双副本 HA 控制面 $13 + Postgres $25 + 沙箱 $0）* | $2,545 / 月 | $2,190 / 月 |
-| **定时调研与数据分析简报 Agent**<br>2,000 团队 · 日均 4 轮（含早 9 点定时唤醒）· 20% 审批（等 12h）· 10% × 10s 沙箱 | **$90 / 月**<br>*（双副本 HA 控制面 $26 + Postgres $60 + 沙箱 $4.44）* | $1,019 / 月 | $4,380 / 月 |
-| **告警排障与 PR 修复研发助手**<br>200 代码库/团队 · 日均 15 次告警/PR 唤醒 · 25% 审批（等 6h）· 50% × 20s 沙箱 | **$49 / 月**<br>*（双副本 HA 控制面 $7 + Postgres $25 + 沙箱 $16.65）* | $383 / 月 | $438 / 月 |
+| **客服工单与退款处理 Agent**<br>1,000 商户 · 日均 20 轮（5 轮/会话）· 10% 退款审批（等 4h）· 无沙箱 | **$38 / 月**<br>*（双副本 HA 控制面 $13 + Postgres $25 + 沙箱 $0）* | $517 / 月 | $2,190 / 月 |
+| **定时调研与数据分析简报 Agent**<br>2,000 团队 · 日均 4 轮（2 轮/会话，早 9 点定时唤醒）· 20% 审批（等 12h）· 10% × 10s 沙箱 | **$90 / 月**<br>*（双副本 HA 控制面 $26 + Postgres $60 + 沙箱 $4.44）* | $512 / 月 | $4,380 / 月 |
+| **告警排障与 PR 修复研发助手**<br>200 代码库/团队 · 日均 15 次告警/PR 唤醒（5 轮/会话）· 25% 审批（等 6h）· 50% × 20s 沙箱 | **$49 / 月**<br>*（双副本 HA 控制面 $7 + Postgres $25 + 沙箱 $16.65）* | $79 / 月 | $438 / 月 |
 
 ### 公开定价来源（采样时间：2026-12）
 - **容器算力（双副本 HA 控制面与单租户基线）：** [Fly.io Resource Pricing](https://docs.fly.io/about/pricing)（`shared-cpu-1x` 256 MB `$2.19/月`、512 MB `$3.50/月`、1 GB `$6.50/月`；FastAgent 列默认按 **2 副本高可用** 计费）。
-- **每会话 MicroVM 基线：** [AWS Bedrock AgentCore Pricing](https://aws.amazon.com/bedrock/agentcore/pricing/)（v2 按量计费：活跃 CPU `$0.1276/vCPU-hr` + 内存 `$0.0169/GB-hr`，计入等待 LLM 与 15 分钟会话保活期）。
+- **每会话 MicroVM 基线：** [AWS Bedrock AgentCore Pricing](https://aws.amazon.com/bedrock/agentcore/pricing/)（v2 按量计费：活跃 CPU `$0.1276/vCPU-hr` + 内存 `$0.0169/GB-hr`，计入活跃等待 LLM 与每会话一次 15 分钟空闲保活超时）。
 - **按需代码沙箱：** [E2B Sandbox Pricing](https://docs.e2b.dev/faq/calculate-sandbox-price)（`$0.000014/vCPU-s + $0.0000045/GiB-s`，暂停或销毁后 `$0`）。
 - **托管 PostgreSQL：** FastAgent 总账单中已显式计入保守的 `$25/月`（≤1,000 租户）与 `$60/月`（>1,000 租户）。
 

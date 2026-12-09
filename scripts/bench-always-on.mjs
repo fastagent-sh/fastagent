@@ -239,8 +239,11 @@ async function runStormChild(cfg) {
   const base = mkdtempSync(join(tmpdir(), "fa-storm-"));
   const prefix = `bench_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const usePg = Boolean(cfg.postgres);
+  const agents = [];
   let sharedDb;
   let adminPool;
+  let elMonitor;
+  let pgSampleTimer;
   try {
     const [{ openAgent, openPostgresDatabase }, { defineDefinition }, piAi] = await Promise.all([
       import(pathToFileURL(FASTAGENT_DIST).href),
@@ -281,7 +284,6 @@ async function runStormChild(cfg) {
     milestones.push(cfg.tenants);
 
     const baselineMem = settledMemory();
-    const agents = [];
     const mountLatencies = [];
     const densityCurve = [];
     let toolExecutions = 0;
@@ -329,16 +331,17 @@ async function runStormChild(cfg) {
     const totalMountMs = roundMs(performance.now() - tMountAll);
 
     // 2. 9:00 AM Wake Storm: concurrent active turns (simulated async LLM wait) + duplicate webhook retries + double-texting.
-    const elMonitor = monitorEventLoopDelay({ resolution: 10 });
+    elMonitor = monitorEventLoopDelay({ resolution: 10 });
     elMonitor.enable();
     const pgBeforeStorm = await getPgStats();
     let pgPeakConnections = pgBeforeStorm?.connectionsTotal ?? 0;
-    let pgSampleTimer;
     if (adminPool) {
       pgSampleTimer = setInterval(() => {
-        void getPgStats().then((s) => {
-          if (s && s.connectionsTotal > pgPeakConnections) pgPeakConnections = s.connectionsTotal;
-        });
+        void getPgStats()
+          .then((s) => {
+            if (s && s.connectionsTotal > pgPeakConnections) pgPeakConnections = s.connectionsTotal;
+          })
+          .catch(() => undefined);
       }, 150);
     }
 
@@ -394,7 +397,10 @@ async function runStormChild(cfg) {
 
     await Promise.all(tasks);
     const stormWallMs = roundMs(performance.now() - tStorm0);
-    if (pgSampleTimer) clearInterval(pgSampleTimer);
+    if (pgSampleTimer) {
+      clearInterval(pgSampleTimer);
+      pgSampleTimer = undefined;
+    }
     elMonitor.disable();
 
     const pgAfterStorm = await getPgStats();
@@ -488,6 +494,9 @@ async function runStormChild(cfg) {
       },
     };
   } finally {
+    if (pgSampleTimer) clearInterval(pgSampleTimer);
+    elMonitor?.disable();
+    await Promise.allSettled(agents.map(({ agent }) => agent.close()));
     await sharedDb?.close().catch(() => undefined);
     await adminPool?.end().catch(() => undefined);
     rmSync(base, { recursive: true, force: true });
@@ -615,6 +624,7 @@ export function computeBrainVsHandsCostModel(measured) {
       name: "Customer Support & Refund Agent",
       tenants: 1000,
       turnsPerTenantPerDay: 20,
+      turnsPerSession: 5,
       llmWaitSecPerTurn: 3,
       cpuSecPerTurn: 0.05,
       sandboxTriggerRate: 0,
@@ -628,6 +638,7 @@ export function computeBrainVsHandsCostModel(measured) {
       name: "Scheduled Research & Reporting Agent",
       tenants: 2000,
       turnsPerTenantPerDay: 4,
+      turnsPerSession: 2,
       llmWaitSecPerTurn: 4,
       cpuSecPerTurn: 0.05,
       sandboxTriggerRate: 0.1,
@@ -641,6 +652,7 @@ export function computeBrainVsHandsCostModel(measured) {
       name: "On-Call Incident & PR Teammate",
       tenants: 200,
       turnsPerTenantPerDay: 15,
+      turnsPerSession: 5,
       llmWaitSecPerTurn: 5,
       cpuSecPerTurn: 0.1,
       sandboxTriggerRate: 0.5,
@@ -654,17 +666,18 @@ export function computeBrainVsHandsCostModel(measured) {
   const evaluate = (p) => {
     const days = 30;
     const totalTurns = p.tenants * p.turnsPerTenantPerDay * days;
+    const totalSessions = totalTurns / p.turnsPerSession;
 
     // 1. Combined Brain+Hands per-tenant always-on container (256 MB Fly shared-cpu-1x per tenant)
     const perTenantAlwaysOnMonthly = roundUsd(p.tenants * pricing.rates.flyShared1x256MBMonthly);
 
     // 2. Per-session Serverless microVM (AWS Bedrock AgentCore v2, 1 GB microVM):
-    //    Active CPU billed only during compute; memory billed for active turn + session idle keepalive window
-    //    (assuming caller actively closes sessions after keepalive window; HITL waits do NOT hold microVM if parked externally,
-    //    or hold memory up to idle timeout).
+    //    Active CPU billed only during compute; memory billed for active turn time across all turns
+    //    plus one idle keepalive timeout window per session (not per turn).
     const activeCpuHours = (totalTurns * p.cpuSecPerTurn) / 3600;
-    const memHoursPerTurn = (p.llmWaitSecPerTurn + p.cpuSecPerTurn + p.agentCoreSessionKeepAliveMinutes * 60) / 3600;
-    const agentCoreMemGBHours = totalTurns * memHoursPerTurn * 1; // 1 GB microVM
+    const activeMemHours = (totalTurns * (p.llmWaitSecPerTurn + p.cpuSecPerTurn)) / 3600;
+    const sessionKeepAliveHours = (totalSessions * p.agentCoreSessionKeepAliveMinutes * 60) / 3600;
+    const agentCoreMemGBHours = (activeMemHours + sessionKeepAliveHours) * 1; // 1 GB microVM
     const perSessionMicroVmMonthly = roundUsd(
       activeCpuHours * pricing.rates.agentCoreVcpuPerHour + agentCoreMemGBHours * pricing.rates.agentCoreMemPerGBHour,
     );
@@ -690,6 +703,7 @@ export function computeBrainVsHandsCostModel(measured) {
     return {
       ...p,
       monthlyTurns: totalTurns,
+      monthlySessions: totalSessions,
       estimatedBrainMemMB: Math.ceil(neededMemMB),
       monthlyCostUSD: {
         perTenantAlwaysOnContainer: perTenantAlwaysOnMonthly,
@@ -736,7 +750,9 @@ function runSubprocess(childMode, config, extraArgs = [], extraEnv = {}) {
 function measureColdWakeSuite() {
   const uncachedRuns = [];
   for (let i = 0; i < 3; i++) {
-    uncachedRuns.push(runSubprocess("cold-wake", undefined, [], { NODE_COMPILE_CACHE: "" }));
+    uncachedRuns.push(
+      runSubprocess("cold-wake", undefined, [], { NODE_COMPILE_CACHE: "", NODE_DISABLE_COMPILE_CACHE: "1" }),
+    );
   }
   uncachedRuns.sort((a, b) => a.ms - b.ms);
 
@@ -766,7 +782,11 @@ function measureColdWakeSuite() {
       buildPrewarmedReadOnlyCache: warmedRuns[1],
     };
   } finally {
-    chmodSync(join(tmp, "v8-cache"), 0o755);
+    try {
+      chmodSync(join(tmp, "v8-cache"), 0o755);
+    } catch {
+      // Directory may not have been created if setup threw early.
+    }
     rmSync(tmp, { recursive: true, force: true });
   }
 }

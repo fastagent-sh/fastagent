@@ -24,7 +24,7 @@ npm run bench -- --budget
 # 3. Full Always-On benchmark on SQLite (500 tenants, 100 concurrent runs, 100 parked HITL)
 npm run bench:always-on
 
-# 4. Full Always-On benchmark against real PostgreSQL 18 (max: 10 shared pool)
+# 4. Full Always-On benchmark against a disposable PostgreSQL 18 container (max: 10 shared pool; creates `bench_*`/`hitl_*` rows)
 docker run -d --name fa-pg -e POSTGRES_PASSWORD=fastagent -p 55432:5432 postgres:18
 npm run bench:always-on -- --postgres postgres://postgres:fastagent@127.0.0.1:55432/postgres
 docker rm -f fa-pg
@@ -75,10 +75,13 @@ Includes 10 groups of **3x concurrent duplicate webhook retries** (same `idempot
 | Metric | PostgreSQL 18 (`max: 10`) | SQLite WAL |
 | --- | ---: | ---: |
 | Event loop lag (P95 / P99) | **11.0 ms / 11.5 ms** | 15.0 ms / 111.0 ms |
+| 100-way storm runtime overhead (P50 / P95)\* | 1,376.8 ms / 1,391.8 ms | 437.0 ms / 528.1 ms |
 | Peak PostgreSQL connections | **10 / 10** (strictly bounded) | n/a |
 | Idle batched lease-renewal load (all 500 tenants) | **3.33 tx/s total** | 0 (local lock) |
 | Duplicate executions under 10x3 webhook retries | **0** | **0** |
 | 100-cycle tenant churn (`open -> turn -> close`) post-GC heap delta | **+0.94 MB** (flat) | **+2.11 MB** (flat) |
+
+*\* Under 100 simultaneous tool-calling turns sharing 10 PostgreSQL connections, each `pi-durable` turn currently commits ~45 fine-grained transactions for crash safety; reducing intra-commit SQL round-trips is tracked in [issue #1293](https://github.com/fastagent-sh/fastagent/issues/1293).*
 
 ---
 
@@ -98,17 +101,17 @@ Parking **100 sessions** in `awaiting_approval` state, shutting down the process
 
 Monthly infrastructure estimates (30-day month, USD) generated directly by `scripts/bench-always-on.mjs`. Upstream LLM token spend is excluded because it is identical across hosting architectures.
 
-**Important scope note:** Most B2B SaaS copilot teams already multiplex stateless APIs on a few web servers rather than launching one container per user. The cost gap below is largest for **stateful, sandboxed, or per-session microVM agents** where teams otherwise hold a container or microVM while waiting on LLM replies and human approvals. For B2B SaaS teams, the primary win is **zero extra queue/Redis/workflow infrastructure** alongside bounded Postgres connections and ~100 ms cold starts.
+**Important scope note:** Most customer-support and internal SaaS agent teams already multiplex stateless APIs on a few web servers rather than launching one container per user. The cost gap below is largest for **stateful, sandboxed, or per-session microVM agents** where teams otherwise hold a container or microVM while waiting on LLM replies and human approvals. For SaaS teams already on shared web servers, the primary win is **zero extra queue/Redis/workflow infrastructure** alongside bounded Postgres connections and ~100 ms cold starts.
 
-| Always-On Workload Preset | FastAgent Open-Source Brain + Postgres + On-Demand Sandbox | Per-Session Serverless MicroVM (1 GB, 15m idle keepalive) | Combined Brain+Hands Container per Tenant (256 MB always-on) |
+| Always-On Workload Preset | FastAgent Open-Source Brain + Postgres + On-Demand Sandbox | Per-Session Serverless MicroVM (1 GB, 15m idle keepalive/session) | Combined Brain+Hands Container per Tenant (256 MB always-on) |
 | --- | --- | ---: | ---: |
-| **Customer Support & Refund Agent**<br>1,000 merchants · 20 turns/day · 10% refund approval (4h) · 0% sandbox | **$38 / mo**<br>*(2x HA brain $13 + Postgres $25 + sandbox $0)* | $2,545 / mo | $2,190 / mo |
-| **Scheduled Research & Reporting Agent**<br>2,000 teams · 4 turns/day (incl. 9:00 AM cron) · 20% approval (12h) · 10% × 10s sandbox | **$90 / mo**<br>*(2x HA brain $26 + Postgres $60 + sandbox $4.44)* | $1,019 / mo | $4,380 / mo |
-| **On-Call Incident & PR Teammate**<br>200 repos/teams · 15 wakes/day · 25% merge/ops approval (6h) · 50% × 20s sandbox | **$49 / mo**<br>*(2x HA brain $7 + Postgres $25 + sandbox $16.65)* | $383 / mo | $438 / mo |
+| **Customer Support & Refund Agent**<br>1,000 merchants · 20 turns/day (5 turns/session) · 10% refund approval (4h) · 0% sandbox | **$38 / mo**<br>*(2x HA brain $13 + Postgres $25 + sandbox $0)* | $517 / mo | $2,190 / mo |
+| **Scheduled Research & Reporting Agent**<br>2,000 teams · 4 turns/day (2 turns/session, 9:00 AM cron) · 20% approval (12h) · 10% × 10s sandbox | **$90 / mo**<br>*(2x HA brain $26 + Postgres $60 + sandbox $4.44)* | $512 / mo | $4,380 / mo |
+| **On-Call Incident & PR Teammate**<br>200 repos/teams · 15 wakes/day (5 turns/session) · 25% merge/ops approval (6h) · 50% × 20s sandbox | **$49 / mo**<br>*(2x HA brain $7 + Postgres $25 + sandbox $16.65)* | $79 / mo | $438 / mo |
 
 ### Public pricing sources (captured 2026-12)
 - **Container compute (HA brain & per-tenant baseline):** [Fly.io Resource Pricing](https://docs.fly.io/about/pricing) (`shared-cpu-1x` 256 MB `$2.19/mo`, 512 MB `$3.50/mo`, 1 GB `$6.50/mo`; FastAgent column includes **2 replicas** for HA rolling deploys).
-- **Per-session microVM baseline:** [AWS Bedrock AgentCore Pricing](https://aws.amazon.com/bedrock/agentcore/pricing/) (v2 consumption: `$0.1276/vCPU-hr` active CPU + `$0.0169/GB-hr` memory held during LLM wait and 15-minute session keepalive).
+- **Per-session microVM baseline:** [AWS Bedrock AgentCore Pricing](https://aws.amazon.com/bedrock/agentcore/pricing/) (v2 consumption: `$0.1276/vCPU-hr` active CPU + `$0.0169/GB-hr` memory held during active LLM waits plus one 15-minute idle keepalive timeout per session).
 - **On-demand code sandbox:** [E2B Sandbox Pricing](https://docs.e2b.dev/faq/calculate-sandbox-price) (`$0.000014/vCPU-s + $0.0000045/GiB-s`, `$0` when paused/killed).
 - **Managed PostgreSQL:** Conservative `$25/mo` (≤1,000 tenants) / `$60/mo` (>1,000 tenants) included explicitly in FastAgent totals.
 
