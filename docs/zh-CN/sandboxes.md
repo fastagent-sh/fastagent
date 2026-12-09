@@ -62,7 +62,7 @@ fastagent invoke "Run tests and summarize failures" --sandbox e2b:read-only
 import { defineAgent } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
-  model: "anthropic/claude-sonnet-4-6",
+  model: "anthropic/claude-opus-5-5",
   sandbox: {
     provider: "e2b",
     mode: "workspace",

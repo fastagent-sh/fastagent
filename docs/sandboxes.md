@@ -63,7 +63,7 @@ Or in `fastagent.config.ts`:
 import { defineAgent } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
-  model: "anthropic/claude-sonnet-4-6",
+  model: "anthropic/claude-opus-5-5",
   sandbox: {
     provider: "e2b",
     mode: "workspace", // or "read-only"

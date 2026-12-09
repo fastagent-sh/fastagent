@@ -74,3 +74,9 @@ Look up the exact symptom or error message below. When filing an issue, include 
 **Fix:**
 - Either attach a persistent volume at `/data` (`-v my-agent-data:/data`), **or**
 - For **stateless PostgreSQL containers** (Kubernetes / Cloud Run / ECS with zero volumes), set `FASTAGENT_DATABASE_URL` + `FASTAGENT_NAME` **and** either set `codingTools: false` or configure a remote cloud `sandbox` (`FASTAGENT_SANDBOX=e2b` / `vercel` / `modal` / `opensandbox` / `cloudflare`) ([Deploy — Track 1](deploy.md#track-1-stateless-postgresql-containers-kubernetes-cloud-run-ecs)).
+
+## Next steps
+
+- Look up every structured `AgentError` & `SandboxError` code in [Error Codes](errors.md).
+- Inspect logs and W3C `traceparent` traces in [Observability & OpenTelemetry](observability.md).
+- Review secret isolation and live rotation in [Secrets & Context Layers](secrets.md).
