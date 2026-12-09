@@ -111,7 +111,7 @@ Sections 1–3 above are direct measurements. The table below is a **parameteriz
 | **Personal Always-On Workspace Agent**<br>1,000 users · 10 turns/day (5 turns/session) · 30% × 15s sandbox · 15m interactive keepalive | **$124 / mo**<br>*(2x HA brain $13.40 + Postgres $75 + Modal sandbox $35.61)* | $314 / mo | $2,190 / mo |
 | **Customer Support & Refund Agent**<br>1,000 merchants · 20 turns/day (5 turns/session) · 0% sandbox · 15m interactive keepalive | **$163 / mo**<br>*(2x HA brain $13.40 + Postgres $150 + sandbox $0)* | $517 / mo | n/a *(not deployed 1 container/tenant)* |
 | **On-Call Incident & PR Teammate**<br>200 repos · 15 turns/day (5 turns/session) · 50% × 20s sandbox · 15m interactive keepalive | **$66 / mo**<br>*(2x HA brain $7.38 + Postgres $35 + Modal sandbox $23.74)* | $115 / mo | $438 / mo |
-| **Scheduled Research & Reporting Agent**<br>2,000 teams · 4 turns/day (2 turns/session, 9:00 AM cron) · 10% × 10s sandbox · **0m batch stop** | **$108 / mo**<br>*(2x HA brain $26.80 + Postgres $75 + Modal sandbox $6.33)* | $15 / mo *(0m stop; $522 if kept warm 15m)* | $4,380 / mo |
+| **Scheduled Research & Reporting Agent**<br>2,000 teams · 4 turns/day (2 turns/session, 9:00 AM cron) · 10% × 10s sandbox · **0m batch stop** | **$108 / mo**<br>*(2x HA brain $26.80 + Postgres $75 + Modal sandbox $6.33)* | $15 / mo *(0m stop)* | $4,380 / mo |
 
 ### Public pricing sources (captured 2026-12)
 - **Container compute (HA brain & per-tenant baseline):** [Fly.io Resource Pricing](https://docs.fly.io/about/pricing) (`iad` lowest region, exact 30-day list prices: `shared-cpu-1x` 256 MB `$2.19/mo`, 512 MB `$3.69/mo`, 1 GB `$6.70/mo`; FastAgent column includes **2 replicas** for HA rolling deploys).
