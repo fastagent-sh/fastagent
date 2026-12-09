@@ -37,7 +37,7 @@ export default defineAgent({
 | **Anthropic** | `anthropic/claude-opus-5-5` | `ANTHROPIC_API_KEY` |
 | **OpenAI** | `openai/gpt-6.2-sol` | `OPENAI_API_KEY` |
 | **Google Gemini** | `google/gemini-4-neon` | `GEMINI_API_KEY` |
-| **DeepSeek** | `deepseek/deepseek-v4-pro` | `DEEPSEEK_API_KEY` |
+| **DeepSeek** | `deepseek/deepseek-flash` *（DeepSeek V4.1 Flash）* | `DEEPSEEK_API_KEY` |
 | **OpenRouter** | `openrouter/anthropic/claude-opus-5-5` | `OPENROUTER_API_KEY` |
 
 运行 `fastagent models [filter]` 可查看全部可用模型 ID 及当前已就绪的凭据状态。

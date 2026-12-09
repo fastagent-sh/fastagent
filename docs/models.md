@@ -37,7 +37,7 @@ Supply the corresponding provider API key in `.env` (local dev) or `openAgent({ 
 | **Anthropic** | `anthropic/claude-opus-5-5` | `ANTHROPIC_API_KEY` |
 | **OpenAI** | `openai/gpt-6.2-sol` | `OPENAI_API_KEY` |
 | **Google Gemini** | `google/gemini-4-neon` | `GEMINI_API_KEY` |
-| **DeepSeek** | `deepseek/deepseek-v4-pro` | `DEEPSEEK_API_KEY` |
+| **DeepSeek** | `deepseek/deepseek-flash` *(DeepSeek V4.1 Flash)* | `DEEPSEEK_API_KEY` |
 | **OpenRouter** | `openrouter/anthropic/claude-opus-5-5` | `OPENROUTER_API_KEY` |
 
 Run `fastagent models [filter]` to list every available `provider/modelId` and check which credentials are currently active.
