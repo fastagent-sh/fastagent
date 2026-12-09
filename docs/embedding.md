@@ -51,7 +51,7 @@ Key `openAgent(definition, options)` options:
 - **`model` / `harness` / `sandbox` / `codemode`:** Runtime overrides over `fastagent.config.ts`.
 - **`database`:** `{ url }` or shared `openPostgresDatabase(...)` handle.
 - **`layers`:** Ordered read-only [runtime context layers](configuration.md#runtime-context-layers) (`instructions`, `skills`, `hideSkills`, `defaults`, `mcpServers`) overlaid broadest-to-narrowest over the artifact.
-- **`verifyApproval`:** Host responder-authority callback invoked before waking parked `awaiting_approval` calls ([HITL governance](human-in-the-loop.md#5-enforce-responder-authority-wake-re-verification-verifyapproval)).
+- **`verifyApproval`:** Host responder-authority callback invoked before resuming paused `awaiting_approval` calls ([HITL governance](human-in-the-loop.md#5-enforce-responder-authority-wake-re-verification-verifyapproval)).
 - **`workspace`:** `{ hydrate?(ctx), flush?(ctx) }` object-storage sync hooks protected by single-writer ownership ([Sandboxes & isolation](sandboxes.md#5-durable-workspace-persistence-hooks-hydrate-flush)).
 
 ### Hosting multiple instances on one PostgreSQL pool
@@ -89,7 +89,7 @@ Multi-tenant pool guarantees (reference host cache in [`examples/saas-copilot/se
 `LocalAgent` implements the full [Agent API](agent-api.md) (`sessions`, `messages`, `invoke`, `invokeStream`) plus operational methods:
 
 - **`agent.ready()` / `service.ready()`:** Synchronous readiness flag (`false` as soon as shutdown starts).
-- **`agent.busy()`:** `true` only while a turn or remote login flow is actively running (`false` when idle or parked on `awaiting_approval` / `input_required`).
+- **`agent.busy()`:** `true` only while a turn or remote login flow is actively running (`false` when idle or paused on `awaiting_approval` / `input_required`).
 - **`await agent.updateSecrets(nextSecrets)`:** Atomically rotates `needs()` tools/providers, model env keys, HTTP MCP headers, and changed `stdio` MCP processes in place—without dropping storage leases or active SSE streams.
 - **`agent.closed` / `await agent.close()`:** Clean shutdown and lease-loss notification.
 

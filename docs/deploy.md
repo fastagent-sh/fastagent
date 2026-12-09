@@ -66,7 +66,7 @@ fly secrets set FASTAGENT_API_KEY="$(openssl rand -hex 32)" ANTHROPIC_API_KEY="$
 fly deploy --ha=false
 ```
 
-`fly.toml` configures **1 machine** (`--ha=false`), a `/data` volume, `GET /health` readiness checks, and `min_machines_running = 0` with `suspend`. While a turn parks on a [HITL interrupt](human-in-the-loop.md) (`awaiting_approval` / `input_required`), the HTTP response settles and Fly suspends the machine at **$0 compute** until `messages.resolve` wakes it.
+`fly.toml` configures **1 machine** (`--ha=false`), a `/data` volume, `GET /health` readiness checks, and `min_machines_running = 0` with `suspend`. While a turn pauses on a [HITL interrupt](human-in-the-loop.md) (`awaiting_approval` / `input_required`), the HTTP response settles and Fly suspends the machine at **$0 compute** until `messages.resolve` resumes it.
 
 ### Railway & Docker Compose
 

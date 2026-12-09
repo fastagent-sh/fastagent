@@ -85,7 +85,7 @@ Trigger a credit above `$25`:
 npx @fastagent-sh/fastagent invoke --conversation demo "Grant $50 credit to ada@example.com using send_credit"
 ```
 
-Because `$50 > $25`, `invoke` parks the turn durably (`exit 2`, `$0` idle compute) and prints the exact resume command to `stderr`:
+Because `$50 > $25`, `invoke` pauses the turn durably (`exit 2`, `$0` idle compute) and prints the exact resume command to `stderr`:
 
 ```text
 [tool] send_credit

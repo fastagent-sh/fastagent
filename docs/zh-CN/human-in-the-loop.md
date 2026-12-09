@@ -163,7 +163,7 @@ fastagent interrupt submit int_01J... --session <sessionId> --data '{"region":"e
 
 ## 5. 唤醒前权限与策略二次重检（`verifyApproval`）
 
-从挂起到人工点击批准之间，操作员角色可能被回收或策略版本发生变更。每次 `approve` 唤醒前，FastAgent 都会自动重检参数哈希、策略元数据（`ruleId` / `ruleVersion` / `requiredRole`）、同批已批准兄弟中断，以及 [`openAgent()`](embedding.md#1-打开-agent) 上的 `verifyApproval` 回调：
+从暂停到人工点击批准之间，操作员角色可能被回收或策略版本发生变更。每次批准恢复执行前，FastAgent 都会自动重检参数哈希、策略元数据（`ruleId` / `ruleVersion` / `requiredRole`）、同轮并行的其他已批准项，以及 [`openAgent()`](embedding.md#1-打开-agent) 上的 `verifyApproval` 回调：
 
 ```ts
 const agent = await openAgent(definition, {

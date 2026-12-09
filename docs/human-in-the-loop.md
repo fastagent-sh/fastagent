@@ -1,6 +1,6 @@
 ---
 title: Human-in-the-Loop (HITL) Governance
-description: "Durably pause agent turns at $0 compute for HITL approvals and structured input, re-verify permissions and arguments on wake, and resume over CLI, Agent API, or AG-UI 1.0."
+description: "Durably pause agent turns at $0 compute for HITL approvals and structured input, re-verify permissions and arguments before resuming, and continue over CLI, Agent API, or AG-UI 1.0."
 status: current
 ---
 
@@ -112,7 +112,7 @@ export default defineTool({
 });
 ```
 
-`schema` accepts any JSON Schema (`as const` inferred) or Standard JSON Schema v1 (Zod v4, Valibot, ArkType, Effect Schema). Submitted input is validated against `schema` before `messages.resolve` accepts it—invalid input rejects with `AgentError("invalid_request")` (`400`) while keeping the interrupt parked.
+`schema` accepts any JSON Schema (`as const` inferred) or Standard JSON Schema v1 (Zod v4, Valibot, ArkType, Effect Schema). Submitted input is validated against `schema` before `messages.resolve` accepts it—invalid input rejects with `AgentError("invalid_request")` (`400`) while keeping the interrupt paused.
 
 ## 3. Combine `codemode` fan-out reads with top-level HITL gates
 
@@ -122,7 +122,7 @@ When [`codemode`](configuration.md#codemode-tool-aggregation) is enabled, FastAg
 
 ## 4. Resolve interrupts from callers, CLI, or AG-UI 1.0
 
-When a turn parks, `session.status` and `message.status` become `"awaiting_approval"` or `"input_required"`, and `message.interrupts` (plus `session.interrupts` and live `interrupt_requested` events) lists every `PendingInterrupt`.
+When a turn pauses, `session.status` and `message.status` become `"awaiting_approval"` or `"input_required"`, and `message.interrupts` (plus `session.interrupts` and live `interrupt_requested` events) lists every `PendingInterrupt`.
 
 ### Programmatic (`openAgent` or `@fastagent-sh/client`)
 
@@ -149,7 +149,7 @@ if (msg.status === "awaiting_approval") {
 }
 ```
 
-For `"input"` interrupts (`msg.status === "input_required"`), pass `resolution: { action: "submit", input: { region: "eu-west-1", canaryPercent: 10 } }`. In parallel multi-tool rounds where several tools park together, resolving one interrupt while siblings remain pending returns the still-parked `Message` immediately; resolving the final pending interrupt wakes the turn and streams/waits to completion.
+For `"input"` interrupts (`msg.status === "input_required"`), pass `resolution: { action: "submit", input: { region: "eu-west-1", canaryPercent: 10 } }`. In parallel multi-tool rounds where several tools pause together, resolving one interrupt while others remain pending returns the still-paused `Message` immediately; resolving the final pending interrupt resumes the turn and streams/waits to completion.
 
 ### Non-blocking CLI (`fastagent invoke` & `fastagent interrupt`)
 
@@ -193,7 +193,7 @@ const agent = await openAgent(definition, {
       return { ok: false, reason: `${responder} lacks role ${policy.requiredRole}`, mode: "reject" };
     }
     if (await freezeWindow.isActive()) {
-      // Default ("supersede") retires the stale interrupt (`status: "superseded"`) and parks a fresh approval request
+      // Default ("supersede") retires the stale interrupt (`status: "superseded"`) and creates a fresh approval request
       return { ok: false, reason: "Deploy freeze became active; re-approval required" };
     }
     return { ok: true };
