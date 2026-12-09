@@ -2,12 +2,16 @@
  * Scaffold template ACCESS (data, not logic): readers for the real files `init` writes into an agent dir, plus the
  * parametric pieces.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const TEMPLATES_DIR = existsSync(fileURLToPath(new URL("./templates", import.meta.url)))
+  ? new URL("./templates/", import.meta.url)
+  : new URL("./scaffold/templates/", import.meta.url);
 
 /** Read a base agent template (src/scaffold/templates/<name>). */
-export const baseTemplate = (name: string): string =>
-  readFileSync(new URL(`./templates/${name}`, import.meta.url), "utf8");
+export const baseTemplate = (name: string): string => readFileSync(new URL(name, TEMPLATES_DIR), "utf8");
 
 export const DEFAULT_SCRIPTS = {
   dev: "fastagent dev",

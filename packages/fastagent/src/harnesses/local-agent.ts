@@ -16,20 +16,14 @@ import { type AgentDefinition, assertDefinition } from "../definition/definition
 import { DATABASE_URL_ENV, STATE_DIRNAME } from "../paths.ts";
 import type { PostgresDatabase } from "../postgres.ts";
 import { PromiseFailure, fromPromise, originalError } from "../promise-bridge.ts";
-import { type ServeProtocolsOptions, type Service, serveAgent } from "../service.ts";
+import type { ServeProtocolsOptions, Service } from "../service.ts";
 import { NOT_HOSTED } from "../serving-command.ts";
 import type { HarnessProvider } from "../harness.ts";
 import { isRemoteSandboxSetting, resolveCodingTools } from "./config.ts";
 import type { CodemodeSetting, HarnessName, SandboxSetting } from "./define.ts";
 import type { ContextLayersInput } from "./layers.ts";
 import type { VerifyApprovalHook } from "../interrupts/index.ts";
-import {
-  type WorkspaceContext,
-  type WorkspaceHooks,
-  openServing,
-  runServingPromise,
-  trackInFlightClose,
-} from "./instance-lifecycle.ts";
+import type { WorkspaceContext, WorkspaceHooks } from "./instance-lifecycle.ts";
 
 export type { WorkspaceContext, WorkspaceHooks };
 
@@ -165,6 +159,7 @@ function locationOf(definition: AgentDefinition, options: OpenAgentOptions): { w
 export async function openAgent(definition: AgentDefinition, options: OpenAgentOptions): Promise<LocalAgent> {
   const checkedDefinition = assertDefinition(definition);
   const { workdir, stateRoot } = locationOf(checkedDefinition, options);
+  const { openServing, runServingPromise, trackInFlightClose } = await import("./instance-lifecycle.ts");
   const opened = await openServing(checkedDefinition, {
     workdir,
     ...(options.root === undefined ? { projectDir: checkedDefinition.dir } : {}),
@@ -217,7 +212,10 @@ export async function openAgent(definition: AgentDefinition, options: OpenAgentO
       return yield* Effect.fail(new PromiseFailure(new Error(decision.reason)));
     }
     const outcome = yield* Effect.uninterruptible(
-      fromPromise(() => serveAgent(opened, serveOptions)).pipe(
+      fromPromise(async () => {
+        const { serveAgent } = await import("../service.ts");
+        return serveAgent(opened, serveOptions);
+      }).pipe(
         Effect.exit,
         Effect.tap((exit) =>
           Ref.update(state, (current): LocalAgentState => {

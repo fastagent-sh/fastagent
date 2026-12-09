@@ -6,11 +6,8 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
-import { a2aHandler } from "@fastagent-sh/client/a2a";
-import { agUiHandler } from "@fastagent-sh/client/ag-ui";
 import type { Agent, AuthApi, InvokeApi } from "@fastagent-sh/client/agent-api";
 import { API_PREFIX } from "@fastagent-sh/client/http/contract";
-import { uiMessageStreamHandler } from "@fastagent-sh/client/ui-stream";
 import { createCloseSignal } from "./close-signal.ts";
 import { type SecretInput, redactSecret, revealSecret } from "./declared-secrets.ts";
 import { text } from "./http/respond.ts";
@@ -316,29 +313,43 @@ const serveAgentEffect = Effect.fn("service.serveAgent")(function* (opened: Serv
   const { agent, invoker } = opened;
   const auth = options.remoteAuth === true ? opened.auth : undefined;
   const redactedKeys = (options.apiKeys ?? []).map(redactSecret);
-  const api =
-    redactedKeys.length > 0
-      ? apiHandler(agent, {
-          keys: redactedKeys,
-          ...(invoker === undefined ? {} : { invoker }),
-          ...(auth === undefined ? {} : { auth }),
-        })
-      : undefined;
+  const hasApi = redactedKeys.length > 0;
   const protocolAgent =
     invoker === undefined ? agent : { ...agent, invoke: invoker.invoke, invokeStream: invoker.invokeStream };
   const protoOpts: ServeProtocolsOptions | undefined =
     options.protocols === "all" ? { uiStream: true, agUi: true, a2a: true } : options.protocols;
-  const a2aMounted =
-    protoOpts?.a2a === true
-      ? a2aHandler(protocolAgent, {
-          ...(protoOpts.publicUrl === undefined ? {} : { url: protoOpts.publicUrl }),
-          rpcPath: "/v1/a2a",
-          bearerAuth: redactedKeys.length > 0,
-        })
-      : undefined;
+  const wantUiStream = protoOpts?.uiStream === true && hasApi;
+  const wantAgUi = protoOpts?.agUi === true && hasApi;
+  const wantA2a = protoOpts?.a2a === true;
+  const [uiStreamMounted, agUiMounted, a2aMounted] = yield* fromPromise(() =>
+    Promise.all([
+      wantUiStream
+        ? import("@fastagent-sh/client/ui-stream").then(({ uiMessageStreamHandler }) =>
+            uiMessageStreamHandler(protocolAgent),
+          )
+        : undefined,
+      wantAgUi ? import("@fastagent-sh/client/ag-ui").then(({ agUiHandler }) => agUiHandler(protocolAgent)) : undefined,
+      wantA2a
+        ? import("@fastagent-sh/client/a2a").then(({ a2aHandler }) =>
+            a2aHandler(protocolAgent, {
+              ...(protoOpts.publicUrl === undefined ? {} : { url: protoOpts.publicUrl }),
+              rpcPath: "/v1/a2a",
+              bearerAuth: hasApi,
+            }),
+          )
+        : undefined,
+    ]),
+  );
+  const api = hasApi
+    ? apiHandler(agent, {
+        keys: redactedKeys,
+        ...(invoker === undefined ? {} : { invoker }),
+        ...(auth === undefined ? {} : { auth }),
+      })
+    : undefined;
   const mountedProtocols: MountedProtocols = {
-    ...(protoOpts?.uiStream === true && api !== undefined ? { uiStream: uiMessageStreamHandler(protocolAgent) } : {}),
-    ...(protoOpts?.agUi === true && api !== undefined ? { agUi: agUiHandler(protocolAgent) } : {}),
+    ...(uiStreamMounted !== undefined ? { uiStream: uiStreamMounted } : {}),
+    ...(agUiMounted !== undefined ? { agUi: agUiMounted } : {}),
     ...(a2aMounted !== undefined ? { a2aCard: a2aMounted } : {}),
     ...(a2aMounted !== undefined && api !== undefined ? { a2aRpc: a2aMounted } : {}),
   };

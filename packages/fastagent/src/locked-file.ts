@@ -5,9 +5,18 @@
  */
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import lockfile from "proper-lockfile";
 import { writeFileAtomic } from "./atomic-write.ts";
 import { SECRET_FILE_MODE } from "./paths.ts";
+
+type ProperLockfile = typeof import("proper-lockfile");
+let cachedLockfile: Promise<ProperLockfile> | undefined;
+const loadLockfile = (): Promise<ProperLockfile> =>
+  (cachedLockfile ??= import("proper-lockfile")
+    .then((mod) => mod.default)
+    .catch((error: unknown) => {
+      cachedLockfile = undefined;
+      throw error;
+    }));
 
 const WRITE_OPTIONS = { encoding: "utf8", mode: SECRET_FILE_MODE } as const;
 
@@ -61,6 +70,7 @@ export async function withLockedFile<T>(
     if (compromised) throw compromised;
   };
 
+  const lockfile = await loadLockfile();
   const release = await lockfile.lock(path, {
     // Lock by logical path so symlinked dotfile targets share one lock file consistently across fastagent processes.
     realpath: false,

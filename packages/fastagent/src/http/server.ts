@@ -156,6 +156,9 @@ const Edges = HttpRouter.middleware(
   { global: true },
 );
 
+let cachedOpenApi: ReturnType<typeof OpenApi.fromApi> | undefined;
+const agentOpenApi = (): ReturnType<typeof OpenApi.fromApi> => (cachedOpenApi ??= OpenApi.fromApi(AgentHttpApi));
+
 export function apiHandler(agent: Agent, options: ApiOptions): ApiHandler {
   const keys = options.keys.map(redactSecret);
   // An empty key matches nothing (secretEquals), so serving with one would refuse every Caller without a word.
@@ -215,13 +218,11 @@ export function apiHandler(agent: Agent, options: ApiOptions): ApiHandler {
     });
   });
 
-  const openapi = OpenApi.fromApi(AgentHttpApi);
-
   const handlers = HttpApiBuilder.group(AgentHttpApi, "agent", (handlers) =>
     handlers
       .handle("info", () => call("info", () => agent.info()))
       .handle("usage", () => call("usage", () => agent.usage()))
-      .handle("openapi", () => Effect.succeed(HttpServerResponse.jsonUnsafe(openapi)))
+      .handle("openapi", () => Effect.succeed(HttpServerResponse.jsonUnsafe(agentOpenApi())))
       .handle("createSession", ({ payload }) =>
         call("sessions.create", () => agent.sessions.create(payload ?? undefined)),
       )

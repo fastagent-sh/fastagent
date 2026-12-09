@@ -201,8 +201,10 @@ export function createAuthManager(options: {
     return count;
   };
 
-  const resolveProviderAndMethod = (request: StartAuthLoginRequest): { provider: Provider; method: AuthMethod } => {
-    const all = loginProviders(currentProviders());
+  const resolveProviderAndMethod = async (
+    request: StartAuthLoginRequest,
+  ): Promise<{ provider: Provider; method: AuthMethod }> => {
+    const all = await loginProviders(currentProviders());
     const needle = request.provider.trim().toLowerCase();
     const provider = all.find((p) => p.id.toLowerCase() === needle || p.name.toLowerCase() === needle);
     if (provider === undefined) {
@@ -235,7 +237,7 @@ export function createAuthManager(options: {
   return {
     async providers(): Promise<AuthProviderStatus[]> {
       prune();
-      const all = loginProviders(currentProviders());
+      const all = await loginProviders(currentProviders());
       if (models === undefined) {
         throw agentError("internal", "auth provider status requires a model environment");
       }
@@ -273,7 +275,7 @@ export function createAuthManager(options: {
       if (activeCount() >= MAX_ACTIVE_FLOWS) {
         throw agentError("busy", "too many authentication flows are already in flight", { reason: "capacity" });
       }
-      const { provider, method } = resolveProviderAndMethod(request);
+      const { provider, method } = await resolveProviderAndMethod(request);
       const now = Date.now();
       const doneWork = work.begin();
       let released = false;
@@ -456,7 +458,7 @@ export function createAuthManager(options: {
 
     async logout(provider): Promise<{ removed: boolean }> {
       prune();
-      const all = loginProviders(currentProviders());
+      const all = await loginProviders(currentProviders());
       const needle = provider.trim().toLowerCase();
       const resolved =
         all.find((p) => p.id.toLowerCase() === needle || p.name.toLowerCase() === needle)?.id ?? provider;

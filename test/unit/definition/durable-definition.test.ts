@@ -81,7 +81,7 @@ describe("an agent definition on pi-durable", () => {
         storage: new MemoryStorage(),
         runsAs: NOT_HOSTED,
         processEnv: {},
-        models: modelsOver(new InMemoryCredentialStore(), code.providers),
+        models: await modelsOver(new InMemoryCredentialStore(), code.providers),
         code,
         ...options,
       });
@@ -300,7 +300,7 @@ export default defineTool({
           storage: new MemoryStorage(),
           runsAs: NOT_HOSTED,
           processEnv: {},
-          models: modelsOver(new InMemoryCredentialStore(), collidingCode.providers),
+          models: await modelsOver(new InMemoryCredentialStore(), collidingCode.providers),
           code: collidingCode,
         }),
       ).rejects.toThrow('authored tool "read_skill" conflicts with built-in skill tool "read_skill"');
@@ -524,7 +524,7 @@ describe("startup warnings when a new version removes a tool or task with work i
       modelsOver(new InMemoryCredentialStore(), [provider]);
     const v1 = await openDurableAgent({
       storage: await openLockedStorage(dbPath),
-      models: models(v1Faux.provider),
+      models: await models(v1Faux.provider),
       registry: v1Registry,
       name: "support",
       model: { provider: "gw", modelId: "m1" },
@@ -542,7 +542,7 @@ describe("startup warnings when a new version removes a tool or task with work i
     v2Faux.setResponses([fauxAssistantMessage("handled missing tool")]);
     const v2 = await openDurableAgent({
       storage: await openLockedStorage(dbPath),
-      models: models(v2Faux.provider),
+      models: await models(v2Faux.provider),
       registry: createRegistry(),
       name: "support",
       model: { provider: "gw", modelId: "m1" },
@@ -567,7 +567,7 @@ describe("startup warnings when a new version removes a tool or task with work i
     warned.length = 0;
     const v3 = await openDurableAgent({
       storage: await openLockedStorage(dbPath),
-      models: models(v2Faux.provider),
+      models: await models(v2Faux.provider),
       registry: createRegistry(),
       name: "support",
       model: { provider: "gw", modelId: "m1" },
@@ -602,7 +602,7 @@ describe("startup warnings when a new version removes a tool or task with work i
     v1Registry.install({ name: "v1", tasks: [customTask] });
     const v1 = await openDurableAgent({
       storage: await openLockedStorage(dbPath),
-      models: modelsOver(new InMemoryCredentialStore(), [v1Faux.provider]),
+      models: await modelsOver(new InMemoryCredentialStore(), [v1Faux.provider]),
       registry: v1Registry,
       name: "support",
       model: { provider: "gw", modelId: "m1" },
@@ -619,7 +619,7 @@ describe("startup warnings when a new version removes a tool or task with work i
     vi.spyOn(log, "warn").mockImplementation((line) => warned.push(line));
     const v2 = await openDurableAgent({
       storage: await openLockedStorage(dbPath),
-      models: modelsOver(new InMemoryCredentialStore(), [v1Faux.provider]),
+      models: await modelsOver(new InMemoryCredentialStore(), [v1Faux.provider]),
       registry: createRegistry(),
       name: "support",
       model: { provider: "gw", modelId: "m1" },
@@ -754,7 +754,7 @@ describe("defineTool: Standard JSON Schema v1 (Zod / Effect Schema), plain JSON 
     });
     const agent = await openDurableAgent({
       storage: new MemoryStorage(),
-      models: modelsOver(new InMemoryCredentialStore(), [faux.provider]),
+      models: await modelsOver(new InMemoryCredentialStore(), [faux.provider]),
       registry,
       name: "tools-test",
       model: { provider: "gw", modelId: "m1" },
@@ -922,7 +922,7 @@ export default {
     });
     const agent = await openDurableAgent({
       storage: new MemoryStorage(),
-      models: modelsOver(new InMemoryCredentialStore(), [faux.provider]),
+      models: await modelsOver(new InMemoryCredentialStore(), [faux.provider]),
       registry,
       name: "direct-test",
       model: { provider: "gw", modelId: "m1" },
@@ -981,7 +981,7 @@ describe("repository examples load and execute their tools end-to-end", () => {
         storage: new MemoryStorage(),
         runsAs: NOT_HOSTED,
         code,
-        models: modelsOver(new InMemoryCredentialStore(), [faux.provider]),
+        models: await modelsOver(new InMemoryCredentialStore(), [faux.provider]),
         model: "gw/m1",
         processEnv: {},
       });

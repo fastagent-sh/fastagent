@@ -89,9 +89,9 @@ export async function loginOptionsOver(
   // every provider.
   const held = new Map((await storeOf(credentials).list()).map((info) => [info.providerId, info.type] as const));
   // The environment alone, over no store: what authenticates a provider nothing is stored for, here the host's own.
-  const environment = modelsOver(new InMemoryCredentialStore(), providers, definedValues(readProcessEnv()));
+  const environment = await modelsOver(new InMemoryCredentialStore(), providers, definedValues(readProcessEnv()));
   const offered: SignInOption[] = [];
-  for (const provider of loginProviders(providers)) {
+  for (const provider of await loginProviders(providers)) {
     const methods = (["oauth", "api_key"] as const).filter(
       (method) => provider.auth[method === "oauth" ? "oauth" : "apiKey"],
     );
@@ -205,7 +205,7 @@ export interface LoginInternals {
 export async function loginOver(request: LoginRequest, internals: LoginInternals = {}): Promise<SignInResult> {
   const { providers, verifyWith, environment } = internals;
   const { method, interaction } = request;
-  const provider = loginProviders(providers).find((p) => p.id === request.provider);
+  const provider = (await loginProviders(providers)).find((p) => p.id === request.provider);
   if (!provider) throw new Error(`unknown provider "${request.provider}"`);
   const auth = interactiveAuth(provider, method);
   if (!auth?.login) throw new Error(`provider "${provider.id}" has no interactive ${method} login`);
@@ -214,7 +214,9 @@ export async function loginOver(request: LoginRequest, internals: LoginInternals
   const trial = new InMemoryCredentialStore();
   // Only a key needs the registry: it is checked with one request before it is kept.
   const models: Models | undefined =
-    method === "api_key" ? modelsOver(trial, providers, environment ?? definedValues(readProcessEnv())) : undefined;
+    method === "api_key"
+      ? await modelsOver(trial, providers, environment ?? definedValues(readProcessEnv()))
+      : undefined;
   const store: CredentialStore | DurableCredentialStore =
     "store" in request ? request.store : fastagentCredentialStore(request.authPath);
   await store.modify(provider.id, async () => undefined);

@@ -84,11 +84,12 @@ export async function modelEnvironment(
       : agentDir
         ? resolveAuthLayers(agentDir, source.authPath)
         : { path: source.authPath ?? GLOBAL_AUTH_PATH };
-  const layered = files === undefined ? undefined : layeredStore(files, currentProviders, source.warn, environment);
+  const layered =
+    files === undefined ? undefined : await layeredStore(files, currentProviders, source.warn, environment);
   const store = layered?.store;
   const credentials: CredentialStore =
     options.credentialStore !== undefined ? options.credentialStore(store) : (store ?? new InMemoryCredentialStore());
-  const models = modelsOver(credentials, currentProviders, environment);
+  const models = await modelsOver(credentials, currentProviders, environment);
   return {
     ...(files ? { auth: files } : {}),
     credentials,
@@ -140,15 +141,15 @@ export async function modelEnvironment(
  * never has the global file, so a global login that outranked, say, an `ANTHROPIC_API_KEY` in `.env` would
  * run one credential here and a different one deployed.
  */
-function layeredStore(
+async function layeredStore(
   auth: AuthLayers,
   providers: readonly Provider[],
   warn: FastagentAuthOptions["warn"],
   environment: EnvironmentSource,
-): { store: FastagentCredentialStore; updateProviders: (nextProviders: readonly Provider[]) => void } {
+): Promise<{ store: FastagentCredentialStore; updateProviders: (nextProviders: readonly Provider[]) => void }> {
   const own = () => fastagentCredentialStore(auth.path, { ...(warn ? { warn } : {}) });
   if (auth.fallback === undefined) return { store: own(), updateProviders: () => {} };
-  const project = modelsOver(own(), providers, environment);
+  const project = await modelsOver(own(), providers, environment);
   return {
     store: fastagentCredentialStore(auth.path, {
       ...(warn ? { warn } : {}),
