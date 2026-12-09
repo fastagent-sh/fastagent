@@ -107,13 +107,28 @@ function simulatedWaitForTurn(baseWaitMs, seed) {
   return { round1, round2, total };
 }
 
+function textLengthOf(content) {
+  if (typeof content === "string") return content.length;
+  if (Array.isArray(content)) {
+    return content.reduce((sum, part) => sum + (typeof part?.text === "string" ? part.text.length : 0), 0);
+  }
+  return 0;
+}
+
+function seedFromMessages(messages, fallback) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]?.role === "user") return textLengthOf(messages[i].content);
+  }
+  return fallback;
+}
+
 function createSharedDefinition(defineDefinition, dir, name, options = {}) {
   const { llmWaitMs = 0, approvalTool = false, onToolExecute } = options;
   let callSeq = 0;
 
   const provider = createBenchProvider(async (context) => {
     const last = context.messages.at(-1);
-    const seedHint = typeof last?.content === "string" ? last.content.length : callSeq;
+    const seedHint = seedFromMessages(context.messages, callSeq);
     const wait = simulatedWaitForTurn(llmWaitMs, seedHint);
     if (last?.role === "toolResult") {
       if (wait.round2 > 0) await sleep(wait.round2);
@@ -711,8 +726,8 @@ export function computeBrainVsHandsCostModel(measured = {}, options = {}) {
     },
   };
 
-  const marginalMB = Math.max(0.3, measured?.marginalRssMB ?? 0.36);
-  const baseProcessMB = measured?.baseProcessMB ?? 56.3;
+  const marginalMB = Math.max(0.3, measured?.marginalRssMB ?? 0.364);
+  const baseProcessMB = measured?.baseProcessMB ?? 53.0;
   const interactiveKeepAliveOverride = options?.agentCoreInteractiveKeepAliveMinutes;
 
   const presets = [
