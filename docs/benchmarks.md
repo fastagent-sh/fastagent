@@ -10,7 +10,7 @@ status: current
 
 Always-on (persistent) agents spend **over 95% of wall time asleep** or waiting on upstream LLM replies and deferred human approvals. FastAgent follows the **Brain vs. Hands** split described in [Anthropic's *Building Always-On Agents*](https://claude.com/resources/articles/building-always-on-agents) and [LangChain's *Building Persistent Agents*](https://www.langchain.com/blog/building-persistent-agents): a lightweight, high-density control plane (`openAgent()`) multiplexed over a shared PostgreSQL pool, paired with isolated cloud sandboxes (`SandboxProvider`) billed only for the seconds untrusted code executes.
 
-Every number on this page is measured hermetically (zero external network, local faux model provider) and can be reproduced on your own machine with one command.
+Every number on this page is measured hermetically (zero external network, zero-dependency in-memory faux model provider) and can be reproduced on your own machine with one command.
 
 ## Reproduce locally
 
@@ -24,7 +24,7 @@ npm run bench -- --budget
 # 3. Full Always-On benchmark on SQLite (500 tenants, 100 concurrent runs, 100 parked HITL)
 npm run bench:always-on
 
-# 4. Full Always-On benchmark against a disposable PostgreSQL 18 container (max: 10 shared pool; creates `bench_*`/`hitl_*` rows)
+# 4. Full Always-On benchmark against PostgreSQL 18 (runs inside a disposable schema and cleans up automatically)
 docker run -d --name fa-pg -e POSTGRES_PASSWORD=fastagent -p 55432:5432 postgres:18
 npm run bench:always-on -- --postgres postgres://postgres:fastagent@127.0.0.1:55432/postgres
 docker rm -f fa-pg
@@ -38,62 +38,67 @@ Pass `--json` or `--out report.json` to export machine-readable JSON (used for c
 
 - **FastAgent:** `0.43.1` (`dist/` Rolldown code-split ESM build)
 - **Runtime:** Node.js `v26.14.0` (`darwin/arm64`, Apple Silicon)
-- **Database:** Docker `postgres:18` (shared pool `max: 10`) and built-in `node:sqlite` WAL
-- **Scope:** Measures **FastAgent runtime overhead only** (excluding upstream LLM time-to-first-token and token spend, which are identical across runtimes).
+- **Database:** Local Docker `postgres:18` (loopback `~0 ms` RTT, shared pool `max: 10`, isolated disposable schema) and built-in `node:sqlite` WAL
+- **Scope:** Measures **FastAgent runtime and storage overhead only** (excluding upstream LLM time-to-first-token and token spend, which are identical across runtimes).
 
 ---
 
 ## 1. Wake-up latency (event -> ready)
 
-| Path | Median Latency | Settled RSS | What it measures |
+Median of 5 fresh Node processes (no `--expose-gc`, no duplicate `pi-ai` import):
+
+| Path | Median Latency | Process RSS | What it measures |
 | --- | ---: | ---: | --- |
-| Cold container wake (pre-warmed read-only `NODE_COMPILE_CACHE`) | **82.8–87.1 ms** | **56.3 MB** | Fresh Node process: `import` -> `openAgent()` -> `serve()` -> `GET /v1/agent` `200` |
-| Cold process wake (no compile cache) | **119.8–127.4 ms** | **68.0 MB** | Same cold path with `NODE_DISABLE_COMPILE_CACHE=1` |
-| Warm-pool tenant mount (`openAgent()`, SQLite) | **3.2 ms** (P95: 7.6 ms) | — | Mounting a new tenant inside an already running host |
-| Warm-pool tenant mount (`openAgent()`, PostgreSQL) | **16.9 ms** (P95: 21.9 ms) | — | Acquiring single-writer Postgres lease & opening tenant |
+| Cold in-process wake (pre-warmed read-only `NODE_COMPILE_CACHE`) | **82.4–82.6 ms** | **49.1 MB** | Fresh Node process: `import` -> `openAgent()` -> `serve()` -> `service.fetch(/v1/agent)` `200` |
+| Cold TCP HTTP wake (pre-warmed read-only `NODE_COMPILE_CACHE`) | **101.7–118.0 ms** | **52.7–53.0 MB** | Same cold path + `service.listen(0)` TCP bind + real `fetch()` `GET /v1/agent` `200` |
+| Cold in-process wake (no compile cache) | **115.6–119.4 ms** | **62.3–62.6 MB** | In-process path with `NODE_DISABLE_COMPILE_CACHE=1` |
+| Cold TCP HTTP wake (no compile cache) | **133.7–133.9 ms** | **66.7 MB** | Full TCP HTTP path with `NODE_DISABLE_COMPILE_CACHE=1` |
+| Warm-pool tenant mount (`openAgent()`, SQLite) | **2.7 ms** (P95: 4.2 ms) | — | Mounting a new tenant inside an already running host |
+| Warm-pool tenant mount (`openAgent()`, PostgreSQL) | **27.7 ms** (P95: 36.7 ms) | — | Acquiring single-writer Postgres lease & opening tenant |
 
 ---
 
 ## 2. 9:00 AM wake storm & 500-tenant density (real PostgreSQL 18)
 
-A single Node.js process mounting **1 -> 500 independent Always-On Agent tenants** over one shared `openPostgresDatabase(url, { max: 10 })` connection pool (rootless, zero local disk):
+A single Node.js process mounting **1 -> 500 independent Always-On Agent tenants** sharing one compiled definition over one `openPostgresDatabase(url, { max: 10 })` connection pool (rootless, zero local disk):
 
-| Active Tenants | Total RSS | Marginal RSS / Tenant | V8 Heap | Marginal Heap / Tenant | PG Pool Connections |
+| Mounted Standby Tenants | Settled RSS | Marginal RSS / Tenant | V8 Heap | Marginal Heap / Tenant | PG Pool Connections |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 59.6 MB | baseline | 17.9 MB | baseline | 1 / 10 |
-| 10 | 68.6 MB | 1.00 MB | 21.8 MB | 0.44 MB | 1 / 10 |
-| 100 | 118.3 MB | 0.59 MB | 42.0 MB | 0.24 MB | 1 / 10 |
-| 250 | 173.9 MB | 0.46 MB | 74.4 MB | 0.23 MB | 1 / 10 |
-| **500** | **238.0 MB** | **0.36 MB** | **128.5 MB** | **0.22 MB** | **1 / 10** (idle) |
+| 1 | 56.9 MB | baseline | 16.9 MB | baseline | 1 / 10 |
+| 10 | 66.8 MB | 1.11 MB | 20.9 MB | 0.44 MB | 1 / 10 |
+| 100 | 116.2 MB | 0.60 MB | 40.7 MB | 0.24 MB | 1 / 10 |
+| 250 | 172.6 MB | 0.47 MB | 72.6 MB | 0.22 MB | 1 / 10 |
+| **500** | **238.3 MB** | **0.36 MB** | **125.8 MB** | **0.22 MB** | **1 / 10** (idle) |
 
-A single **512 MB** container holds **500 active Always-On tenants** with more than 270 MB of RAM headroom.
+A single **512 MB** container holds **500 standby Always-On tenants** (`238.3 MB` settled) and peaks at **`287.7 MB` live RSS (no forced GC)** during the 100-way concurrent wake storm below, leaving over 220 MB of headroom.
 
-### Concurrent 9:00 AM storm telemetry (100 simultaneous runs, 500 ms simulated LLM wait)
+### Concurrent 9:00 AM storm telemetry (100 simultaneous runs, 500 ms split async LLM wait)
 
 Includes 10 groups of **3x concurrent duplicate webhook retries** (same `idempotencyKey`) and 10 pairs of **same-tenant double-texting** (`whenBusy: "queue"`):
 
-| Metric | PostgreSQL 18 (`max: 10`) | SQLite WAL |
+| Metric | PostgreSQL 18 (`max: 10`, loopback) | SQLite WAL |
 | --- | ---: | ---: |
-| Event loop lag (P95 / P99) | **11.2 ms / 12.7 ms** | 12.9 ms / 30.7 ms |
-| 100-way storm runtime overhead (P50 / P95)\* | 1,421.5 ms / 1,431.1 ms | 456.6 ms / 551.3 ms |
-| Peak PostgreSQL connections | **10 / 10** (strictly bounded) | n/a |
-| Idle batched lease-renewal load (all 500 tenants) | **3.33 tx/s total** | 0 (local lock) |
+| Live peak RSS during storm (no forced GC) | **287.7 MB** (heap 187.3 MB) | 450.6 MB (heap 169.0 MB) |
+| Event loop lag (P95 / P99) | **11.1 ms / 12.2 ms** | 13.6 ms / 16.8 ms |
+| 100-way storm runtime overhead (P50 / P95)\* | **997.7 ms / 1,083.3 ms** | 364.6 ms / 443.7 ms |
+| Peak PostgreSQL pool connections | **10 / 10** (strictly bounded) | n/a |
+| Idle batched lease-renewal load (all 500 tenants, 16 s window) | **0.13 queries/s** (`2` queries / `1,000` lease rows renewed) | 0 (local lock) |
 | Duplicate executions under 10x3 webhook retries | **0** | **0** |
-| 100-cycle tenant churn (`open -> turn -> close`) post-GC heap delta | **+0.97 MB** (flat) | **+2.11 MB** (flat) |
+| 100-cycle tenant churn (`open -> turn -> close`) post-GC heap delta | **+2.01 MB** (flat) | **+2.19 MB** (flat) |
 
-*\* Under 100 simultaneous tool-calling turns sharing 10 PostgreSQL connections, each `pi-durable` turn currently commits ~45 fine-grained transactions for crash safety; coalescing those checkpoints further is tracked in [issue #1293](https://github.com/fastagent-sh/fastagent/issues/1293).*
+*\* Measured against loopback Docker Postgres (`~0 ms` RTT). Under 100 simultaneous tool-calling turns sharing 10 connections, each `pi-durable` turn still commits fine-grained checkpoints for crash safety (each commit coalesced into 1 read + 1 writable CTE in `#1294`). Against managed cloud PostgreSQL (`1–4 ms` RTT), size your shared pool to `max: 20–30`; further turn-level checkpoint coalescing is tracked in [issue #1293](https://github.com/fastagent-sh/fastagent/issues/1293).*
 
 ---
 
 ## 3. Deferred approval (HITL) park & cold resume
 
-Parking **100 sessions** in `awaiting_approval` state, shutting down the process completely, then cold-waking a fresh process to run `verifyApproval` and resume the paused tool call to completion:
+Parking **100 sessions** in `awaiting_approval` state (verifying `0` premature tool executions), shutting down the process completely, then cold-waking fresh processes (median of 3 independent resumes) to run `verifyApproval`, resume one paused tool call to completion, and replay the exact `idempotencyKey` resolve call:
 
 | Metric | PostgreSQL 18 | SQLite WAL |
 | --- | ---: | ---: |
 | Resident compute RAM while 100 approvals wait (hours/days) | **0 MB** | **0 MB** |
-| Cold process wake + `verifyApproval` + tool resume | **321.9 ms** (71.1 MB RSS, cold PG connect + 100-session DB) | **110.4 ms** (66.7 MB RSS) |
-| Lost or duplicated tool calls across restart | **0** | **0** |
+| Cold process wake + `verifyApproval` + tool resume (1 session, 100-session DB) | **301.8 ms** (70.3 MB RSS) | **102.1 ms** (60.8 MB RSS) |
+| Lost or duplicated tool calls across restart & idempotent replay | **0** | **0** |
 
 ---
 
@@ -103,8 +108,10 @@ Sections 1–3 above are direct measurements. The table below is a **parameteriz
 
 **Scope & assumptions to keep in mind:**
 - **LLM tokens dominate high-volume bills:** At 300K–600K turns/month, upstream LLM API spend typically dwarfs hosting infrastructure across every architecture; this model isolates only the hosting layer.
-- **Why "Whole-Agent MicroVM" differs from FastAgent:** FastAgent also uses isolated cloud MicroVMs/sandboxes (Modal, E2B, Vercel, Cloudflare) for code execution—the difference is that FastAgent keeps the lightweight control plane (waiting on messages, LLM streams, and approvals) multiplexed on shared hosts and bills the sandbox **only for the seconds code runs**, instead of keeping a 1 GB MicroVM alive across every LLM wait and 15-minute interactive session keepalive.
+- **Why "Whole-Agent MicroVM" differs from FastAgent:** FastAgent also uses isolated cloud MicroVMs/sandboxes (Modal, E2B, Vercel, Cloudflare) for code execution—the difference is that FastAgent keeps the lightweight control plane (waiting on messages, LLM streams, and approvals) multiplexed on shared hosts and bills the sandbox **only for the seconds code runs**, instead of keeping a 1 GB MicroVM alive across every LLM wait and interactive session keepalive.
+- **Tunable AgentCore keepalive:** AWS Bedrock AgentCore defaults `IdleRuntimeSessionTimeout` to 15 minutes (`900 s`), used below for interactive sessions, and allows tuning down to `60 s` (pass `{ agentCoreInteractiveKeepAliveMinutes }` to `computeBrainVsHandsCostModel()` to compare shorter windows).
 - **Apples-to-apples durable state:** Stopped serverless microVMs discard local RAM and disk, so durable sessions and cross-run memory still require external persistence. Both FastAgent and the Whole-Agent MicroVM column include the **same write-sized managed PostgreSQL tier (`$35` / `$75` / `$150/mo`)** (cheaper than per-event managed memory). If a batch job needs no durable sessions at all, a stateless microVM pays only its compute (`$14.62/mo` below).
+- **Multi-replica routing & CPU sizing:** Running 2+ HA FastAgent replicas over shared PostgreSQL expects tenant-affinity routing (such as consistent hashing or `Fly-Replay`) so consecutive turns hit the active lease holder directly; synchronized multi-thousand-tenant cron bursts should step up from fractional shared vCPUs to dedicated CPU tiers.
 - **No strawman comparisons:** No-sandbox customer support teams do not deploy one container per tenant, so the per-tenant container column is marked `n/a` there.
 - **All recurring costs included:** FastAgent totals include **2 HA replicas**, **managed PostgreSQL**, and **per-second Modal Sandboxes (`$0` Starter base fee)**. *(If using E2B Pro above its 10-concurrent free limit, add its `$150/mo` platform fee.)*
 

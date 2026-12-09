@@ -346,3 +346,43 @@ it("repository contains no committed process artifacts (*_PLAN.md, HANDOFF*.md, 
   };
   expect(walkMarkdown(REPO_ROOT)).toEqual([]);
 });
+
+it("benchmark DEFINITION_FORMAT matches definition.ts and cost model presets stay synced with bilingual docs", async () => {
+  const defSource = readFileSync(join(REPO_ROOT, "packages/fastagent/src/definition/definition.ts"), "utf8");
+  const expectedFormat = Number(/export const DEFINITION_FORMAT = (\d+);/.exec(defSource)?.[1]);
+  const sharedBench = (await import(join(REPO_ROOT, "scripts/bench-shared.mjs"))) as { DEFINITION_FORMAT: number };
+  expect(sharedBench.DEFINITION_FORMAT).toBe(expectedFormat);
+
+  const benchMod = (await import(join(REPO_ROOT, "scripts/bench-always-on.mjs"))) as {
+    computeBrainVsHandsCostModel: (
+      measured?: { marginalRssMB?: number; baseProcessMB?: number },
+      options?: { agentCoreInteractiveKeepAliveMinutes?: number },
+    ) => {
+      presets: readonly {
+        id: string;
+        monthlyCostUSD: {
+          perTenantAlwaysOnContainer: number | null;
+          perSessionMicroVM: number;
+          fastagentBrainPlusHands: { total: number };
+        };
+      }[];
+    };
+  };
+
+  const defaults = benchMod.computeBrainVsHandsCostModel();
+  const shortKeepAlive = benchMod.computeBrainVsHandsCostModel(undefined, { agentCoreInteractiveKeepAliveMinutes: 1 });
+  expect(shortKeepAlive.presets[0]!.monthlyCostUSD.perSessionMicroVM).toBeLessThan(
+    defaults.presets[0]!.monthlyCostUSD.perSessionMicroVM,
+  );
+
+  const enDoc = readFileSync(join(REPO_ROOT, "docs/benchmarks.md"), "utf8");
+  const zhDoc = readFileSync(join(REPO_ROOT, "docs/zh-CN/benchmarks.md"), "utf8");
+  for (const preset of defaults.presets) {
+    const fa = Math.round(preset.monthlyCostUSD.fastagentBrainPlusHands.total);
+    const vm = Math.round(preset.monthlyCostUSD.perSessionMicroVM);
+    expect(enDoc).toContain(`**$${fa} / mo**`);
+    expect(enDoc).toContain(`**$${vm} / mo**`);
+    expect(zhDoc).toContain(`**$${fa} / 月**`);
+    expect(zhDoc).toContain(`**$${vm} / 月**`);
+  }
+});

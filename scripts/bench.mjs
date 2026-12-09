@@ -1,27 +1,29 @@
 #!/usr/bin/env node
 /**
  * Repeatable cold-start, memory, and multi-agent density benchmark for `@fastagent-sh/fastagent`.
- * Runs hermetically with a local faux model provider (zero external network).
+ * Runs hermetically with a zero-dependency local faux model provider (zero external network).
  *
  * Usage:
  *   node scripts/bench.mjs [--json] [--out <file>] [--compare <baseline.json>] [--budget]
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  DEFINITION_FORMAT,
+  FASTAGENT_DIST,
+  FASTAGENT_INTERNAL,
+  FASTAGENT_PKG,
+  REPO,
+  createBenchProvider,
+  requireValue,
+  roundMs,
+  settledMemory,
+} from "./bench-shared.mjs";
 
-const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const FASTAGENT_DIST = resolve(REPO, "packages/fastagent/dist/index.js");
-const FASTAGENT_INTERNAL = resolve(REPO, "packages/fastagent/dist/internal.js");
-const FASTAGENT_PKG = JSON.parse(readFileSync(resolve(REPO, "packages/fastagent/package.json"), "utf8"));
-const PI_AI_URL = pathToFileURL(resolve(REPO, "node_modules/@earendil-works/pi-ai/dist/index.js")).href;
-/** Must stay in sync with `DEFINITION_FORMAT` in `packages/fastagent/src/definition/definition.ts`. */
-const DEFINITION_FORMAT = 3;
-
-/** Tight regression budgets calibrated for bundled dist/ with generous CI runner headroom. */
+/** Tight regression budgets calibrated for bundled dist/ with CI runner headroom. */
 const DEFAULT_BUDGETS = {
   importMs: 300,
   importRssMB: 65,
@@ -30,15 +32,6 @@ const DEFAULT_BUDGETS = {
   burst20HeapDeltaMB: 25,
   perInstanceHeapMB: 5,
 };
-
-function requireValue(argv, index, flag) {
-  const value = argv[index];
-  if (value === undefined || value.trim() === "" || value.startsWith("-")) {
-    console.error(`Missing value for ${flag}`);
-    process.exit(2);
-  }
-  return value;
-}
 
 function parseArgs(argv) {
   const opts = { json: false, budget: false, out: undefined, compare: undefined, child: undefined };
@@ -57,55 +50,25 @@ function parseArgs(argv) {
   return opts;
 }
 
-const toMB = (bytes) => Number((bytes / 1_048_576).toFixed(2));
-const roundMs = (ms) => Number(ms.toFixed(1));
-
-function settledMemory() {
-  if (typeof globalThis.gc === "function") {
-    globalThis.gc();
-    globalThis.gc();
-  }
-  const m = process.memoryUsage();
-  return { rssMB: toMB(m.rss), heapUsedMB: toMB(m.heapUsed) };
-}
-
-function createBenchAgentDir(base, index) {
-  const dir = join(base, `agent-${index}`);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "SYSTEM.md"), `You are benchmark agent ${index}.\n`);
-  return dir;
-}
-
-function createBenchDefinition(defineDefinition, piAi, dir, index) {
-  const core = piAi.createFauxCore({ provider: "bench", api: "bench" });
-  const stream = (model, context, options) => {
+function createBenchDefinition(defineDefinition, dir) {
+  let seq = 0;
+  const provider = createBenchProvider(async (context) => {
     const last = context.messages.at(-1);
-    if (last?.role === "toolResult") {
-      core.appendResponses([piAi.fauxAssistantMessage("done")]);
-    } else {
-      core.appendResponses([
-        piAi.fauxAssistantMessage([piAi.fauxToolCall("echo", { value: "ok" })], { stopReason: "toolUse" }),
-      ]);
-    }
-    return core.streamSimple(model, context, options);
-  };
+    if (last?.role === "toolResult") return { text: "done" };
+    seq += 1;
+    return { toolCall: { id: `tc_${seq}`, name: "echo", args: { value: "ok" } } };
+  });
+
   return defineDefinition({
     format: DEFINITION_FORMAT,
     builtWith: FASTAGENT_PKG.version,
-    name: `bench-agent-${index}`,
+    name: "bench-agent",
     version: "0.0.0",
     dir,
     config: {
-      model: `bench/${core.getModel().id}`,
+      model: "bench/bench-1",
       codingTools: false,
-      providers: [
-        piAi.createProvider({
-          id: "bench",
-          auth: { apiKey: { name: "BENCH", resolve: async () => ({ auth: {} }) } },
-          models: core.models,
-          api: { stream, streamSimple: stream },
-        }),
-      ],
+      providers: [provider],
     },
     registry: {
       tools: [
@@ -137,18 +100,18 @@ async function runImportProbe() {
 async function runLifecycleProbe() {
   const base = mkdtempSync(join(tmpdir(), "fa-bench-"));
   try {
-    // Load the test-double faux provider helper before timing so coldOpen measures FastAgent itself.
-    const piAi = await import(PI_AI_URL);
-    const agentDir = createBenchAgentDir(base, 0);
+    const agentDir = join(base, "agent");
     const root = join(base, "root-0");
+    mkdirSync(agentDir, { recursive: true });
     mkdirSync(root, { recursive: true });
+    writeFileSync(join(agentDir, "SYSTEM.md"), "You are a benchmark agent.\n");
 
     const t0 = performance.now();
     const [{ openAgent }, { defineDefinition }] = await Promise.all([
       import(pathToFileURL(FASTAGENT_DIST).href),
       import(pathToFileURL(FASTAGENT_INTERNAL).href),
     ]);
-    const definition = createBenchDefinition(defineDefinition, piAi, agentDir, 0);
+    const definition = createBenchDefinition(defineDefinition, agentDir);
     const agent = await openAgent(definition, { root });
     const service = await agent.serve({ apiKeys: ["bench-key"] });
     const infoRes = await service.fetch(
@@ -179,16 +142,14 @@ async function runLifecycleProbe() {
     await service.close();
     await agent.close();
 
-    // Multi-agent host density: 10 independent instances in one Node process.
+    // Multi-agent host density: 10 independent tenant instances sharing one compiled definition in one Node process.
     const beforeDensityMem = settledMemory();
     const tDensity0 = performance.now();
     const agents = [];
     for (let i = 1; i <= 10; i++) {
-      const dir = createBenchAgentDir(base, i);
-      const def = createBenchDefinition(defineDefinition, piAi, dir, i);
       const instRoot = join(base, `root-${i}`);
       mkdirSync(instRoot, { recursive: true });
-      agents.push(await openAgent(def, { root: instRoot }));
+      agents.push(await openAgent(definition, { name: `tenant-${i}`, root: instRoot }));
     }
     const densityOpenMs = roundMs(performance.now() - tDensity0);
     const afterDensityMem = settledMemory();
@@ -302,16 +263,28 @@ async function main() {
     );
   } else {
     console.log(`FastAgent Benchmark (${report.nodeVersion}, ${report.platform})`);
-    console.log(`  import       : ${report.import.ms} ms | RSS ${report.import.rssMB} MB | Heap ${report.import.heapUsedMB} MB`);
-    console.log(`  coldOpen     : ${report.coldOpen.ms} ms | RSS ${report.coldOpen.rssMB} MB | Heap ${report.coldOpen.heapUsedMB} MB`);
-    console.log(`  singleTurn   : ${report.singleTurn.ms} ms | RSS ${report.singleTurn.rssMB} MB | Heap ${report.singleTurn.heapUsedMB} MB`);
-    console.log(`  burst20      : ${report.burst20.ms} ms | RSS ${report.burst20.rssMB} MB | Heap ${report.burst20.heapUsedMB} MB (delta ${report.burst20.heapDeltaMB} MB)`);
-    console.log(`  density10    : ${report.density10.ms} ms | RSS ${report.density10.rssMB} MB (${report.density10.perInstanceRssMB} MB/inst) | Heap ${report.density10.heapUsedMB} MB (${report.density10.perInstanceHeapMB} MB/inst)`);
+    console.log(
+      `  import       : ${report.import.ms} ms | RSS ${report.import.rssMB} MB | Heap ${report.import.heapUsedMB} MB`,
+    );
+    console.log(
+      `  coldOpen     : ${report.coldOpen.ms} ms | RSS ${report.coldOpen.rssMB} MB | Heap ${report.coldOpen.heapUsedMB} MB`,
+    );
+    console.log(
+      `  singleTurn   : ${report.singleTurn.ms} ms | RSS ${report.singleTurn.rssMB} MB | Heap ${report.singleTurn.heapUsedMB} MB`,
+    );
+    console.log(
+      `  burst20      : ${report.burst20.ms} ms | RSS ${report.burst20.rssMB} MB | Heap ${report.burst20.heapUsedMB} MB (delta ${report.burst20.heapDeltaMB} MB)`,
+    );
+    console.log(
+      `  density10    : ${report.density10.ms} ms | RSS ${report.density10.rssMB} MB (${report.density10.perInstanceRssMB} MB/inst) | Heap ${report.density10.heapUsedMB} MB (${report.density10.perInstanceHeapMB} MB/inst)`,
+    );
     if (comparison !== undefined) {
       console.log("\nComparison vs baseline:");
       for (const row of comparison) {
         const sign = row.delta !== null && row.delta > 0 ? "+" : "";
-        console.log(`  ${row.metric.padEnd(28)} ${row.current}${row.unit} (base: ${row.baseline ?? "n/a"}, delta: ${row.delta === null ? "n/a" : `${sign}${row.delta}${row.unit}`})`);
+        console.log(
+          `  ${row.metric.padEnd(28)} ${row.current}${row.unit} (base: ${row.baseline ?? "n/a"}, delta: ${row.delta === null ? "n/a" : `${sign}${row.delta}${row.unit}`})`,
+        );
       }
     }
     if (budgetResult !== undefined) {
