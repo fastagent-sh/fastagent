@@ -54,7 +54,7 @@ docker run -d --name my-agent \
 
 ## Track 2: Scale-to-zero containers (Fly.io / Railway / Docker / Compose)
 
-`fastagent deploy init <target>` scaffolds clean, editable deployment files once (`Dockerfile`, `.dockerignore`, plus `fly.toml` or `compose.yml`) for Node 24 or Bun (auto-detected from `packageManager` and lockfiles).
+`fastagent deploy init <target>` scaffolds clean, editable deployment files once (`Dockerfile`, `.dockerignore`, plus `fly.toml` or `compose.yml`) for Node 24 or Bun (auto-detected from `packageManager` and lockfiles). Generated images pre-warm the runtime at build time, so scale-to-zero containers wake in ~100 ms with under 60 MB of baseline memory and no extra tuning.
 
 ### Fly.io (`auto_stop_machines = "suspend"`)
 

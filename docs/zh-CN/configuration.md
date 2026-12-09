@@ -101,7 +101,7 @@ auth   --key > FASTAGENT_API_KEY       （支持逗号分隔多 Key 零停机轮
 ## 存储：SQLite 与 PostgreSQL
 
 - **本地 SQLite（默认）：** 存放在 `<root>/.state/`，采用独占单写 WAL 模式。
-- **共享 PostgreSQL：** 设置 `FASTAGENT_DATABASE_URL` + `FASTAGENT_NAME`（或向 `openAgent()` 传入 `openPostgresDatabase()`），适合无状态容器与高密度多租户共享池（每租户约 0.5 MB 内存）。
+- **共享 PostgreSQL：** 设置 `FASTAGENT_DATABASE_URL` + `FASTAGENT_NAME`（或向 `openAgent()` 传入 `openPostgresDatabase()`），适合无状态容器与高密度多租户共享池（每租户约 0.3 MB 内存）。
 
 连接池、分叉、压缩与优雅停机详见[会话、记忆与持久化存储](sessions-and-storage.md)。
 

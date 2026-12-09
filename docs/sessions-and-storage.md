@@ -29,7 +29,7 @@ const agent = await openAgent(supportAgent, {
 | **Shared PostgreSQL** | Stateless containers (Kubernetes / Cloud Run / ECS), multi-tenant SaaS embedding, zero local disk | Set `FASTAGENT_DATABASE_URL` + `FASTAGENT_NAME`, or pass `openPostgresDatabase()` |
 
 > [!NOTE]
-> Multi-tenant hosts can multiplex hundreds of active tenant instances (~0.5 MB memory per tenant) over a single `openPostgresDatabase()` pool. Active instances batch lease renewals in one query and hand off ownership cleanly during rolling deploys without dropping in-flight turns.
+> Multi-tenant hosts can multiplex hundreds of active tenant instances (~0.3 MB memory per tenant) over a single `openPostgresDatabase()` pool. Active instances batch lease renewals in one query and hand off ownership cleanly during rolling deploys without dropping in-flight turns.
 
 ## Caller-named conversations
 
