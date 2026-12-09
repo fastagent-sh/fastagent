@@ -587,8 +587,9 @@ async function runHitlResumeChild(cfg) {
 }
 
 /**
- * Transparent, source-linked Always-On Agent monthly TCO model (USD / 30-day month).
- * Excludes upstream LLM token charges (identical across hosting architectures).
+ * Transparent, source-linked Always-On Agent monthly infrastructure cost model (USD / 30-day month).
+ * Covers non-LLM hosting infrastructure only; upstream LLM token spend is identical across hosting
+ * architectures and dominates total spend at high turn volumes.
  */
 export function computeBrainVsHandsCostModel(measured) {
   const pricing = {
@@ -596,29 +597,47 @@ export function computeBrainVsHandsCostModel(measured) {
     sources: {
       flyMachines: "https://docs.fly.io/about/pricing",
       awsAgentCore: "https://aws.amazon.com/bedrock/agentcore/pricing/",
-      e2bSandbox: "https://docs.e2b.dev/faq/calculate-sandbox-price",
+      modalSandboxes: "https://modal.com/products/sandboxes",
     },
     rates: {
-      // Fly.io lowest-region always-on shared-cpu-1x (256 MB): $2.19 / 30 days; 512 MB ~$3.50; 1 GB ~$6.50
+      // Fly.io lowest-region (iad/ewr) exact 30-day list prices (no platform base fee)
       flyShared1x256MBMonthly: 2.19,
-      flyShared1x512MBMonthly: 3.5,
-      flyShared1x1GBMonthly: 6.5,
-      // AWS Bedrock AgentCore Runtime v2 consumption rates
+      flyShared1x512MBMonthly: 3.69,
+      flyShared1x1GBMonthly: 6.7,
+      // AWS Bedrock AgentCore Runtime v2 consumption rates (no monthly base fee)
       agentCoreVcpuPerHour: 0.1276,
       agentCoreMemPerGBHour: 0.0169,
-      // E2B per-second running sandbox formula (paused/killed = $0)
-      e2bVcpuPerSec: 0.000014,
-      e2bGiBPerSec: 0.0000045,
-      // Conservative managed Postgres tier (e.g., Neon / Supabase / RDS small)
-      managedPostgresSmallMonthly: 25,
-      managedPostgresMediumMonthly: 60,
+      // Modal Sandboxes active-resource pricing ($0/mo Starter base fee; 0.5 physical core = 1 vCPU + 1 GiB RAM)
+      // Note: E2B Pro carries a $150/mo base subscription above 10 concurrent sandboxes; Modal Starter has no base fee.
+      modalSandboxVcpuPerSec: 0.1419 / 2 / 3600,
+      modalSandboxGiBPerSec: 0.024 / 3600,
+      // Realistic managed PostgreSQL tiers sized by monthly turn / write volume (incl. storage & backups)
+      managedPostgresSmallMonthly: 35, // <= 100K turns/mo
+      managedPostgresMediumMonthly: 75, // 100K - 300K turns/mo
+      managedPostgresLargeMonthly: 150, // > 300K turns/mo
     },
   };
 
-  const marginalMB = Math.max(0.3, measured.marginalRssMB ?? 0.3);
-  const baseProcessMB = measured.baseProcessMB ?? 65;
+  const marginalMB = Math.max(0.3, measured.marginalRssMB ?? 0.36);
+  const baseProcessMB = measured.baseProcessMB ?? 56.3;
 
   const presets = [
+    {
+      id: "personal-always-on-workspace",
+      name: "Personal Always-On Workspace Agent",
+      tenants: 1000,
+      turnsPerTenantPerDay: 10,
+      turnsPerSession: 5,
+      llmWaitSecPerTurn: 4,
+      cpuSecPerTurn: 0.08,
+      sandboxTriggerRate: 0.3,
+      sandboxSecPerTriggeredTurn: 15,
+      hitlTriggerRate: 0.1,
+      hitlWaitHours: 8,
+      // Interactive personal assistant keeps session warm between messages.
+      agentCoreSessionKeepAliveMinutes: 15,
+      comparePerTenantContainer: true,
+    },
     {
       id: "customer-support-refund",
       name: "Customer Support & Refund Agent",
@@ -631,21 +650,10 @@ export function computeBrainVsHandsCostModel(measured) {
       sandboxSecPerTriggeredTurn: 0,
       hitlTriggerRate: 0.1,
       hitlWaitHours: 4,
+      // Interactive support chat keeps session warm between user replies.
       agentCoreSessionKeepAliveMinutes: 15,
-    },
-    {
-      id: "scheduled-research-reporting",
-      name: "Scheduled Research & Reporting Agent",
-      tenants: 2000,
-      turnsPerTenantPerDay: 4,
-      turnsPerSession: 2,
-      llmWaitSecPerTurn: 4,
-      cpuSecPerTurn: 0.05,
-      sandboxTriggerRate: 0.1,
-      sandboxSecPerTriggeredTurn: 10,
-      hitlTriggerRate: 0.2,
-      hitlWaitHours: 12,
-      agentCoreSessionKeepAliveMinutes: 15,
+      // Stateless/no-sandbox support agents are not deployed as 1 container per tenant in practice.
+      comparePerTenantContainer: false,
     },
     {
       id: "oncall-incident-pr-teammate",
@@ -659,7 +667,25 @@ export function computeBrainVsHandsCostModel(measured) {
       sandboxSecPerTriggeredTurn: 20,
       hitlTriggerRate: 0.25,
       hitlWaitHours: 6,
+      // Interactive Slack incident / PR thread keeps session warm between engineer follow-ups.
       agentCoreSessionKeepAliveMinutes: 15,
+      comparePerTenantContainer: true,
+    },
+    {
+      id: "scheduled-research-reporting",
+      name: "Scheduled Research & Reporting Agent",
+      tenants: 2000,
+      turnsPerTenantPerDay: 4,
+      turnsPerSession: 2,
+      llmWaitSecPerTurn: 4,
+      cpuSecPerTurn: 0.05,
+      sandboxTriggerRate: 0.1,
+      sandboxSecPerTriggeredTurn: 10,
+      hitlTriggerRate: 0.2,
+      hitlWaitHours: 12,
+      // Batch cron runs can explicitly stop microVM sessions immediately when finished (0m idle keepalive).
+      agentCoreSessionKeepAliveMinutes: 0,
+      comparePerTenantContainer: true,
     },
   ];
 
@@ -667,22 +693,27 @@ export function computeBrainVsHandsCostModel(measured) {
     const days = 30;
     const totalTurns = p.tenants * p.turnsPerTenantPerDay * days;
     const totalSessions = totalTurns / p.turnsPerSession;
+    const sandboxSeconds = totalTurns * p.sandboxTriggerRate * p.sandboxSecPerTriggeredTurn;
 
-    // 1. Combined Brain+Hands per-tenant always-on container (256 MB Fly shared-cpu-1x per tenant)
-    const perTenantAlwaysOnMonthly = roundUsd(p.tenants * pricing.rates.flyShared1x256MBMonthly);
+    // 1. Combined Brain+Hands per-tenant always-on container (256 MB Fly shared-cpu-1x per tenant),
+    //    omitted (null) for pure no-sandbox SaaS support where teams would not dedicate a container per tenant.
+    const perTenantAlwaysOnMonthly = p.comparePerTenantContainer
+      ? roundUsd(p.tenants * pricing.rates.flyShared1x256MBMonthly)
+      : null;
 
     // 2. Per-session Serverless microVM (AWS Bedrock AgentCore v2, 1 GB microVM):
-    //    Active CPU billed only during compute; memory billed for active turn time across all turns
-    //    plus one idle keepalive timeout window per session (not per turn).
-    const activeCpuHours = (totalTurns * p.cpuSecPerTurn) / 3600;
-    const activeMemHours = (totalTurns * (p.llmWaitSecPerTurn + p.cpuSecPerTurn)) / 3600;
+    //    Active CPU billed during orchestration + sandbox code execution; memory billed for active LLM wait,
+    //    code execution, and one idle keepalive window per interactive session (0 min for batch cron sessions).
+    const activeCpuHours = (totalTurns * p.cpuSecPerTurn + sandboxSeconds) / 3600;
+    const activeMemHours = (totalTurns * (p.llmWaitSecPerTurn + p.cpuSecPerTurn) + sandboxSeconds) / 3600;
     const sessionKeepAliveHours = (totalSessions * p.agentCoreSessionKeepAliveMinutes * 60) / 3600;
     const agentCoreMemGBHours = (activeMemHours + sessionKeepAliveHours) * 1; // 1 GB microVM
     const perSessionMicroVmMonthly = roundUsd(
       activeCpuHours * pricing.rates.agentCoreVcpuPerHour + agentCoreMemGBHours * pricing.rates.agentCoreMemPerGBHour,
     );
 
-    // 3. FastAgent Open-Source Brain (2-replica HA shared pool) + Managed Postgres + On-Demand E2B Sandbox (1 vCPU / 1 GiB)
+    // 3. FastAgent Open-Source Brain (2-replica HA shared pool) + Managed Postgres (sized by write volume)
+    //    + On-Demand Modal Sandbox (1 vCPU / 1 GiB, $0 base fee).
     const neededMemMB = baseProcessMB + p.tenants * marginalMB * 1.5; // 1.5x headroom
     const replicaCost =
       neededMemMB <= 420
@@ -693,10 +724,13 @@ export function computeBrainVsHandsCostModel(measured) {
     const haReplicas = 2;
     const brainComputeMonthly = roundUsd(replicaCost * haReplicas);
     const postgresMonthly =
-      p.tenants <= 1000 ? pricing.rates.managedPostgresSmallMonthly : pricing.rates.managedPostgresMediumMonthly;
-    const sandboxSeconds = totalTurns * p.sandboxTriggerRate * p.sandboxSecPerTriggeredTurn;
+      totalTurns <= 100_000
+        ? pricing.rates.managedPostgresSmallMonthly
+        : totalTurns <= 300_000
+          ? pricing.rates.managedPostgresMediumMonthly
+          : pricing.rates.managedPostgresLargeMonthly;
     const sandboxMonthly = roundUsd(
-      sandboxSeconds * (pricing.rates.e2bVcpuPerSec * 1 + pricing.rates.e2bGiBPerSec * 1),
+      sandboxSeconds * (pricing.rates.modalSandboxVcpuPerSec + pricing.rates.modalSandboxGiBPerSec),
     );
     const fastagentTotalMonthly = roundUsd(brainComputeMonthly + postgresMonthly + sandboxMonthly);
 
@@ -718,9 +752,10 @@ export function computeBrainVsHandsCostModel(measured) {
           },
         },
       },
-      savingsVsPerTenantContainerPct: Number(
-        (((perTenantAlwaysOnMonthly - fastagentTotalMonthly) / perTenantAlwaysOnMonthly) * 100).toFixed(1),
-      ),
+      savingsVsPerTenantContainerPct:
+        perTenantAlwaysOnMonthly === null
+          ? null
+          : Number((((perTenantAlwaysOnMonthly - fastagentTotalMonthly) / perTenantAlwaysOnMonthly) * 100).toFixed(1)),
       savingsVsMicroVmPct: Number(
         (((perSessionMicroVmMonthly - fastagentTotalMonthly) / perSessionMicroVmMonthly) * 100).toFixed(1),
       ),
@@ -947,11 +982,15 @@ async function main() {
     `  Cold process wake + verifyApproval + resume: ${hitl.coldResumeWithVerifyMs} ms | RSS ${hitl.resumeRssMB} MB`,
   );
 
-  console.log("\n[4] Brain vs. Hands Monthly TCO Model (USD / 30d, excludes identical LLM token spend)");
+  console.log("\n[4] Brain vs. Hands Monthly Infrastructure Cost Reference (USD / 30d, excludes identical LLM token spend)");
   for (const p of costModel.presets) {
     const fa = p.monthlyCostUSD.fastagentBrainPlusHands;
+    const containerCol =
+      p.monthlyCostUSD.perTenantAlwaysOnContainer === null
+        ? "n/a"
+        : `$${p.monthlyCostUSD.perTenantAlwaysOnContainer}/mo`;
     console.log(
-      `  ${p.name.padEnd(36)} (${String(p.tenants).padStart(4)} tenants): FastAgent $${fa.total}/mo (HA brain $${fa.breakdown.haBrainCompute} + PG $${fa.breakdown.managedPostgres} + sandbox $${fa.breakdown.onDemandSandbox}) vs MicroVM $${p.monthlyCostUSD.perSessionMicroVM}/mo vs Container/tenant $${p.monthlyCostUSD.perTenantAlwaysOnContainer}/mo`,
+      `  ${p.name.padEnd(36)} (${String(p.tenants).padStart(4)} tenants): FastAgent $${fa.total}/mo (HA brain $${fa.breakdown.haBrainCompute} + PG $${fa.breakdown.managedPostgres} + sandbox $${fa.breakdown.onDemandSandbox}) vs MicroVM $${p.monthlyCostUSD.perSessionMicroVM}/mo (${p.agentCoreSessionKeepAliveMinutes}m keepalive) vs Container/tenant ${containerCol}`,
     );
   }
 }

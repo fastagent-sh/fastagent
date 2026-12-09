@@ -97,23 +97,27 @@ Parking **100 sessions** in `awaiting_approval` state, shutting down the process
 
 ---
 
-## 4. Transparent "Brain vs. Hands" monthly cost model
+## 4. Reference "Brain vs. Hands" monthly infrastructure cost model
 
-Monthly infrastructure estimates (30-day month, USD) generated directly by `scripts/bench-always-on.mjs`. Upstream LLM token spend is excluded because it is identical across hosting architectures.
+Sections 1–3 above are direct measurements. The table below is a **parameterized, editable reference model** (`computeBrainVsHandsCostModel()` in `scripts/bench-always-on.mjs`) estimating **non-LLM hosting infrastructure only** (30-day month, USD).
 
-**Important scope note:** Most customer-support and internal SaaS agent teams already multiplex stateless APIs on a few web servers rather than launching one container per user. The cost gap below is largest for **stateful, sandboxed, or per-session microVM agents** where teams otherwise hold a container or microVM while waiting on LLM replies and human approvals. For SaaS teams already on shared web servers, the primary win is **zero extra queue/Redis/workflow infrastructure** alongside bounded Postgres connections and ~100 ms cold starts.
+**Scope & assumptions to keep in mind:**
+- **LLM tokens dominate high-volume bills:** At 300K–600K turns/month, upstream LLM API spend typically dwarfs hosting infrastructure across every architecture; this model isolates only the hosting layer.
+- **No strawman comparisons:** No-sandbox customer support teams do not deploy one container per tenant, so the per-tenant container column is marked `n/a` there. Conversely, when a scheduled batch job stops its microVM immediately on exit (`0m` keepalive), serverless microVM compute is cheaper than a dedicated Postgres instance—we show that honestly below.
+- **All recurring costs included:** FastAgent totals include **2 HA replicas**, **write-volume-sized managed PostgreSQL (`$35` / `$75` / `$150/mo`)**, and **per-second Modal Sandboxes (`$0` Starter base fee)**. *(If using E2B Pro above its 10-concurrent free limit, add its `$150/mo` platform fee.)*
 
-| Always-On Workload Preset | FastAgent Open-Source Brain + Postgres + On-Demand Sandbox | Per-Session Serverless MicroVM (1 GB, 15m idle keepalive/session) | Combined Brain+Hands Container per Tenant (256 MB always-on) |
+| Always-On Workload Preset | FastAgent Open-Source Brain + Postgres + On-Demand Sandbox | Per-Session Serverless MicroVM (1 GB, AWS AgentCore v2) | Combined Brain+Hands Container per Tenant (256 MB always-on) |
 | --- | --- | ---: | ---: |
-| **Customer Support & Refund Agent**<br>1,000 merchants · 20 turns/day (5 turns/session) · 10% refund approval (4h) · 0% sandbox | **$38 / mo**<br>*(2x HA brain $13 + Postgres $25 + sandbox $0)* | $517 / mo | $2,190 / mo |
-| **Scheduled Research & Reporting Agent**<br>2,000 teams · 4 turns/day (2 turns/session, 9:00 AM cron) · 20% approval (12h) · 10% × 10s sandbox | **$90 / mo**<br>*(2x HA brain $26 + Postgres $60 + sandbox $4.44)* | $512 / mo | $4,380 / mo |
-| **On-Call Incident & PR Teammate**<br>200 repos/teams · 15 wakes/day (5 turns/session) · 25% merge/ops approval (6h) · 50% × 20s sandbox | **$49 / mo**<br>*(2x HA brain $7 + Postgres $25 + sandbox $16.65)* | $79 / mo | $438 / mo |
+| **Personal Always-On Workspace Agent**<br>1,000 users · 10 turns/day (5 turns/session) · 30% × 15s sandbox · 15m interactive keepalive | **$124 / mo**<br>*(2x HA brain $13.40 + Postgres $75 + Modal sandbox $35.61)* | $314 / mo | $2,190 / mo |
+| **Customer Support & Refund Agent**<br>1,000 merchants · 20 turns/day (5 turns/session) · 0% sandbox · 15m interactive keepalive | **$163 / mo**<br>*(2x HA brain $13.40 + Postgres $150 + sandbox $0)* | $517 / mo | n/a *(not deployed 1 container/tenant)* |
+| **On-Call Incident & PR Teammate**<br>200 repos · 15 turns/day (5 turns/session) · 50% × 20s sandbox · 15m interactive keepalive | **$66 / mo**<br>*(2x HA brain $7.38 + Postgres $35 + Modal sandbox $23.74)* | $115 / mo | $438 / mo |
+| **Scheduled Research & Reporting Agent**<br>2,000 teams · 4 turns/day (2 turns/session, 9:00 AM cron) · 10% × 10s sandbox · **0m batch stop** | **$108 / mo**<br>*(2x HA brain $26.80 + Postgres $75 + Modal sandbox $6.33)* | $15 / mo *(0m stop)* | $4,380 / mo |
 
 ### Public pricing sources (captured 2026-12)
-- **Container compute (HA brain & per-tenant baseline):** [Fly.io Resource Pricing](https://docs.fly.io/about/pricing) (`shared-cpu-1x` 256 MB `$2.19/mo`, 512 MB `$3.50/mo`, 1 GB `$6.50/mo`; FastAgent column includes **2 replicas** for HA rolling deploys).
-- **Per-session microVM baseline:** [AWS Bedrock AgentCore Pricing](https://aws.amazon.com/bedrock/agentcore/pricing/) (v2 consumption: `$0.1276/vCPU-hr` active CPU + `$0.0169/GB-hr` memory held during active LLM waits plus one 15-minute idle keepalive timeout per session).
-- **On-demand code sandbox:** [E2B Sandbox Pricing](https://docs.e2b.dev/faq/calculate-sandbox-price) (`$0.000014/vCPU-s + $0.0000045/GiB-s`, `$0` when paused/killed).
-- **Managed PostgreSQL:** Conservative `$25/mo` (≤1,000 tenants) / `$60/mo` (>1,000 tenants) included explicitly in FastAgent totals.
+- **Container compute (HA brain & per-tenant baseline):** [Fly.io Resource Pricing](https://docs.fly.io/about/pricing) (`iad` lowest region, exact 30-day list prices: `shared-cpu-1x` 256 MB `$2.19/mo`, 512 MB `$3.69/mo`, 1 GB `$6.70/mo`; FastAgent column includes **2 replicas** for HA rolling deploys).
+- **Per-session microVM baseline:** [AWS Bedrock AgentCore Pricing](https://aws.amazon.com/bedrock/agentcore/pricing/) (v2 consumption: `$0.1276/vCPU-hr` active CPU during orchestration and code execution + `$0.0169/GB-hr` memory held during active LLM waits, code execution, and one 15-minute idle keepalive per interactive session, or `0m` when batch jobs explicitly stop the session on exit).
+- **On-demand code sandbox:** [Modal Sandboxes Pricing](https://modal.com/products/sandboxes) (Starter `$0/mo` base fee; active-resource rate `$0.1419/core-hr` [0.5 core = 1 vCPU] + `$0.0240/GiB-hr` = `$0.00002638/s` for 1 vCPU / 1 GiB).
+- **Managed PostgreSQL:** Sized by monthly write/storage volume (`$35/mo` ≤100K turns, `$75/mo` ≤300K turns, `$150/mo` >300K turns), explicitly included in FastAgent totals (or `$0` incremental if sharing your app's existing Postgres).
 
 ---
 
