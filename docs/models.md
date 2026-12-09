@@ -13,7 +13,7 @@ FastAgent selects models using a uniform `provider/modelId` string so you can sw
 import { defineAgent } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
-  model: "anthropic/claude-sonnet-4-6",
+  model: "anthropic/claude-opus-5-5",
   thinkingLevel: "high",
 });
 ```
@@ -34,11 +34,11 @@ Supply the corresponding provider API key in `.env` (local dev) or `openAgent({ 
 
 | Provider | Model format example | Credential |
 | --- | --- | --- |
-| **Anthropic** | `anthropic/claude-sonnet-4-6` | `ANTHROPIC_API_KEY` |
-| **OpenAI** | `openai/gpt-5` | `OPENAI_API_KEY` |
-| **Google Gemini** | `google/gemini-2.5-pro` | `GEMINI_API_KEY` |
-| **DeepSeek** | `deepseek/deepseek-chat` | `DEEPSEEK_API_KEY` |
-| **OpenRouter** | `openrouter/anthropic/claude-sonnet-4` | `OPENROUTER_API_KEY` |
+| **Anthropic** | `anthropic/claude-opus-5-5` | `ANTHROPIC_API_KEY` |
+| **OpenAI** | `openai/gpt-6.2-sol` | `OPENAI_API_KEY` |
+| **Google Gemini** | `google/gemini-4-neon` | `GEMINI_API_KEY` |
+| **DeepSeek** | `deepseek/deepseek-v4-pro` | `DEEPSEEK_API_KEY` |
+| **OpenRouter** | `openrouter/anthropic/claude-opus-5-5` | `OPENROUTER_API_KEY` |
 
 Run `fastagent models [filter]` to list every available `provider/modelId` and check which credentials are currently active.
 

@@ -47,7 +47,7 @@ By default (`codingTools: true`), FastAgent exposes `read`, `write`, `edit`, and
 import { defineAgent } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
-  model: "anthropic/claude-sonnet-4-6",
+  model: "anthropic/claude-opus-5-5",
   codingTools: false, // disable file/shell tools for pure API / SaaS copilots
 });
 ```
@@ -64,7 +64,7 @@ Enable `codemode: true` in `fastagent.config.ts` to register a sandboxed QuickJS
 import { defineAgent } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
-  model: "anthropic/claude-sonnet-4-6",
+  model: "anthropic/claude-opus-5-5",
   codemode: {
     timeoutMs: 60_000,
     memoryLimitBytes: 64 * 1024 * 1024,

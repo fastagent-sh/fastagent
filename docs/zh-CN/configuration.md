@@ -6,6 +6,9 @@ status: current
 
 # 配置指南
 
+> [!TIP]
+> 想快速查阅单项专题？可直接跳转到[模型与提供商](models.md)、[工具与单轮工具批处理（Codemode）](tools.md)、[密钥与运行时上下文层](secrets.md)、[会话、记忆与持久化存储](sessions-and-storage.md)或[可观测性与 OpenTelemetry](observability.md)。
+
 FastAgent 将提交到 Git 的**不可变 Agent 定义**（`fastagent.config.ts`、`SYSTEM.md`、`AGENTS.md`、`skills/`、`.mcp.json`、`src/tools/`）与运行时注入的**环境密钥、叠加层和存储**严格分离。
 
 | 配置项 | 存放位置 |

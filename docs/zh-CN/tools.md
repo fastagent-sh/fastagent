@@ -47,7 +47,7 @@ export default defineTool({
 import { defineAgent } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
-  model: "anthropic/claude-sonnet-4-6",
+  model: "anthropic/claude-opus-5-5",
   codingTools: false, // 纯 API 或 SaaS 助手场景直接关闭文件与 Shell 工具
 });
 ```
@@ -64,7 +64,7 @@ export default defineAgent({
 import { defineAgent } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
-  model: "anthropic/claude-sonnet-4-6",
+  model: "anthropic/claude-opus-5-5",
   codemode: {
     timeoutMs: 60_000,
     memoryLimitBytes: 64 * 1024 * 1024,

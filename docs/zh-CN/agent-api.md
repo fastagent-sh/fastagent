@@ -169,7 +169,7 @@ CLI 启动的实例（`fastagent dev` / `start`）以及通过 `agent.serve({ ap
 
 ## 错误处理
 
-被拒绝的操作会抛出 `AgentError`（`{ code, message, retryable, details? }`）；执行失败的消息在 `message.error` 中携带相同结构的 `AgentErrorData`。
+被拒绝的操作会抛出 `AgentError`（`{ code, message, retryable, details? }`）；执行失败的消息在 `message.error` 中携带相同结构的 `AgentErrorData`。完整错误码与恢复策略请参阅[错误码参考](errors.md)。
 
 | 错误码 | 触发场景 | 可重试 | HTTP 状态码 |
 | --- | --- | --- | --- |

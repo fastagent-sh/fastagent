@@ -46,7 +46,7 @@ export default defineAgent({
 import { defineAgent } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
-  model: "openai/gpt-5.5",
+  model: "openai/gpt-6.2-sol",
   mcpServers: {
     filesystem: {
       command: "npx",

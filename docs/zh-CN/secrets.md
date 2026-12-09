@@ -53,7 +53,7 @@ export default needs(
   "instructions": ["Include commit SHAs in every root-cause summary."],
   "hideSkills": ["legacy-playbook"],
   "defaults": {
-    "model": "anthropic/claude-sonnet-4-6",
+    "model": "anthropic/claude-opus-5-5",
     "maxSteps": 30
   }
 }

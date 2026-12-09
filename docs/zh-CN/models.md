@@ -13,7 +13,7 @@ FastAgent 使用统一的 `provider/modelId` 格式选择模型，无需修改�
 import { defineAgent } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
-  model: "anthropic/claude-sonnet-4-6",
+  model: "anthropic/claude-opus-5-5",
   thinkingLevel: "high",
 });
 ```
@@ -34,11 +34,11 @@ export default defineAgent({
 
 | 提供商 | 模型格式示例 | 凭据环境变量 |
 | --- | --- | --- |
-| **Anthropic** | `anthropic/claude-sonnet-4-6` | `ANTHROPIC_API_KEY` |
-| **OpenAI** | `openai/gpt-5` | `OPENAI_API_KEY` |
-| **Google Gemini** | `google/gemini-2.5-pro` | `GEMINI_API_KEY` |
-| **DeepSeek** | `deepseek/deepseek-chat` | `DEEPSEEK_API_KEY` |
-| **OpenRouter** | `openrouter/anthropic/claude-sonnet-4` | `OPENROUTER_API_KEY` |
+| **Anthropic** | `anthropic/claude-opus-5-5` | `ANTHROPIC_API_KEY` |
+| **OpenAI** | `openai/gpt-6.2-sol` | `OPENAI_API_KEY` |
+| **Google Gemini** | `google/gemini-4-neon` | `GEMINI_API_KEY` |
+| **DeepSeek** | `deepseek/deepseek-v4-pro` | `DEEPSEEK_API_KEY` |
+| **OpenRouter** | `openrouter/anthropic/claude-opus-5-5` | `OPENROUTER_API_KEY` |
 
 运行 `fastagent models [filter]` 可查看全部可用模型 ID 及当前已就绪的凭据状态。
 
