@@ -23,7 +23,19 @@ export default needs(
       name: "list_issues",
       description: "List active Linear issues.",
       parameters: { type: "object", properties: {} } as const,
-      execute: async () => fetchLinearIssues(LINEAR_API_KEY, LINEAR_TEAM ?? "ENG"),
+      execute: async () => {
+        const res = await fetch("https://api.linear.app/graphql", {
+          method: "POST",
+          headers: {
+            Authorization: LINEAR_API_KEY,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            query: `{ issues(filter: { team: { key: { eq: "${LINEAR_TEAM ?? "ENG"}" } } }) { nodes { id title } } }`,
+          }),
+        });
+        return res.json();
+      },
     }),
 );
 ```

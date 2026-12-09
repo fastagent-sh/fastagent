@@ -54,7 +54,8 @@ import { defineAgent, defineOpenAICompatibleProvider, needs } from "@fastagent-s
 
 const internalVllm = needs(["VLLM_API_KEY"], ({ VLLM_API_KEY }) =>
   defineOpenAICompatibleProvider({
-    name: "vllm",
+    id: "vllm",
+    name: "Internal vLLM",
     baseUrl: "http://vllm.internal:8000/v1",
     apiKey: VLLM_API_KEY,
     models: [{ id: "Qwen/Qwen2.5-Coder-32B-Instruct" }],
