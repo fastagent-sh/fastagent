@@ -323,17 +323,41 @@ describe("harness neutrality: core entries stay free of static harness imports",
     }
   });
 
-  it("@fastagent-sh/fastagent root entry lazily loads optional heavy subsystems (MCP client, pg, OTLP telemetry, codemode)", () => {
+  it("@fastagent-sh/fastagent root entry lazily loads heavy/optional subsystems (HTTP server, protocols, built-in model catalog, MCP, pg, OTLP, codemode, yaml, proper-lockfile)", () => {
     const entry = resolve(srcOf("fastagent"), "index.ts");
-    const reached = [...staticPackageGraph(entry)].map(packageOf);
-    const forbidden = new Set([
+    const reachedSpecs = [...staticPackageGraph(entry)];
+    const reachedPkgs = reachedSpecs.map(packageOf);
+    const forbiddenPackages = new Set([
       "@modelcontextprotocol/client",
       "pg",
       "pg-connection-string",
       "@earendil-works/pi-telemetry",
       "@earendil-works/pi-codemode",
+      "@earendil-works/pi-ai",
+      "yaml",
+      "proper-lockfile",
     ]);
-    expect(reached.filter((pkg) => forbidden.has(pkg))).toEqual([]);
+    const forbiddenSubpaths = new Set([
+      "effect/http",
+      "effect/http-api",
+      "effect/Stream",
+      "@fastagent-sh/client/http/contract",
+      "@fastagent-sh/client/a2a",
+      "@fastagent-sh/client/ag-ui",
+      "@fastagent-sh/client/ui-stream",
+    ]);
+    expect(reachedPkgs.filter((pkg) => forbiddenPackages.has(pkg))).toEqual([]);
+    expect(reachedSpecs.filter((spec) => forbiddenSubpaths.has(spec))).toEqual([]);
+  });
+
+  it("harnesses/pi-durable/open.ts lazily loads @earendil-works/pi-durable/tools only when coding tools are enabled", () => {
+    const entry = resolve(srcOf("fastagent"), "harnesses/pi-durable/open.ts");
+    expect([...staticPackageGraph(entry)].filter((spec) => spec === "@earendil-works/pi-durable/tools")).toEqual([]);
+  });
+
+  it("harnesses/models/models.ts never statically imports @earendil-works/pi-ai/providers/all", () => {
+    const entry = resolve(srcOf("fastagent"), "harnesses/models/models.ts");
+    expect([...staticPackageGraph(entry)].filter((spec) => spec === "@earendil-works/pi-ai/providers/all")).toEqual([]);
   });
 
   it("only harnesses/pi-durable/ imports @earendil-works/pi-durable or @earendil-works/chord across all packages", () => {

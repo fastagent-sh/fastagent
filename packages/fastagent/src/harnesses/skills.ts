@@ -3,8 +3,9 @@
  * prompt rendering, and built-in read-only `read_skill` progressive disclosure tool.
  */
 import { lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { parse as parseYaml } from "yaml";
+import type { parse as YamlParse } from "yaml";
 import { log } from "../log.ts";
 import { CODING_TOOL_NAMES, type CodingToolName } from "./define.ts";
 import { resolveConfinedPath } from "./sandbox.ts";
@@ -50,6 +51,15 @@ export type Skill = FileSkill | InlineSkill;
 interface SkillInspection {
   readonly skills: readonly FileSkill[];
   readonly issues: readonly string[];
+}
+
+let cachedParseYaml: typeof YamlParse | undefined;
+function parseYaml(src: string): unknown {
+  if (cachedParseYaml === undefined) {
+    const req = createRequire(import.meta.url);
+    cachedParseYaml = (req("yaml") as { readonly parse: typeof YamlParse }).parse;
+  }
+  return cachedParseYaml(src);
 }
 
 /** A file's YAML frontmatter and its body. `hasFrontmatter` distinguishes an explicit block from plain Markdown. */

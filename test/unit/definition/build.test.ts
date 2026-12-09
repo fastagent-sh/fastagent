@@ -179,7 +179,7 @@ export default needs(["BILLING_API_KEY"], ({ BILLING_API_KEY }) => {
     const def = await loadSourceDefinition(dir);
     const built = buildDefinition(def, { MYGW_KEY: "gw-secret" });
     expect(built.providers.map((p) => p.id)).toEqual(["mygw"]);
-    const models = modelsOver(new InMemoryCredentialStore(), built.providers);
+    const models = await modelsOver(new InMemoryCredentialStore(), built.providers);
     expect(listModels(models)).toContain("mygw/deepseek-v3");
     expect(models.getModel("mygw", "deepseek-v3")?.contextWindow).toBe(65536);
   });

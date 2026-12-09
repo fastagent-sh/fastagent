@@ -28,7 +28,7 @@ export async function runLogout(
   });
   const authPath = opts.global || agentDir === undefined ? GLOBAL_AUTH_PATH : resolveAuthPath(agentDir);
   const store = fastagentCredentialStore(authPath);
-  const known = loginProviders(providers);
+  const known = await loginProviders(providers);
   const stored = (await store.list())
     .map(({ providerId, type }) => ({
       id: providerId,

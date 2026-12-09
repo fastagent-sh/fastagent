@@ -14,8 +14,25 @@ import {
   defaultProviderAuthContext,
 } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
-import { builtinModels, builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import type { OpenAICompatibleProvider } from "../define.ts";
+
+type BuiltinCatalogModule = typeof import("@earendil-works/pi-ai/providers/all");
+let builtinCatalogPromise: Promise<BuiltinCatalogModule> | undefined;
+let builtinCatalogCache: BuiltinCatalogModule | undefined;
+
+async function loadBuiltinCatalog(): Promise<BuiltinCatalogModule> {
+  if (builtinCatalogCache !== undefined) return builtinCatalogCache;
+  builtinCatalogPromise ??= import("@earendil-works/pi-ai/providers/all")
+    .then((mod) => {
+      builtinCatalogCache = mod;
+      return mod;
+    })
+    .catch((error: unknown) => {
+      builtinCatalogPromise = undefined;
+      throw error;
+    });
+  return builtinCatalogPromise;
+}
 
 function hasAuthHeader(headers: Readonly<Record<string, string>> | undefined): boolean {
   if (headers === undefined) return false;
@@ -140,7 +157,10 @@ export function setModelProviders(
   providers: readonly Provider[],
   environment: EnvironmentSource,
 ): void {
-  for (const builtIn of builtinProviders()) {
+  if (builtinCatalogCache === undefined) {
+    throw new Error("built-in model catalog has not been loaded yet (call modelsOver first)");
+  }
+  for (const builtIn of builtinCatalogCache.builtinProviders()) {
     models.setProvider(inEnvironment(builtIn, environment));
   }
   for (const provider of providers) {
@@ -148,11 +168,12 @@ export function setModelProviders(
   }
 }
 
-export function modelsOver(
+export async function modelsOver(
   credentials: CredentialStore,
   providers: readonly Provider[] = [],
   environment: EnvironmentSource = {},
-): MutableModels {
+): Promise<MutableModels> {
+  await loadBuiltinCatalog();
   const models = createModels({
     credentials,
     authContext: authContextIn((name) => readEnvironmentSource(environment)[name]),
@@ -179,6 +200,7 @@ export async function environmentAuth(
   fileExists: (path: string) => Promise<boolean> = defaultProviderAuthContext().fileExists,
   providers: readonly Provider[] = [],
 ): Promise<{ source?: string } | undefined> {
+  const { builtinModels } = await loadBuiltinCatalog();
   const models = builtinModels({
     credentials: new InMemoryCredentialStore(),
     authContext: authContextIn((name) => env[name], fileExists),
@@ -223,8 +245,8 @@ export function interactiveAuth(provider: Provider, method: Exclude<InteractiveL
 }
 
 /** The providers a sign-in can target: pi's built-ins plus `extra`, composed exactly as {@link modelsOver} does. */
-export function loginProviders(extra?: readonly Provider[]): readonly Provider[] {
-  return modelsOver(new InMemoryCredentialStore(), extra).getProviders();
+export async function loginProviders(extra?: readonly Provider[]): Promise<readonly Provider[]> {
+  return (await modelsOver(new InMemoryCredentialStore(), extra)).getProviders();
 }
 
 /** Per-provider auth status for the first-run model picker. */

@@ -12,6 +12,7 @@ import { OpenApi } from "effect/http-api";
 import { TestClock } from "effect/testing";
 import {
   type Agent,
+  AgentError,
   AgentErrorData,
   ConversationId,
   type DecodedMessageKey,
@@ -589,6 +590,16 @@ describe("deterministic Effect TestClock & Schema Arbitrary invariants", () => {
       await localServer.close();
       await localSubj.stop();
     }
+  });
+
+  it("recognizes cross-bundle AgentError instances via strict brand check only", () => {
+    const brand = Symbol.for("@fastagent-sh/client/AgentError");
+    const real = new AgentError({ code: "not_found", message: "missing", retryable: false });
+    expect(real instanceof AgentError).toBe(true);
+    expect({ [brand]: true } instanceof AgentError).toBe(true);
+    expect({ [brand]: false } instanceof AgentError).toBe(false);
+    expect({ [brand]: undefined } instanceof AgentError).toBe(false);
+    expect((null as unknown) instanceof AgentError).toBe(false);
   });
 
   it.effect.prop(

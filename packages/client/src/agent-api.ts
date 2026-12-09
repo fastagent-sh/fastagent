@@ -157,9 +157,22 @@ export const AgentErrorData = Schema.Struct({
 export type AgentErrorData = typeof AgentErrorData.Type;
 
 /** What every operation rejects with. */
+const AGENT_ERROR_BRAND = Symbol.for("@fastagent-sh/client/AgentError");
+
 export class AgentError extends Schema.Error<AgentError, { readonly brand: unique symbol }>("AgentError")(
   AgentErrorData,
-) {}
+) {
+  static [Symbol.hasInstance](value: unknown): value is AgentError {
+    return (
+      Function.prototype[Symbol.hasInstance].call(AgentError, value) ||
+      (typeof value === "object" &&
+        value !== null &&
+        (value as Record<PropertyKey, unknown>)[AGENT_ERROR_BRAND] === true)
+    );
+  }
+}
+
+Reflect.defineProperty(AgentError.prototype, AGENT_ERROR_BRAND, { value: true });
 
 /**
  * A session's settings. An object the Agent answers with leaves out what it does not name (`optionalKey`); what a Caller

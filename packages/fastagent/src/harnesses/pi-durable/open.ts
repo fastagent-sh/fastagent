@@ -14,15 +14,7 @@ import {
   defineExtension,
   section,
 } from "@earendil-works/pi-durable";
-import {
-  CodingTools,
-  type ImageProcessor,
-  createBashTool,
-  createCodingTools,
-  createEditTool,
-  createReadTool,
-  createWriteTool,
-} from "@earendil-works/pi-durable/tools";
+import type { ImageProcessor } from "@earendil-works/pi-durable/tools";
 import type { TelemetryContext } from "@earendil-works/pi-telemetry";
 import type { WorkTracker } from "../../busy.ts";
 import type { AgentDefinition } from "../../definition/definition.ts";
@@ -93,20 +85,21 @@ const nodeImageProcessor: ImageProcessor = {
   },
 };
 
-const CODING_TOOL_FACTORIES: Record<CodingToolName, () => ToolRegistration> = {
-  read: () => createReadTool({ images: nodeImageProcessor }),
-  write: () => createWriteTool(),
-  edit: () => createEditTool(),
-  bash: () => createBashTool(),
-};
-
-function codingToolsExtension(selected: readonly CodingToolName[]): Extension | undefined {
+async function codingToolsExtension(selected: readonly CodingToolName[]): Promise<Extension | undefined> {
   if (selected.length === 0) return undefined;
+  const { CodingTools, createBashTool, createCodingTools, createEditTool, createReadTool, createWriteTool } =
+    await import("@earendil-works/pi-durable/tools");
   const unique = new Set(selected);
   if (CODING_TOOL_NAMES.every((name) => unique.has(name))) return createCodingTools({ images: nodeImageProcessor });
+  const factories: Record<CodingToolName, () => ToolRegistration> = {
+    read: () => createReadTool({ images: nodeImageProcessor }),
+    write: () => createWriteTool(),
+    edit: () => createEditTool(),
+    bash: () => createBashTool(),
+  };
   return defineExtension({
     name: CodingTools.name,
-    tools: [...unique].map((name) => CODING_TOOL_FACTORIES[name]()),
+    tools: [...unique].map((name) => factories[name]()),
   });
 }
 
@@ -121,7 +114,7 @@ export async function assembleAgent(definition: AgentDefinition, options: Assemb
   const resolvedSkillTools = options.skillTools ?? skillToolsFor(dir, selectedCodingTools);
   assertNoMcpToolConflicts(code, options.mcpTools ?? []);
   assertNoSkillToolConflicts(resolvedSkillTools, code.tools, options.mcpTools ?? []);
-  const builtinCoding = codingToolsExtension(selectedCodingTools);
+  const builtinCoding = await codingToolsExtension(selectedCodingTools);
   const registry = createRegistry();
   if (builtinCoding !== undefined) registry.install(builtinCoding);
   const rawSections =

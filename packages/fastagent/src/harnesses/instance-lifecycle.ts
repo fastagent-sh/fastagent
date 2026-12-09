@@ -86,7 +86,7 @@ import {
   sqliteDurableCredentialStore,
 } from "./models/durable-credentials.ts";
 import { type ModelEnvironment, modelEnvironment } from "./models/environment.ts";
-import { type AuthManager, createAuthManager } from "./models/remote-auth.ts";
+import type { AuthManager } from "./models/remote-auth.ts";
 import { type ContextLayersInput, normalizeContextLayers } from "./layers.ts";
 import { definitionSections, readCommands, renderDefinitionPrompt, skillToolsFor } from "./text.ts";
 
@@ -764,22 +764,47 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
       }),
       (agent) => release(() => agent.close()),
     );
+    const createLazyAuthManager = (): AuthManager => {
+      let closed = false;
+      let inner: Promise<AuthManager> | undefined;
+      const load = (): Promise<AuthManager> => {
+        inner ??= import("./models/remote-auth.ts")
+          .then(({ createAuthManager }) => {
+            const manager = createAuthManager({
+              models,
+              durableStore: durableCreds as ManagedDurableCredentialStore,
+              providers: () => liveSecrets.getCode().providers,
+              environment: () => liveSecrets.getRevealedSecrets(),
+              work,
+            });
+            if (closed) manager.close();
+            return manager;
+          })
+          .catch((error: unknown) => {
+            inner = undefined;
+            throw error;
+          });
+        return inner;
+      };
+      return {
+        providers: () => load().then((m) => m.providers()),
+        startLogin: (request) => load().then((m) => m.startLogin(request)),
+        getLogin: (flowId, waitOptions) => load().then((m) => m.getLogin(flowId, waitOptions)),
+        submitInput: (flowId, input, submitOptions) => load().then((m) => m.submitInput(flowId, input, submitOptions)),
+        cancelLogin: (flowId) => load().then((m) => m.cancelLogin(flowId)),
+        logout: (providerId) => load().then((m) => m.logout(providerId)),
+        close() {
+          closed = true;
+          void inner?.then(
+            (m) => m.close(),
+            () => undefined,
+          );
+        },
+      };
+    };
     const auth: AuthManager | undefined =
       durableCreds !== undefined
-        ? yield* Effect.acquireRelease(
-            Effect.try({
-              try: () =>
-                createAuthManager({
-                  models,
-                  durableStore: durableCreds,
-                  providers: () => liveSecrets.getCode().providers,
-                  environment: () => liveSecrets.getRevealedSecrets(),
-                  work,
-                }),
-              catch: (cause) => new PromiseFailure(cause),
-            }),
-            (manager) => release(() => manager.close()),
-          )
+        ? yield* Effect.acquireRelease(Effect.sync(createLazyAuthManager), (manager) => release(() => manager.close()))
         : undefined;
 
     const closedGate = Promise.withResolvers<void>();

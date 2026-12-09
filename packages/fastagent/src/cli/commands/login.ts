@@ -116,7 +116,7 @@ export async function runLogin(provider: string | undefined, opts: LoginOptions)
     if (error instanceof LoginRefused) failUsage(error.message);
     failStartup(error);
   });
-  const name = loginProviders(providers).find((p) => p.id === result.provider)?.name ?? result.provider;
+  const name = (await loginProviders(providers)).find((p) => p.id === result.provider)?.name ?? result.provider;
   console.error(
     result.method === "oauth"
       ? `[fastagent] logged in to ${name} — saved to ${authPath}`
@@ -286,7 +286,7 @@ async function keyToSet(
   choice: SignInOption,
   providers: readonly Provider[],
 ): Promise<{ variables: string[]; what: string }> {
-  const provider = loginProviders(providers).find((p) => p.id === choice.provider);
+  const provider = (await loginProviders(providers)).find((p) => p.id === choice.provider);
   const variables = provider ? await keyVariables(provider) : [];
   const what =
     variables.length === 0
