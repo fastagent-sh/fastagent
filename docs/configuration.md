@@ -6,6 +6,9 @@ status: current
 
 # Configuration
 
+> [!TIP]
+> Looking for a focused guide on one topic? Jump directly to [Models & Providers](models.md), [Tools & Codemode](tools.md), [Secrets & Context Layers](secrets.md), [Sessions & Storage](sessions-and-storage.md), or [Observability & OpenTelemetry](observability.md).
+
 FastAgent separates **immutable agent code** committed to Git (`fastagent.config.ts`, `SYSTEM.md`, `AGENTS.md`, `skills/`, `.mcp.json`, `src/tools/`) from **per-environment secrets, layers, and storage** supplied at runtime.
 
 | What you configure | Where it lives |

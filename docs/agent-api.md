@@ -165,7 +165,7 @@ CLI-served instances (`fastagent dev` / `start`) and embedded instances opting i
 
 ## Error handling
 
-Refused operations reject with `AgentError` (`{ code, message, retryable, details? }`); failed messages carry the same `AgentErrorData` shape in `message.error`.
+Refused operations reject with `AgentError` (`{ code, message, retryable, details? }`); failed messages carry the same `AgentErrorData` shape in `message.error`. See the dedicated [Error Codes reference](errors.md) for recovery guidance and `SandboxError` behavior.
 
 | Code | When it happens | Retryable | HTTP |
 | --- | --- | --- | --- |
