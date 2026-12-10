@@ -75,7 +75,10 @@ export default needs(
             signal,
           });
           if (!closeRes.ok) {
-            throw new Error(`GitHub close issue failed with HTTP ${closeRes.status} on ${slug.owner}/${slug.repo}#${number}`);
+            const partial = hasLabels ? ` (note: labels [${addLabels.join(", ")}] were already applied)` : "";
+            throw new Error(
+              `GitHub close issue failed with HTTP ${closeRes.status} on ${slug.owner}/${slug.repo}#${number}${partial}`,
+            );
           }
         }
         return JSON.stringify({

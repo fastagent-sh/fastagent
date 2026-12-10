@@ -1,4 +1,4 @@
-# Mode A — Hosted FastAgent Server (supports multi-day $0-idle HITL /approve & /deny + steering).
+# Mode B — Hosted FastAgent Server (supports multi-day $0-idle HITL /approve & /deny + steering).
 # Copy to `.github/workflows/fastagent.yml` in any repository.
 # Required repository secrets: FASTAGENT_URL, FASTAGENT_API_KEY
 # (For a zero-server setup running directly inside GitHub Actions Runner, see `workflow.runner-zero-deploy.yml`.)
@@ -24,6 +24,7 @@ permissions:
   issues: write
   pull-requests: write
   checks: read
+  actions: read
 
 jobs:
   # 1. Interactive @fastagent mentions on Issues & PRs (maintainer allowlist + eyes/rocket reactions + HITL park)
@@ -46,7 +47,6 @@ jobs:
           gh api -X POST "repos/${REPO}/issues/comments/${COMMENT_ID}/reactions" -f content=eyes >/dev/null || true
 
       - name: Invoke durable per-thread conversation
-        id: invoke
         env:
           FASTAGENT_URL: ${{ secrets.FASTAGENT_URL }}
           FASTAGENT_API_KEY: ${{ secrets.FASTAGENT_API_KEY }}
@@ -94,7 +94,7 @@ jobs:
           gh issue comment "$THREAD_NUMBER" --repo "$REPO" --body "$REPLY"
           gh api -X POST "repos/${REPO}/issues/comments/${COMMENT_ID}/reactions" -f content=rocket >/dev/null || true
 
-  # 2. Maintainer /approve or /deny resumes a parked HITL interrupt via POST /v1/sessions/:id/interrupts/:intId/resolve
+  # 2. Maintainer /approve or /deny resumes the latest trusted bot interrupt marker on this thread
   approve-or-deny:
     if: >-
       github.event_name == 'issue_comment' &&
@@ -116,8 +116,9 @@ jobs:
           COMMENT_BODY: ${{ github.event.comment.body }}
         run: |
           gh api -X POST "repos/${REPO}/issues/comments/${COMMENT_ID}/reactions" -f content=eyes >/dev/null || true
-          MARKER=$(gh api "repos/${REPO}/issues/${THREAD_NUMBER}/comments?per_page=50" \
-            --jq '[.[] | .body | capture("<!-- fastagent:interrupt session=(?<session>[^ ]+) interrupt=(?<interrupt>[^ ]+) -->")] | last // empty')
+          # Paginate all thread comments and trust ONLY markers posted by github-actions[bot] with strict ID allowlists.
+          MARKER=$(gh api --paginate --slurp "repos/${REPO}/issues/${THREAD_NUMBER}/comments?per_page=100" \
+            --jq '[add[] | select(.user.login == "github-actions[bot]") | .body | capture("<!-- fastagent:interrupt session=(?<session>[A-Za-z0-9._-]+) interrupt=(?<interrupt>[A-Za-z0-9._-]+) -->")] | last // empty')
           if [ -z "$MARKER" ]; then
             gh issue comment "$THREAD_NUMBER" --repo "$REPO" --body "No pending FastAgent approval interrupt found on this thread."
             exit 0
@@ -125,13 +126,20 @@ jobs:
 
           SESSION_ID=$(echo "$MARKER" | jq -r '.session')
           INT_ID=$(echo "$MARKER" | jq -r '.interrupt')
+          if ! [[ "$SESSION_ID" =~ ^[A-Za-z0-9._-]+$ ]] || [[ "$SESSION_ID" == *..* ]] || ! [[ "$INT_ID" =~ ^[A-Za-z0-9._-]+$ ]] || [[ "$INT_ID" == *..* ]]; then
+            echo "Refusing invalid interrupt marker identifiers" >&2
+            exit 1
+          fi
+
           ACTION="approve"
+          REASON="${COMMENT_BODY#/approve}"
           if [[ "$COMMENT_BODY" == /deny* ]]; then
             ACTION="deny"
+            REASON="${COMMENT_BODY#/deny}"
           fi
-          REASON="${COMMENT_BODY#/deny}"
-          REASON="${REASON#/approve}"
-          REASON="$(echo "$REASON" | xargs || true)"
+          # Trim leading/trailing whitespace safely without xargs (preserves quotes and apostrophes).
+          REASON="${REASON#"${REASON%%[![:space:]]*}"}"
+          REASON="${REASON%"${REASON##*[![:space:]]}"}"
 
           BASE_URL="${FASTAGENT_URL%/}"
           PAYLOAD=$(jq -n --arg action "$ACTION" --arg reason "$REASON" \
@@ -143,18 +151,33 @@ jobs:
             -H "Idempotency-Key: gh-resolve-${COMMENT_ID}" \
             -d "$PAYLOAD")
 
-          REPLY=$(echo "$RESPONSE" | jq -r '.answer.text // empty')
-          if [ -n "$REPLY" ]; then
-            gh issue comment "$THREAD_NUMBER" --repo "$REPO" --body "$REPLY"
+          STATUS=$(echo "$RESPONSE" | jq -r '.status // empty')
+          if [ "$STATUS" = "awaiting_approval" ]; then
+            NEXT_SESSION=$(echo "$RESPONSE" | jq -r '.sessionId')
+            NEXT_INT=$(echo "$RESPONSE" | jq -r '.interrupts[0].id')
+            NEXT_SUMMARY=$(echo "$RESPONSE" | jq -r '.interrupts[0].summary // "Approve next pending repository action"')
+            BODY=$(printf '<!-- fastagent:interrupt session=%s interrupt=%s -->\n⏸️ **Additional approval required ($0-idle pause)**\n\n- **Action:** %s\n- **Required role:** `repo-maintainer`\n\nMaintainers: reply `/approve` to continue or `/deny <reason>` to cancel.' "$NEXT_SESSION" "$NEXT_INT" "$NEXT_SUMMARY")
+            gh issue comment "$THREAD_NUMBER" --repo "$REPO" --body "$BODY"
+            exit 0
           fi
+
+          REPLY=$(echo "$RESPONSE" | jq -r '.answer.text // empty')
+          if [ -z "$REPLY" ]; then
+            gh api -X POST "repos/${REPO}/issues/comments/${COMMENT_ID}/reactions" -f content=confused >/dev/null || true
+            echo "Interrupt resolution did not complete (${STATUS}): $RESPONSE" >&2
+            exit 1
+          fi
+          gh issue comment "$THREAD_NUMBER" --repo "$REPO" --body "$REPLY"
           gh api -X POST "repos/${REPO}/issues/comments/${COMMENT_ID}/reactions" -f content=rocket >/dev/null || true
 
-  # 3. Automatic PR review on opened / synchronize
+  # 3. Automatic PR review on same-repo opened / synchronize (fork PRs lack repo secrets)
   pr-review:
-    if: github.event_name == 'pull_request'
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     concurrency:
-      group: fastagent-pr-${{ github.event.pull_request.number }}
+      group: fastagent-thread-${{ github.event.pull_request.number }}
       cancel-in-progress: false
     steps:
       - name: Invoke PR review on durable per-PR thread
@@ -178,9 +201,19 @@ jobs:
               --arg content "/review-pr ${REPO}#${PR_NUMBER} (commit ${HEAD_SHA})" \
               '{conversation: $conv, content: $content, whenBusy: "steer", wait: 300}')")
 
+          STATUS=$(echo "$RESPONSE" | jq -r '.status // empty')
+          if [ "$STATUS" = "awaiting_approval" ]; then
+            SESSION_ID=$(echo "$RESPONSE" | jq -r '.sessionId')
+            INT_ID=$(echo "$RESPONSE" | jq -r '.interrupts[0].id')
+            SUMMARY=$(echo "$RESPONSE" | jq -r '.interrupts[0].summary // "Approve pending PR action"')
+            BODY=$(printf '<!-- fastagent:interrupt session=%s interrupt=%s -->\n⏸️ **Approval required ($0-idle pause)**\n\n- **Action:** %s\n- **Required role:** `repo-maintainer`\n\nMaintainers: reply `/approve` to execute or `/deny <reason>` to cancel.' "$SESSION_ID" "$INT_ID" "$SUMMARY")
+            gh pr comment "$PR_NUMBER" --repo "$REPO" --body "$BODY"
+            exit 0
+          fi
+
           REVIEW=$(echo "$RESPONSE" | jq -r '.answer.text // empty')
           if [ -z "$REVIEW" ]; then
-            echo "Agent did not complete: $RESPONSE" >&2
+            echo "Agent did not complete (${STATUS}): $RESPONSE" >&2
             exit 1
           fi
           gh pr comment "$PR_NUMBER" --repo "$REPO" --body "$REVIEW"

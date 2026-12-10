@@ -37,7 +37,10 @@ Set `GITHUB_TOKEN` in `.env` (or pass via `openAgent({ secrets })` in production
 
 ### Mode A — Zero-Deploy Runner (fastest, no external server)
 
-Copy [`workflow.runner-zero-deploy.yml`](./workflow.runner-zero-deploy.yml) to `.github/workflows/fastagent-runner.yml` and set one provider API key (e.g. `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `DEEPSEEK_API_KEY`). FastAgent runs directly inside the GitHub Actions runner with real `actions/checkout` access, per-thread SQLite continuity via `actions/cache`, and 👀 / 🚀 / 😕 comment reactions.
+1. Copy `examples/github-repo-agent/` into `.github/fastagent-agent/` in your repository (or set the repository variable `FASTAGENT_AGENT_DIR` to its path).
+2. Copy [`workflow.runner-zero-deploy.yml`](./workflow.runner-zero-deploy.yml) to `.github/workflows/fastagent-runner.yml` and set one provider API key (e.g. `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `DEEPSEEK_API_KEY`).
+
+FastAgent runs directly inside the GitHub Actions runner with `FASTAGENT_ROOT=${{ github.workspace }}` (reading your checked-out repo while caching `.state/` per thread via `actions/cache`) and posts 👀 / 🚀 / 😕 reactions. Note that Mode A runs same-repo PRs and read-only analysis; for multi-day `/approve` HITL write pauses, use Mode B below.
 
 ### Mode B — Hosted Scale-to-Zero Service (full multi-day `$0`-idle `/approve` HITL)
 
@@ -47,7 +50,9 @@ npx @fastagent-sh/fastagent deploy init fly
 npx @fastagent-sh/fastagent deploy check --json
 ```
 
-Then copy [`workflow.fastagent.yml`](./workflow.fastagent.yml) to `.github/workflows/fastagent.yml` and configure `FASTAGENT_URL` and `FASTAGENT_API_KEY`. It enforces an `OWNER,MEMBER,COLLABORATOR` allowlist, reacts with 👀 / 🚀 / 😕, posts approval cards when a mutating tool pauses in `awaiting_approval`, and resumes parked sessions when a maintainer replies `/approve` or `/deny`.
+Then copy [`workflow.fastagent.yml`](./workflow.fastagent.yml) to `.github/workflows/fastagent.yml` and configure `FASTAGENT_URL` and `FASTAGENT_API_KEY`. It enforces an `OWNER,MEMBER,COLLABORATOR` allowlist, reacts with 👀 / 🚀 / 😕, posts trusted `github-actions[bot]` approval cards when a mutating tool pauses in `awaiting_approval`, and resumes parked sessions when a maintainer replies `/approve` or `/deny`.
+
+> **Security boundary note (`verifyApproval`):** When running standalone via `fastagent start` (`fastagent deploy init fly`), maintainer authorization is enforced by the GitHub Actions `author_association` gate and your `FASTAGENT_API_KEY`. If multiple untrusted callers share the same Agent API, embed the compiled package in a host server with `openAgent({ verifyApproval })` (see [`../saas-copilot/server.ts`](../saas-copilot/server.ts)) so the runtime itself enforces `policy.requiredRole === "repo-maintainer"` on every `/resolve` call.
 
 ## Upgrade to cloud write/test sandboxes
 

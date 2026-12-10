@@ -1099,6 +1099,7 @@ describe("repository examples load and execute their tools end-to-end", () => {
         policy: { ruleId: "github-triage-issue", ruleVersion: "v1", requiredRole: "repo-maintainer" },
       });
     }
+    const ghCi = ghBuilt.tools.find((t) => t.name === "github_get_ci_failures");
     await expect(
       ghThread!.execute(
         { owner: "../evil", repo: "fastagent", number: 1 },
@@ -1106,5 +1107,19 @@ describe("repository examples load and execute their tools end-to-end", () => {
         { sessionId: "ses_test" },
       ),
     ).rejects.toThrow('Invalid GitHub owner: "../evil"');
+    await expect(
+      ghCi!.execute(
+        { owner: "fastagent-sh", repo: "fastagent", ref: "main..evil" },
+        { output: () => {}, executeTool: async () => ({}) },
+        { sessionId: "ses_test" },
+      ),
+    ).rejects.toThrow('Invalid git ref: "main..evil"');
+    await expect(
+      ghTriage!.execute(
+        { owner: "fastagent-sh", repo: "fastagent", number: 42, reason: "no-op" },
+        { output: () => {}, executeTool: async () => ({}) },
+        { sessionId: "ses_test" },
+      ),
+    ).rejects.toThrow("GITHUB_TOKEN is required to mutate GitHub issues");
   });
 });

@@ -10,7 +10,7 @@ export default needs(
     defineTool({
       name: "github_get_thread",
       description:
-        "Fetch a GitHub issue or pull request's metadata, recent comments, and (for pull requests) unified diff.",
+        "Fetch a GitHub issue or pull request's metadata, latest comments in chronological order, and (for pull requests) unified diff.",
       parameters: {
         type: "object",
         properties: {
@@ -27,11 +27,7 @@ export default needs(
         const signal = AbortSignal.timeout(15_000);
         const headers = githubHeaders(GITHUB_TOKEN);
 
-        const [issueRes, commentsRes] = await Promise.all([
-          fetch(`${repoBase}/issues/${number}`, { headers, signal }),
-          fetch(`${repoBase}/issues/${number}/comments?per_page=${MAX_COMMENTS}&direction=desc`, { headers, signal }),
-        ]);
-
+        const issueRes = await fetch(`${repoBase}/issues/${number}`, { headers, signal });
         if (!issueRes.ok) {
           return JSON.stringify({
             error: `GitHub API returned HTTP ${issueRes.status} for ${slug.owner}/${slug.repo}#${number}`,
@@ -48,47 +44,63 @@ export default needs(
           labels?: ReadonlyArray<{ name?: string }>;
           pull_request?: { url?: string };
           updated_at?: string;
+          comments?: number;
         };
 
-        const rawComments = commentsRes.ok
-          ? ((await commentsRes.json()) as ReadonlyArray<{
+        const isPullRequest = Boolean(issue.pull_request);
+        const totalComments = issue.comments ?? 0;
+        // `/issues/{number}/comments` always returns ascending order (no `direction` param); fetch the final page.
+        const lastPage = Math.max(1, Math.ceil(totalComments / MAX_COMMENTS));
+        const commentsUrl = `${repoBase}/issues/${number}/comments?per_page=${MAX_COMMENTS}&page=${lastPage}`;
+
+        const [commentsRes, prRes, diffRes] = await Promise.all([
+          totalComments > 0 ? fetch(commentsUrl, { headers, signal }) : Promise.resolve(undefined),
+          isPullRequest ? fetch(`${repoBase}/pulls/${number}`, { headers, signal }) : Promise.resolve(undefined),
+          isPullRequest
+            ? fetch(`${repoBase}/pulls/${number}`, {
+                headers: githubHeaders(GITHUB_TOKEN, "application/vnd.github.v3.diff"),
+                signal,
+              })
+            : Promise.resolve(undefined),
+        ]);
+
+        let comments: Array<Record<string, unknown>> = [];
+        let commentsError: string | undefined;
+        if (commentsRes !== undefined) {
+          if (commentsRes.ok) {
+            const rawComments = (await commentsRes.json()) as ReadonlyArray<{
               id?: number;
               user?: { login?: string };
               author_association?: string;
               body?: string | null;
               created_at?: string;
-            }>)
-          : [];
-        const comments = [...rawComments].reverse().map((c) => ({
-          id: c.id,
-          author: c.user?.login ?? "unknown",
-          association: c.author_association,
-          createdAt: c.created_at,
-          body: (c.body ?? "").slice(0, 2_000),
-        }));
+            }>;
+            comments = rawComments.map((c) => ({
+              id: c.id,
+              author: c.user?.login ?? "unknown",
+              association: c.author_association,
+              createdAt: c.created_at,
+              body: (c.body ?? "").slice(0, 2_000),
+            }));
+          } else {
+            commentsError = `GitHub comments request returned HTTP ${commentsRes.status}`;
+          }
+        }
 
-        const isPullRequest = Boolean(issue.pull_request);
         let prSummary: Record<string, unknown> | undefined;
-
         if (isPullRequest) {
-          const [prRes, diffRes] = await Promise.all([
-            fetch(`${repoBase}/pulls/${number}`, { headers, signal }),
-            fetch(`${repoBase}/pulls/${number}`, {
-              headers: githubHeaders(GITHUB_TOKEN, "application/vnd.github.v3.diff"),
-              signal,
-            }),
-          ]);
-          const pr = prRes.ok
-            ? ((await prRes.json()) as {
-                base?: { ref?: string };
-                head?: { ref?: string; sha?: string };
-                changed_files?: number;
-                additions?: number;
-                deletions?: number;
-                mergeable_state?: string;
-              })
-            : undefined;
-          const rawDiff = diffRes.ok ? await diffRes.text() : undefined;
+          const pr =
+            prRes?.ok
+              ? ((await prRes.json()) as {
+                  base?: { ref?: string };
+                  head?: { ref?: string; sha?: string };
+                  changed_files?: number;
+                  additions?: number;
+                  deletions?: number;
+                  mergeable_state?: string;
+                })
+              : undefined;
+          const rawDiff = diffRes?.ok ? await diffRes.text() : undefined;
           prSummary = {
             base: pr?.base?.ref,
             head: pr?.head?.ref,
@@ -99,7 +111,7 @@ export default needs(
             mergeableState: pr?.mergeable_state,
             diff:
               rawDiff === undefined
-                ? `[diff unavailable: HTTP ${diffRes.status}]`
+                ? `[diff unavailable: HTTP ${diffRes?.status ?? "unknown"}]`
                 : rawDiff.length > MAX_DIFF_CHARS
                   ? `${rawDiff.slice(0, MAX_DIFF_CHARS)}\n\n[diff truncated]`
                   : rawDiff,
@@ -116,7 +128,10 @@ export default needs(
           labels: (issue.labels ?? []).map((l) => l.name).filter(Boolean),
           updatedAt: issue.updated_at,
           body: (issue.body ?? "").slice(0, 4_000),
+          totalComments,
+          commentsPage: lastPage,
           comments,
+          ...(commentsError ? { commentsError } : {}),
           ...(prSummary ? { pullRequest: prSummary } : {}),
         });
       },

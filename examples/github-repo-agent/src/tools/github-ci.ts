@@ -57,14 +57,26 @@ export default needs(
         const failuresWithLogs = await Promise.all(
           failing.slice(0, 5).map(async (run) => {
             let logTail: string | undefined;
-            if (GITHUB_TOKEN && typeof run.id === "number") {
-              const logRes = await fetch(`${repoBase}/actions/jobs/${run.id}/logs`, {
-                headers,
-                redirect: "follow",
-                signal,
-              }).catch(() => undefined);
-              if (logRes?.ok) {
-                logTail = truncateTail(await logRes.text(), MAX_LOG_CHARS);
+            let logError: string | undefined;
+            if (!GITHUB_TOKEN) {
+              logError = "GITHUB_TOKEN not set; cannot download raw Actions job logs";
+            } else if (typeof run.id === "number") {
+              try {
+                const logRes = await fetch(`${repoBase}/actions/jobs/${run.id}/logs`, {
+                  headers,
+                  redirect: "follow",
+                  signal,
+                });
+                if (logRes.ok) {
+                  logTail = truncateTail(await logRes.text(), MAX_LOG_CHARS);
+                } else {
+                  logError =
+                    logRes.status === 403
+                      ? "GitHub job logs returned HTTP 403 (verify GITHUB_TOKEN has actions: read permission)"
+                      : `GitHub job logs returned HTTP ${logRes.status}`;
+                }
+              } catch (error) {
+                logError = `Failed to download job logs: ${error instanceof Error ? error.message : String(error)}`;
               }
             }
             return {
@@ -73,7 +85,8 @@ export default needs(
               conclusion: run.conclusion,
               url: run.html_url,
               summary: (run.output?.summary ?? run.output?.title ?? "").slice(0, 1_000),
-              ...(logTail ? { logTail } : { logNote: GITHUB_TOKEN ? "No Actions log available for this check" : "Set GITHUB_TOKEN to fetch raw job logs" }),
+              ...(logTail ? { logTail } : {}),
+              ...(logError ? { logError } : {}),
             };
           }),
         );
