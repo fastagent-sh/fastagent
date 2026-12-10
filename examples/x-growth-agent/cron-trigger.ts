@@ -24,7 +24,7 @@ const today = new Date().toISOString().slice(0, 10);
 const slot = process.env.X_CRON_SLOT ?? `h${String(new Date().getUTCHours()).padStart(2, "0")}`;
 const agent = connectAgent(baseUrl, apiKey ? { apiKey } : {});
 
-const baseBrief = `/daily-radar handle=@${handle}${focus ? ` | focus=${focus}` : ""} | github=${githubRepo}`;
+const baseBrief = `/radar handle=@${handle}${focus ? ` | focus=${focus}` : ""} | github=${githubRepo}`;
 const prompt = queueDraft
   ? `${baseBrief}\n\nAfter the brief, pick the single highest-leverage action (prefer a fresh high-view technical reply using replyToTweetId after reading its thread via x_get_thread, or a Build-in-Public post if no fresh reply target exists) and call x_publish_post so it parks at $0 idle for growth-editor approval.`
   : baseBrief;

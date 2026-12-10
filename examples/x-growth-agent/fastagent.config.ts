@@ -11,7 +11,7 @@ export default defineAgent({
   codemode: true,
   maxSteps: 14,
   starters: [
-    "/daily-radar @fastagent_sh | topics: durable AI agents, TypeScript MCP",
-    "/draft-post Summarize why always-on agents should sleep between turns",
+    "/radar handle=@fastagent_sh | github=fastagent-sh/fastagent",
+    "/ship",
   ],
 });

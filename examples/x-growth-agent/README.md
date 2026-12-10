@@ -20,7 +20,7 @@ An always-on X growth and developer-relations teammate designed to grow early-st
 - **Read / ledger / link tools (unapproved, `codemode`-batchable):** `x_search_posts`, `x_get_user_posts`, `x_get_thread`, `hn_search`, `web_search`, `github_recent_ships`, `x_growth_ledger`, `x_compose_link`
 - **Write tool (`requiresApproval`, `growth-editor`):** `x_publish_post`
 - **Skills:** `fastagent-positioning`, `brand-voice`, `mention-triage`, `trend-radar`
-- **Slash prompts:** `/daily-radar`, `/reply-triage`, `/draft-post`, `/weekly-audit`
+- **Slash prompts:** `/radar` (100-account AI community radar), `/reply` (3 thread-aware reply options for any X URL), `/ship` (Build-in-Public & Changelog storyteller from GitHub PRs), `/post` (3 standalone post angles from any rough idea), `/audit` (weekly performance review)
 
 ## Run locally in 60 seconds
 
@@ -41,21 +41,20 @@ An always-on X growth and developer-relations teammate designed to grow early-st
    # X_PUBLISH_TARGET=x
    EOF
    ```
-3. Run a live radar sweep against any public X handle:
+3. Run a live community radar sweep against any public X handle:
    ```bash
    FASTAGENT_MODEL=openai-codex/gpt-6-luna npx fastagent invoke \
-     "/daily-radar handle=@fastagent_sh | watchlist=restatedev,CloudflareDev,e2b_dev | topics=durable AI agents, TypeScript AI agents | github=fastagent-sh/fastagent"
+     "/radar handle=@fastagent_sh | github=fastagent-sh/fastagent"
    ```
-4. Test the `$0`-idle publishing approval gate (nothing posts until you approve):
+4. Turn your latest merged GitHub PRs into Build-in-Public / Changelog posts (or test `/post` & `/reply`):
    ```bash
-   FASTAGENT_MODEL=openai-codex/gpt-6-luna npx fastagent invoke \
-     "/draft-post Summarize why always-on agents should sleep between turns based on https://github.com/fastagent-sh/fastagent"
+   FASTAGENT_MODEL=openai-codex/gpt-6-luna npx fastagent invoke "/ship"
    ```
-   Review and approve, edit, or deny:
+   When you enable an automated publishing vault (`POSTIZ_INTEGRATION_ID` or `X_PUBLISH_TARGET=x`) and ask the agent to publish, FastAgent pauses with `status: awaiting_approval` until you resolve it:
    ```bash
    npx fastagent interrupt list
    npx fastagent interrupt deny --session <sessionId> <interruptId> --reason "Tweak opening hook first"
-   # Or approve to publish via Duang's X OAuth vault:
+   # Or approve to publish via Duang vault:
    # npx fastagent interrupt approve --session <sessionId> <interruptId>
    ```
 

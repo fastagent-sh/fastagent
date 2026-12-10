@@ -47,30 +47,41 @@ export default defineTool({
     const prsRaw = (await prsRes.json()) as readonly {
       number: number;
       title: string;
+      body?: string | null;
       html_url: string;
       merged_at: string | null;
       user?: { login?: string };
     }[];
+    const cleanExcerpt = (text: string | null | undefined): string =>
+      (text ?? "").replace(/\s+/g, " ").trim().slice(0, 260);
     const mergedPrs = prsRaw
       .filter((pr) => pr.merged_at !== null)
       .slice(0, limit)
       .map((pr) => ({
         number: pr.number,
         title: pr.title,
+        summary: cleanExcerpt(pr.body),
         url: pr.html_url,
         mergedAt: pr.merged_at,
         author: pr.user?.login,
       }));
 
     const releases = relRes.ok
-      ? ((await relRes.json()) as readonly { tag_name: string; name: string; html_url: string; published_at: string }[]).map(
-          (rel) => ({
-            tag: rel.tag_name,
-            name: rel.name,
-            url: rel.html_url,
-            publishedAt: rel.published_at,
-          }),
-        )
+      ? (
+          (await relRes.json()) as readonly {
+            tag_name: string;
+            name: string;
+            body?: string | null;
+            html_url: string;
+            published_at: string;
+          }[]
+        ).map((rel) => ({
+          tag: rel.tag_name,
+          name: rel.name,
+          summary: cleanExcerpt(rel.body),
+          url: rel.html_url,
+          publishedAt: rel.published_at,
+        }))
       : [];
 
     return JSON.stringify({ repo: slug, mergedPrs, releases });
