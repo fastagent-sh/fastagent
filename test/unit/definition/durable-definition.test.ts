@@ -943,7 +943,18 @@ describe("repository examples load and execute their tools end-to-end", () => {
 
   it("loads every example agent directory with expected tools, codingTools, and secrets", async () => {
     const specs = [
-      { dir: "examples/pr-review-agent", secrets: {}, tools: ["fetch_github_pr"] },
+      {
+        dir: "examples/github-repo-agent",
+        secrets: {},
+        tools: [
+          "github_get_ci_failures",
+          "github_get_thread",
+          "github_list_stale_issues",
+          "github_post_comment",
+          "github_submit_pr_review",
+          "github_triage_issue",
+        ],
+      },
       {
         dir: "examples/incident-triage-agent",
         secrets: {},
@@ -1037,5 +1048,78 @@ describe("repository examples load and execute their tools end-to-end", () => {
       type: "text",
       text: expect.stringContaining("Rollback webhook request failed:"),
     });
+
+    const ghDef = await loadSourceDefinition(join(repoRoot, "examples/github-repo-agent"));
+    const ghBuilt = buildDefinition(ghDef, {});
+    const ghComment = ghBuilt.tools.find((t) => t.name === "github_post_comment");
+    const ghReview = ghBuilt.tools.find((t) => t.name === "github_submit_pr_review");
+    const ghTriage = ghBuilt.tools.find((t) => t.name === "github_triage_issue");
+    const ghThread = ghBuilt.tools.find((t) => t.name === "github_get_thread");
+    expect(typeof ghComment?.requiresApproval).toBe("function");
+    expect(typeof ghReview?.requiresApproval).toBe("function");
+    expect(typeof ghTriage?.requiresApproval).toBe("function");
+    if (typeof ghComment?.requiresApproval === "function") {
+      expect(
+        await ghComment.requiresApproval({ owner: "fastagent-sh", repo: "fastagent", number: 1299, body: "LGTM" }),
+      ).toEqual({
+        summary: "Post comment on fastagent-sh/fastagent#1299",
+        includeArgs: true,
+        policy: { ruleId: "github-post-comment", ruleVersion: "v1", requiredRole: "repo-maintainer" },
+      });
+    }
+    if (typeof ghReview?.requiresApproval === "function") {
+      expect(
+        await ghReview.requiresApproval({
+          owner: "fastagent-sh",
+          repo: "fastagent",
+          pullNumber: 1299,
+          event: "REQUEST_CHANGES",
+          body: "Fix seed mismatch",
+          comments: [{ path: "scripts/bench-always-on.mjs", line: 112, body: "Derive seed from user message." }],
+        }),
+      ).toEqual({
+        summary: "Submit REQUEST_CHANGES review on fastagent-sh/fastagent#1299 (1 inline comment)",
+        includeArgs: true,
+        policy: { ruleId: "github-submit-pr-review", ruleVersion: "v1", requiredRole: "repo-maintainer" },
+      });
+    }
+    if (typeof ghTriage?.requiresApproval === "function") {
+      expect(
+        await ghTriage.requiresApproval({
+          owner: "fastagent-sh",
+          repo: "fastagent",
+          number: 42,
+          addLabels: ["stale"],
+          closeAs: "not_planned",
+          reason: "Inactive 90 days",
+        }),
+      ).toEqual({
+        summary: "Triage fastagent-sh/fastagent#42: label [stale] + close (not_planned)",
+        includeArgs: true,
+        policy: { ruleId: "github-triage-issue", ruleVersion: "v1", requiredRole: "repo-maintainer" },
+      });
+    }
+    const ghCi = ghBuilt.tools.find((t) => t.name === "github_get_ci_failures");
+    await expect(
+      ghThread!.execute(
+        { owner: "../evil", repo: "fastagent", number: 1 },
+        { output: () => {}, executeTool: async () => ({}) },
+        { sessionId: "ses_test" },
+      ),
+    ).rejects.toThrow('Invalid GitHub owner: "../evil"');
+    await expect(
+      ghCi!.execute(
+        { owner: "fastagent-sh", repo: "fastagent", ref: "main..evil" },
+        { output: () => {}, executeTool: async () => ({}) },
+        { sessionId: "ses_test" },
+      ),
+    ).rejects.toThrow('Invalid git ref: "main..evil"');
+    await expect(
+      ghTriage!.execute(
+        { owner: "fastagent-sh", repo: "fastagent", number: 42, reason: "no-op" },
+        { output: () => {}, executeTool: async () => ({}) },
+        { sessionId: "ses_test" },
+      ),
+    ).rejects.toThrow("GITHUB_TOKEN is required to mutate GitHub issues");
   });
 });

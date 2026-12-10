@@ -1,0 +1,125 @@
+# Mode A — Zero-Deploy GitHub Actions Runner (no external server required; just an LLM API key).
+# Runs `fastagent invoke` directly inside the GitHub Actions runner with real `actions/checkout` access
+# and per-thread SQLite continuity via `actions/cache`.
+#
+# Setup in your own repository:
+#   1. Copy `examples/github-repo-agent/` into `.github/fastagent-agent/` (or set repository variable FASTAGENT_AGENT_DIR).
+#   2. Copy this file to `.github/workflows/fastagent-runner.yml`.
+#   3. Add an LLM provider secret (e.g. ANTHROPIC_API_KEY, OPENAI_API_KEY, or DEEPSEEK_API_KEY).
+#   Note: Zero-deploy runner mode is for read-only analysis & reply posting. For multi-day `/approve` HITL pauses,
+#   use Mode B (`workflow.fastagent.yml`) against a hosted FastAgent server.
+name: FastAgent Zero-Deploy Runner
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  checks: read
+  actions: read
+
+jobs:
+  run-agent:
+    if: >-
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'issue_comment' &&
+       contains(github.event.comment.body, '@fastagent') &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-latest
+    concurrency:
+      group: fastagent-runner-${{ github.event.issue.number || github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Acknowledge @fastagent comment with eyes reaction
+        if: github.event_name == 'issue_comment'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+        run: |
+          gh api -X POST "repos/${REPO}/issues/comments/${COMMENT_ID}/reactions" -f content=eyes >/dev/null || true
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Restore durable per-thread SQLite state
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.state
+          key: fastagent-thread-${{ github.event.issue.number || github.event.pull_request.number }}-${{ github.run_id }}
+          restore-keys: |
+            fastagent-thread-${{ github.event.issue.number || github.event.pull_request.number }}-
+
+      - name: Install agent dependencies
+        env:
+          AGENT_DIR: ${{ vars.FASTAGENT_AGENT_DIR || '.github/fastagent-agent' }}
+        run: |
+          if [ ! -d "$AGENT_DIR" ]; then
+            echo "Agent directory '$AGENT_DIR' not found. Copy examples/github-repo-agent/ there or set FASTAGENT_AGENT_DIR." >&2
+            exit 1
+          fi
+          npm --prefix "$AGENT_DIR" install --no-audit --no-fund
+
+      - name: Run FastAgent directly in Runner
+        env:
+          AGENT_DIR: ${{ vars.FASTAGENT_AGENT_DIR || '.github/fastagent-agent' }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          FASTAGENT_MODEL: ${{ vars.FASTAGENT_MODEL || 'anthropic/claude-sonnet-4-6' }}
+          # Set FASTAGENT_ROOT to github.workspace so read/bash inspect the checked-out repo while state lives in .state/.
+          FASTAGENT_ROOT: ${{ github.workspace }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          THREAD_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            PROMPT="/review-pr ${REPO}#${THREAD_NUMBER} (commit ${HEAD_SHA}). Return the review in your final response; do not call write tools."
+          else
+            PROMPT="@${COMMENT_AUTHOR} mentioned @fastagent on ${REPO}#${THREAD_NUMBER}:
+
+          ${COMMENT_BODY}
+
+          Return your answer in your final response (for approval-gated repo mutations, use hosted Mode B)."
+          fi
+
+          # Run with `--sandbox off` inside the ephemeral GitHub Actions runner VM (isolated per job; no bwrap userns needed).
+          set +e
+          ANSWER=$(cd "$AGENT_DIR" && npx @fastagent-sh/fastagent invoke \
+            --sandbox off \
+            --conversation "gh-${THREAD_NUMBER}" \
+            "$PROMPT")
+          CODE=$?
+          set -e
+
+          if [ "$CODE" -ne 0 ] || [ -z "$ANSWER" ]; then
+            if [ -n "$COMMENT_ID" ]; then
+              gh api -X POST "repos/${REPO}/issues/comments/${COMMENT_ID}/reactions" -f content=confused >/dev/null || true
+            fi
+            echo "FastAgent invoke exited with status ${CODE} (note: approval-gated write tools require hosted workflow.fastagent.yml)." >&2
+            exit 1
+          fi
+
+          gh issue comment "$THREAD_NUMBER" --repo "$REPO" --body "$ANSWER"
+          if [ -n "$COMMENT_ID" ]; then
+            gh api -X POST "repos/${REPO}/issues/comments/${COMMENT_ID}/reactions" -f content=rocket >/dev/null || true
+          fi

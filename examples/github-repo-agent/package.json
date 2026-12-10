@@ -1,6 +1,6 @@
 {
-  "name": "fastagent-pr-review",
-  "description": "Sandboxed background PR code-review agent triggered by GitHub Actions over POST /v1/invoke.",
+  "name": "fastagent-github-repo-agent",
+  "description": "Self-hosted GitHub repository agent for @mention threads, PR reviews, CI failure diagnosis, and stale-issue sweeps with $0-idle maintainer approvals.",
   "private": true,
   "type": "module",
   "scripts": {
