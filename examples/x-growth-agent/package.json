@@ -10,8 +10,8 @@
     "start:slack": "fastagent build && node slack-bridge.ts"
   },
   "dependencies": {
-    "@fastagent-sh/client": "^0.43.1",
-    "@fastagent-sh/fastagent": "^0.43.1"
+    "@fastagent-sh/client": "^0.43.2",
+    "@fastagent-sh/fastagent": "^0.43.2"
   },
   "devDependencies": {
     "typescript": "^7.0.2"

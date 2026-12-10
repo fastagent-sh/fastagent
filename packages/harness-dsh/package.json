@@ -1,6 +1,6 @@
 {
   "name": "@fastagent-sh/harness-dsh",
-  "version": "0.43.1",
+  "version": "0.43.2",
   "description": "DeepSeek Harness (@deepseek-ai/dsh) server adapter implementing the full FastAgent Agent API with shared SandboxProvider confinement.",
   "keywords": [
     "agent",
@@ -71,10 +71,10 @@
     "@deepseek-ai/dsh-tool-executor-native": "0.2.2-rc.5",
     "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
     "@earendil-works/pi-ai": "1.8.0",
-    "@fastagent-sh/client": "^0.43.1"
+    "@fastagent-sh/client": "^0.43.2"
   },
   "peerDependencies": {
-    "@fastagent-sh/fastagent": "^0.43.1"
+    "@fastagent-sh/fastagent": "^0.43.2"
   },
   "peerDependenciesMeta": {
     "@fastagent-sh/fastagent": {
