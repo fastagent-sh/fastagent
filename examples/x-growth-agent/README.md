@@ -17,7 +17,7 @@ An always-on X growth and developer-relations teammate designed to grow early-st
 
 ## Tools, skills, and slash prompts
 
-- **Read / ledger tools (unapproved, `codemode`-batchable):** `x_search_posts`, `x_get_user_posts`, `x_get_thread`, `hn_search`, `web_search`, `github_recent_ships`, `x_growth_ledger`
+- **Read / ledger / link tools (unapproved, `codemode`-batchable):** `x_search_posts`, `x_get_user_posts`, `x_get_thread`, `hn_search`, `web_search`, `github_recent_ships`, `x_growth_ledger`, `x_compose_link`
 - **Write tool (`requiresApproval`, `growth-editor`):** `x_publish_post`
 - **Skills:** `fastagent-positioning`, `brand-voice`, `mention-triage`, `trend-radar`
 - **Slash prompts:** `/daily-radar`, `/reply-triage`, `/draft-post`, `/weekly-audit`

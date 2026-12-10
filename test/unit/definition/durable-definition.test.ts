@@ -967,6 +967,7 @@ describe("repository examples load and execute their tools end-to-end", () => {
           "github_recent_ships",
           "hn_search",
           "web_search",
+          "x_compose_link",
           "x_get_thread",
           "x_get_user_posts",
           "x_growth_ledger",
@@ -1110,8 +1111,21 @@ describe("repository examples load and execute their tools end-to-end", () => {
     const xThread = xBuilt.tools.find((t) => t.name === "x_get_thread");
     const xLedger = xBuilt.tools.find((t) => t.name === "x_growth_ledger");
     const xGithubShips = xBuilt.tools.find((t) => t.name === "github_recent_ships");
+    const xComposeLink = xBuilt.tools.find((t) => t.name === "x_compose_link");
     expect(typeof xPublish?.requiresApproval).toBe("function");
     expect(xSearch?.requiresApproval).toBeUndefined();
+    expect(xComposeLink?.requiresApproval).toBeUndefined();
+    const composeOut = await xComposeLink!.execute(
+      { text: "Checkpoints restore prompts, not side effects.", replyToTweetId: "1900000000000000000" },
+      { output: () => {}, executeTool: async () => ({}) },
+      { sessionId: "ses_test" },
+    );
+    expect(composeOut.isError).toBeFalsy();
+    expect(JSON.parse(composeOut.output?.[0]?.type === "text" ? composeOut.output[0].text : "{}")).toMatchObject({
+      parentUrl: "https://x.com/i/status/1900000000000000000",
+      chars: 46,
+      composeUrl: expect.stringContaining("https://x.com/intent/tweet?"),
+    });
     if (typeof xPublish?.requiresApproval === "function") {
       expect(
         await xPublish.requiresApproval({
