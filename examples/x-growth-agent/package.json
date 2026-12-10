@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "fastagent dev",
     "build": "fastagent build",
-    "start": "fastagent build && fastagent start"
+    "start": "fastagent build && fastagent start",
+    "start:slack": "fastagent build && node slack-bridge.ts"
   },
   "dependencies": {
     "@fastagent-sh/client": "^0.43.1",

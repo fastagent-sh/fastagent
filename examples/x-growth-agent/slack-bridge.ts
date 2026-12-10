@@ -14,6 +14,7 @@ import { spawn } from "node:child_process";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import http from "node:http";
 import type { RemoteAgent } from "@fastagent-sh/client";
+import { buildXIntentUrl } from "./src/duang.ts";
 
 const PUBLIC_PORT = Number(process.env.PORT ?? 8787);
 const INTERNAL_PORT = 4310;
@@ -32,10 +33,15 @@ const RUN_WAIT_BUDGET_MS = 600_000;
 
 const latestConvByChannel = new Map<string, string>();
 
+// Strip channel-only Slack credentials before spawning the FastAgent runtime child process.
+const agentEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([key]) => !key.startsWith("SLACK_")),
+);
+
 const child = spawn(
   "./node_modules/.bin/fastagent",
   ["start", "--bind", "127.0.0.1", "--port", String(INTERNAL_PORT)],
-  { stdio: "inherit", env: process.env },
+  { stdio: "inherit", env: agentEnv },
 );
 child.on("exit", (code) => {
   console.error(`[slack-bridge] fastagent child exited with code ${code}`);
@@ -168,13 +174,6 @@ function mrkdwnToBlocks(mrkdwn: string): Record<string, unknown>[] {
   flushSection();
   if (blocks.at(-1)?.type === "divider") blocks.pop();
   return blocks.slice(0, 40);
-}
-
-function buildXIntentUrl(text: string, replyToTweetId?: string, quoteTweetId?: string): string {
-  const url = new URL("https://x.com/intent/tweet");
-  url.searchParams.set("text", quoteTweetId ? `${text}\nhttps://x.com/i/status/${quoteTweetId}` : text);
-  if (replyToTweetId) url.searchParams.set("in_reply_to", replyToTweetId);
-  return url.toString();
 }
 
 async function slackApi(method: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {

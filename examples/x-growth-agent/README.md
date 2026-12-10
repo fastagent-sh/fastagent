@@ -58,6 +58,13 @@ An always-on X growth and developer-relations teammate designed to grow early-st
    # npx fastagent interrupt approve --session <sessionId> <interruptId>
    ```
 
+## Adapt for your own X account
+
+This example ships pre-configured with `@fastagent_sh` as a live dogfooding reference. To run it for your own product or team, customize just 3 files (plus `X_HANDLE` / `GITHUB_REPO` env vars):
+- `SYSTEM.md` & `skills/fastagent-positioning/SKILL.md` — your handle, audience, and product voice.
+- `src/watchlist.ts` — swap in your niche's 100 developer/community accounts and 6 topic buckets.
+- `slack-manifest.yaml` — replace `<your-app>.fly.dev` with your deployed host URL (or run `npm run start:slack` locally).
+
 ## Deploy to Fly.io (scale-to-zero + Slack notifications)
 
 1. Generate the Fly.io `Dockerfile` and scale-to-zero `fly.toml` (`/data` persistent volume, `/health` check, auto-suspend):

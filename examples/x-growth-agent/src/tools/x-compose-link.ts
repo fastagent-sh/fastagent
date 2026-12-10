@@ -1,5 +1,5 @@
 import { defineTool } from "@fastagent-sh/fastagent";
-import { assertTweetId } from "../duang.ts";
+import { assertTweetId, buildXIntentUrl } from "../duang.ts";
 
 const MAX_POST_LENGTH = 4_000;
 
@@ -39,12 +39,8 @@ export default defineTool({
       throw new Error("Specify either replyToTweetId or quoteTweetId, not both");
     }
 
-    const url = new URL("https://x.com/intent/tweet");
-    url.searchParams.set("text", quoteId ? `${cleanText}\nhttps://x.com/i/status/${quoteId}` : cleanText);
-    if (replyId) url.searchParams.set("in_reply_to", replyId);
-
     return JSON.stringify({
-      composeUrl: url.toString(),
+      composeUrl: buildXIntentUrl(cleanText, replyId, quoteId),
       ...(replyId ? { parentUrl: `https://x.com/i/status/${replyId}` } : {}),
       ...(quoteId ? { parentUrl: `https://x.com/i/status/${quoteId}` } : {}),
       chars: cleanText.length,

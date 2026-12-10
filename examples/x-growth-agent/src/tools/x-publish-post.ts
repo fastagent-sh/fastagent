@@ -2,6 +2,7 @@ import { defineTool, needs } from "@fastagent-sh/fastagent";
 import {
   DUANG_PUBLISH_SECRETS,
   assertTweetId,
+  buildXIntentUrl,
   callDuang,
   deterministicIdempotencyKey,
   formatDuangError,
@@ -18,13 +19,6 @@ function resolvePublishChannel(secrets: Readonly<Record<string, string | undefin
     throw new Error(`Invalid X_PUBLISH_TARGET: ${JSON.stringify(explicit)} (expected "manual", "postiz", or "x")`);
   }
   return secrets.POSTIZ_INTEGRATION_ID?.trim() ? "postiz" : "manual";
-}
-
-function buildXIntentUrl(text: string, replyId?: string, quoteId?: string): string {
-  const url = new URL("https://x.com/intent/tweet");
-  url.searchParams.set("text", quoteId ? `${text}\nhttps://x.com/i/status/${quoteId}` : text);
-  if (replyId) url.searchParams.set("in_reply_to", replyId);
-  return url.toString();
 }
 
 export default needs(DUANG_PUBLISH_SECRETS, (secrets) =>

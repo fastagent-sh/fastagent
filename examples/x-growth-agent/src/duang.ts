@@ -93,6 +93,13 @@ export function assertTweetId(raw: string): string {
   return trimmed;
 }
 
+export function buildXIntentUrl(text: string, replyToTweetId?: string, quoteTweetId?: string): string {
+  const url = new URL("https://x.com/intent/tweet");
+  url.searchParams.set("text", quoteTweetId ? `${text}\nhttps://x.com/i/status/${quoteTweetId}` : text);
+  if (replyToTweetId) url.searchParams.set("in_reply_to", replyToTweetId);
+  return url.toString();
+}
+
 export function resolveDuangConfig(secrets: Readonly<Record<string, string | undefined>>): DuangConfig {
   const apiKey = secrets.DUANG_API_KEY?.trim();
   if (!apiKey) {

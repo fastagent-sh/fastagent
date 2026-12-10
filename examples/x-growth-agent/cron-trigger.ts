@@ -11,6 +11,7 @@
  *   X_QUEUE_DRAFT=1 node cron-trigger.ts
  */
 import { connectAgent } from "@fastagent-sh/client";
+import { buildXIntentUrl } from "./src/duang.ts";
 
 const baseUrl = process.env.FASTAGENT_URL ?? "http://127.0.0.1:4310";
 const apiKey = process.env.FASTAGENT_KEY;
@@ -59,13 +60,6 @@ function truncate(text: string, max: number): string {
 
 function escapeSlackMrkdwn(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-function buildXIntentUrl(text: string, replyToTweetId?: string, quoteTweetId?: string): string {
-  const url = new URL("https://x.com/intent/tweet");
-  url.searchParams.set("text", quoteTweetId ? `${text}\nhttps://x.com/i/status/${quoteTweetId}` : text);
-  if (replyToTweetId) url.searchParams.set("in_reply_to", replyToTweetId);
-  return url.toString();
 }
 
 let message = await agent.invoke(
