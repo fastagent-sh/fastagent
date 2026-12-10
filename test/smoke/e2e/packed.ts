@@ -4,7 +4,7 @@
  * by an app through the package's own entry across both `pi-durable` and `dsh`.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -115,5 +115,44 @@ expectEqual(
     },
   },
 );
+
+// Verify Rolldown-bundled OAuth flows load lazily from dist/ without network access (regression guard).
+const fakeJwtPayload = Buffer.from(
+  JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "acct_smoke" } }),
+).toString("base64url");
+const oauthAuthDir = join(work, "home", ".fastagent");
+mkdirSync(oauthAuthDir, { recursive: true });
+writeFileSync(
+  join(oauthAuthDir, "auth.json"),
+  JSON.stringify({
+    anthropic: { type: "oauth", access: "sk-ant-oat01-smoke", refresh: "r-smoke", expires: Date.now() + 3_600_000 },
+    "openai-codex": {
+      type: "oauth",
+      access: `eyJhbGciOiJub25lIn0.${fakeJwtPayload}.sig`,
+      refresh: "r-smoke",
+      expires: Date.now() + 3_600_000,
+    },
+  }),
+);
+for (const provider of ["anthropic", "openai-codex"] as const) {
+  const check = JSON.parse(sh(fastagent, ["login", provider, "--check", "--json"], agent)) as {
+    status: string;
+    provider: string;
+    authType: string;
+  };
+  expectEqual(
+    `packed OAuth check for ${provider}`,
+    {
+      status: check.status,
+      provider: check.provider,
+      authType: check.authType,
+    },
+    {
+      status: "ready",
+      provider,
+      authType: "oauth",
+    },
+  );
+}
 
 console.error("end to end: the packed package installs, answers, builds, and its build answers in an app");
