@@ -765,15 +765,14 @@
     const meta = await fetch("/api/meta").then((r) => r.json()).catch(() => ({ storage: "sqlite", model: null }));
     $("storageBadge").textContent = meta.storage === "postgres" ? "PostgreSQL pool" : "SQLite WAL";
     $("storageBadge").className = "badge ok";
-    if (!meta.model) {
-      state.error = "No model configured on server — restart with FASTAGENT_MODEL=provider/modelId (see README.md).";
-    }
     await loadSessions();
     if (state.sessionId) {
       await openSession(state.sessionId);
-    } else {
-      render();
     }
+    if (!meta.model) {
+      state.error = "No model configured on server — restart with FASTAGENT_MODEL=provider/modelId (see README.md).";
+    }
+    render();
   </script>
 </body>
 </html>
