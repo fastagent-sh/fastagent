@@ -140,15 +140,19 @@ for (const provider of ["anthropic", "openai-codex"] as const) {
     provider: string;
     authType: string;
   };
-  expectEqual(`packed OAuth check for ${provider}`, {
-    status: check.status,
-    provider: check.provider,
-    authType: check.authType,
-  }, {
-    status: "ready",
-    provider,
-    authType: "oauth",
-  });
+  expectEqual(
+    `packed OAuth check for ${provider}`,
+    {
+      status: check.status,
+      provider: check.provider,
+      authType: check.authType,
+    },
+    {
+      status: "ready",
+      provider,
+      authType: "oauth",
+    },
+  );
 }
 
 console.error("end to end: the packed package installs, answers, builds, and its build answers in an app");
