@@ -1,4 +1,6 @@
-import { resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { agUiHandler } from "@fastagent-sh/client/ag-ui";
 import { uiMessageStreamHandler } from "@fastagent-sh/client/ui-stream";
@@ -15,6 +17,9 @@ import {
 } from "@fastagent-sh/fastagent";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const indexHtml = readFileSync(join(here, "public/index.html"), "utf8");
 
 const definitionPath = resolve(process.env.AGENT_DIST ?? "./agent/dist/index.js");
 const definition = ((await import(definitionPath)) as { default: AgentDefinition }).default;
@@ -93,6 +98,8 @@ function getTenantEntry(tenantId: string): TenantEntry {
       TENANT_ID: tenantId,
       OPENAI_API_KEY: process.env.OPENAI_API_KEY,
       ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+      GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+      DEEPSEEK_API_KEY: process.env.DEEPSEEK_API_KEY,
       APP_API_BASE: process.env.APP_API_BASE,
       APP_API_TOKEN: process.env.APP_API_TOKEN,
     },
@@ -134,11 +141,31 @@ function getTenantAgent(tenantId: string): Promise<LocalAgent> {
 
 const app = new Hono();
 
-// Replace with your real auth middleware (JWT, session cookie, etc.).
+// Replace with your real auth middleware (JWT, HttpOnly session cookie, etc.).
 function tenantFromHeader(header: string | undefined): string | undefined {
   const id = header?.trim().toLowerCase();
   return id && TENANT_PATTERN.test(id) ? id : undefined;
 }
+
+// Serve the zero-build interactive chat & HITL approval UI
+app.get("/", (c) => c.html(indexHtml));
+
+app.get("/api/meta", (c) =>
+  c.json({
+    storage: sharedDb ? "postgres" : "sqlite",
+    model: process.env.FASTAGENT_MODEL ?? null,
+    activeTenants: tenants.size,
+  }),
+);
+
+// List recent durable sessions owned by the authenticated tenant
+app.get("/api/sessions", async (c) => {
+  const tenantId = tenantFromHeader(c.req.header("x-tenant-id"));
+  if (!tenantId) return c.json({ error: "missing or invalid x-tenant-id header" }, 401);
+  const agent = await getTenantAgent(tenantId);
+  const page = await agent.sessions.list({ limit: 25 });
+  return c.json(page);
+});
 
 // Create a session owned by the authenticated tenant
 app.post("/api/sessions", async (c) => {
@@ -147,6 +174,26 @@ app.post("/api/sessions", async (c) => {
   const agent = await getTenantAgent(tenantId);
   const session = await agent.sessions.create();
   return c.json(session, 201);
+});
+
+// Fetch durable session state, pending interrupts, and transcript entries (used on initial load / page reload)
+app.get("/api/sessions/:sessionId", async (c) => {
+  const tenantId = tenantFromHeader(c.req.header("x-tenant-id"));
+  if (!tenantId) return c.json({ error: "missing or invalid x-tenant-id header" }, 401);
+  const agent = await getTenantAgent(tenantId);
+  const sessionId = c.req.param("sessionId");
+  try {
+    const [session, entries] = await Promise.all([
+      agent.sessions.get(sessionId),
+      agent.sessions.entries(sessionId, { limit: 100 }),
+    ]);
+    return c.json({ session, entries: entries.data });
+  } catch (error) {
+    if (error instanceof AgentError) {
+      return c.json({ error: { code: error.code, message: error.message } }, error.code === "not_found" ? 404 : 409);
+    }
+    throw error;
+  }
 });
 
 // Send a message into a tenant session (returns immediately once persisted, or waits if requested)
@@ -173,9 +220,10 @@ app.post("/api/sessions/:sessionId/messages", async (c) => {
   }
 });
 
-// Resumable SSE stream: clients pass `?after=<lastEntryId>` (or `Last-Event-ID`) after page refresh or network drop
+// Resumable SSE stream: clients pass `?after=<lastEntryId>` (or `Last-Event-ID`) after page refresh or network drop.
+// Note: `?tenant=` fallback exists only so browser `EventSource` can connect in this local demo without cookies.
 app.get("/api/sessions/:sessionId/events", async (c) => {
-  const tenantId = tenantFromHeader(c.req.header("x-tenant-id"));
+  const tenantId = tenantFromHeader(c.req.header("x-tenant-id") ?? c.req.query("tenant"));
   if (!tenantId) return c.json({ error: "missing or invalid x-tenant-id header" }, 401);
   const entry = getTenantEntry(tenantId);
   entry.activeStreams += 1;
@@ -333,7 +381,7 @@ app.post("/api/ag-ui", async (c) => {
 
 const port = Number(process.env.PORT ?? 3000);
 const server = serve({ fetch: app.fetch, port }, () => {
-  console.log(`Multi-tenant SaaS copilot listening on http://127.0.0.1:${port}`);
+  console.log(`Multi-tenant SaaS copilot UI + API listening on http://127.0.0.1:${port}`);
   console.log(`Storage: ${sharedDb ? "shared PostgreSQL pool" : "per-tenant local SQLite"}`);
 });
 

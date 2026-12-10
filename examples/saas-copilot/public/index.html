@@ -1,0 +1,682 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FastAgent SaaS Copilot — Durable Chat & Approval Demo</title>
+  <style>
+    :root {
+      --bg: #0a0a0e;
+      --panel: #121218;
+      --raised: #191922;
+      --border: #262633;
+      --ink: #f4f4f8;
+      --soft: #b2b2c4;
+      --muted: #76768a;
+      --accent: #f43f5e;
+      --accent-hover: #fb5672;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --danger: #f87171;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      height: 100dvh;
+      display: grid;
+      grid-template-columns: 280px minmax(0, 1fr);
+      overflow: hidden;
+    }
+    @media (max-width: 780px) {
+      body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+      aside { border-right: none; border-bottom: 1px solid var(--border); max-height: 220px; }
+    }
+    aside {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 16px;
+      gap: 16px;
+      overflow-y: auto;
+    }
+    .brand { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .brand h1 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: 0.01em; }
+    .badge {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      color: var(--soft);
+      background: var(--raised);
+    }
+    .badge.ok { border-color: #1c5340; color: var(--ok); background: #0e221b; }
+    .badge.warn { border-color: #6b4e16; color: var(--warn); background: #261d0d; }
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-family: var(--mono); }
+    select, input[type="text"], textarea {
+      background: var(--bg);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font: inherit;
+      font-size: 13px;
+    }
+    select:focus, input:focus, textarea:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+    .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .seg button {
+      padding: 7px 8px;
+      font-size: 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--soft);
+      cursor: pointer;
+    }
+    .seg button.active { border-color: var(--accent); color: var(--ink); background: #2a121b; font-weight: 600; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--raised);
+      color: var(--ink);
+    }
+    .btn:hover:not(:disabled) { border-color: #3f3f54; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn.danger { background: #2d1216; border-color: #692632; color: #fca5a5; }
+    .sessions { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; overflow-y: auto; }
+    .session-item {
+      text-align: left;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--soft);
+      cursor: pointer;
+      font-size: 12px;
+      font-family: var(--mono);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .session-item:hover { background: var(--raised); color: var(--ink); }
+    .session-item.active { background: var(--raised); border-color: var(--border); color: var(--ink); }
+
+    main { display: flex; flex-direction: column; min-width: 0; height: 100%; }
+    header {
+      padding: 12px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: var(--panel);
+    }
+    .header-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; font-family: var(--mono); color: var(--soft); }
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      max-width: 860px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .empty {
+      margin: auto 0;
+      padding: 28px;
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      background: var(--panel);
+    }
+    .empty h2 { margin: 0 0 8px; font-size: 18px; }
+    .empty p { margin: 0 0 16px; color: var(--soft); font-size: 14px; line-height: 1.5; }
+    .starters { display: flex; flex-wrap: wrap; gap: 10px; }
+    .msg {
+      padding: 12px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      line-height: 1.55;
+      font-size: 14px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .msg.user { background: #171a26; border-color: #2b3248; align-self: flex-end; max-width: 82%; }
+    .msg.assistant { align-self: stretch; }
+    .msg-role { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; }
+    .tool-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--soft);
+      background: var(--raised);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 4px 9px;
+      align-self: flex-start;
+    }
+    .approval-card {
+      border: 1px solid #6b4e16;
+      background: #1a150b;
+      border-radius: 8px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .approval-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .approval-title { font-weight: 700; color: var(--warn); font-size: 14px; }
+    .approval-args {
+      margin: 0;
+      padding: 10px;
+      border-radius: 6px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--soft);
+      overflow-x: auto;
+    }
+    .approval-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .inline-err {
+      font-size: 12px;
+      font-family: var(--mono);
+      color: #fca5a5;
+      background: #2b1116;
+      border: 1px solid #692632;
+      padding: 8px 10px;
+      border-radius: 6px;
+    }
+    form.composer {
+      border-top: 1px solid var(--border);
+      background: var(--panel);
+      padding: 14px 20px;
+    }
+    .composer-inner {
+      max-width: 860px;
+      margin: 0 auto;
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+    }
+    .composer textarea { flex: 1; resize: none; min-height: 44px; max-height: 140px; }
+  </style>
+</head>
+<body>
+  <aside>
+    <div class="brand">
+      <h1>SaaS Copilot</h1>
+      <span id="storageBadge" class="badge">loading...</span>
+    </div>
+
+    <div class="field">
+      <label for="tenantSelect">Workspace (Tenant)</label>
+      <select id="tenantSelect">
+        <option value="acme">acme</option>
+        <option value="globex">globex</option>
+        <option value="initech">initech</option>
+      </select>
+    </div>
+
+    <div class="field">
+      <label>Your Role (Approval Access)</label>
+      <div class="seg">
+        <button type="button" id="roleMember">Member</button>
+        <button type="button" id="roleAdmin" class="active">Workspace Admin</button>
+      </div>
+    </div>
+
+    <button type="button" id="newSessionBtn" class="btn primary">+ New Session</button>
+
+    <div class="field" style="flex:1; min-height:0;">
+      <label>Durable Sessions</label>
+      <div id="sessionList" class="sessions"></div>
+    </div>
+  </aside>
+
+  <main>
+    <header>
+      <div class="header-meta">
+        <span>tenant: <strong id="hdrTenant">acme</strong></span>
+        <span>·</span>
+        <span>session: <strong id="hdrSession">none</strong></span>
+        <span id="streamBadge" class="badge">ready</span>
+      </div>
+      <div class="header-meta">
+        <button type="button" id="reloadBtn" class="btn" title="Refresh page to verify resumable SSE & persisted approval cards">Reload Page (F5)</button>
+      </div>
+    </header>
+
+    <section id="messages"></section>
+
+    <form id="composer" class="composer">
+      <div class="composer-inner">
+        <textarea id="input" rows="1" placeholder="Ask about workspace usage, or ask to upgrade to Enterprise for 25 seats..."></textarea>
+        <button type="submit" id="sendBtn" class="btn primary">Send</button>
+      </div>
+    </form>
+  </main>
+
+  <script type="module">
+    const STORE_KEY = "fa_saas_copilot_ui_v1";
+    const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
+
+    const state = {
+      tenantId: saved.tenantId || "acme",
+      role: saved.role || "workspace-admin",
+      sessionId: saved.sessionId || null,
+      lastEntryId: saved.lastEntryId || null,
+      entries: [],
+      streamingText: "",
+      activeTools: [],
+      interrupts: [],
+      busy: false,
+      error: null,
+      es: null,
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const saveState = () =>
+      localStorage.setItem(
+        STORE_KEY,
+        JSON.stringify({ tenantId: state.tenantId, role: state.role, sessionId: state.sessionId, lastEntryId: state.lastEntryId }),
+      );
+
+    function extractText(content) {
+      if (typeof content === "string") return content;
+      if (Array.isArray(content)) {
+        return content
+          .map((p) => (p?.type === "text" && typeof p.text === "string" ? p.text : ""))
+          .filter(Boolean)
+          .join("\n");
+      }
+      return "";
+    }
+
+    function render() {
+      $("tenantSelect").value = state.tenantId;
+      $("hdrTenant").textContent = state.tenantId;
+      $("hdrSession").textContent = state.sessionId ? state.sessionId.slice(0, 16) : "new";
+      $("roleAdmin").classList.toggle("active", state.role === "workspace-admin");
+      $("roleMember").classList.toggle("active", state.role === "member");
+      $("sendBtn").disabled = state.busy;
+      $("sendBtn").textContent = state.busy ? "Running..." : "Send";
+
+      const box = $("messages");
+      box.innerHTML = "";
+
+      const visibleEntries = [];
+      for (const e of state.entries) {
+        const d = e.data || {};
+        if (e.kind === "message" && d.role === "user") {
+          const text = extractText(d.content);
+          if (text) visibleEntries.push({ role: "user", text });
+        } else if (e.kind === "message" && d.role === "assistant") {
+          const text = extractText(d.content);
+          if (text) visibleEntries.push({ role: "assistant", text });
+        } else if (e.kind === "message" && d.role === "toolResult") {
+          visibleEntries.push({ role: "tool", name: d.toolName || "tool", ok: !d.isError });
+        }
+      }
+
+      if (visibleEntries.length === 0 && !state.streamingText && state.interrupts.length === 0 && !state.error) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.innerHTML = `
+          <h2>Multi-Tenant Durable Copilot</h2>
+          <p>Try a prompt below, then refresh the page (F5) or restart <code>node server.ts</code>. Sessions stay isolated per tenant in SQLite or PostgreSQL, and billing upgrades pause for <code>workspace-admin</code> approval.</p>
+          <div class="starters">
+            <button type="button" class="btn" data-prompt="Summarize my workspace usage and plan limits">Check workspace usage &amp; limits</button>
+            <button type="button" class="btn primary" data-prompt="Upgrade our workspace to Enterprise for 25 seats">Upgrade to Enterprise (25 seats · HITL)</button>
+          </div>
+        `;
+        for (const btn of empty.querySelectorAll("[data-prompt]")) {
+          btn.addEventListener("click", () => sendMessage(btn.getAttribute("data-prompt")));
+        }
+        box.appendChild(empty);
+        return;
+      }
+
+      for (const item of visibleEntries) {
+        if (item.role === "tool") {
+          const pill = document.createElement("div");
+          pill.className = "tool-pill";
+          pill.textContent = `${item.ok ? "✓" : "✗"} tool: ${item.name}`;
+          box.appendChild(pill);
+        } else {
+          const div = document.createElement("div");
+          div.className = `msg ${item.role}`;
+          const lbl = document.createElement("div");
+          lbl.className = "msg-role";
+          lbl.textContent = item.role === "user" ? `${state.tenantId} (${state.role})` : "copilot";
+          const body = document.createElement("div");
+          body.textContent = item.text;
+          div.append(lbl, body);
+          box.appendChild(div);
+        }
+      }
+
+      for (const t of state.activeTools) {
+        const pill = document.createElement("div");
+        pill.className = "tool-pill";
+        pill.textContent = `⟳ running ${t.name}...`;
+        box.appendChild(pill);
+      }
+
+      if (state.streamingText) {
+        const div = document.createElement("div");
+        div.className = "msg assistant";
+        const lbl = document.createElement("div");
+        lbl.className = "msg-role";
+        lbl.textContent = "copilot (streaming...)";
+        const body = document.createElement("div");
+        body.textContent = state.streamingText;
+        div.append(lbl, body);
+        box.appendChild(div);
+      }
+
+      for (const intr of state.interrupts) {
+        const card = document.createElement("div");
+        card.className = "approval-card";
+        const head = document.createElement("div");
+        head.className = "approval-head";
+        const title = document.createElement("div");
+        title.className = "approval-title";
+        title.textContent = `⏸ Approval Required: ${intr.summary || intr.toolName}`;
+        const roleBadge = document.createElement("span");
+        roleBadge.className = "badge warn";
+        roleBadge.textContent = `requires ${intr.policy?.requiredRole || "approval"}`;
+        head.append(title, roleBadge);
+
+        const pre = document.createElement("pre");
+        pre.className = "approval-args";
+        pre.textContent = JSON.stringify(intr.args ?? {}, null, 2);
+
+        const actions = document.createElement("div");
+        actions.className = "approval-actions";
+        const approveBtn = document.createElement("button");
+        approveBtn.className = "btn primary";
+        approveBtn.textContent = `Approve as ${state.role}`;
+        const denyBtn = document.createElement("button");
+        denyBtn.className = "btn danger";
+        denyBtn.textContent = "Deny";
+
+        const errBox = document.createElement("div");
+        errBox.className = "inline-err";
+        errBox.style.display = "none";
+
+        const resolveAction = async (action) => {
+          approveBtn.disabled = true;
+          denyBtn.disabled = true;
+          errBox.style.display = "none";
+          try {
+            const res = await fetch(`/api/sessions/${state.sessionId}/interrupts/${intr.id}`, {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                "x-tenant-id": state.tenantId,
+                "x-user-role": state.role,
+              },
+              body: JSON.stringify({
+                resolution: action === "approve" ? { action: "approve" } : { action: "deny", reason: "Denied in UI" },
+                idempotencyKey: `ui-${action}-${intr.id}-${Date.now()}`,
+              }),
+            });
+            const data = await res.json();
+            if (!res.ok) {
+              errBox.textContent = `${res.status} (${data.error?.code || "error"}): ${data.error?.message || "Failed"} — switch role to Workspace Admin in the sidebar and retry.`;
+              errBox.style.display = "block";
+              approveBtn.disabled = false;
+              denyBtn.disabled = false;
+            }
+          } catch (e) {
+            errBox.textContent = String(e);
+            errBox.style.display = "block";
+            approveBtn.disabled = false;
+            denyBtn.disabled = false;
+          }
+        };
+
+        approveBtn.addEventListener("click", () => resolveAction("approve"));
+        denyBtn.addEventListener("click", () => resolveAction("deny"));
+        actions.append(approveBtn, denyBtn);
+        card.append(head, pre, actions, errBox);
+        box.appendChild(card);
+      }
+
+      if (state.error) {
+        const err = document.createElement("div");
+        err.className = "inline-err";
+        err.textContent = state.error;
+        box.appendChild(err);
+      }
+
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function disconnectStream() {
+      if (state.es) {
+        state.es.close();
+        state.es = null;
+      }
+      $("streamBadge").textContent = "ready";
+      $("streamBadge").className = "badge";
+    }
+
+    function connectStream(sessionId) {
+      disconnectStream();
+      const params = new URLSearchParams({ tenant: state.tenantId });
+      if (state.lastEntryId) params.set("after", state.lastEntryId);
+      const es = new EventSource(`/api/sessions/${sessionId}/events?${params.toString()}`);
+      state.es = es;
+      $("streamBadge").textContent = state.lastEntryId ? `resuming ?after=${state.lastEntryId.slice(-6)}` : "connecting...";
+
+      es.onopen = () => {
+        $("streamBadge").textContent = "SSE live";
+        $("streamBadge").className = "badge ok";
+      };
+      es.onerror = () => {
+        $("streamBadge").textContent = "reconnecting...";
+        $("streamBadge").className = "badge warn";
+      };
+
+      es.addEventListener("state", (ev) => {
+        const { session } = JSON.parse(ev.data);
+        state.busy = session.status === "running" || session.status === "queued";
+        state.interrupts = session.interrupts || [];
+        state.activeTools = session.activeTools || [];
+        state.streamingText = session.reply?.text || "";
+        render();
+      });
+
+      es.addEventListener("delta", (ev) => {
+        const data = JSON.parse(ev.data);
+        if (data.channel === "text") {
+          state.streamingText += data.text;
+          render();
+        }
+      });
+
+      es.addEventListener("entry", (ev) => {
+        const { entry } = JSON.parse(ev.data);
+        if (!state.entries.some((e) => e.id === entry.id)) {
+          state.entries.push(entry);
+        }
+        state.lastEntryId = entry.id;
+        state.streamingText = "";
+        saveState();
+        render();
+      });
+
+      es.addEventListener("interrupt_requested", (ev) => {
+        const { interrupt } = JSON.parse(ev.data);
+        if (!state.interrupts.some((i) => i.id === interrupt.id)) {
+          state.interrupts.push(interrupt);
+        }
+        state.busy = false;
+        render();
+      });
+
+      es.addEventListener("interrupt_resolved", (ev) => {
+        const { interruptId } = JSON.parse(ev.data);
+        state.interrupts = state.interrupts.filter((i) => i.id !== interruptId);
+        render();
+      });
+    }
+
+    async function loadSessions() {
+      const res = await fetch("/api/sessions", { headers: { "x-tenant-id": state.tenantId } });
+      if (!res.ok) return;
+      const page = await res.json();
+      const list = $("sessionList");
+      list.innerHTML = "";
+      for (const s of page.data || []) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `session-item ${s.id === state.sessionId ? "active" : ""}`;
+        const label = document.createElement("span");
+        label.textContent = s.title || s.id.slice(0, 14);
+        const st = document.createElement("span");
+        st.className = `badge ${s.status === "awaiting_approval" ? "warn" : ""}`;
+        st.textContent = s.status;
+        btn.append(label, st);
+        btn.addEventListener("click", () => openSession(s.id));
+        list.appendChild(btn);
+      }
+    }
+
+    async function openSession(sessionId) {
+      state.error = null;
+      const res = await fetch(`/api/sessions/${sessionId}`, { headers: { "x-tenant-id": state.tenantId } });
+      if (!res.ok) {
+        state.sessionId = null;
+        state.lastEntryId = null;
+        state.entries = [];
+        state.interrupts = [];
+        saveState();
+        render();
+        return;
+      }
+      const { session, entries } = await res.json();
+      state.sessionId = session.id;
+      state.entries = entries || [];
+      state.lastEntryId = state.entries.at(-1)?.id || null;
+      state.interrupts = session.interrupts || [];
+      state.activeTools = session.activeTools || [];
+      state.streamingText = session.reply?.text || "";
+      state.busy = session.status === "running" || session.status === "queued";
+      saveState();
+      render();
+      connectStream(session.id);
+      void loadSessions();
+    }
+
+    async function createSession() {
+      state.error = null;
+      const res = await fetch("/api/sessions", { method: "POST", headers: { "x-tenant-id": state.tenantId } });
+      const session = await res.json();
+      state.sessionId = session.id;
+      state.entries = [];
+      state.lastEntryId = null;
+      state.interrupts = [];
+      state.streamingText = "";
+      state.busy = false;
+      saveState();
+      render();
+      connectStream(session.id);
+      void loadSessions();
+      return session.id;
+    }
+
+    async function sendMessage(text) {
+      const content = text.trim();
+      if (!content || state.busy) return;
+      state.error = null;
+      const sid = state.sessionId || (await createSession());
+      state.busy = true;
+      render();
+      try {
+        const res = await fetch(`/api/sessions/${sid}/messages`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-tenant-id": state.tenantId },
+          body: JSON.stringify({ content, idempotencyKey: `ui-msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          state.error = `Send failed (${res.status}): ${data.error?.message || res.statusText}`;
+          state.busy = false;
+          render();
+        }
+        void loadSessions();
+      } catch (err) {
+        state.error = String(err);
+        state.busy = false;
+        render();
+      }
+    }
+
+    $("tenantSelect").addEventListener("change", (e) => {
+      disconnectStream();
+      state.tenantId = e.target.value;
+      state.sessionId = null;
+      state.lastEntryId = null;
+      state.entries = [];
+      state.interrupts = [];
+      state.streamingText = "";
+      state.busy = false;
+      saveState();
+      render();
+      void loadSessions();
+    });
+    $("roleAdmin").addEventListener("click", () => { state.role = "workspace-admin"; saveState(); render(); });
+    $("roleMember").addEventListener("click", () => { state.role = "member"; saveState(); render(); });
+    $("newSessionBtn").addEventListener("click", () => void createSession());
+    $("reloadBtn").addEventListener("click", () => location.reload());
+    $("composer").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = $("input").value;
+      $("input").value = "";
+      void sendMessage(text);
+    });
+    $("input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        $("composer").requestSubmit();
+      }
+    });
+
+    const meta = await fetch("/api/meta").then((r) => r.json()).catch(() => ({ storage: "sqlite" }));
+    $("storageBadge").textContent = meta.storage === "postgres" ? "PostgreSQL pool" : "SQLite WAL";
+    $("storageBadge").className = "badge ok";
+    await loadSessions();
+    if (state.sessionId) {
+      await openSession(state.sessionId);
+    } else {
+      render();
+    }
+  </script>
+</body>
+</html>
