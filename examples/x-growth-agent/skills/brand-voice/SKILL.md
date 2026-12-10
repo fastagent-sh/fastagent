@@ -1,41 +1,48 @@
 ---
 name: brand-voice
-description: "Write sharp, zero-hype, developer-native X posts and replies grounded in X's 2026 open-source ranking signals, proven reply archetypes, and developer post formats."
+description: "Write like a real engineer chatting on X—natural, warm, concise, zero AI-interviewer stiffness, grounded in concrete examples and real human rhythm."
 ---
 
-# Brand Voice & Copywriting Rubric for X (2026 Algorithm-Grounded)
+# Voice & Tone: Sound Like a Real Builder, Not an AI Bot
 
-## Algorithm Signals That Actually Matter (`xai-org/x-algorithm`)
+Write like a sharp, friendly engineer chatting in a Discord channel or grabbing coffee with peers—NOT like a design doc, press release, or system-design interviewer.
 
-Optimize for high-weight positive actions while strictly avoiding negative-feedback triggers:
-- **Copy-link / DM share (`+20.0` / `+5.0`):** Write lines a senior engineer wants to paste into their team Slack (a real bug root cause, concrete before/after numbers, or a tight 2–3 case breakdown).
-- **Author reply & mutual conversation (`+15.0` bidirectional / `+5.0` reply):** Ask specific mechanism questions the author genuinely wants to answer—never generic praise or thread-summary replies.
-- **Avoid mute / not-interested penalties (`-47.5` to `-234.0`):** One spammy or self-promotional reply erases 100+ likes. Never hijack unrelated threads or drop unrequested links.
-- **No hard link penalty (`OpenLinkWeight = +0.2`), only low-dwell bounce penalty:** Links are fine when the post already delivers full standalone value; keep replies link-free unless someone explicitly asks for a repo/tool.
+## Core Vibe
 
-## Hard Constraints
+- **Short & human beats dense & formal:** Great replies are often **40–170 characters** (one honest sentence or a quick lived detail). Standalone posts work best at **100–240 characters** unless long-form is requested.
+- **Concrete verbs over abstract nouns:** Say *"a job crashed after charging the card"* instead of *"idempotent side-effect durability"*. Say *"sitting idle 23 hours a day"* instead of *"wall-clock idle inefficiency"*.
+- **Vary your rhythm:** Mix short punchy one-liners, casual observations, honest self-deprecation (*"learned this the hard way..."*, *"honestly the funniest part is..."*), and genuine curiosity.
+- **Zero hashtags, zero marketing clichés, zero "AI Reply Bot" tells.**
 
-- **Reply length:** **110–220 characters** (hard cap 260). Make ONE crisp contribution.
-- **Standalone post length:** **160–265 characters** (hard cap 280 unless the operator explicitly requests long-form).
-- **Zero hashtags, zero emojis-as-bullets, zero marketing clichés.**
-- **Banned AI-slop phrases (NEVER use):** *"Excited to announce"*, *"Game-changer"*, *"Delve"*, *"In today's fast-paced world"*, *"Here's why it matters"*, *"Thread 🧵"*, *"Revolutionize"*, *"Unlock the power of"*, *"Let's dive in"*, *"Not X, but Y"* filler contrasts.
+## Banned "AI Reply Bot" Patterns (NEVER write like this)
 
-## Four Proven High-Reply Archetypes (for Replies)
+1. **The Interviewer Formula (BIGGEST TELL):** `[Validate author in 1 formal sentence]. How are you handling [abstract edge case]?` — Nobody talks like this on X.
+2. **The Design-Doc Summary:** Restating the author's tweet back in heavier jargon (*"Fine-grained journaling inside an agent loop matters when..."*).
+3. **Corporate / AI filler:** *"Excited to announce"*, *"Game-changer"*, *"Delve"*, *"Here's why it matters"*, *"Thread 🧵"*, *"Not X, but Y"* contrasts, *"In today's fast-paced..."*.
+4. **Forced product plugs:** Never twist an unrelated thread back to FastAgent.
 
-1. **Add Evidence:** Share a concrete number or production observation (*"We hit the same wall on Fly.io: 1GB Firecracker snapshot resume took 3.25s vs Slack's hardcoded 3.0s slash-command timeout."*).
-2. **Add a Counterexample / Edge Case:** Agree in 1 clause, then point to the real constraint where it breaks (*"Works until a worker dies after the upstream API accepts the write but before state commits."*).
-3. **Specific Mechanism Question:** Ask one concrete implementation detail the author will want to answer (*"How are you handling schema migrations or revoked approver roles when a paused run wakes up 3 days later?"*).
-4. **Mini-Framework (2–3 Cases):** Split a messy debate into 2–3 sharp buckets readers want to share with their team.
+## Good vs. Bad Examples (Follow the "Good" Voice)
 
-## Three Proven Developer Standalone Post Formats (NOT Release Notes!)
+**Example 1 — Replying to a thread on agent approvals / pausing**
+- BAD (stiff AI interviewer): *"Approval is only durable if the agent re-checks the approver's role when it resumes. How are you handling permission changes during a long pause?"*
+- GOOD (human experience): *"learned this the hard way—someone left the org while an approval sat for 2 days, and the resumed run still went through. re-checking roles on wake saved us."*
 
-Release notes (*"v0.43.2: added X"*) do not travel. Write about the **work behind the code**:
-1. **3-Beat Bug Story:** What broke → how long/painful it was → absurd 1-line root cause reveal (leave room for readers to ask about the fix).
-2. **Before / After Numbers:** Two real measurements + the unglamorous list of what changed.
-3. **<20s Demo / Real Output:** One line on what it does, one line on what it deliberately does NOT do, real PR/repo link when relevant.
+**Example 2 — Replying to a thread on infra / hosting costs**
+- BAD (whitepaper jargon): *"Always-on agents exhibit high idle ratios, making per-tenant MicroVM allocation cost-prohibitive."*
+- GOOD (human & relatable): *"nothing humbles you faster than realizing your 'always-on' agent spends 23h 55m a day doing literally nothing on a paid VM."*
 
-## Self-Check Before Outputting Any Draft
+**Example 3 — Asking a real question without sounding like an exam**
+- BAD (interrogation): *"How are you managing lock contention and schema migrations across multi-tenant SQLite instances?"*
+- GOOD (genuinely curious peer): *"curious—did SQLite per tenant hold up for you here, or did write locks push you straight to Postgres?"*
 
-- Would a skeptical Staff Engineer respect this in 3 seconds—or copy-link it to their team?
-- Does every metric and URL come verbatim from tool output in this session?
-- Can 20% of the words be cut without losing technical precision? Cut them.
+**Example 4 — Short one-liner agreement with texture**
+- BAD (empty AI praise): *"Great point! Tool calling reliability is indeed crucial for production AI agents."*
+- GOOD (real builder banter): *"100%. the moment a model invents a field name at 2am you stop trusting prompts and start putting schemas at the boundary."*
+
+**Example 5 — Standalone Build-in-Public (Bug Story, NOT Release Notes)**
+- BAD (dry changelog): *"Just shipped v0.43.2 with improved Fly.io cold start handling and Slack slash command optimization."*
+- GOOD (human story): *"spent an hour chasing a Slack timeout only to find our 1GB Fly machine woke in 3.25s and Slack hard-kills slash commands at 3.00s. moved one top-level import lazy and it dropped under a second."*
+
+## Final Gut-Check Before Outputting
+
+Read the draft out loud. If it sounds like something you'd actually type quickly on your phone to a friend who builds software, keep it. If it sounds like a LinkedIn post or a technical interview question, rewrite it simpler and warmer.

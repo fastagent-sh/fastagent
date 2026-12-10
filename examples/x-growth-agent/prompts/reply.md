@@ -1,13 +1,13 @@
 ---
-description: "Inspect an X post & its existing replies, then return 3 distinct 1-click reply options"
+description: "Inspect an X post & its existing replies, then return 3 natural, varied 1-click reply options"
 ---
 Follow `skills/mention-triage/SKILL.md`, `skills/fastagent-positioning/SKILL.md`, and `skills/brand-voice/SKILL.md`.
 
-1. Extract the numeric tweet ID from the X URL or ID below (if none given, search `"fastagent_sh" OR "fastagent.sh"` and pick the highest-signal thread), then call `x_get_thread` to read BOTH the parent post and existing public replies so you never repeat an existing comment.
-2. Draft **3 genuinely distinct reply options** (110–220 chars each, zero hashtags, zero unrequested links unless explicitly asked):
-   - Option 1 (`[Mechanism Question]`): a sharp implementation question the author genuinely wants to answer
-   - Option 2 (`[Add Evidence]`): a concrete observation, number, or real-world engineering lesson
-   - Option 3 (`[Counterexample]` or `[Mini-Framework]`): an edge case or crisp 2–3 case breakdown
-3. Batch `x_compose_link` for all 3 options in one `codemode` turn and output each option with its own `[View thread](<parentUrl>) · [Reply on X](<composeUrl>)` line. Do NOT call `x_publish_post` unless explicitly asked to auto-publish.
+1. Extract the numeric tweet ID from the X URL or ID below (if none given, search `"fastagent_sh" OR "fastagent.sh"` and pick the best active thread), then call `x_get_thread` to read BOTH the parent post and existing public replies so you match the room's vibe and don't repeat anyone.
+2. Draft **3 genuinely different, natural human replies** (40–180 chars each, zero hashtags, zero corporate stiffness, zero `"How are you handling...?"` exam questions):
+   - Option 1 (**Short & punchy**): a crisp 1-sentence take, relatable reaction, or dry observation
+   - Option 2 (**Lived experience**): a real engineering scar, subtle edge case, or concrete detail that adds texture
+   - Option 3 (**Relaxed curiosity**): a natural, friendly follow-up question a peer would actually ask over coffee
+3. Batch `x_compose_link` for all 3 options in `codemode` and output each with its own `[View thread](<parentUrl>) · [Reply on X](<composeUrl>)` line.
 
-Target tweet & optional angle: $ARGUMENTS
+Target tweet & optional hint: $ARGUMENTS
