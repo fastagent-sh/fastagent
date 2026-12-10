@@ -23,7 +23,7 @@ A runnable B2B SaaS copilot embedded directly inside a Hono backend—complete w
    # Pass any provider key + matching model (OpenAI, Anthropic, Gemini, or DeepSeek):
    OPENAI_API_KEY=sk-... FASTAGENT_MODEL=openai/gpt-5.5 npm start
    ```
-3. Open **http://127.0.0.1:3000** in your browser.
+3. Open `http://127.0.0.1:3000` in your browser.
 
 ## API smoke commands (optional)
 
