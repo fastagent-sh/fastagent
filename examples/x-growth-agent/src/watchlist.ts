@@ -5,7 +5,13 @@ export type WatchlistCategory =
   | "ai_builders"
   | "mcp_applied_ai";
 
-export type PainBucketId = "frameworks" | "always_on" | "hitl_durability" | "multi_tenant" | "mcp_tools" | "hn_crossover";
+export type PainBucketId =
+  | "models_releases"
+  | "coding_agents"
+  | "ai_engineering"
+  | "backend_craft"
+  | "oss_shipping"
+  | "agents_architecture";
 
 export interface WatchlistEntry {
   readonly handle: string;
@@ -143,58 +149,58 @@ export const WATCHLIST: readonly WatchlistEntry[] = (
 
 export const PAIN_BUCKETS: readonly PainBucket[] = [
   {
-    id: "frameworks",
-    label: "Framework friction & TypeScript agents",
+    id: "models_releases",
+    label: "AI models, benchmarks & real-world model behavior",
     xQueries: [
-      '("LangGraph" OR "CrewAI" OR "Mastra") ("TypeScript" OR "production" OR "state")',
-      '("AI SDK" OR "useChat" OR "AG-UI") (agent OR stream OR resume OR durable)',
+      '("Claude" OR "GPT" OR "Gemini" OR "DeepSeek") (coding OR benchmark OR latency OR pricing OR reasoning)',
+      '("open weights" OR "local LLM" OR "reasoning model" OR "context window") (AI OR coding OR production)',
     ],
-    hnQuery: "TypeScript AI agent framework production",
+    hnQuery: "LLM model benchmark coding latency",
   },
   {
-    id: "always_on",
-    label: "Always-on / background agents & idle sandbox cost",
+    id: "coding_agents",
+    label: "Coding agents & AI-assisted engineering workflows",
     xQueries: [
-      '("always-on agent" OR "background agent" OR "24/7 agent" OR "OpenClaw") (server OR VPS OR cost OR sleep OR idle)',
-      '("agent sandbox" OR "MicroVM" OR "E2B" OR "Modal") (agent OR cost OR latency OR cold)',
+      '("Claude Code" OR "Codex" OR "Cursor" OR "Windsurf") (workflow OR prompt OR skill OR agents)',
+      '("coding agent" OR "vibe coding" OR "AGENTS.md" OR "agent skills") (codebase OR production OR review)',
     ],
-    hnQuery: "AI agent sandbox MicroVM idle cost",
+    hnQuery: "Claude Code Codex Cursor coding agent workflow",
   },
   {
-    id: "hitl_durability",
-    label: "HITL approvals, crash recovery & idempotency",
+    id: "ai_engineering",
+    label: "AI engineering craft: evals, memory, caching & tool calling",
     xQueries: [
-      '("human in the loop" OR "HITL" OR "tool approval") ("AI agent" OR "agents")',
-      '("AI agent" OR "coding agent") (crash OR retry OR idempotency OR durable OR checkpoint)',
+      '("AI engineering" OR "evals" OR "prompt caching" OR "context engineering") (LLM OR agent OR production)',
+      '("tool calling" OR "agent memory" OR "structured output" OR "LLM latency") (production OR lessons OR bug)',
     ],
-    hnQuery: "durable AI agent crash recovery human in the loop",
+    hnQuery: "AI engineering evals context engineering production",
   },
   {
-    id: "multi_tenant",
-    label: "Multi-tenant SaaS copilots & backend embedding",
+    id: "backend_craft",
+    label: "TypeScript, Node/Bun, SQLite/Postgres & backend simplicity",
     xQueries: [
-      '("multi-tenant" OR "SaaS copilot" OR "AI copilot") (Hono OR Postgres OR SQLite OR backend)',
-      '("AI agent" OR "agent runtime") ("multi-tenant" OR "per-tenant" OR "Durable Objects")',
+      '("TypeScript" OR "Bun" OR "Node.js" OR "Hono") (performance OR backend OR architecture OR simple)',
+      '("SQLite" OR "Postgres" OR "Fly.io" OR "Cloudflare") (production OR latency OR scale OR simple)',
     ],
-    hnQuery: "multi-tenant AI agent backend Postgres",
+    hnQuery: "TypeScript Postgres SQLite backend simplicity",
   },
   {
-    id: "mcp_tools",
-    label: "MCP & tool calling in production",
+    id: "oss_shipping",
+    label: "Open source, DevTools DX, shipping & engineering culture",
     xQueries: [
-      '("MCP" OR "Model Context Protocol") ("production" OR "context window" OR "auth" OR "bloat")',
-      '("tool calling" OR "MCP server") (TypeScript OR latency OR tokens OR sandbox)',
+      '("open source" OR "devtools" OR "CLI" OR "DX") (shipping OR docs OR developer OR launch)',
+      '("AI startup" OR "developer tools" OR "side project") (users OR growth OR lessons OR pricing)',
     ],
-    hnQuery: "Model Context Protocol MCP production",
+    hnQuery: "open source developer tools DX lessons",
   },
   {
-    id: "hn_crossover",
-    label: "General AI engineering & runtime architecture",
+    id: "agents_architecture",
+    label: "Agent runtimes, MCP, sandboxes & durable execution",
     xQueries: [
-      '("agent harness" OR "agent runtime" OR "coding agent") (production OR architecture OR eval)',
-      '("AI agents") ("in production" OR "lessons learned" OR "postmortem")',
+      '("MCP" OR "agent sandbox" OR "background agent" OR "always-on agent") (production OR cost OR auth OR tools)',
+      '("AI agents" OR "agent runtime" OR "human in the loop") (durable OR crash OR retry OR state OR LangGraph)',
     ],
-    hnQuery: "AI agents in production architecture lessons",
+    hnQuery: "AI agent runtime MCP sandbox durable execution",
   },
 ];
 
@@ -234,21 +240,23 @@ function matchCategory(focus: string): WatchlistCategory | undefined {
 
 function matchBucket(focus: string): PainBucket | undefined {
   const f = focus.toLowerCase();
-  if (f.includes("mcp")) return PAIN_BUCKETS.find((b) => b.id === "mcp_tools");
-  if (f.includes("hitl") || f.includes("approv") || f.includes("durab") || f.includes("crash")) {
-    return PAIN_BUCKETS.find((b) => b.id === "hitl_durability");
+  if (f.includes("model") || f.includes("claude") || f.includes("gpt") || f.includes("gemini") || f.includes("deepseek")) {
+    return PAIN_BUCKETS.find((b) => b.id === "models_releases");
   }
-  if (f.includes("sandbox") || f.includes("idle") || f.includes("sleep") || f.includes("always") || f.includes("cost")) {
-    return PAIN_BUCKETS.find((b) => b.id === "always_on");
+  if (f.includes("code") || f.includes("cursor") || f.includes("codex") || f.includes("vibe") || f.includes("skill")) {
+    return PAIN_BUCKETS.find((b) => b.id === "coding_agents");
   }
-  if (f.includes("tenant") || f.includes("saas") || f.includes("copilot") || f.includes("hono")) {
-    return PAIN_BUCKETS.find((b) => b.id === "multi_tenant");
+  if (f.includes("eval") || f.includes("memory") || f.includes("cache") || f.includes("context") || f.includes("ai")) {
+    return PAIN_BUCKETS.find((b) => b.id === "ai_engineering");
   }
-  if (f.includes("ts") || f.includes("langgraph") || f.includes("framework") || f.includes("sdk")) {
-    return PAIN_BUCKETS.find((b) => b.id === "frameworks");
+  if (f.includes("ts") || f.includes("backend") || f.includes("sql") || f.includes("postgres") || f.includes("bun") || f.includes("hono")) {
+    return PAIN_BUCKETS.find((b) => b.id === "backend_craft");
   }
-  if (f.includes("hn") || f.includes("runtime") || f.includes("harness")) {
-    return PAIN_BUCKETS.find((b) => b.id === "hn_crossover");
+  if (f.includes("oss") || f.includes("open") || f.includes("dx") || f.includes("ship") || f.includes("devtool")) {
+    return PAIN_BUCKETS.find((b) => b.id === "oss_shipping");
+  }
+  if (f.includes("mcp") || f.includes("hitl") || f.includes("sandbox") || f.includes("durab") || f.includes("agent") || f.includes("runtime")) {
+    return PAIN_BUCKETS.find((b) => b.id === "agents_architecture");
   }
   return undefined;
 }
