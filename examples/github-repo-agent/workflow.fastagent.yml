@@ -1,5 +1,7 @@
+# Mode A — Hosted FastAgent Server (supports multi-day $0-idle HITL /approve & /deny + steering).
 # Copy to `.github/workflows/fastagent.yml` in any repository.
 # Required repository secrets: FASTAGENT_URL, FASTAGENT_API_KEY
+# (For a zero-server setup running directly inside GitHub Actions Runner, see `workflow.runner-zero-deploy.yml`.)
 name: FastAgent Repository Teammate
 
 on:
@@ -24,7 +26,7 @@ permissions:
   checks: read
 
 jobs:
-  # 1. Interactive @fastagent mentions on Issues & PRs (maintainer allowlist by default)
+  # 1. Interactive @fastagent mentions on Issues & PRs (maintainer allowlist + eyes/rocket reactions + HITL park)
   mention:
     if: >-
       github.event_name == 'issue_comment' &&
@@ -35,7 +37,16 @@ jobs:
       group: fastagent-thread-${{ github.event.issue.number }}
       cancel-in-progress: false
     steps:
+      - name: Acknowledge comment with eyes reaction
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+        run: |
+          gh api -X POST "repos/${REPO}/issues/comments/${COMMENT_ID}/reactions" -f content=eyes >/dev/null || true
+
       - name: Invoke durable per-thread conversation
+        id: invoke
         env:
           FASTAGENT_URL: ${{ secrets.FASTAGENT_URL }}
           FASTAGENT_API_KEY: ${{ secrets.FASTAGENT_API_KEY }}
@@ -64,14 +75,81 @@ jobs:
               --arg content "$PROMPT" \
               '{conversation: $conv, content: $content, whenBusy: "steer", wait: 300}')")
 
+          STATUS=$(echo "$RESPONSE" | jq -r '.status // empty')
+          if [ "$STATUS" = "awaiting_approval" ]; then
+            SESSION_ID=$(echo "$RESPONSE" | jq -r '.sessionId')
+            INT_ID=$(echo "$RESPONSE" | jq -r '.interrupts[0].id')
+            SUMMARY=$(echo "$RESPONSE" | jq -r '.interrupts[0].summary // "Approve pending repository action"')
+            BODY=$(printf '<!-- fastagent:interrupt session=%s interrupt=%s -->\n⏸️ **Approval required ($0-idle pause)**\n\n- **Action:** %s\n- **Required role:** `repo-maintainer`\n\nMaintainers: reply `/approve` to execute or `/deny <reason>` to cancel.' "$SESSION_ID" "$INT_ID" "$SUMMARY")
+            gh issue comment "$THREAD_NUMBER" --repo "$REPO" --body "$BODY"
+            exit 0
+          fi
+
           REPLY=$(echo "$RESPONSE" | jq -r '.answer.text // empty')
           if [ -z "$REPLY" ]; then
-            echo "Agent did not complete: $RESPONSE" >&2
+            gh api -X POST "repos/${REPO}/issues/comments/${COMMENT_ID}/reactions" -f content=confused >/dev/null || true
+            echo "Agent did not complete (${STATUS}): $RESPONSE" >&2
             exit 1
           fi
           gh issue comment "$THREAD_NUMBER" --repo "$REPO" --body "$REPLY"
+          gh api -X POST "repos/${REPO}/issues/comments/${COMMENT_ID}/reactions" -f content=rocket >/dev/null || true
 
-  # 2. Automatic PR review on opened / synchronize
+  # 2. Maintainer /approve or /deny resumes a parked HITL interrupt via POST /v1/sessions/:id/interrupts/:intId/resolve
+  approve-or-deny:
+    if: >-
+      github.event_name == 'issue_comment' &&
+      (startsWith(github.event.comment.body, '/approve') || startsWith(github.event.comment.body, '/deny')) &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    concurrency:
+      group: fastagent-thread-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Resolve latest parked interrupt on this thread
+        env:
+          FASTAGENT_URL: ${{ secrets.FASTAGENT_URL }}
+          FASTAGENT_API_KEY: ${{ secrets.FASTAGENT_API_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          THREAD_NUMBER: ${{ github.event.issue.number }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          gh api -X POST "repos/${REPO}/issues/comments/${COMMENT_ID}/reactions" -f content=eyes >/dev/null || true
+          MARKER=$(gh api "repos/${REPO}/issues/${THREAD_NUMBER}/comments?per_page=50" \
+            --jq '[.[] | .body | capture("<!-- fastagent:interrupt session=(?<session>[^ ]+) interrupt=(?<interrupt>[^ ]+) -->")] | last // empty')
+          if [ -z "$MARKER" ]; then
+            gh issue comment "$THREAD_NUMBER" --repo "$REPO" --body "No pending FastAgent approval interrupt found on this thread."
+            exit 0
+          fi
+
+          SESSION_ID=$(echo "$MARKER" | jq -r '.session')
+          INT_ID=$(echo "$MARKER" | jq -r '.interrupt')
+          ACTION="approve"
+          if [[ "$COMMENT_BODY" == /deny* ]]; then
+            ACTION="deny"
+          fi
+          REASON="${COMMENT_BODY#/deny}"
+          REASON="${REASON#/approve}"
+          REASON="$(echo "$REASON" | xargs || true)"
+
+          BASE_URL="${FASTAGENT_URL%/}"
+          PAYLOAD=$(jq -n --arg action "$ACTION" --arg reason "$REASON" \
+            '{resolution: (if $reason != "" then {action: $action, reason: $reason} else {action: $action} end), responder: "role:repo-maintainer", wait: 300}')
+
+          RESPONSE=$(curl -fsS -X POST "${BASE_URL}/v1/sessions/${SESSION_ID}/interrupts/${INT_ID}/resolve" \
+            -H "Authorization: Bearer ${FASTAGENT_API_KEY}" \
+            -H "Content-Type: application/json" \
+            -H "Idempotency-Key: gh-resolve-${COMMENT_ID}" \
+            -d "$PAYLOAD")
+
+          REPLY=$(echo "$RESPONSE" | jq -r '.answer.text // empty')
+          if [ -n "$REPLY" ]; then
+            gh issue comment "$THREAD_NUMBER" --repo "$REPO" --body "$REPLY"
+          fi
+          gh api -X POST "repos/${REPO}/issues/comments/${COMMENT_ID}/reactions" -f content=rocket >/dev/null || true
+
+  # 3. Automatic PR review on opened / synchronize
   pr-review:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -107,7 +185,7 @@ jobs:
           fi
           gh pr comment "$PR_NUMBER" --repo "$REPO" --body "$REVIEW"
 
-  # 3. Weekly stale-issue sweep or manual workflow_dispatch prompt
+  # 4. Weekly stale-issue sweep or manual workflow_dispatch prompt
   sweep-or-dispatch:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest

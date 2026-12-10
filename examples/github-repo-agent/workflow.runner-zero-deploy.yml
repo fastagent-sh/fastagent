@@ -1,0 +1,104 @@
+# Mode B — Zero-Deploy GitHub Actions Runner (no external server required; just an LLM API key).
+# Runs `fastagent invoke` directly inside the GitHub Actions runner with real `actions/checkout` access
+# and per-thread SQLite continuity via `actions/cache`.
+# Copy to `.github/workflows/fastagent-runner.yml` and set one LLM provider secret (e.g. ANTHROPIC_API_KEY).
+name: FastAgent Zero-Deploy Runner
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+  checks: read
+
+jobs:
+  run-agent:
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'issue_comment' &&
+       contains(github.event.comment.body, '@fastagent') &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-latest
+    concurrency:
+      group: fastagent-runner-${{ github.event.issue.number || github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Acknowledge @fastagent comment with eyes reaction
+        if: github.event_name == 'issue_comment'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+        run: |
+          gh api -X POST "repos/${REPO}/issues/comments/${COMMENT_ID}/reactions" -f content=eyes >/dev/null || true
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Restore durable per-thread SQLite state
+        uses: actions/cache@v4
+        with:
+          path: /tmp/fastagent-state
+          key: fastagent-thread-${{ github.event.issue.number || github.event.pull_request.number }}-${{ github.run_id }}
+          restore-keys: |
+            fastagent-thread-${{ github.event.issue.number || github.event.pull_request.number }}-
+
+      - name: Install agent dependencies
+        working-directory: examples/github-repo-agent
+        run: npm install --no-audit --no-fund
+
+      - name: Run FastAgent directly in Runner
+        working-directory: examples/github-repo-agent
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          FASTAGENT_MODEL: ${{ vars.FASTAGENT_MODEL || 'anthropic/claude-sonnet-4-6' }}
+          FASTAGENT_ROOT: /tmp/fastagent-state
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          THREAD_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            PROMPT="/review-pr ${REPO}#${THREAD_NUMBER} (commit ${HEAD_SHA})"
+          else
+            PROMPT="@${COMMENT_AUTHOR} mentioned @fastagent on ${REPO}#${THREAD_NUMBER}:
+
+          ${COMMENT_BODY}"
+          fi
+
+          # Run with `sandbox: "off"` inside the isolated GitHub Actions runner VM (no bwrap userns needed).
+          ANSWER=$(npx @fastagent-sh/fastagent invoke \
+            --sandbox off \
+            --conversation "gh-${THREAD_NUMBER}" \
+            "$PROMPT")
+
+          if [ -z "$ANSWER" ]; then
+            if [ -n "$COMMENT_ID" ]; then
+              gh api -X POST "repos/${REPO}/issues/comments/${COMMENT_ID}/reactions" -f content=confused >/dev/null || true
+            fi
+            exit 1
+          fi
+
+          gh issue comment "$THREAD_NUMBER" --repo "$REPO" --body "$ANSWER"
+          if [ -n "$COMMENT_ID" ]; then
+            gh api -X POST "repos/${REPO}/issues/comments/${COMMENT_ID}/reactions" -f content=rocket >/dev/null || true
+          fi

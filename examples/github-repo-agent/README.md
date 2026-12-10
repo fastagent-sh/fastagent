@@ -7,10 +7,10 @@ Works out of the box against **any real public GitHub repository** (zero mocked 
 ## What it does
 
 - **`@fastagent` thread assistant on Issues & PRs:** One durable `conversation` per issue/PR (`gh-<owner>-<repo>-<number>`). Follow-up comments continue the same thread; mid-run comments steer active work (`whenBusy: "steer"`); duplicate webhook deliveries deduplicate via `Idempotency-Key`.
-- **Automated PR code review (`/review-pr`):** Fetches PR metadata, unified diff, and existing review discussion (`github_get_thread`) and runs read-only checks inside `sandbox: "read-only"`.
+- **Automated PR code review & inline reviews (`/review-pr`):** Fetches PR metadata, unified diff, and existing review discussion (`github_get_thread`) inside `sandbox: "read-only"`, and can submit line-level PR review comments via `github_submit_pr_review`.
 - **CI failure diagnosis (`/diagnose-ci`):** Pulls failing GitHub Check Runs and workflow job logs (`github_get_ci_failures`) to pinpoint the exact failing test, stack trace, and minimal fix.
 - **Conservative stale-issue & PR sweep (`/sweep-stale`):** Scans least-recently-updated open issues/PRs (`github_list_stale_issues`) and drafts a conservative triage list—never blindly closing active work.
-- **Zero-secret-leak & maintainer-gated writes:** `GITHUB_TOKEN` stays in the trusted host runtime via `needs()` and never enters the sandbox. Mutating tools (`github_post_comment`, `github_triage_issue`) pause at `$0` compute (`requiresApproval`, `requiredRole: "repo-maintainer"`) so prompt injection in an external PR cannot abuse repository write permissions.
+- **Zero-secret-leak & maintainer-gated `/approve` HITL loop:** `GITHUB_TOKEN` stays in the trusted host runtime via `needs()` and never enters the sandbox. Mutating tools (`github_post_comment`, `github_submit_pr_review`, `github_triage_issue`) pause at `$0` compute (`requiresApproval`, `requiredRole: "repo-maintainer"`), post an approval card on the GitHub thread, and resume when a maintainer comments `/approve` or `/deny`.
 
 ## Run against a real repo in 60 seconds
 
@@ -33,7 +33,13 @@ npx @fastagent-sh/fastagent invoke "/sweep-stale fastagent-sh/fastagent"
 
 Set `GITHUB_TOKEN` in `.env` (or pass via `openAgent({ secrets })` in production) to inspect private repositories, fetch raw GitHub Actions failure logs, and execute approval-gated comments or triage actions.
 
-## Deploy & wire to GitHub Actions
+## Wire to GitHub Actions (two deployment modes)
+
+### Mode A — Zero-Deploy Runner (fastest, no external server)
+
+Copy [`workflow.runner-zero-deploy.yml`](./workflow.runner-zero-deploy.yml) to `.github/workflows/fastagent-runner.yml` and set one provider API key (e.g. `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `DEEPSEEK_API_KEY`). FastAgent runs directly inside the GitHub Actions runner with real `actions/checkout` access, per-thread SQLite continuity via `actions/cache`, and 👀 / 🚀 / 😕 comment reactions.
+
+### Mode B — Hosted Scale-to-Zero Service (full multi-day `$0`-idle `/approve` HITL)
 
 ```bash
 # Deploy as a scale-to-zero Fly.io service (or stateless Docker / Cloud Run / Kubernetes)
@@ -41,12 +47,7 @@ npx @fastagent-sh/fastagent deploy init fly
 npx @fastagent-sh/fastagent deploy check --json
 ```
 
-Then copy [`workflow.fastagent.yml`](./workflow.fastagent.yml) to `.github/workflows/fastagent.yml` in any repository and configure two repository secrets:
-
-- `FASTAGENT_URL` — your deployed FastAgent base URL
-- `FASTAGENT_API_KEY` — your Agent API bearer key
-
-The workflow enforces an explicit `author_association` allowlist (`OWNER`, `MEMBER`, `COLLABORATOR`) on `@fastagent` mentions before invoking the agent, maps each issue/PR to one durable `conversation`, and supports interactive `@fastagent` replies, automatic PR reviews, and weekly stale-issue sweeps.
+Then copy [`workflow.fastagent.yml`](./workflow.fastagent.yml) to `.github/workflows/fastagent.yml` and configure `FASTAGENT_URL` and `FASTAGENT_API_KEY`. It enforces an `OWNER,MEMBER,COLLABORATOR` allowlist, reacts with 👀 / 🚀 / 😕, posts approval cards when a mutating tool pauses in `awaiting_approval`, and resumes parked sessions when a maintainer replies `/approve` or `/deny`.
 
 ## Upgrade to cloud write/test sandboxes
 

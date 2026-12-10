@@ -13,3 +13,4 @@ description: Structured security, correctness, and regression code review for Gi
    - **Missing regression tests:** risky new branches or bugfixes without a targeted test.
 4. Skip pure formatting nitpicks handled by linters.
 5. Group findings under `Blocking`, `Should Fix`, and `Suggestion` with exact file paths, concrete failure scenarios, and the smallest fix. End with `Verdict: Approve` or `Verdict: Request Changes`.
+6. When explicitly asked to post line-level review feedback directly on GitHub, call `github_submit_pr_review` with exact diff `path` and 1-based `line` numbers (which pauses for maintainer approval before posting).
