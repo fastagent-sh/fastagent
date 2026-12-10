@@ -1,8 +1,10 @@
 ---
-description: "Research a topic via Duang and queue an approval-gated X post via x_publish_post"
+description: "Research a topic or recent PR and queue an approval-gated X post"
 ---
-Research the topic below using `x_search_posts` and/or `web_search` to ground every claim and link in live data.
+Follow `skills/fastagent-positioning/SKILL.md` and `skills/brand-voice/SKILL.md`.
 
-Draft one crisp X post (<= 280 characters unless long-form is requested) following `skills/brand-voice/SKILL.md`, then call `x_publish_post` directly so FastAgent pauses at `$0` idle for `growth-editor` approval before anything goes public.
+1. Ground the draft in live data first (`github_recent_ships`, `x_search_posts`, `hn_search`, or `web_search` as appropriate)—never invent metrics or URLs.
+2. Write one sharp X post (160–265 chars, hard cap 280 unless long-form is requested; zero hashtags, zero marketing clichés).
+3. Call `x_publish_post` directly with the exact final copy so FastAgent pauses at `$0` idle for approval.
 
 Topic / brief: $ARGUMENTS
