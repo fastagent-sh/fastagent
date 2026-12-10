@@ -1,0 +1,124 @@
+import { defineTool, needs } from "@fastagent-sh/fastagent";
+import { assertRepoSlug, githubHeaders } from "../github-api.ts";
+
+const MAX_DIFF_CHARS = 50_000;
+const MAX_COMMENTS = 20;
+
+export default needs(
+  [{ name: "GITHUB_TOKEN", description: "GitHub token for private repos and higher API rate limits", optional: true }],
+  ({ GITHUB_TOKEN }) =>
+    defineTool({
+      name: "github_get_thread",
+      description:
+        "Fetch a GitHub issue or pull request's metadata, recent comments, and (for pull requests) unified diff.",
+      parameters: {
+        type: "object",
+        properties: {
+          owner: { type: "string", description: "Repository owner, e.g. fastagent-sh" },
+          repo: { type: "string", description: "Repository name, e.g. fastagent" },
+          number: { type: "integer", minimum: 1, description: "Issue or pull request number" },
+        },
+        required: ["owner", "repo", "number"],
+        additionalProperties: false,
+      } as const,
+      async execute({ owner, repo, number }) {
+        const slug = assertRepoSlug(owner, repo);
+        const repoBase = `https://api.github.com/repos/${encodeURIComponent(slug.owner)}/${encodeURIComponent(slug.repo)}`;
+        const signal = AbortSignal.timeout(15_000);
+        const headers = githubHeaders(GITHUB_TOKEN);
+
+        const [issueRes, commentsRes] = await Promise.all([
+          fetch(`${repoBase}/issues/${number}`, { headers, signal }),
+          fetch(`${repoBase}/issues/${number}/comments?per_page=${MAX_COMMENTS}&direction=desc`, { headers, signal }),
+        ]);
+
+        if (!issueRes.ok) {
+          return JSON.stringify({
+            error: `GitHub API returned HTTP ${issueRes.status} for ${slug.owner}/${slug.repo}#${number}`,
+          });
+        }
+
+        const issue = (await issueRes.json()) as {
+          number?: number;
+          title?: string;
+          state?: string;
+          body?: string | null;
+          user?: { login?: string };
+          author_association?: string;
+          labels?: ReadonlyArray<{ name?: string }>;
+          pull_request?: { url?: string };
+          updated_at?: string;
+        };
+
+        const rawComments = commentsRes.ok
+          ? ((await commentsRes.json()) as ReadonlyArray<{
+              id?: number;
+              user?: { login?: string };
+              author_association?: string;
+              body?: string | null;
+              created_at?: string;
+            }>)
+          : [];
+        const comments = [...rawComments].reverse().map((c) => ({
+          id: c.id,
+          author: c.user?.login ?? "unknown",
+          association: c.author_association,
+          createdAt: c.created_at,
+          body: (c.body ?? "").slice(0, 2_000),
+        }));
+
+        const isPullRequest = Boolean(issue.pull_request);
+        let prSummary: Record<string, unknown> | undefined;
+
+        if (isPullRequest) {
+          const [prRes, diffRes] = await Promise.all([
+            fetch(`${repoBase}/pulls/${number}`, { headers, signal }),
+            fetch(`${repoBase}/pulls/${number}`, {
+              headers: githubHeaders(GITHUB_TOKEN, "application/vnd.github.v3.diff"),
+              signal,
+            }),
+          ]);
+          const pr = prRes.ok
+            ? ((await prRes.json()) as {
+                base?: { ref?: string };
+                head?: { ref?: string; sha?: string };
+                changed_files?: number;
+                additions?: number;
+                deletions?: number;
+                mergeable_state?: string;
+              })
+            : undefined;
+          const rawDiff = diffRes.ok ? await diffRes.text() : undefined;
+          prSummary = {
+            base: pr?.base?.ref,
+            head: pr?.head?.ref,
+            headSha: pr?.head?.sha,
+            changedFiles: pr?.changed_files,
+            additions: pr?.additions,
+            deletions: pr?.deletions,
+            mergeableState: pr?.mergeable_state,
+            diff:
+              rawDiff === undefined
+                ? `[diff unavailable: HTTP ${diffRes.status}]`
+                : rawDiff.length > MAX_DIFF_CHARS
+                  ? `${rawDiff.slice(0, MAX_DIFF_CHARS)}\n\n[diff truncated]`
+                  : rawDiff,
+          };
+        }
+
+        return JSON.stringify({
+          kind: isPullRequest ? "pull_request" : "issue",
+          number: issue.number,
+          title: issue.title,
+          state: issue.state,
+          author: issue.user?.login ?? "unknown",
+          authorAssociation: issue.author_association,
+          labels: (issue.labels ?? []).map((l) => l.name).filter(Boolean),
+          updatedAt: issue.updated_at,
+          body: (issue.body ?? "").slice(0, 4_000),
+          comments,
+          ...(prSummary ? { pullRequest: prSummary } : {}),
+        });
+      },
+    }),
+);

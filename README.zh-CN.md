@@ -221,7 +221,7 @@ FastAgent 与 `@ai-sdk/react` 等前端库互补，专注做好持久化服务�
 | --- | --- | --- |
 | [**多租户 SaaS Copilot**](https://github.com/fastagent-sh/fastagent/tree/main/examples/saas-copilot) | 进程内嵌入（Hono + PostgreSQL） | 共享 `openPostgresDatabase()`、`verifyApproval`、`useChat()`（`ui-stream`）与 `AG-UI 1.0`、可续传 SSE |
 | [**按需唤醒 AI SRE**](https://github.com/fastagent-sh/fastagent/tree/main/examples/incident-triage-agent) | Fly.io + 告警 Webhook | `codemode` 并发诊断、`$0` 休眠 `requiresApproval` 回滚门禁、运行中 `steer` |
-| [**沙箱化 PR 审查 Agent**](https://github.com/fastagent-sh/fastagent/tree/main/examples/pr-review-agent) | 自托管 + GitHub Actions | 只读 OS 沙箱、按 PR 映射 `conversation`、幂等重试 |
+| [**GitHub 仓库协作 Agent**](https://github.com/fastagent-sh/fastagent/tree/main/examples/github-repo-agent) | 自托管 + GitHub Actions | `@fastagent` Issue/PR 持久对话、CI 失败日志诊断、每周积压 Issue 巡检、维护者审批写回 |
 | [**深度调研与每日简报**](https://github.com/fastagent-sh/fastagent/tree/main/examples/deep-research-agent) | 自托管 + 外部 Cron | `codemode` 多源扇出裁剪、`/daily-brief` 模板、防崩溃长程运行 |
 
 ## 软件包与文档导航

@@ -17,7 +17,7 @@ FastAgent lets you ship durable, production-grade AI agents in TypeScript for ba
 | Understand what FastAgent solves, how its layers fit together, and which deployment model to pick | [Overview](overview.md) |
 | Scaffold, run, add a HITL-gated tool, and build an agent in 5 minutes | [Quickstart](quickstart.md) |
 | Give a coding agent (Claude Code, Codex, Cursor, Pi) a complete build playbook | [Develop an Agent with FastAgent](ai-start.md) |
-| Explore working production agents (`saas-copilot`, `pr-review-agent`, `incident-triage-agent`, `deep-research-agent`) | [Examples](../examples/README.md) |
+| Explore working production agents (`saas-copilot`, `github-repo-agent`, `incident-triage-agent`, `deep-research-agent`) | [Examples](../examples/README.md) |
 
 ## Core concepts
 
