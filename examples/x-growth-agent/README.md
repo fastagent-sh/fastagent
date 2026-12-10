@@ -75,12 +75,19 @@ An always-on X growth and developer-relations teammate designed to grow early-st
      DUANG_API_KEY="your_duang_team_key"
    fly deploy --ha=false
    ```
-3. Test the cloud wake-up + Slack Block Kit alert from your terminal (or copy `workflow.x-growth-cron.yml` to `.github/workflows/` for automatic 3-hour sweeps):
+3. **Connect the bidirectional Slack Bot (`slack-bridge.ts` + `slack-manifest.yaml`, optional):**
+   - To run `@x-growth` interactively in Slack (`/radar`, `/reply`, `/ship`, `/post`, `/audit`, DMs, and `@mention` threads with native `[View Thread]` / `[Reply on X]` / `[Post on X]` buttons), set the container `CMD` in your generated `Dockerfile` to `CMD ["node", "slack-bridge.ts"]`.
+   - Create a Slack App at `https://api.slack.com/apps` using **From a manifest** with `slack-manifest.yaml` (replacing `<your-app>.fly.dev` with your Fly URL), install it to your workspace, and set the Slack secrets on Fly.io:
+     ```bash
+     fly secrets set \
+       SLACK_BOT_TOKEN="xoxb-..." \
+       SLACK_SIGNING_SECRET="..."
+     ```
+4. **Or trigger scheduled sweeps via Cron + Slack Incoming Webhook (`workflow.x-growth-cron.yml`):**
    ```bash
    FASTAGENT_URL="https://<your-app>.fly.dev" \
    FASTAGENT_KEY="<your-FASTAGENT_API_KEY>" \
    SLACK_WEBHOOK_URL="https://hooks.slack.com/services/..." \
    X_HANDLE="fastagent_sh" \
-   X_QUEUE_DRAFT=1 \
    node cron-trigger.ts
    ```
