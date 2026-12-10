@@ -1,11 +1,11 @@
 import { defineTool, needs } from "@fastagent-sh/fastagent";
-import { assertGitRef, assertRepoSlug, githubHeaders, truncateTail } from "../github-api.ts";
+import { GITHUB_TOKEN_SECRET, assertGitRef, assertRepoSlug, githubHeaders, truncateTail } from "../github-api.ts";
 
 const FAILING_CONCLUSIONS = new Set(["failure", "timed_out", "action_required", "startup_failure"]);
 const MAX_LOG_CHARS = 8_000;
 
 export default needs(
-  [{ name: "GITHUB_TOKEN", description: "GitHub token required to download raw Actions job logs", optional: true }],
+  [GITHUB_TOKEN_SECRET],
   ({ GITHUB_TOKEN }) =>
     defineTool({
       name: "github_get_ci_failures",

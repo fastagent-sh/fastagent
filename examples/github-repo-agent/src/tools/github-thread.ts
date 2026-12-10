@@ -1,11 +1,11 @@
 import { defineTool, needs } from "@fastagent-sh/fastagent";
-import { assertRepoSlug, githubHeaders } from "../github-api.ts";
+import { GITHUB_TOKEN_SECRET, assertRepoSlug, githubHeaders } from "../github-api.ts";
 
 const MAX_DIFF_CHARS = 50_000;
 const MAX_COMMENTS = 50;
 
 export default needs(
-  [{ name: "GITHUB_TOKEN", description: "GitHub token for private repos and higher API rate limits", optional: true }],
+  [GITHUB_TOKEN_SECRET],
   ({ GITHUB_TOKEN }) =>
     defineTool({
       name: "github_get_thread",

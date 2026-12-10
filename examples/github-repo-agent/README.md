@@ -18,17 +18,35 @@ Works out of the box against **any real public GitHub repository** (zero mocked 
 npm install
 npx @fastagent-sh/fastagent info
 
-# Sign in once (or set ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY / DEEPSEEK_API_KEY in .env)
+# 1. Sign in once (or set ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY / DEEPSEEK_API_KEY in .env)
 npx @fastagent-sh/fastagent login
 
-# 1. Review any real public pull request (no GITHUB_TOKEN required for public repos)
+# 2. Pick any model from `npx @fastagent-sh/fastagent models` (or uncomment `model` in fastagent.config.ts)
+export FASTAGENT_MODEL="anthropic/claude-sonnet-5-5"
+
+# 3. Review any real public pull request (no GITHUB_TOKEN required for public repos)
 npx @fastagent-sh/fastagent invoke "/review-pr fastagent-sh/fastagent#1299"
 
-# 2. Diagnose failing CI checks on a branch or PR head SHA
+# 4. Diagnose failing CI checks on a branch or PR head SHA
 npx @fastagent-sh/fastagent invoke "/diagnose-ci fastagent-sh/fastagent main"
 
-# 3. Run a conservative stale-issue sweep
+# 5. Run a conservative stale-issue sweep
 npx @fastagent-sh/fastagent invoke "/sweep-stale fastagent-sh/fastagent"
+```
+
+### Try `$0`-idle HITL approval locally (10 seconds)
+
+Set `GITHUB_TOKEN` (e.g. `export GITHUB_TOKEN="$(gh auth token)"`) and ask the agent to post a comment on your own test issue:
+
+```bash
+# 1. Agent calls `github_post_comment` and parks in `awaiting_approval` (process exits cleanly — 0 MB RAM)
+npx @fastagent-sh/fastagent invoke --no-input "Post a comment on <owner>/<repo>#1 saying 'HITL check passed'"
+
+# 2. Inspect the parked interrupt and its validated arguments
+npx @fastagent-sh/fastagent interrupt list
+
+# 3. Approve and resume in a fresh process (executes the GitHub comment once)
+npx @fastagent-sh/fastagent interrupt approve <interruptId> --session <sessionId>
 ```
 
 Set `GITHUB_TOKEN` in `.env` (or pass via `openAgent({ secrets })` in production) to inspect private repositories, fetch raw GitHub Actions failure logs, and execute approval-gated comments or triage actions.

@@ -30,6 +30,12 @@ export function githubHeaders(
   };
 }
 
+export const GITHUB_TOKEN_SECRET = {
+  name: "GITHUB_TOKEN",
+  description: "GitHub token for private repos, Actions job logs, and approval-gated writes",
+  optional: true,
+} as const;
+
 export function truncateTail(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
   return `[...truncated ${text.length - maxChars} chars]\n${text.slice(-maxChars)}`;

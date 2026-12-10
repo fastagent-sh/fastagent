@@ -1,8 +1,8 @@
 import { defineTool, needs } from "@fastagent-sh/fastagent";
-import { assertRepoSlug, githubHeaders } from "../github-api.ts";
+import { GITHUB_TOKEN_SECRET, assertRepoSlug, githubHeaders } from "../github-api.ts";
 
 export default needs(
-  [{ name: "GITHUB_TOKEN", description: "GitHub token for private repos and higher API rate limits", optional: true }],
+  [GITHUB_TOKEN_SECRET],
   ({ GITHUB_TOKEN }) =>
     defineTool({
       name: "github_list_stale_issues",
@@ -42,29 +42,29 @@ export default needs(
           html_url?: string;
         }>;
 
-        const candidates = raw
-          .map((item) => {
-            const updatedMs = item.updated_at ? Date.parse(item.updated_at) : nowMs;
-            const inactiveDays = Math.max(0, Math.floor((nowMs - updatedMs) / 86_400_000));
-            return {
-              kind: item.pull_request ? "pull_request" : "issue",
-              number: item.number,
-              title: item.title,
-              author: item.user?.login ?? "unknown",
-              labels: (item.labels ?? []).map((l) => l.name).filter(Boolean),
-              comments: item.comments ?? 0,
-              inactiveDays,
-              updatedAt: item.updated_at,
-              url: item.html_url,
-            };
-          })
-          .filter((item) => item.inactiveDays >= staleDays);
+        const allItems = raw.map((item) => {
+          const updatedMs = item.updated_at ? Date.parse(item.updated_at) : nowMs;
+          const inactiveDays = Math.max(0, Math.floor((nowMs - updatedMs) / 86_400_000));
+          return {
+            kind: item.pull_request ? "pull_request" : "issue",
+            number: item.number,
+            title: item.title,
+            author: item.user?.login ?? "unknown",
+            labels: (item.labels ?? []).map((l) => l.name).filter(Boolean),
+            comments: item.comments ?? 0,
+            inactiveDays,
+            updatedAt: item.updated_at,
+            url: item.html_url,
+          };
+        });
+        const candidates = allItems.filter((item) => item.inactiveDays >= staleDays);
 
         return JSON.stringify({
           repo: `${slug.owner}/${slug.repo}`,
           staleThresholdDays: staleDays,
-          scannedOpenCount: raw.length,
+          scannedOpenCount: allItems.length,
           staleCandidates: candidates,
+          ...(candidates.length === 0 ? { oldestOpenItems: allItems.slice(0, 5) } : {}),
         });
       },
     }),

@@ -1,8 +1,8 @@
 import { defineTool, needs } from "@fastagent-sh/fastagent";
-import { assertRepoSlug, githubHeaders } from "../github-api.ts";
+import { GITHUB_TOKEN_SECRET, assertRepoSlug, githubHeaders } from "../github-api.ts";
 
 export default needs(
-  [{ name: "GITHUB_TOKEN", description: "GitHub token with pull-requests:write scope", optional: true }],
+  [GITHUB_TOKEN_SECRET],
   ({ GITHUB_TOKEN }) =>
     defineTool({
       name: "github_submit_pr_review",
