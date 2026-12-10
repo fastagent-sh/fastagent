@@ -1,5 +1,5 @@
 import { defineTool, needs } from "@fastagent-sh/fastagent";
-import { GITHUB_TOKEN_SECRET, assertRepoSlug, githubHeaders } from "../github-api.ts";
+import { GITHUB_TOKEN_SECRET, assertRepoSlug, formatGitHubHttpError, githubHeaders } from "../github-api.ts";
 
 export default needs(
   [GITHUB_TOKEN_SECRET],
@@ -26,7 +26,7 @@ export default needs(
 
         if (!res.ok) {
           return JSON.stringify({
-            error: `GitHub API returned HTTP ${res.status} listing issues for ${slug.owner}/${slug.repo}`,
+            error: formatGitHubHttpError(res.status, `${slug.owner}/${slug.repo} issues`, Boolean(GITHUB_TOKEN)),
           });
         }
 

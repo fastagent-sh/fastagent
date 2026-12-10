@@ -1,5 +1,11 @@
 import { defineTool, needs } from "@fastagent-sh/fastagent";
-import { GITHUB_TOKEN_SECRET, assertRepoSlug, githubHeaders } from "../github-api.ts";
+import {
+  GITHUB_TOKEN_SECRET,
+  assertRepoSlug,
+  extractDiffFiles,
+  formatGitHubHttpError,
+  githubHeaders,
+} from "../github-api.ts";
 
 const MAX_DIFF_CHARS = 50_000;
 const MAX_COMMENTS = 50;
@@ -30,7 +36,7 @@ export default needs(
         const issueRes = await fetch(`${repoBase}/issues/${number}`, { headers, signal });
         if (!issueRes.ok) {
           return JSON.stringify({
-            error: `GitHub API returned HTTP ${issueRes.status} for ${slug.owner}/${slug.repo}#${number}`,
+            error: formatGitHubHttpError(issueRes.status, `${slug.owner}/${slug.repo}#${number}`, Boolean(GITHUB_TOKEN)),
           });
         }
 
@@ -106,20 +112,28 @@ export default needs(
                 })
               : undefined;
           const rawDiff = diffRes?.ok ? await diffRes.text() : undefined;
+          const allDiffFiles = rawDiff !== undefined ? extractDiffFiles(rawDiff) : [];
+          const diffTruncated = rawDiff !== undefined && rawDiff.length > MAX_DIFF_CHARS;
+          const keptDiff = diffTruncated ? rawDiff.slice(0, MAX_DIFF_CHARS) : rawDiff;
+          const keptFiles = keptDiff !== undefined ? new Set(extractDiffFiles(keptDiff)) : new Set<string>();
+          const omittedDiffFiles = diffTruncated ? allDiffFiles.filter((f) => !keptFiles.has(f)) : [];
           prSummary = {
             base: pr?.base?.ref,
             head: pr?.head?.ref,
             headSha: pr?.head?.sha,
             changedFiles: pr?.changed_files,
+            changedFilePaths: allDiffFiles,
             additions: pr?.additions,
             deletions: pr?.deletions,
             mergeableState: pr?.mergeable_state,
+            diffTruncated,
+            ...(omittedDiffFiles.length > 0 ? { omittedDiffFiles } : {}),
             diff:
-              rawDiff === undefined
+              keptDiff === undefined
                 ? `[diff unavailable: HTTP ${diffRes?.status ?? "unknown"}]`
-                : rawDiff.length > MAX_DIFF_CHARS
-                  ? `${rawDiff.slice(0, MAX_DIFF_CHARS)}\n\n[diff truncated]`
-                  : rawDiff,
+                : diffTruncated
+                  ? `${keptDiff}\n\n[diff truncated; omitted files listed in omittedDiffFiles]`
+                  : keptDiff,
           };
         }
 

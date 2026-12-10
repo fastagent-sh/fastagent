@@ -1,5 +1,12 @@
 import { defineTool, needs } from "@fastagent-sh/fastagent";
-import { GITHUB_TOKEN_SECRET, assertGitRef, assertRepoSlug, githubHeaders, truncateTail } from "../github-api.ts";
+import {
+  GITHUB_TOKEN_SECRET,
+  assertGitRef,
+  assertRepoSlug,
+  formatGitHubHttpError,
+  githubHeaders,
+  truncateTail,
+} from "../github-api.ts";
 
 const FAILING_CONCLUSIONS = new Set(["failure", "timed_out", "action_required", "startup_failure"]);
 const MAX_LOG_CHARS = 8_000;
@@ -34,7 +41,11 @@ export default needs(
         );
         if (!checksRes.ok) {
           return JSON.stringify({
-            error: `GitHub API returned HTTP ${checksRes.status} fetching check-runs for ${slug.owner}/${slug.repo}@${safeRef}`,
+            error: formatGitHubHttpError(
+              checksRes.status,
+              `${slug.owner}/${slug.repo}@${safeRef} check-runs`,
+              Boolean(GITHUB_TOKEN),
+            ),
           });
         }
 
