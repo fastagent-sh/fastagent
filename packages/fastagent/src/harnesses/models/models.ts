@@ -22,10 +22,18 @@ let builtinCatalogCache: BuiltinCatalogModule | undefined;
 
 async function loadBuiltinCatalog(): Promise<BuiltinCatalogModule> {
   if (builtinCatalogCache !== undefined) return builtinCatalogCache;
-  builtinCatalogPromise ??= import("@earendil-works/pi-ai/providers/all")
-    .then((mod) => {
-      builtinCatalogCache = mod;
-      return mod;
+  builtinCatalogPromise ??= Promise.all([
+    import("@earendil-works/pi-ai/providers/all"),
+    import("@earendil-works/pi-ai/lazy-oauth"),
+    import("@earendil-works/pi-ai/lazy-bedrock-provider"),
+  ])
+    .then(([catalog, { registerLazyOAuthFlows }, { registerLazyBedrockProvider }]) => {
+      // Register literal dynamic-import loaders so Rolldown-bundled `dist/` resolves OAuth flows and Bedrock lazily
+      // from its own chunks rather than falling back to variable `new URL("./<flow>.js", import.meta.url)` lookups.
+      registerLazyOAuthFlows();
+      registerLazyBedrockProvider();
+      builtinCatalogCache = catalog;
+      return catalog;
     })
     .catch((error: unknown) => {
       builtinCatalogPromise = undefined;
