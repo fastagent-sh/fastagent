@@ -50,7 +50,13 @@ export function readGrowthLedger(): GrowthLedger {
   const file = ledgerPath();
   if (!existsSync(file)) return EMPTY_LEDGER;
   const raw = readFileSync(file, "utf8");
-  const parsed = JSON.parse(raw) as Partial<GrowthLedger>;
+  let parsed: Partial<GrowthLedger>;
+  try {
+    parsed = JSON.parse(raw) as Partial<GrowthLedger>;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`Corrupted growth ledger at ${file}: ${reason}`);
+  }
   return {
     seenTweetIds: Array.isArray(parsed.seenTweetIds)
       ? parsed.seenTweetIds.filter((v): v is string => typeof v === "string")

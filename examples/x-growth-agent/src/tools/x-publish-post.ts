@@ -31,7 +31,7 @@ export default needs(DUANG_PUBLISH_SECRETS, (secrets) =>
   defineTool({
     name: "x_publish_post",
     description:
-      "Publish or schedule a post, reply, or quote-post to X via Duang's zero-key team vault (Postiz or X OAuth app). Always pauses at $0 idle for growth-editor approval before executing.",
+      "Queue an X post, reply, or quote-post for growth-editor approval at $0 idle. Defaults to $0-fee manual posting (returns a pre-filled x.com/intent/tweet URL and records to .growth/ledger.json on approval), or auto-publishes via Duang's Postiz / X OAuth vault when configured.",
     parameters: {
       type: "object",
       properties: {
@@ -43,11 +43,11 @@ export default needs(DUANG_PUBLISH_SECRETS, (secrets) =>
         },
         replyToTweetId: {
           type: "string",
-          description: "Optional numeric tweet ID when replying to an existing post (requires X OAuth channel)",
+          description: "Optional numeric tweet ID when replying to an existing post (supported on manual and X OAuth channels)",
         },
         quoteTweetId: {
           type: "string",
-          description: "Optional numeric tweet ID when quote-posting (requires X OAuth channel)",
+          description: "Optional numeric tweet ID when quote-posting (supported on manual and X OAuth channels)",
         },
         scheduleAt: {
           type: "string",
@@ -153,7 +153,7 @@ export default needs(DUANG_PUBLISH_SECRETS, (secrets) =>
             },
             idempotency_key: idempotencyKey,
           },
-          AbortSignal.timeout(35_000),
+          AbortSignal.timeout(60_000),
         );
         if (res.state !== "succeeded") {
           throw new Error(formatDuangError("api.postiz.com/public/v1/posts", res));
@@ -190,7 +190,7 @@ export default needs(DUANG_PUBLISH_SECRETS, (secrets) =>
           },
           idempotency_key: idempotencyKey,
         },
-        AbortSignal.timeout(35_000),
+        AbortSignal.timeout(60_000),
       );
       if (res.state !== "succeeded") {
         const extra =

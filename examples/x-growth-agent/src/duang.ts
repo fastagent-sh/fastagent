@@ -4,7 +4,7 @@ const HANDLE_PATTERN = /^@?[A-Za-z0-9_]{1,15}$/;
 const TWEET_ID_PATTERN = /^[0-9]{5,25}$/;
 const DEFAULT_DUANG_API_URL = "https://api.duang.ai";
 const DEFAULT_MAX_COST_USD = 0.05;
-const MAX_POLL_ATTEMPTS = 6;
+const MAX_POLL_ATTEMPTS = 3;
 
 export const DUANG_API_KEY_SECRET = {
   name: "DUANG_API_KEY",

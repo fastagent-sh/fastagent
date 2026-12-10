@@ -58,6 +58,10 @@ function truncate(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
 }
 
+function escapeSlackMrkdwn(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 function buildXIntentUrl(text: string, replyToTweetId?: string, quoteTweetId?: string): string {
   const url = new URL("https://x.com/intent/tweet");
   url.searchParams.set("text", quoteTweetId ? `${text}\nhttps://x.com/i/status/${quoteTweetId}` : text);
@@ -67,7 +71,7 @@ function buildXIntentUrl(text: string, replyToTweetId?: string, quoteTweetId?: s
 
 const message = await agent.invoke(
   {
-    conversation: `x-radar:${handle}:${today}`,
+    conversation: `x-radar:${handle}:${today}:${slot}`,
     content: prompt,
     idempotencyKey: `x-radar-${handle}-${today}-${slot}`,
     metadata: { trigger: "cron", handle, date: today, slot },
@@ -83,63 +87,86 @@ if (message.status === "completed") {
   await notifySlack(
     [
       { type: "header", text: { type: "plain_text", text: `X Growth Radar · @${handle} (${today} ${slot})` } },
-      { type: "section", text: { type: "mrkdwn", text: truncate(text, 2900) } },
+      { type: "section", text: { type: "mrkdwn", text: escapeSlackMrkdwn(truncate(text, 2800)) } },
     ],
     `X Growth Radar for @${handle} (${today} ${slot})`,
   );
 } else if (message.status === "awaiting_approval") {
   const session = await agent.sessions.get(message.sessionId);
-  console.log("Paused at $0 idle awaiting growth-editor approval:");
-  const keyFlag = apiKey ? ' --key "$FASTAGENT_KEY"' : "";
-  const slackBlocks: Record<string, unknown>[] = [
-    { type: "header", text: { type: "plain_text", text: `⏸ X Draft Ready for Approval · @${handle}` } },
-  ];
+  const interrupts = session.interrupts ?? [];
+  if (interrupts.length === 0) {
+    console.log("No pending interrupts remain (already resolved).");
+  } else {
+    console.log("Paused at $0 idle awaiting growth-editor approval:");
+    const keyFlag = apiKey ? ' --key "$FASTAGENT_KEY"' : "";
+    const slackBlocks: Record<string, unknown>[] = [
+      { type: "header", text: { type: "plain_text", text: `⏸ X Draft Ready for Approval · @${handle}` } },
+    ];
 
-  for (const intr of session.interrupts ?? []) {
-    const args = (intr.kind === "approval" ? intr.args : undefined) as
-      | { text?: string; replyToTweetId?: string; quoteTweetId?: string; scheduleAt?: string }
-      | undefined;
-    const approveCmd = `fastagent interrupt approve --url ${baseUrl}${keyFlag} --session ${message.sessionId} ${intr.id}`;
-    const denyCmd = `fastagent interrupt deny --url ${baseUrl}${keyFlag} --session ${message.sessionId} ${intr.id} --reason "Skip today"`;
-    const editCmd = `fastagent interrupt deny --url ${baseUrl}${keyFlag} --session ${message.sessionId} ${intr.id} --reason "Edit to: <your revised copy>"`;
+    for (const intr of interrupts) {
+      const args = (intr.kind === "approval" ? intr.args : undefined) as
+        | { text?: string; replyToTweetId?: string; quoteTweetId?: string; scheduleAt?: string }
+        | undefined;
+      const approveCmd = `fastagent interrupt approve --url '${baseUrl}'${keyFlag} --session '${message.sessionId}' '${intr.id}'`;
+      const denyCmd = `fastagent interrupt deny --url '${baseUrl}'${keyFlag} --session '${message.sessionId}' '${intr.id}' --reason "Skip today"`;
+      const editCmd = `fastagent interrupt deny --url '${baseUrl}'${keyFlag} --session '${message.sessionId}' '${intr.id}' --reason "Edit to: <your revised copy>"`;
 
-    console.log(`  interrupt=${intr.id} tool=${intr.toolName} summary=${intr.summary}`);
-    console.log(`  approve: ${approveCmd}`);
-    console.log(`  deny:    ${denyCmd}`);
+      console.log(`  interrupt=${intr.id} tool=${intr.toolName} summary=${intr.summary}`);
+      console.log(`  approve: ${approveCmd}`);
+      console.log(`  deny:    ${denyCmd}`);
 
-    const targetLink = args?.replyToTweetId
-      ? `\n*Parent thread:* https://x.com/i/status/${args.replyToTweetId}`
-      : args?.quoteTweetId
-        ? `\n*Quoting:* https://x.com/i/status/${args.quoteTweetId}`
-        : "";
-    const draftText = args?.text ?? intr.summary;
-    const intentUrl = buildXIntentUrl(draftText, args?.replyToTweetId, args?.quoteTweetId);
+      const targetLink = args?.replyToTweetId
+        ? `\n*Parent thread:* https://x.com/i/status/${args.replyToTweetId}`
+        : args?.quoteTweetId
+          ? `\n*Quoting:* https://x.com/i/status/${args.quoteTweetId}`
+          : "";
+      const draftText = args?.text ?? intr.summary;
+      const safeDraft = escapeSlackMrkdwn(truncate(draftText, 1600)).replace(/\n/g, "\n>");
+      const intentUrl = buildXIntentUrl(draftText, args?.replyToTweetId, args?.quoteTweetId);
+      const intentLine =
+        intentUrl.length <= 1200
+          ? `\n*1-click post in X ($0 X API fee):* <${intentUrl}|Open pre-filled draft in X>`
+          : "\n*1-click link omitted:* draft exceeds URL length cap — copy from above.";
 
-    slackBlocks.push(
-      {
-        type: "section",
-        text: {
-          type: "mrkdwn",
-          text: `*Draft (${draftText.length} chars):*\n>${draftText.replace(/\n/g, "\n>")}${targetLink}\n*1-click post in X ($0 X API fee):* <${intentUrl}|Open pre-filled draft in X>`,
+      slackBlocks.push(
+        {
+          type: "section",
+          text: {
+            type: "mrkdwn",
+            text: `*Draft (${draftText.length} chars):*\n>${safeDraft}${targetLink}${intentLine}`,
+          },
         },
-      },
-      {
-        type: "section",
-        text: {
-          type: "mrkdwn",
-          text: `*Approve & mark recorded (or auto-publish if X/Postiz vault enabled):*\n\`\`\`${approveCmd}\`\`\`\n*Edit wording & re-park:*\n\`\`\`${editCmd}\`\`\`\n*Skip:*\n\`\`\`${denyCmd}\`\`\``,
+        {
+          type: "section",
+          text: {
+            type: "mrkdwn",
+            text: `*Approve & mark recorded (or auto-publish if X/Postiz vault enabled):*\n\`\`\`${approveCmd}\`\`\`\n*Edit wording & re-park:*\n\`\`\`${editCmd}\`\`\`\n*Skip:*\n\`\`\`${denyCmd}\`\`\``,
+          },
         },
-      },
+      );
+    }
+
+    await notifySlack(
+      slackBlocks,
+      `X draft awaiting growth-editor approval for @${handle} (session ${message.sessionId})`,
     );
   }
-
-  await notifySlack(slackBlocks, `X draft awaiting growth-editor approval for @${handle} (session ${message.sessionId})`);
 } else if (message.status === "failed") {
   const errMsg = `${message.error?.code ?? "unknown"}: ${message.error?.message ?? ""}`;
   console.error(`Radar run failed: ${errMsg}`);
   await notifySlack(
-    [{ type: "section", text: { type: "mrkdwn", text: `⚠️ *X Growth Radar failed* for @${handle}: \`${errMsg}\`` } }],
+    [
+      {
+        type: "section",
+        text: { type: "mrkdwn", text: `⚠️ *X Growth Radar failed* for @${handle}: \`${escapeSlackMrkdwn(truncate(errMsg, 500))}\`` },
+      },
+    ],
     `X Growth Radar failed for @${handle}: ${errMsg}`,
+  );
+  process.exitCode = 1;
+} else {
+  console.error(
+    `Radar run did not settle within wait window (status=${message.status}); check session ${message.sessionId}.`,
   );
   process.exitCode = 1;
 }
