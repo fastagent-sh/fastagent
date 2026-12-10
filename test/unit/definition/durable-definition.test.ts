@@ -967,6 +967,7 @@ describe("repository examples load and execute their tools end-to-end", () => {
           "github_recent_ships",
           "hn_search",
           "web_search",
+          "x_compose_link",
           "x_get_thread",
           "x_get_user_posts",
           "x_growth_ledger",
@@ -1110,8 +1111,21 @@ describe("repository examples load and execute their tools end-to-end", () => {
     const xThread = xBuilt.tools.find((t) => t.name === "x_get_thread");
     const xLedger = xBuilt.tools.find((t) => t.name === "x_growth_ledger");
     const xGithubShips = xBuilt.tools.find((t) => t.name === "github_recent_ships");
+    const xComposeLink = xBuilt.tools.find((t) => t.name === "x_compose_link");
     expect(typeof xPublish?.requiresApproval).toBe("function");
     expect(xSearch?.requiresApproval).toBeUndefined();
+    expect(xComposeLink?.requiresApproval).toBeUndefined();
+    const composeOut = await xComposeLink!.execute(
+      { text: "Checkpoints restore prompts, not side effects.", replyToTweetId: "1900000000000000000" },
+      { output: () => {}, executeTool: async () => ({}) },
+      { sessionId: "ses_test" },
+    );
+    expect(composeOut.isError).toBeFalsy();
+    expect(JSON.parse(composeOut.output?.[0]?.type === "text" ? composeOut.output[0].text : "{}")).toMatchObject({
+      parentUrl: "https://x.com/i/status/1900000000000000000",
+      chars: 46,
+      composeUrl: expect.stringContaining("https://x.com/intent/tweet?"),
+    });
     if (typeof xPublish?.requiresApproval === "function") {
       expect(
         await xPublish.requiresApproval({
@@ -1145,6 +1159,32 @@ describe("repository examples load and execute their tools end-to-end", () => {
         { sessionId: "ses_test" },
       ),
     ).rejects.toThrow('Invalid X tweet ID: "bad-id"');
+    const prevPlanRoot = process.env.FASTAGENT_ROOT;
+    const planTmp = await mkdtemp(join(tmpdir(), "fa-x-plan-"));
+    process.env.FASTAGENT_ROOT = planTmp;
+    try {
+      const p1 = await xLedger!.execute(
+        { action: "plan_radar", batchSize: 24 },
+        { output: () => {}, executeTool: async () => ({}) },
+        { sessionId: "ses_test" },
+      );
+      const p2 = await xLedger!.execute(
+        { action: "plan_radar", batchSize: 24 },
+        { output: () => {}, executeTool: async () => ({}) },
+        { sessionId: "ses_test" },
+      );
+      const plan1 = JSON.parse(p1.output?.[0]?.type === "text" ? p1.output[0].text : "{}");
+      const plan2 = JSON.parse(p2.output?.[0]?.type === "text" ? p2.output[0].text : "{}");
+      expect(plan1.totalWatchlistAccounts).toBe(100);
+      expect(plan1.watchlistHandles).toHaveLength(24);
+      expect(plan1.watchlistBatchQueries).toHaveLength(3);
+      expect(plan1.watchlistHandles).not.toEqual(plan2.watchlistHandles);
+      expect(plan1.buckets[0].xQueries[0]).toContain(`since:${plan1.sinceDate}`);
+    } finally {
+      if (prevPlanRoot === undefined) delete process.env.FASTAGENT_ROOT;
+      else process.env.FASTAGENT_ROOT = prevPlanRoot;
+      rmSync(planTmp, { recursive: true, force: true });
+    }
     await expect(
       xGithubShips!.execute(
         { repo: "../evil" },

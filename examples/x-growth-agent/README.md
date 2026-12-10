@@ -5,11 +5,11 @@ An always-on X growth and developer-relations teammate designed to grow early-st
 ## How the growth loop works
 
 1. **Wake every 3 hours on a cloud schedule (`workflow.x-growth-cron.yml` + `cron-trigger.ts`):** Wakes your sleeping Fly.io deployment via `POST /v1/invoke` with a deterministic slot `idempotencyKey`.
-2. **Single-turn `codemode` radar across 4 live sources:**
-   - **Watchlist accounts & X keywords** (`x_get_user_posts`, `x_search_posts`, `x_get_thread`) via Duang from `$0.000015/call` (no `$200/mo` X API Basic read tier; new Duang teams start with $1 free credit).
+2. **Single-turn `codemode` radar across 100 curated accounts, 6 pain-point buckets & 4 live sources:**
+   - **100-account rotating Watchlist + 6 pain-point X search buckets (`x_growth_ledger` `plan_radar`)** grouped into 3 batched `from:` queries (24 fresh accounts per sweep, auto-stamped with 48h `since:` filters, covering all 100 accounts every 4 sweeps via Duang at `~$0.015`/sweep).
    - **Hacker News** (`hn_search`, **$0 free** on Duang) + **Web grounding** (`web_search`).
-   - **Real shipped code** (`github_recent_ships`) from your public GitHub repo (`fastagent-sh/fastagent`) for concrete Build-in-Public posts.
-   - **Durable deduplication ledger** (`x_growth_ledger` persisted in `.growth/ledger.json` on Fly.io `/data`) so repeated sweeps never recycle yesterday's threads.
+   - **Real shipped code** (`github_recent_ships`) from your public GitHub repo (`fastagent-sh/fastagent`) for Bug-Story & Before/After Build-in-Public posts.
+   - **Direct 1-click X compose links (`x_compose_link`)** and durable deduplication ledger (`.growth/ledger.json` on Fly.io `/data`) so every `/daily-radar` item opens X pre-filled in one click at `$0` X API fees.
 3. **Park the #1 draft at `$0` idle & ping Slack with a 1-click X intent link:** Calls `x_publish_post` (mechanically gated by `requiresApproval`, `requiredRole: "growth-editor"`). `cron-trigger.ts` posts the exact draft, parent tweet URL, a pre-filled **`https://x.com/intent/tweet`** link (click once to post in X with **`$0` X API fees**), and copy-pasteable **Approve**, **Edit wording**, and **Skip** CLI commands to your `SLACK_WEBHOOK_URL`, while Fly.io suspends back to `$0` idle.
 4. **Zero-fee manual ledger (default) or optional Duang auto-publish:**
    - **Default (`X_PUBLISH_TARGET=manual` — `$0` X API fees):** Click the Slack link to post/reply directly in X, then run `fastagent interrupt approve` to mark the thread replied in `.growth/ledger.json`.
@@ -17,10 +17,10 @@ An always-on X growth and developer-relations teammate designed to grow early-st
 
 ## Tools, skills, and slash prompts
 
-- **Read / ledger tools (unapproved, `codemode`-batchable):** `x_search_posts`, `x_get_user_posts`, `x_get_thread`, `hn_search`, `web_search`, `github_recent_ships`, `x_growth_ledger`
+- **Read / ledger / link tools (unapproved, `codemode`-batchable):** `x_search_posts`, `x_get_user_posts`, `x_get_thread`, `hn_search`, `web_search`, `github_recent_ships`, `x_growth_ledger`, `x_compose_link`
 - **Write tool (`requiresApproval`, `growth-editor`):** `x_publish_post`
 - **Skills:** `fastagent-positioning`, `brand-voice`, `mention-triage`, `trend-radar`
-- **Slash prompts:** `/daily-radar`, `/reply-triage`, `/draft-post`, `/weekly-audit`
+- **Slash prompts:** `/radar` (100-account AI community radar), `/reply` (3 thread-aware reply options for any X URL), `/ship` (Build-in-Public & Changelog storyteller from GitHub PRs), `/post` (3 standalone post angles from any rough idea), `/audit` (weekly performance review)
 
 ## Run locally in 60 seconds
 
@@ -41,23 +41,29 @@ An always-on X growth and developer-relations teammate designed to grow early-st
    # X_PUBLISH_TARGET=x
    EOF
    ```
-3. Run a live radar sweep against any public X handle:
+3. Run a live community radar sweep against any public X handle:
    ```bash
    FASTAGENT_MODEL=openai-codex/gpt-6-luna npx fastagent invoke \
-     "/daily-radar handle=@fastagent_sh | watchlist=restatedev,CloudflareDev,e2b_dev | topics=durable AI agents, TypeScript AI agents | github=fastagent-sh/fastagent"
+     "/radar handle=@fastagent_sh | github=fastagent-sh/fastagent"
    ```
-4. Test the `$0`-idle publishing approval gate (nothing posts until you approve):
+4. Turn your latest merged GitHub PRs into Build-in-Public / Changelog posts (or test `/post` & `/reply`):
    ```bash
-   FASTAGENT_MODEL=openai-codex/gpt-6-luna npx fastagent invoke \
-     "/draft-post Summarize why always-on agents should sleep between turns based on https://github.com/fastagent-sh/fastagent"
+   FASTAGENT_MODEL=openai-codex/gpt-6-luna npx fastagent invoke "/ship"
    ```
-   Review and approve, edit, or deny:
+   When you enable an automated publishing vault (`POSTIZ_INTEGRATION_ID` or `X_PUBLISH_TARGET=x`) and ask the agent to publish, FastAgent pauses with `status: awaiting_approval` until you resolve it:
    ```bash
    npx fastagent interrupt list
    npx fastagent interrupt deny --session <sessionId> <interruptId> --reason "Tweak opening hook first"
-   # Or approve to publish via Duang's X OAuth vault:
+   # Or approve to publish via Duang vault:
    # npx fastagent interrupt approve --session <sessionId> <interruptId>
    ```
+
+## Adapt for your own X account
+
+This example ships pre-configured with `@fastagent_sh` as a live dogfooding reference. To run it for your own product or team, customize just 3 files (plus `X_HANDLE` / `GITHUB_REPO` env vars):
+- `SYSTEM.md` & `skills/fastagent-positioning/SKILL.md` — your handle, audience, and product voice.
+- `src/watchlist.ts` — swap in your niche's 100 developer/community accounts and 6 topic buckets.
+- `slack-manifest.yaml` — replace `<your-app>.fly.dev` with your deployed host URL (or run `npm run start:slack` locally).
 
 ## Deploy to Fly.io (scale-to-zero + Slack notifications)
 
@@ -76,12 +82,19 @@ An always-on X growth and developer-relations teammate designed to grow early-st
      DUANG_API_KEY="your_duang_team_key"
    fly deploy --ha=false
    ```
-3. Test the cloud wake-up + Slack Block Kit alert from your terminal (or copy `workflow.x-growth-cron.yml` to `.github/workflows/` for automatic 3-hour sweeps):
+3. **Connect the bidirectional Slack Bot (`slack-bridge.ts` + `slack-manifest.yaml`, optional):**
+   - To run `@x-growth` interactively in Slack (`/radar`, `/reply`, `/ship`, `/post`, `/audit`, DMs, and `@mention` threads with native `[View Thread]` / `[Reply on X]` / `[Post on X]` buttons), set the container `CMD` in your generated `Dockerfile` to `CMD ["node", "slack-bridge.ts"]`.
+   - Create a Slack App at `https://api.slack.com/apps` using **From a manifest** with `slack-manifest.yaml` (replacing `<your-app>.fly.dev` with your Fly URL), install it to your workspace, and set the Slack secrets on Fly.io:
+     ```bash
+     fly secrets set \
+       SLACK_BOT_TOKEN="xoxb-..." \
+       SLACK_SIGNING_SECRET="..."
+     ```
+4. **Or trigger scheduled sweeps via Cron + Slack Incoming Webhook (`workflow.x-growth-cron.yml`):**
    ```bash
    FASTAGENT_URL="https://<your-app>.fly.dev" \
    FASTAGENT_KEY="<your-FASTAGENT_API_KEY>" \
    SLACK_WEBHOOK_URL="https://hooks.slack.com/services/..." \
    X_HANDLE="fastagent_sh" \
-   X_QUEUE_DRAFT=1 \
    node cron-trigger.ts
    ```

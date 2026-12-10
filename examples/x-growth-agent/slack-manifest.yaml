@@ -1,0 +1,62 @@
+# Paste into https://api.slack.com/apps -> "Create New App" -> "From a manifest" (YAML).
+# Replace <your-app>.fly.dev with your deployed host URL.
+display_information:
+  name: X Growth Agent
+  description: 24/7 X community & Build-in-Public partner (FastAgent + Duang)
+  background_color: "#0a0a0e"
+features:
+  app_home:
+    home_tab_enabled: false
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: false
+  bot_user:
+    display_name: x-growth
+    always_online: false
+  slash_commands:
+    - command: /radar
+      url: https://<your-app>.fly.dev/slack/commands
+      description: Scan 100 AI/dev accounts & 6 topic buckets -> 1-click X buttons
+      usage_hint: "[optional: models | coding | evals | ts | oss | mcp | founders]"
+      should_escape: false
+    - command: /reply
+      url: https://<your-app>.fly.dev/slack/commands
+      description: Read an X thread & comments -> 3 distinct 1-click reply options
+      usage_hint: "<X post URL or ID> [optional angle]"
+      should_escape: false
+    - command: /ship
+      url: https://<your-app>.fly.dev/slack/commands
+      description: Turn recent GitHub PRs/releases into Bug Story, Before/After & Changelog posts
+      usage_hint: "[optional: #PR or shipping note]"
+      should_escape: false
+    - command: /post
+      url: https://<your-app>.fly.dev/slack/commands
+      description: Turn any rough idea or URL into 3 sharp 1-click X post angles
+      usage_hint: "<idea, observation, or URL>"
+      should_escape: false
+    - command: /audit
+      url: https://<your-app>.fly.dev/slack/commands
+      description: Weekly X performance review & next-week adjustments
+      usage_hint: "[@handle]"
+      should_escape: false
+oauth_config:
+  scopes:
+    bot:
+      - app_mentions:read
+      - chat:write
+      - commands
+      - im:history
+      - im:read
+      - im:write
+      - reactions:write
+settings:
+  event_subscriptions:
+    request_url: https://<your-app>.fly.dev/slack/events
+    bot_events:
+      - app_mention
+      - message.im
+  interactivity:
+    is_enabled: true
+    request_url: https://<your-app>.fly.dev/slack/interactions
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false

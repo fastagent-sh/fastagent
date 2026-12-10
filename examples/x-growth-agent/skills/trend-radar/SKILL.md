@@ -1,40 +1,47 @@
 ---
 name: trend-radar
-description: "Batch-scan curated watchlist accounts, X keywords, Hacker News ($0), and GitHub ships via codemode, score opportunities (Tier S/A), and output ready-to-queue drafts."
+description: "Rotate across 100 AI/dev accounts and 6 broad community topic buckets via x_growth_ledger(plan_radar), pick 3 fresh un-crowded conversations, read their replies, and return natural human drafts with 1-click X links."
 ---
 
-# Sniper Trend, Watchlist & Ship Radar
+# 100-Account Community Radar (Natural Voice + 1-Click Links)
 
-## Step 1 — Single-Turn Parallel Fan-Out (`codemode`)
+## Step 1 — Get Next Rotating Batch (`x_growth_ledger`)
 
-Always read `x_growth_ledger({ action: "read" })` AND batch read-only calls in ONE `codemode` turn via `Promise.allSettled`:
-1. Own account (`x_get_user_posts`, `limit: 5`)
-2. Brand mentions (`x_search_posts` with plain terms `"fastagent_sh" OR "fastagent.sh"`, never bare `@`)
-3. 2–3 high-intent X keyword queries (`x_search_posts` with `sort: "latest"` and `sort: "top"`, e.g. `"durable agents" OR "agent runtime"`, `"TypeScript agent" -filter:replies`)
-4. Watchlist accounts (`x_get_user_posts`, `limit: 5` each, up to 4–6 accounts)
-5. Hacker News (`hn_search`, `$0` free) for matching developer discussions
-6. Recent merged PRs (`github_recent_ships`) for grounded Build-in-Public ideas
+Call `x_growth_ledger({ action: "plan_radar", focus })` first (pass `focus` if the operator asked for a topic like `models`, `coding`, `evals`, `ts`, `oss`, `mcp`, `founders`, or `builders`).
 
-## Step 2 — Strict Deduplication & Opportunity Scoring
+## Step 2 — Single-Turn Parallel Fan-Out (`codemode`)
 
-Exclude any tweet ID already in `seenTweetIds` or `repliedTweetIds`, and discard spam, giveaways, generic listicles, and stale posts (`> 48h` unless unusually high momentum).
+In ONE `codemode` turn (`Promise.allSettled`), run:
+1. Own account snapshot (`x_get_user_posts`, `limit: 5`)
+2. Brand mentions (`x_search_posts` with `"fastagent_sh" OR "fastagent.sh"`, never bare `@`)
+3. All `watchlistBatchQueries` (`x_search_posts`, `sort: "latest"`, `limit: 15`)
+4. 2–3 community `xQueries` from `buckets` (`x_search_posts`, `sort: "top"`, `limit: 12`)
+5. 1–2 `$0` Hacker News queries from `buckets` (`hn_search`, `limit: 6`)
+6. Recent merged PRs (`github_recent_ships`, `limit: 5`) as optional inspiration
 
-Score remaining X threads:
-- **Tier S (Sniper Reply NOW):** Posted `< 12h`, `>= 2,000 views` (or high-signal known builder), directly touching durable execution, HITL approvals, agent state, sandboxes, MCP, or TypeScript agent backends.
-- **Tier A (Strong Engagement):** Posted `< 36h`, `>= 1,000 views` or strong technical discussion (`>= 5 replies`).
-- **Drop:** Low-reach noise (`< 300 views`, unless it is a direct user question mentioning FastAgent/Duang).
+## Step 3 — Pick Fresh Un-Crowded Threads & Draft Naturally (`codemode`)
 
-Call `x_growth_ledger({ action: "mark_seen", tweetIds })` with the newly surfaced candidate tweet IDs.
+Exclude tweet IDs already in `seenTweetIds` / `repliedTweetIds`, spam, giveaways, engagement-bait listicles, and stale posts (`> 48h`).
 
-## Step 3 — Actionable Operator Output Format
+Prioritize fresh, un-crowded conversations (`< 12–24h`, `replies < 35`, `views >= 500`, especially active 5K–150K builders) across the whole AI & dev community—NOT just FastAgent keywords. Target at least 2 pure community replies (zero FastAgent mention) out of 3.
 
-Keep the entire response tight, scannable, and immediately actionable:
+In ONE `codemode` turn:
+- Call `x_get_thread` on the top 3 reply targets so you read existing comments and add something fresh;
+- Call `x_growth_ledger({ action: "mark_seen", tweetIds })` for surfaced candidates;
+- Write **varied, genuinely human replies** following `skills/brand-voice/SKILL.md` (vary tone across the 3: e.g. one short punchy observation, one quick lived-experience note, one casual curious question—NEVER make all 3 end with `"How are you handling...?"`!);
+- Write 1 casual, conversation-starting standalone post (real bug story, surprising number, or honest dev observation);
+- Call `x_compose_link` for all 4 items.
 
-1. **Snapshot (2 bullets max):** `@handle` followers / latest post reach + exact Duang `chargedUsd` total for this sweep.
-2. **Top Reply Opportunities (up to 3, numbered `1`–`3`):**
-   - For each: `1. [Tier S/A] @author · <views> views · <likes> likes · <replies> replies` + exact tweet URL
-   - **Context (1 line):** What the thread is actually debating
-   - **Ready-to-send reply draft (< 220 chars, zero gratuitous links):** Concrete copy following `brand-voice`
-3. **Build-in-Public Post Idea (numbered `4`):**
-   - Grounded in a real merged PR from `github_recent_ships` or a live HN spike, with exact URL + **ready-to-send post draft (< 260 chars)**.
-4. **Next Action (1 line):** Tell the operator: `Reply "queue 1", "queue 2", "queue 3", or "queue 4" to inspect the thread (for replies) and open the approval card + 1-click X link.`
+## Step 4 — Clean Output Format
+
+1. **Snapshot (1–2 lines):** `@handle` stats + batch covered (`24/100 accounts` + topic buckets) + Duang `chargedUsd`.
+2. **Conversations to Join (`1`–`3`):**
+   - `1. **@author** · <views> views · <likes> likes · <replies> replies · <age>`
+   - 1 short line on what they're talking about
+   - `> <natural human reply draft, 40–180 chars>`
+   - `[View thread](<parentUrl>) · [Reply on X](<composeUrl>)`
+3. **Post Idea (`4`):**
+   - `4. **Standalone post** (<short label>)`
+   - `> <natural human post draft, 100–240 chars>`
+   - `[Post on X](<composeUrl>)`
+4. **Footer:** `Click any button to open X pre-filled, or reply here to tweak any draft (e.g. "make #2 funnier" or "shorter").`

@@ -19,6 +19,8 @@ export interface GrowthLedger {
   readonly seenTweetIds: readonly string[];
   readonly repliedTweetIds: readonly string[];
   readonly published: readonly PublishedRecord[];
+  readonly watchlistCursor: number;
+  readonly bucketCursor: number;
   readonly updatedAt: string;
 }
 
@@ -26,6 +28,8 @@ const EMPTY_LEDGER: GrowthLedger = {
   seenTweetIds: [],
   repliedTweetIds: [],
   published: [],
+  watchlistCursor: 0,
+  bucketCursor: 0,
   updatedAt: "",
 };
 
@@ -65,6 +69,14 @@ export function readGrowthLedger(): GrowthLedger {
       ? parsed.repliedTweetIds.filter((v): v is string => typeof v === "string")
       : [],
     published: Array.isArray(parsed.published) ? (parsed.published as PublishedRecord[]) : [],
+    watchlistCursor:
+      typeof parsed.watchlistCursor === "number" && Number.isInteger(parsed.watchlistCursor) && parsed.watchlistCursor >= 0
+        ? parsed.watchlistCursor
+        : 0,
+    bucketCursor:
+      typeof parsed.bucketCursor === "number" && Number.isInteger(parsed.bucketCursor) && parsed.bucketCursor >= 0
+        ? parsed.bucketCursor
+        : 0,
     updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : "",
   };
 }
@@ -77,6 +89,8 @@ export function writeGrowthLedger(next: GrowthLedger): GrowthLedger {
     seenTweetIds: dedupeTail(next.seenTweetIds, MAX_SEEN_IDS),
     repliedTweetIds: dedupeTail(next.repliedTweetIds, MAX_SEEN_IDS),
     published: next.published.length > MAX_PUBLISHED ? next.published.slice(next.published.length - MAX_PUBLISHED) : [...next.published],
+    watchlistCursor: Math.max(0, Math.floor(next.watchlistCursor)),
+    bucketCursor: Math.max(0, Math.floor(next.bucketCursor)),
     updatedAt: new Date().toISOString(),
   };
   const tmp = join(dir, `.ledger.${randomUUID()}.tmp`);
@@ -99,6 +113,15 @@ export function markTweetsSeen(tweetIds: readonly string[]): GrowthLedger {
   return writeGrowthLedger({
     ...current,
     seenTweetIds: [...current.seenTweetIds, ...tweetIds],
+  });
+}
+
+export function advanceRadarCursors(nextWatchlistCursor: number, nextBucketCursor: number): GrowthLedger {
+  const current = readGrowthLedger();
+  return writeGrowthLedger({
+    ...current,
+    watchlistCursor: nextWatchlistCursor,
+    bucketCursor: nextBucketCursor,
   });
 }
 

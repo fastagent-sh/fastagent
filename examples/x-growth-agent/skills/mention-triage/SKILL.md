@@ -1,13 +1,10 @@
 ---
 name: mention-triage
-description: "Inspect a specific X thread or brand mentions, avoid repeating existing comments, and draft a crisp approval-gated technical reply."
+description: "Read an X post and its existing comments first, then draft natural, non-repetitive human replies."
 ---
 
-# Thread Inspection & Mention Triage
+# Thread Inspection & Natural Replies
 
-1. **Always read the full thread first:** When given a tweet ID or X URL (extract the numeric ID from `/status/<id>`), call `x_get_thread` to inspect BOTH the parent post AND existing public replies.
-2. **Check what is already said:** Scan existing replies so you NEVER repeat a point already made by someone else. Find the concrete missing angle (an edge case, failure mode, operational tradeoff, or sharp follow-up question).
-3. **Verify technical claims:** If referencing FastAgent capabilities, docs, or benchmarks, verify via `github_recent_ships` or `web_search` first.
-4. **Draft per `brand-voice` + `fastagent-positioning`:**
-   - 110–220 characters, plain technical prose, zero hashtags, zero unrequested links.
-5. **Queue cleanly for approval:** Call `x_publish_post` with `replyToTweetId` and the exact draft text so FastAgent pauses at `$0` idle and hands the operator the 1-click X intent card.
+1. Extract the numeric tweet ID from the X URL or ID and call `x_get_thread` to read BOTH the parent post AND existing public replies.
+2. Notice the tone of the conversation (casual banter? serious debugging? launch thread?) and see what people already commented so you don't repeat them.
+3. Draft replies that sound like a real engineer typing naturally on X (`skills/brand-voice/SKILL.md`)—match the room's warmth, avoid formal "interviewer" questions, and skip self-promo unless directly asked.

@@ -11,12 +11,12 @@
  *   X_QUEUE_DRAFT=1 node cron-trigger.ts
  */
 import { connectAgent } from "@fastagent-sh/client";
+import { buildXIntentUrl } from "./src/duang.ts";
 
 const baseUrl = process.env.FASTAGENT_URL ?? "http://127.0.0.1:4310";
 const apiKey = process.env.FASTAGENT_KEY;
 const handle = (process.env.X_HANDLE ?? "fastagent_sh").replace(/^@/, "");
-const watchlist = process.env.X_WATCHLIST ?? "restatedev,CloudflareDev,e2b_dev,triggerdotdev";
-const topics = process.env.X_TOPICS ?? "durable AI agents, TypeScript AI agents";
+const focus = process.env.X_FOCUS?.trim() ?? "";
 const githubRepo = process.env.GITHUB_REPO ?? "fastagent-sh/fastagent";
 const queueDraft = process.env.X_QUEUE_DRAFT === "1";
 const slackWebhookUrl = process.env.SLACK_WEBHOOK_URL?.trim();
@@ -25,7 +25,7 @@ const today = new Date().toISOString().slice(0, 10);
 const slot = process.env.X_CRON_SLOT ?? `h${String(new Date().getUTCHours()).padStart(2, "0")}`;
 const agent = connectAgent(baseUrl, apiKey ? { apiKey } : {});
 
-const baseBrief = `/daily-radar handle=@${handle} | watchlist=${watchlist} | topics=${topics} | github=${githubRepo}`;
+const baseBrief = `/radar handle=@${handle}${focus ? ` | focus=${focus}` : ""} | github=${githubRepo}`;
 const prompt = queueDraft
   ? `${baseBrief}\n\nAfter the brief, pick the single highest-leverage action (prefer a fresh high-view technical reply using replyToTweetId after reading its thread via x_get_thread, or a Build-in-Public post if no fresh reply target exists) and call x_publish_post so it parks at $0 idle for growth-editor approval.`
   : baseBrief;
@@ -62,22 +62,19 @@ function escapeSlackMrkdwn(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-function buildXIntentUrl(text: string, replyToTweetId?: string, quoteTweetId?: string): string {
-  const url = new URL("https://x.com/intent/tweet");
-  url.searchParams.set("text", quoteTweetId ? `${text}\nhttps://x.com/i/status/${quoteTweetId}` : text);
-  if (replyToTweetId) url.searchParams.set("in_reply_to", replyToTweetId);
-  return url.toString();
-}
-
-const message = await agent.invoke(
+let message = await agent.invoke(
   {
     conversation: `x-radar:${handle}:${today}:${slot}`,
     content: prompt,
     idempotencyKey: `x-radar-${handle}-${today}-${slot}`,
     metadata: { trigger: "cron", handle, date: today, slot },
   },
-  { wait: 90 },
+  { wait: 60 },
 );
+const deadline = Date.now() + 600_000;
+while ((message.status === "running" || message.status === "queued") && Date.now() < deadline) {
+  message = await agent.messages.get({ sessionId: message.sessionId, messageId: message.id }, { wait: 60 });
+}
 
 console.log(`session=${message.sessionId} message=${message.id} status=${message.status}`);
 
