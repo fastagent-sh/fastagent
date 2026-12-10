@@ -1,19 +1,24 @@
-# 24/7 X (Twitter) Growth Agent (FastAgent + Duang)
+# 24/7 X (Twitter) Growth Agent (FastAgent + Duang + Fly.io + Slack)
 
-An always-on X growth and developer-relations teammate that wakes on a cloud schedule to monitor live X mentions, industry keywords, and peer accounts via [Duang](https://duang.ai)—then pauses at `$0` idle for `growth-editor` approval before publishing a single post or reply.
+An always-on X growth and developer-relations teammate designed to grow early-stage technical accounts (0 → 1,000+ followers) through real engineering substance—powered by [Duang](https://duang.ai), scale-to-zero Fly.io hosting, Slack Webhook notifications, and `$0`-idle human approvals.
 
-## Why FastAgent + Duang
+## How the growth loop works
 
-- **No `$100–$200/mo` X API Basic tier to read X:** Uses Duang's normalized X data APIs (`x.tweets.search`, `x.user.profile`, `x.user.tweets`, `x.tweet.get`, `x.tweet.replies`) plus `web.search`, billed pay-per-call from `$0.000015/call` (new Duang teams include **$1 free starter credit**, zero monthly floor, `$0` on upstream failures).
-- **Mechanical read/write split:** Read-only tools run freely in parallel inside a single QuickJS-WASM `codemode` turn (`codingTools: false`), while `x_publish_post` is kept outside scripts and gated by `requiresApproval` (`requiredRole: "growth-editor"`) plus deterministic `idempotency_key` deduplication so retries can never double-post.
-- **Zero raw X credentials on your agent host:** Publishing dispatches through Duang's `$0` encrypted team vault (Postiz `api.postiz.com/public/v1/posts` or X OAuth `api.x.com/2/tweets`). If an account is not connected yet, Duang returns a one-click connect URL verbatim.
+1. **Wake every 3 hours on a cloud schedule (`workflow.x-growth-cron.yml` + `cron-trigger.ts`):** Wakes your sleeping Fly.io deployment via `POST /v1/invoke` with a deterministic slot `idempotencyKey`.
+2. **Single-turn `codemode` radar across 4 live sources:**
+   - **Watchlist accounts & X keywords** (`x_get_user_posts`, `x_search_posts`, `x_get_thread`) via Duang from `$0.000015/call` (no `$200/mo` X API Basic read tier; new Duang teams start with $1 free credit).
+   - **Hacker News** (`hn_search`, **$0 free** on Duang) + **Web grounding** (`web_search`).
+   - **Real shipped code** (`github_recent_ships`) from your public GitHub repo (`fastagent-sh/fastagent`) for concrete Build-in-Public posts.
+   - **Durable deduplication ledger** (`x_growth_ledger` persisted in `.growth/ledger.json` on Fly.io `/data`) so repeated sweeps never recycle yesterday's threads.
+3. **Park the #1 draft at `$0` idle & ping Slack:** Calls `x_publish_post` (mechanically gated by `requiresApproval`, `requiredRole: "growth-editor"`). `cron-trigger.ts` posts the exact draft, parent tweet URL, and copy-pasteable **Approve**, **Edit wording**, and **Skip** CLI commands to your `SLACK_WEBHOOK_URL`, while Fly.io suspends back to `$0` idle.
+4. **Publish with zero raw X keys on the agent host:** Once approved, `x_publish_post` dispatches via Duang's `$0` encrypted team vault (X OAuth `api.x.com/2/tweets` for posts/replies/quotes, or Postiz `api.postiz.com/public/v1/posts` for scheduled posts) with deterministic `idempotency_key` deduplication and logs the post in `.growth/ledger.json` for `/weekly-audit`.
 
 ## Tools, skills, and slash prompts
 
-- **Read tools (unapproved, `codemode`-batchable):** `x_search_posts`, `x_get_user_posts`, `x_get_thread`, `web_search`
-- **Write tool (`requiresApproval`, `growth-editor`):** `x_publish_post` (standalone post, scheduled post via Postiz, reply or quote-post via X OAuth)
+- **Read / ledger tools (unapproved, `codemode`-batchable):** `x_search_posts`, `x_get_user_posts`, `x_get_thread`, `hn_search`, `web_search`, `github_recent_ships`, `x_growth_ledger`
+- **Write tool (`requiresApproval`, `growth-editor`):** `x_publish_post`
 - **Skills:** `brand-voice`, `mention-triage`, `trend-radar`
-- **Slash prompts:** `/daily-radar`, `/reply-triage`, `/draft-post`
+- **Slash prompts:** `/daily-radar`, `/reply-triage`, `/draft-post`, `/weekly-audit`
 
 ## Run locally in 60 seconds
 
@@ -27,36 +32,53 @@ An always-on X growth and developer-relations teammate that wakes on a cloud sch
    ```bash
    cat > .env <<'EOF'
    DUANG_API_KEY=your_duang_team_key
-   # Optional: publish & schedule via Duang's Postiz app vault
-   # POSTIZ_INTEGRATION_ID=your_postiz_x_integration_id
    # Optional: cap per-call Duang spend (defaults to 0.05 USD)
    # DUANG_MAX_COST_USD=0.05
+   # Optional: publish scheduled standalone posts via Duang's Postiz vault instead of X OAuth
+   # POSTIZ_INTEGRATION_ID=your_postiz_x_integration_id
    EOF
    ```
-3. Run a real live radar sweep against any public X handle:
+3. Run a live radar sweep against any public X handle:
    ```bash
-   FASTAGENT_MODEL=openai-codex/gpt-6-luna npx fastagent invoke "/daily-radar @fastagent_sh | topics: durable AI agents, TypeScript MCP"
+   FASTAGENT_MODEL=openai-codex/gpt-6-luna npx fastagent invoke \
+     "/daily-radar handle=@fastagent_sh | watchlist=restatedev,CloudflareDev,e2b_dev | topics=durable AI agents, TypeScript AI agents | github=fastagent-sh/fastagent"
    ```
 4. Test the `$0`-idle publishing approval gate (nothing posts until you approve):
    ```bash
-   FASTAGENT_MODEL=openai-codex/gpt-6-luna npx fastagent invoke "/draft-post Summarize why always-on agents should sleep between turns based on https://github.com/fastagent-sh/fastagent"
+   FASTAGENT_MODEL=openai-codex/gpt-6-luna npx fastagent invoke \
+     "/draft-post Summarize why always-on agents should sleep between turns based on https://github.com/fastagent-sh/fastagent"
    ```
-   FastAgent pauses with `status: awaiting_approval` showing the exact draft text and interrupt ID. Review it, then approve or deny:
+   Review and approve, edit, or deny:
    ```bash
    npx fastagent interrupt list
    npx fastagent interrupt deny --session <sessionId> <interruptId> --reason "Tweak opening hook first"
-   # Or approve to publish immediately:
+   # Or approve to publish via Duang's X OAuth vault:
    # npx fastagent interrupt approve --session <sessionId> <interruptId>
    ```
 
-## Deploy as a 24/7 cloud cron agent
+## Deploy to Fly.io (scale-to-zero + Slack notifications)
 
-1. Build and run the HTTP service with an Agent API key (or generate a `Dockerfile` with `npx fastagent deploy init docker`):
+1. Generate the Fly.io `Dockerfile` and scale-to-zero `fly.toml` (`/data` persistent volume, `/health` check, auto-suspend):
    ```bash
-   FASTAGENT_API_KEY=change-me FASTAGENT_MODEL=openai-codex/gpt-6-luna npm start
+   npx fastagent deploy init fly
+   npx fastagent deploy check --json
    ```
-2. Trigger scheduled sweeps from GitHub Actions cron, Render Cron, or Fly.io with deterministic daily `conversation` and `idempotencyKey` deduplication:
+2. Create the Fly app (single machine `--ha=false` so only one writer mounts `/data`), set secrets, and deploy (note: **zero X API keys** live on Fly.io—your X account stays in Duang's encrypted vault):
    ```bash
-   FASTAGENT_URL=http://127.0.0.1:4310 FASTAGENT_KEY=change-me X_HANDLE=fastagent_sh X_TOPICS="durable AI agents, TypeScript MCP" node cron-trigger.ts
+   fly launch --copy-config --ha=false --no-deploy
+   fly secrets set \
+     FASTAGENT_API_KEY="$(openssl rand -hex 24)" \
+     FASTAGENT_MODEL="openai/gpt-6-luna" \
+     OPENAI_API_KEY="sk-..." \
+     DUANG_API_KEY="your_duang_team_key"
+   fly deploy --ha=false
    ```
-   Set `X_QUEUE_DRAFT=1` when you want each scheduled sweep to queue one draft in `awaiting_approval` so your editor wakes up to a single approve/deny link.
+3. Test the cloud wake-up + Slack Block Kit alert from your terminal (or copy `workflow.x-growth-cron.yml` to `.github/workflows/` for automatic 3-hour sweeps):
+   ```bash
+   FASTAGENT_URL="https://<your-app>.fly.dev" \
+   FASTAGENT_KEY="<your-FASTAGENT_API_KEY>" \
+   SLACK_WEBHOOK_URL="https://hooks.slack.com/services/..." \
+   X_HANDLE="fastagent_sh" \
+   X_QUEUE_DRAFT=1 \
+   node cron-trigger.ts
+   ```

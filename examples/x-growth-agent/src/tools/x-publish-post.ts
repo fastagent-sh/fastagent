@@ -7,6 +7,7 @@ import {
   formatDuangError,
   resolveDuangConfig,
 } from "../duang.ts";
+import { recordPublishedPost } from "../ledger.ts";
 
 const MAX_POST_LENGTH = 4_000;
 
@@ -132,6 +133,12 @@ export default needs(DUANG_PUBLISH_SECRETS, (secrets) =>
         if (res.state !== "succeeded") {
           throw new Error(formatDuangError("api.postiz.com/public/v1/posts", res));
         }
+        recordPublishedPost({
+          channel: "postiz",
+          callId: res.call_id,
+          text: cleanText,
+          publishedAt: scheduleAt ?? new Date().toISOString(),
+        });
         return JSON.stringify({
           ok: true,
           channel: "postiz",
@@ -163,14 +170,28 @@ export default needs(DUANG_PUBLISH_SECRETS, (secrets) =>
       if (res.state !== "succeeded") {
         const extra =
           res.error?.code === "unknown_provider"
-            ? " (If your Duang deployment does not have the X OAuth app enabled yet, connect Postiz in Duang and set POSTIZ_INTEGRATION_ID.)"
+            ? " (Enable the X OAuth app on your Duang deployment with OAUTH_X_CLIENT_ID/SECRET, or connect Postiz in Duang and set POSTIZ_INTEGRATION_ID.)"
             : "";
         throw new Error(`${formatDuangError("api.x.com/2/tweets", res)}${extra}`);
       }
+      const createdId =
+        typeof (res.data as { data?: { id?: unknown } } | undefined)?.data?.id === "string"
+          ? ((res.data as { data: { id: string } }).data.id)
+          : undefined;
+      recordPublishedPost({
+        channel: "x",
+        callId: res.call_id,
+        tweetId: createdId,
+        replyToTweetId: replyId,
+        quoteTweetId: quoteId,
+        text: cleanText,
+        publishedAt: new Date().toISOString(),
+      });
       return JSON.stringify({
         ok: true,
         channel: "x",
         callId: res.call_id,
+        tweetId: createdId,
         idempotencyKey,
         data: res.data,
       });

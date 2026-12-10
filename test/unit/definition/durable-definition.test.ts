@@ -963,7 +963,16 @@ describe("repository examples load and execute their tools end-to-end", () => {
       {
         dir: "examples/x-growth-agent",
         secrets: { DUANG_API_KEY: "duang_test_key" },
-        tools: ["web_search", "x_get_thread", "x_get_user_posts", "x_publish_post", "x_search_posts"],
+        tools: [
+          "github_recent_ships",
+          "hn_search",
+          "web_search",
+          "x_get_thread",
+          "x_get_user_posts",
+          "x_growth_ledger",
+          "x_publish_post",
+          "x_search_posts",
+        ],
       },
     ];
     for (const spec of specs) {
@@ -1099,6 +1108,8 @@ describe("repository examples load and execute their tools end-to-end", () => {
     const xSearch = xBuilt.tools.find((t) => t.name === "x_search_posts");
     const xUserPosts = xBuilt.tools.find((t) => t.name === "x_get_user_posts");
     const xThread = xBuilt.tools.find((t) => t.name === "x_get_thread");
+    const xLedger = xBuilt.tools.find((t) => t.name === "x_growth_ledger");
+    const xGithubShips = xBuilt.tools.find((t) => t.name === "github_recent_ships");
     expect(typeof xPublish?.requiresApproval).toBe("function");
     expect(xSearch?.requiresApproval).toBeUndefined();
     if (typeof xPublish?.requiresApproval === "function") {
@@ -1127,6 +1138,20 @@ describe("repository examples load and execute their tools end-to-end", () => {
         { sessionId: "ses_test" },
       ),
     ).rejects.toThrow('Invalid X tweet ID: "../not-an-id"');
+    await expect(
+      xLedger!.execute(
+        { action: "mark_seen", tweetIds: ["bad-id"] },
+        { output: () => {}, executeTool: async () => ({}) },
+        { sessionId: "ses_test" },
+      ),
+    ).rejects.toThrow('Invalid X tweet ID: "bad-id"');
+    await expect(
+      xGithubShips!.execute(
+        { repo: "../evil" },
+        { output: () => {}, executeTool: async () => ({}) },
+        { sessionId: "ses_test" },
+      ),
+    ).rejects.toThrow('Invalid GitHub repo slug: "../evil"');
     await expect(
       xPublish!.execute(
         { text: "Hello", replyToTweetId: "1900000000000000000", quoteTweetId: "1900000000000000001" },
