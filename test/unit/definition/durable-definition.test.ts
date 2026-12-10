@@ -960,6 +960,20 @@ describe("repository examples load and execute their tools end-to-end", () => {
         secrets: { TENANT_ID: "acme" },
         tools: ["get_workspace_metrics", "upgrade_workspace_plan"],
       },
+      {
+        dir: "examples/x-growth-agent",
+        secrets: { DUANG_API_KEY: "duang_test_key" },
+        tools: [
+          "github_recent_ships",
+          "hn_search",
+          "web_search",
+          "x_get_thread",
+          "x_get_user_posts",
+          "x_growth_ledger",
+          "x_publish_post",
+          "x_search_posts",
+        ],
+      },
     ];
     for (const spec of specs) {
       const def = await loadSourceDefinition(join(repoRoot, spec.dir));
@@ -1087,5 +1101,90 @@ describe("repository examples load and execute their tools end-to-end", () => {
         { sessionId: "ses_test" },
       ),
     ).rejects.toThrow("GITHUB_TOKEN is required to mutate GitHub issues");
+
+    const xDef = await loadSourceDefinition(join(repoRoot, "examples/x-growth-agent"));
+    const xBuilt = buildDefinition(xDef, { DUANG_API_KEY: "duang_test_key" });
+    const xPublish = xBuilt.tools.find((t) => t.name === "x_publish_post");
+    const xSearch = xBuilt.tools.find((t) => t.name === "x_search_posts");
+    const xUserPosts = xBuilt.tools.find((t) => t.name === "x_get_user_posts");
+    const xThread = xBuilt.tools.find((t) => t.name === "x_get_thread");
+    const xLedger = xBuilt.tools.find((t) => t.name === "x_growth_ledger");
+    const xGithubShips = xBuilt.tools.find((t) => t.name === "github_recent_ships");
+    expect(typeof xPublish?.requiresApproval).toBe("function");
+    expect(xSearch?.requiresApproval).toBeUndefined();
+    if (typeof xPublish?.requiresApproval === "function") {
+      expect(
+        await xPublish.requiresApproval({
+          text: "Always-on agents are mostly asleep.",
+          replyToTweetId: "1900000000000000000",
+        }),
+      ).toEqual({
+        summary: 'Reply to X post 1900000000000000000: "Always-on agents are mostly asleep."',
+        includeArgs: true,
+        policy: { ruleId: "x-publish-post", ruleVersion: "v1", requiredRole: "growth-editor" },
+      });
+    }
+    await expect(
+      xUserPosts!.execute(
+        { username: "bad handle!!" },
+        { output: () => {}, executeTool: async () => ({}) },
+        { sessionId: "ses_test" },
+      ),
+    ).rejects.toThrow('Invalid X handle: "bad handle!!"');
+    await expect(
+      xThread!.execute(
+        { tweetId: "../not-an-id" },
+        { output: () => {}, executeTool: async () => ({}) },
+        { sessionId: "ses_test" },
+      ),
+    ).rejects.toThrow('Invalid X tweet ID: "../not-an-id"');
+    await expect(
+      xLedger!.execute(
+        { action: "mark_seen", tweetIds: ["bad-id"] },
+        { output: () => {}, executeTool: async () => ({}) },
+        { sessionId: "ses_test" },
+      ),
+    ).rejects.toThrow('Invalid X tweet ID: "bad-id"');
+    await expect(
+      xGithubShips!.execute(
+        { repo: "../evil" },
+        { output: () => {}, executeTool: async () => ({}) },
+        { sessionId: "ses_test" },
+      ),
+    ).rejects.toThrow('Invalid GitHub repo slug: "../evil"');
+    await expect(
+      xPublish!.execute(
+        { text: "Hello", replyToTweetId: "1900000000000000000", quoteTweetId: "1900000000000000001" },
+        { output: () => {}, executeTool: async () => ({}) },
+        { sessionId: "ses_test" },
+      ),
+    ).rejects.toThrow("Specify either replyToTweetId or quoteTweetId, not both");
+
+    const prevRoot = process.env.FASTAGENT_ROOT;
+    const ledgerTmp = await mkdtemp(join(tmpdir(), "fa-x-ledger-"));
+    process.env.FASTAGENT_ROOT = ledgerTmp;
+    try {
+      const manualRes = await xPublish!.execute(
+        { text: "Always-on agents are mostly asleep.", replyToTweetId: "1900000000000000000" },
+        { output: () => {}, executeTool: async () => ({}) },
+        { sessionId: "ses_test" },
+      );
+      expect(manualRes.isError).toBeFalsy();
+      const firstBlock = manualRes.output?.[0];
+      expect(firstBlock?.type).toBe("text");
+      const parsed = JSON.parse(firstBlock?.type === "text" ? firstBlock.text : "{}");
+      expect(parsed).toMatchObject({
+        ok: true,
+        channel: "manual",
+        recordedInLedger: true,
+        parentUrl: "https://x.com/i/status/1900000000000000000",
+      });
+      expect(parsed.composeUrl).toContain("https://x.com/intent/tweet?");
+      expect(parsed.composeUrl).toContain("in_reply_to=1900000000000000000");
+    } finally {
+      if (prevRoot === undefined) delete process.env.FASTAGENT_ROOT;
+      else process.env.FASTAGENT_ROOT = prevRoot;
+      rmSync(ledgerTmp, { recursive: true, force: true });
+    }
   });
 });

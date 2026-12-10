@@ -221,6 +221,7 @@ Clone a complete working agent from [`examples/`](https://github.com/fastagent-s
 | --- | --- | --- |
 | [**Multi-Tenant SaaS Copilot**](https://github.com/fastagent-sh/fastagent/tree/main/examples/saas-copilot) | Embedded (Hono + Web UI + PostgreSQL) | Shared `openPostgresDatabase()`, `verifyApproval`, zero-build Web UI, `useChat()` (`ui-stream`) & `AG-UI 1.0`, resumable SSE |
 | [**GitHub Repository Agent**](https://github.com/fastagent-sh/fastagent/tree/main/examples/github-repo-agent) | Self-hosted + GitHub Actions | `@fastagent` PR/issue threads (`whenBusy: "steer"`), CI failure diagnosis, weekly stale-issue sweep, maintainer-gated writes |
+| [**24/7 X Growth Agent (Duang)**](https://github.com/fastagent-sh/fastagent/tree/main/examples/x-growth-agent) | Cloud Cron + Duang API | Pay-per-call live X monitoring (`codemode` batching), fact-grounded drafting, `$0`-idle `growth-editor` approval gate, zero raw X keys on host |
 
 ## Packages & documentation
 

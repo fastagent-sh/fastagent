@@ -17,7 +17,7 @@ FastAgent 让你用 TypeScript 为后端应用与云服务交付持久化、生�
 | 了解 FastAgent 解决的生产痛点、分层设计与部署选型 | [产品概览](overview.md) |
 | 5 分钟完成脚手架创建、HITL 门禁体验与生产构建 | [快速上手](quickstart.md) |
 | 提供给 Coding Agent（Claude Code、Codex、Cursor、Pi）的端到端构建手册 | [Agent 开发指南](ai-start.md) |
-| 浏览完整生产示例（`saas-copilot`、`github-repo-agent`） | [示例项目](../../examples/README.md) |
+| 浏览完整生产示例（`saas-copilot`、`github-repo-agent`、`x-growth-agent`） | [示例项目](../../examples/README.md) |
 
 ## 核心概念
 

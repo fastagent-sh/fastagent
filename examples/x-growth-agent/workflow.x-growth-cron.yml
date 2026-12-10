@@ -1,0 +1,42 @@
+# Copy to `.github/workflows/x-growth-cron.yml` to wake your Fly.io `x-growth-agent` every 3 hours,
+# post fresh reply/post drafts to Slack, and let Fly.io auto-suspend back to $0 idle between runs.
+name: X Growth Radar (Fly.io + Duang + Slack)
+
+on:
+  schedule:
+    # Every 3 hours (UTC)
+    - cron: "0 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      queue_draft:
+        description: "Queue 1 draft in awaiting_approval for Slack review"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  radar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install @fastagent-sh/client
+        working-directory: examples/x-growth-agent
+        run: npm install --no-audit --no-fund
+      - name: Wake Fly.io agent and notify Slack
+        working-directory: examples/x-growth-agent
+        env:
+          FASTAGENT_URL: ${{ secrets.X_GROWTH_FASTAGENT_URL }}
+          FASTAGENT_KEY: ${{ secrets.X_GROWTH_FASTAGENT_API_KEY }}
+          SLACK_WEBHOOK_URL: ${{ secrets.X_GROWTH_SLACK_WEBHOOK_URL }}
+          X_HANDLE: fastagent_sh
+          X_WATCHLIST: restatedev,CloudflareDev,e2b_dev,triggerdotdev,mastra_ai
+          X_TOPICS: "durable AI agents, TypeScript AI agents, agent sandbox"
+          GITHUB_REPO: fastagent-sh/fastagent
+          X_QUEUE_DRAFT: ${{ github.event_name == 'workflow_dispatch' && (inputs.queue_draft && '1' || '0') || '1' }}
+        run: node cron-trigger.ts
