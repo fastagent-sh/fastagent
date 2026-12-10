@@ -119,7 +119,7 @@
     .session-item:hover { background: var(--raised); color: var(--ink); }
     .session-item.active { background: var(--raised); border-color: var(--border); color: var(--ink); }
 
-    main { display: flex; flex-direction: column; min-width: 0; height: 100%; }
+    main { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; overflow: hidden; }
     header {
       padding: 12px 20px;
       border-bottom: 1px solid var(--border);
@@ -331,13 +331,14 @@
       const visibleEntries = [];
       for (const e of state.entries) {
         const d = e.data || {};
-        if (e.kind === "message" && d.role === "user") {
+        if (e.kind === "user") {
           const text = extractText(d.content);
           if (text) visibleEntries.push({ role: "user", text });
-        } else if (e.kind === "message" && d.role === "assistant") {
-          const text = extractText(d.content);
+        } else if (e.kind === "assistant") {
+          const text = typeof d.text === "string" ? d.text : extractText(d.content);
           if (text) visibleEntries.push({ role: "assistant", text });
-        } else if (e.kind === "message" && d.role === "toolResult") {
+          if (d.error) visibleEntries.push({ role: "error", text: String(d.error) });
+        } else if (e.kind === "tool_result") {
           visibleEntries.push({ role: "tool", name: d.toolName || "tool", ok: !d.isError });
         }
       }
@@ -366,6 +367,11 @@
           pill.className = "tool-pill";
           pill.textContent = `${item.ok ? "✓" : "✗"} tool: ${item.name}`;
           box.appendChild(pill);
+        } else if (item.role === "error") {
+          const err = document.createElement("div");
+          err.className = "inline-err";
+          err.textContent = `Run failed: ${item.text}`;
+          box.appendChild(err);
         } else {
           const div = document.createElement("div");
           div.className = `msg ${item.role}`;
@@ -494,10 +500,15 @@
       state.es = es;
       $("streamBadge").textContent = state.lastEntryId ? `resuming ?after=${state.lastEntryId.slice(-6)}` : "connecting...";
 
-      es.onopen = () => {
-        $("streamBadge").textContent = "SSE live";
-        $("streamBadge").className = "badge ok";
-      };
+      const ready = new Promise((resolve) => {
+        const timer = setTimeout(resolve, 1000);
+        es.onopen = () => {
+          clearTimeout(timer);
+          $("streamBadge").textContent = "SSE live";
+          $("streamBadge").className = "badge ok";
+          resolve();
+        };
+      });
       es.onerror = () => {
         $("streamBadge").textContent = "reconnecting...";
         $("streamBadge").className = "badge warn";
@@ -509,6 +520,15 @@
         state.interrupts = session.interrupts || [];
         state.activeTools = session.activeTools || [];
         state.streamingText = session.reply?.text || "";
+        render();
+        void loadSessions();
+      });
+
+      es.addEventListener("tool_started", (ev) => {
+        const data = JSON.parse(ev.data);
+        if (!state.activeTools.some((t) => t.toolCallId === data.toolCallId)) {
+          state.activeTools.push({ toolCallId: data.toolCallId, name: data.name });
+        }
         render();
       });
 
@@ -527,6 +547,9 @@
         }
         state.lastEntryId = entry.id;
         state.streamingText = "";
+        if (entry.kind === "tool_result") {
+          state.activeTools = state.activeTools.filter((t) => t.toolCallId !== entry.data?.toolCallId);
+        }
         saveState();
         render();
       });
@@ -538,19 +561,48 @@
         }
         state.busy = false;
         render();
+        void loadSessions();
       });
 
       es.addEventListener("interrupt_resolved", (ev) => {
         const { interruptId } = JSON.parse(ev.data);
         state.interrupts = state.interrupts.filter((i) => i.id !== interruptId);
         render();
+        void loadSessions();
       });
+
+      es.addEventListener("done", (ev) => {
+        const { message } = JSON.parse(ev.data);
+        state.busy = false;
+        state.activeTools = [];
+        state.streamingText = "";
+        if (message?.status === "failed" && message.error) {
+          const last = state.entries.at(-1);
+          const alreadyRendered = last?.kind === "assistant" && Boolean(last.data?.error);
+          if (!alreadyRendered) {
+            state.error = `${message.error.code || "failed"}: ${message.error.message || "Request failed"}`;
+          }
+        }
+        render();
+        void loadSessions();
+      });
+
+      es.addEventListener("stream_error", (ev) => {
+        const { error } = JSON.parse(ev.data);
+        state.busy = false;
+        state.error = `${error?.code || "stream_error"}: ${error?.message || "Stream interrupted"}`;
+        render();
+      });
+
+      return ready;
     }
 
     async function loadSessions() {
-      const res = await fetch("/api/sessions", { headers: { "x-tenant-id": state.tenantId } });
-      if (!res.ok) return;
+      const requestedTenant = state.tenantId;
+      const res = await fetch("/api/sessions", { headers: { "x-tenant-id": requestedTenant } });
+      if (!res.ok || state.tenantId !== requestedTenant) return;
       const page = await res.json();
+      if (state.tenantId !== requestedTenant) return;
       const list = $("sessionList");
       list.innerHTML = "";
       for (const s of page.data || []) {
@@ -606,7 +658,7 @@
       state.busy = false;
       saveState();
       render();
-      connectStream(session.id);
+      await connectStream(session.id);
       void loadSessions();
       return session.id;
     }
@@ -645,8 +697,11 @@
       state.lastEntryId = null;
       state.entries = [];
       state.interrupts = [];
+      state.activeTools = [];
       state.streamingText = "";
       state.busy = false;
+      state.error = null;
+      $("sessionList").innerHTML = "";
       saveState();
       render();
       void loadSessions();
