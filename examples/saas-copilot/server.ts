@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
@@ -28,6 +29,16 @@ const definition = ((await import(definitionPath)) as { default: AgentDefinition
 const sharedDb: SharedPostgresDatabase | undefined = process.env.FASTAGENT_DATABASE_URL
   ? openPostgresDatabase({ url: process.env.FASTAGENT_DATABASE_URL }, { max: 20 })
   : undefined;
+
+// Optional local dev OAuth credentials file created by `fastagent login openai-codex --method account -g`.
+const authFile = process.env.FASTAGENT_AUTH_FILE
+  ? resolve(process.env.FASTAGENT_AUTH_FILE.replace(/^~(?=\/|$)/, homedir()))
+  : undefined;
+if (authFile && !existsSync(authFile)) {
+  throw new Error(
+    `FASTAGENT_AUTH_FILE not found at ${authFile}. Sign in first with: npx fastagent login openai-codex --method account -g`,
+  );
+}
 
 const TENANT_PATTERN = /^[a-z0-9][a-z0-9_-]{0,62}$/;
 const TENANT_IDLE_MS = Number(process.env.TENANT_IDLE_MS ?? 5 * 60_000);
@@ -90,8 +101,16 @@ function getTenantEntry(tenantId: string): TenantEntry {
   tenants.delete(tenantId);
 
   // `openAgent()` automatically waits for any in-flight `close()` or cooperative handoff on this tenant's storage.
+  const tenantRoot = resolve(process.env.TENANTS_ROOT ?? "./.tenants", tenantId);
+  if (authFile) {
+    const stateDir = join(tenantRoot, ".state");
+    mkdirSync(stateDir, { recursive: true });
+    const targetAuth = join(stateDir, "auth.json");
+    copyFileSync(authFile, targetAuth);
+    chmodSync(targetAuth, 0o600);
+  }
   const pending = openAgent(definition, {
-    root: resolve(process.env.TENANTS_ROOT ?? "./.tenants", tenantId),
+    root: tenantRoot,
     name: `tenant-${tenantId}`,
     ...(sharedDb ? { database: sharedDb } : {}),
     secrets: {
@@ -383,6 +402,8 @@ const port = Number(process.env.PORT ?? 3000);
 const server = serve({ fetch: app.fetch, port }, () => {
   console.log(`Multi-tenant SaaS copilot UI + API listening on http://127.0.0.1:${port}`);
   console.log(`Storage: ${sharedDb ? "shared PostgreSQL pool" : "per-tenant local SQLite"}`);
+  console.log(`Model: ${process.env.FASTAGENT_MODEL ?? "(unset — set FASTAGENT_MODEL=provider/modelId)"}`);
+  if (authFile) console.log(`Auth file: ${authFile}`);
 });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

@@ -18,10 +18,14 @@ A runnable B2B SaaS copilot embedded directly inside a Hono backend—complete w
    npm --prefix agent install
    npm run build:agent
    ```
-2. Start the Hono server (uses local SQLite by default; add `FASTAGENT_DATABASE_URL=postgres://...` to test shared PostgreSQL):
+2. Authenticate and start the Hono server (uses local SQLite by default; add `FASTAGENT_DATABASE_URL=postgres://...` to test shared PostgreSQL):
    ```bash
-   # Pass any provider key + matching model (OpenAI, Anthropic, Gemini, or DeepSeek):
-   OPENAI_API_KEY=sk-... FASTAGENT_MODEL=openai/gpt-5.5 npm start
+   # Option A — Sign in with your OpenAI / ChatGPT account (no API key needed):
+   npx fastagent login openai-codex --method account -g
+   FASTAGENT_AUTH_FILE=~/.fastagent/auth.json FASTAGENT_MODEL=openai-codex/gpt-6-luna npm start
+
+   # Option B — Or pass a provider API key directly (OpenAI, Anthropic, Gemini, or DeepSeek):
+   OPENAI_API_KEY=sk-... FASTAGENT_MODEL=openai/gpt-6-luna npm start
    ```
 3. Open `http://127.0.0.1:3000` in your browser.
 
