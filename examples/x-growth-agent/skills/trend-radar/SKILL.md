@@ -1,46 +1,53 @@
 ---
 name: trend-radar
-description: "Batch-scan watchlist accounts, X keywords, HN ($0), and GitHub ships via codemode, inspect top threads, and output 1-click pre-filled X compose links directly."
+description: "Rotate across 100 curated developer accounts and 6 pain-point search buckets via x_growth_ledger(plan_radar), filter for fresh un-crowded golden sniper threads, inspect replies, and output direct 1-click X compose links."
 ---
 
-# Sniper Trend, Watchlist & Ship Radar (1-Click Output)
+# 100-Account Rotating Sniper Radar (1-Click Output)
 
-## Step 1 — Discovery Fan-Out (`codemode`)
+## Step 1 — Get Next Rotating Batch (`x_growth_ledger`)
 
-In ONE `codemode` turn (`Promise.allSettled`), read `x_growth_ledger({ action: "read" })` and scan:
-1. Own account (`x_get_user_posts`, `limit: 5`)
+Call `x_growth_ledger({ action: "plan_radar", focus })` first (pass `focus` if the operator asked for a specific topic such as `mcp`, `hitl`, `sandbox`, `ts`, `saas`, `founders`, or `builders`).
+
+It returns:
+- `watchlistBatchQueries`: **3 grouped `from:` X search queries covering 24 fresh accounts** from the 100-account watchlist, pre-stamped with `since:<48h YYYY-MM-DD> -filter:replies`
+- `buckets`: **2 rotating developer pain-point buckets** with pre-stamped `since:<48h>` `xQueries` and a `$0` `hnQuery`
+- `seenTweetIds` and `repliedTweetIds` to exclude
+
+## Step 2 — Single-Turn Parallel Fan-Out (`codemode`)
+
+In ONE `codemode` turn (`Promise.allSettled`), run:
+1. Own account snapshot (`x_get_user_posts`, `limit: 5`)
 2. Brand mentions (`x_search_posts` with `"fastagent_sh" OR "fastagent.sh"`, never bare `@`)
-3. 2–3 high-intent X keyword queries (`x_search_posts` with `sort: "latest"` and `sort: "top"`)
-4. Watchlist accounts (`x_get_user_posts`, `limit: 5` each, up to 4–6 accounts)
-5. Hacker News (`hn_search`, `$0` free) for trending developer discussions
-6. Recent merged PRs (`github_recent_ships`) for grounded Build-in-Public material
+3. All `watchlistBatchQueries` (`x_search_posts`, `sort: "latest"`, `limit: 15`)
+4. 2–3 pain-point `xQueries` from `buckets` (`x_search_posts`, `sort: "top"`, `limit: 12`)
+5. 1–2 `$0` Hacker News queries from `buckets` (`hn_search`, `limit: 6`)
+6. Recent merged PRs (`github_recent_ships`, `limit: 6`) for Build-in-Public Bug-Story / Before-After material
 
-## Step 2 — Score, Inspect Top Threads & Build 1-Click Links (`codemode`)
+## Step 3 — Golden Sniper Filter, Thread Inspection & 1-Click Links (`codemode`)
 
-Exclude any tweet ID already in `seenTweetIds` or `repliedTweetIds`, and drop spam, giveaways, generic listicles, and stale posts (`> 48h` unless unusually high momentum).
+Exclude any tweet ID already in `seenTweetIds` / `repliedTweetIds`, spam, giveaways, generic listicles, and stale posts (`> 48h`).
 
-Score remaining X threads:
-- **Tier S (Reply NOW):** Posted `< 12h`, `>= 2,000 views` (or known high-signal builder), directly touching durable execution, HITL approvals, agent state, sandboxes, MCP, or TypeScript agent backends.
-- **Tier A (Strong Fit):** Posted `< 36h`, `>= 1,000 views` or active technical discussion (`>= 5 replies`).
-- **Drop:** Low-reach noise (`< 300 views`, unless a direct question about FastAgent/Duang).
+Score candidates using the **Golden Sniper Formula (Freshness × Room to Contribute × Audience Fit)**:
+- **Tier S (Golden Sniper — Reply NOW):** Posted `< 12h`, **un-crowded (`replies < 35`)**, `views >= 500` (or `5K–150K` active builder/founder), directly touching agent runtimes, durable state, HITL, sandboxes, MCP, or TypeScript backends.
+- **Tier A (Strong Engagement):** Posted `< 36h`, `replies < 60`, `views >= 1,000` with real technical debate.
+- **Penalize / Drop:** Crowded mega-threads (`replies > 100`) where a new reply gets buried, or dead posts (`< 250 views` unless a direct question about FastAgent/Duang).
 
-For the **top 2–3 reply targets**, batch in `codemode`:
-- `x_get_thread` on each target so every draft reply avoids repeating existing comments;
-- `x_growth_ledger({ action: "mark_seen", tweetIds })` for all surfaced candidates;
-- `x_compose_link` for every reply draft AND for 1 Build-in-Public standalone post draft (never hand-build `x.com/intent/tweet` URLs).
+For the **top 3 reply targets**, batch in ONE `codemode` turn:
+- `x_get_thread` on each target so your reply adds a missing technical angle instead of repeating existing comments;
+- `x_growth_ledger({ action: "mark_seen", tweetIds })` with all newly surfaced candidate tweet IDs;
+- `x_compose_link` for each reply draft AND 1 standalone Build-in-Public post (framed as a **Bug Story** or **Before/After**, never a dry release note!).
 
-## Step 3 — 1-Click Operator Output Format
+## Step 4 — Crisp 1-Click Operator Sheet (NO `queue 1` Step)
 
-Keep the entire brief scannable and directly executable (NO `queue 1` step):
-
-1. **Snapshot (1–2 lines):** `@handle` followers / latest post reach + exact Duang `chargedUsd` total.
-2. **Reply Opportunities (`1`–`3`):** For each item, put the draft blockquote and the exact link line on its own line:
-   - `1. **[Tier S] @author** · <views> views · <likes> likes · <replies> replies`
-   - 1-line context on what the thread is debating
+1. **Snapshot (2 bullets):** `@handle` followers / latest post reach + batch covered (e.g. `24/100 watchlist accounts + buckets: <labels>`) + exact Duang `chargedUsd`.
+2. **Top Reply Targets (`1`–`3`):**
+   - `1. **[Tier S] @author** · <views> views · <likes> likes · <replies> replies · <age>`
+   - 1-line context + chosen reply archetype (`[Add Evidence]` / `[Counterexample]` / `[Mechanism Question]` / `[Mini-Framework]`)
    - `> <ready-to-post reply draft, 110–220 chars, zero hashtags, zero gratuitous links>`
    - `[View thread](<parentUrl>) · [Reply on X](<composeUrl>)`
 3. **Build-in-Public Post (`4`):**
-   - `4. **[Build-in-Public]** <real merged PR or HN topic>`
+   - `4. **[Bug Story / Before-After]** <grounded in real merged PR or HN spike>`
    - `> <ready-to-post standalone draft, 160–265 chars>`
    - `[Post on X](<composeUrl>)`
-4. **Footer (1 line):** `Click any Reply/Post on X button to open pre-filled, or reply here to tweak a draft (e.g. "make #2 shorter").`
+4. **Footer (1 line):** `Click any Reply/Post on X button to open pre-filled, or reply here to tweak a draft (e.g. "make #2 sharper").`

@@ -5,11 +5,11 @@ An always-on X growth and developer-relations teammate designed to grow early-st
 ## How the growth loop works
 
 1. **Wake every 3 hours on a cloud schedule (`workflow.x-growth-cron.yml` + `cron-trigger.ts`):** Wakes your sleeping Fly.io deployment via `POST /v1/invoke` with a deterministic slot `idempotencyKey`.
-2. **Single-turn `codemode` radar across 4 live sources:**
-   - **Watchlist accounts & X keywords** (`x_get_user_posts`, `x_search_posts`, `x_get_thread`) via Duang from `$0.000015/call` (no `$200/mo` X API Basic read tier; new Duang teams start with $1 free credit).
+2. **Single-turn `codemode` radar across 100 curated accounts, 6 pain-point buckets & 4 live sources:**
+   - **100-account rotating Watchlist + 6 pain-point X search buckets (`x_growth_ledger` `plan_radar`)** grouped into 3 batched `from:` queries (24 fresh accounts per sweep, auto-stamped with 48h `since:` filters, covering all 100 accounts every 4 sweeps via Duang at `~$0.015`/sweep).
    - **Hacker News** (`hn_search`, **$0 free** on Duang) + **Web grounding** (`web_search`).
-   - **Real shipped code** (`github_recent_ships`) from your public GitHub repo (`fastagent-sh/fastagent`) for concrete Build-in-Public posts.
-   - **Durable deduplication ledger** (`x_growth_ledger` persisted in `.growth/ledger.json` on Fly.io `/data`) so repeated sweeps never recycle yesterday's threads.
+   - **Real shipped code** (`github_recent_ships`) from your public GitHub repo (`fastagent-sh/fastagent`) for Bug-Story & Before/After Build-in-Public posts.
+   - **Direct 1-click X compose links (`x_compose_link`)** and durable deduplication ledger (`.growth/ledger.json` on Fly.io `/data`) so every `/daily-radar` item opens X pre-filled in one click at `$0` X API fees.
 3. **Park the #1 draft at `$0` idle & ping Slack with a 1-click X intent link:** Calls `x_publish_post` (mechanically gated by `requiresApproval`, `requiredRole: "growth-editor"`). `cron-trigger.ts` posts the exact draft, parent tweet URL, a pre-filled **`https://x.com/intent/tweet`** link (click once to post in X with **`$0` X API fees**), and copy-pasteable **Approve**, **Edit wording**, and **Skip** CLI commands to your `SLACK_WEBHOOK_URL`, while Fly.io suspends back to `$0` idle.
 4. **Zero-fee manual ledger (default) or optional Duang auto-publish:**
    - **Default (`X_PUBLISH_TARGET=manual` — `$0` X API fees):** Click the Slack link to post/reply directly in X, then run `fastagent interrupt approve` to mark the thread replied in `.growth/ledger.json`.

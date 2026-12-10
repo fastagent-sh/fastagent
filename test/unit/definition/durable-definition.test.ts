@@ -1159,6 +1159,32 @@ describe("repository examples load and execute their tools end-to-end", () => {
         { sessionId: "ses_test" },
       ),
     ).rejects.toThrow('Invalid X tweet ID: "bad-id"');
+    const prevPlanRoot = process.env.FASTAGENT_ROOT;
+    const planTmp = await mkdtemp(join(tmpdir(), "fa-x-plan-"));
+    process.env.FASTAGENT_ROOT = planTmp;
+    try {
+      const p1 = await xLedger!.execute(
+        { action: "plan_radar", batchSize: 24 },
+        { output: () => {}, executeTool: async () => ({}) },
+        { sessionId: "ses_test" },
+      );
+      const p2 = await xLedger!.execute(
+        { action: "plan_radar", batchSize: 24 },
+        { output: () => {}, executeTool: async () => ({}) },
+        { sessionId: "ses_test" },
+      );
+      const plan1 = JSON.parse(p1.output?.[0]?.type === "text" ? p1.output[0].text : "{}");
+      const plan2 = JSON.parse(p2.output?.[0]?.type === "text" ? p2.output[0].text : "{}");
+      expect(plan1.totalWatchlistAccounts).toBe(100);
+      expect(plan1.watchlistHandles).toHaveLength(24);
+      expect(plan1.watchlistBatchQueries).toHaveLength(3);
+      expect(plan1.watchlistHandles).not.toEqual(plan2.watchlistHandles);
+      expect(plan1.buckets[0].xQueries[0]).toContain(`since:${plan1.sinceDate}`);
+    } finally {
+      if (prevPlanRoot === undefined) delete process.env.FASTAGENT_ROOT;
+      else process.env.FASTAGENT_ROOT = prevPlanRoot;
+      rmSync(planTmp, { recursive: true, force: true });
+    }
     await expect(
       xGithubShips!.execute(
         { repo: "../evil" },
