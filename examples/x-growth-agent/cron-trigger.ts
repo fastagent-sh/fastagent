@@ -68,15 +68,19 @@ function buildXIntentUrl(text: string, replyToTweetId?: string, quoteTweetId?: s
   return url.toString();
 }
 
-const message = await agent.invoke(
+let message = await agent.invoke(
   {
     conversation: `x-radar:${handle}:${today}:${slot}`,
     content: prompt,
     idempotencyKey: `x-radar-${handle}-${today}-${slot}`,
     metadata: { trigger: "cron", handle, date: today, slot },
   },
-  { wait: 90 },
+  { wait: 60 },
 );
+const deadline = Date.now() + 600_000;
+while ((message.status === "running" || message.status === "queued") && Date.now() < deadline) {
+  message = await agent.messages.get({ sessionId: message.sessionId, messageId: message.id }, { wait: 60 });
+}
 
 console.log(`session=${message.sessionId} message=${message.id} status=${message.status}`);
 
