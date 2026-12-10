@@ -194,6 +194,15 @@ async function slackApi(method: string, body: Record<string, unknown>): Promise<
   return json;
 }
 
+function assertSlackResponseUrl(raw: string): string {
+  const parsed = new URL(raw);
+  const okHost = parsed.hostname === "hooks.slack.com" || parsed.hostname === "hooks.slack-gov.com";
+  if (parsed.protocol !== "https:" || !okHost) {
+    throw new Error(`Refused non-Slack response_url origin: ${parsed.origin}`);
+  }
+  return parsed.toString();
+}
+
 async function postSlackReply(
   target: { channel?: string | undefined; threadTs?: string | undefined; responseUrl?: string | undefined },
   payload: { text: string; blocks?: Record<string, unknown>[] | undefined },
@@ -214,12 +223,17 @@ async function postSlackReply(
     }
   }
   if (target.responseUrl) {
-    await fetch(target.responseUrl, {
+    const url = assertSlackResponseUrl(target.responseUrl);
+    const res = await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ response_type: "in_channel", ...payload }),
+      redirect: "error",
       signal: AbortSignal.timeout(15_000),
     });
+    if (!res.ok) {
+      throw new Error(`Slack response_url returned HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    }
   }
 }
 
@@ -438,7 +452,13 @@ async function handleSlackInteraction(payload: Record<string, unknown>): Promise
   const actionId = String(action.action_id ?? "");
   if (actionId !== "x_approve" && actionId !== "x_deny") return;
 
-  const parsed = JSON.parse(String(action.value ?? "{}")) as { sessionId?: string; interruptId?: string };
+  let parsed: { sessionId?: string; interruptId?: string };
+  try {
+    parsed = JSON.parse(String(action.value ?? "{}")) as { sessionId?: string; interruptId?: string };
+  } catch {
+    console.error("[slack-bridge] malformed interaction action.value");
+    return;
+  }
   if (!parsed.sessionId || !parsed.interruptId) return;
 
   const user = (payload.user as { id?: string } | undefined)?.id ?? "unknown";
@@ -460,12 +480,17 @@ async function handleSlackInteraction(payload: Record<string, unknown>): Promise
         blocks: updatedBlocks,
       });
     } else if (responseUrl) {
-      await fetch(responseUrl, {
+      const url = assertSlackResponseUrl(responseUrl);
+      const res = await fetch(url, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ replace_original: true, text: statusLine, blocks: updatedBlocks }),
+        redirect: "error",
         signal: AbortSignal.timeout(10_000),
       });
+      if (!res.ok) {
+        throw new Error(`Slack response_url update returned HTTP ${res.status}`);
+      }
     }
   };
 
@@ -544,7 +569,7 @@ function proxyToFastAgent(req: http.IncomingMessage, res: http.ServerResponse): 
   req.pipe(upstream);
 }
 
-const server = http.createServer(async (req, res) => {
+async function handleHttpRequest(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
   const pathname = (req.url ?? "/").split("?")[0];
 
   if (req.method === "GET" && pathname === "/health") {
@@ -628,6 +653,18 @@ const server = http.createServer(async (req, res) => {
   }
 
   proxyToFastAgent(req, res);
+}
+
+const server = http.createServer((req, res) => {
+  void handleHttpRequest(req, res).catch((err) => {
+    const msg = err instanceof Error ? err.message : String(err);
+    const status = msg === "Request body too large" ? 413 : 500;
+    console.error("[slack-bridge] request error:", msg);
+    if (!res.headersSent) {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: status === 413 ? "payload too large" : "internal server error" }));
+    }
+  });
 });
 
 server.listen(PUBLIC_PORT, "0.0.0.0", () => {
