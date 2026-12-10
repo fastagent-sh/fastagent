@@ -11,13 +11,20 @@ import { recordPublishedPost } from "../ledger.ts";
 
 const MAX_POST_LENGTH = 4_000;
 
-function resolvePublishChannel(secrets: Readonly<Record<string, string | undefined>>): "postiz" | "x" {
+function resolvePublishChannel(secrets: Readonly<Record<string, string | undefined>>): "manual" | "postiz" | "x" {
   const explicit = secrets.X_PUBLISH_TARGET?.trim().toLowerCase();
-  if (explicit === "postiz" || explicit === "x") return explicit;
+  if (explicit === "manual" || explicit === "postiz" || explicit === "x") return explicit;
   if (explicit) {
-    throw new Error(`Invalid X_PUBLISH_TARGET: ${JSON.stringify(explicit)} (expected "postiz" or "x")`);
+    throw new Error(`Invalid X_PUBLISH_TARGET: ${JSON.stringify(explicit)} (expected "manual", "postiz", or "x")`);
   }
-  return secrets.POSTIZ_INTEGRATION_ID?.trim() ? "postiz" : "x";
+  return secrets.POSTIZ_INTEGRATION_ID?.trim() ? "postiz" : "manual";
+}
+
+function buildXIntentUrl(text: string, replyId?: string, quoteId?: string): string {
+  const url = new URL("https://x.com/intent/tweet");
+  url.searchParams.set("text", quoteId ? `${text}\nhttps://x.com/i/status/${quoteId}` : text);
+  if (replyId) url.searchParams.set("in_reply_to", replyId);
+  return url.toString();
 }
 
 export default needs(DUANG_PUBLISH_SECRETS, (secrets) =>
@@ -83,8 +90,26 @@ export default needs(DUANG_PUBLISH_SECRETS, (secrets) =>
         throw new Error(`Invalid scheduleAt ISO timestamp: ${JSON.stringify(scheduleAt)}`);
       }
 
-      const config = resolveDuangConfig(secrets);
       const channel = resolvePublishChannel(secrets);
+      if (channel === "manual") {
+        const composeUrl = buildXIntentUrl(cleanText, replyId, quoteId);
+        recordPublishedPost({
+          channel: "manual",
+          replyToTweetId: replyId,
+          quoteTweetId: quoteId,
+          text: cleanText,
+          publishedAt: scheduleAt ?? new Date().toISOString(),
+        });
+        return JSON.stringify({
+          ok: true,
+          channel: "manual",
+          recordedInLedger: true,
+          composeUrl,
+          ...(replyId ? { parentUrl: `https://x.com/i/status/${replyId}` } : {}),
+        });
+      }
+
+      const config = resolveDuangConfig(secrets);
       const idempotencyKey = deterministicIdempotencyKey("fa-x-pub", [
         meta?.sessionId ?? "session",
         channel,

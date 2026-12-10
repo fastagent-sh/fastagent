@@ -31,7 +31,8 @@ export const POSTIZ_INTEGRATION_ID_SECRET = {
 
 export const X_PUBLISH_TARGET_SECRET = {
   name: "X_PUBLISH_TARGET",
-  description: 'Optional publishing channel override: "postiz" or "x" (auto-selects postiz when POSTIZ_INTEGRATION_ID is set)',
+  description:
+    'Optional publishing channel: "manual" (default, $0 X API fee via pre-filled x.com/intent/tweet link + ledger), "postiz", or "x" (Duang X OAuth vault)',
   optional: true,
 } as const;
 

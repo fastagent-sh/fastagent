@@ -1159,5 +1159,32 @@ describe("repository examples load and execute their tools end-to-end", () => {
         { sessionId: "ses_test" },
       ),
     ).rejects.toThrow("Specify either replyToTweetId or quoteTweetId, not both");
+
+    const prevRoot = process.env.FASTAGENT_ROOT;
+    const ledgerTmp = await mkdtemp(join(tmpdir(), "fa-x-ledger-"));
+    process.env.FASTAGENT_ROOT = ledgerTmp;
+    try {
+      const manualRes = await xPublish!.execute(
+        { text: "Always-on agents are mostly asleep.", replyToTweetId: "1900000000000000000" },
+        { output: () => {}, executeTool: async () => ({}) },
+        { sessionId: "ses_test" },
+      );
+      expect(manualRes.isError).toBeFalsy();
+      const firstBlock = manualRes.output?.[0];
+      expect(firstBlock?.type).toBe("text");
+      const parsed = JSON.parse(firstBlock?.type === "text" ? firstBlock.text : "{}");
+      expect(parsed).toMatchObject({
+        ok: true,
+        channel: "manual",
+        recordedInLedger: true,
+        parentUrl: "https://x.com/i/status/1900000000000000000",
+      });
+      expect(parsed.composeUrl).toContain("https://x.com/intent/tweet?");
+      expect(parsed.composeUrl).toContain("in_reply_to=1900000000000000000");
+    } finally {
+      if (prevRoot === undefined) delete process.env.FASTAGENT_ROOT;
+      else process.env.FASTAGENT_ROOT = prevRoot;
+      rmSync(ledgerTmp, { recursive: true, force: true });
+    }
   });
 });

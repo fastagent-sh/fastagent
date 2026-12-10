@@ -6,7 +6,7 @@ const MAX_SEEN_IDS = 500;
 const MAX_PUBLISHED = 200;
 
 export interface PublishedRecord {
-  readonly channel: "x" | "postiz";
+  readonly channel: "manual" | "x" | "postiz";
   readonly callId?: string | undefined;
   readonly tweetId?: string | undefined;
   readonly replyToTweetId?: string | undefined;

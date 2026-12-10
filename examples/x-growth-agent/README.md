@@ -10,8 +10,10 @@ An always-on X growth and developer-relations teammate designed to grow early-st
    - **Hacker News** (`hn_search`, **$0 free** on Duang) + **Web grounding** (`web_search`).
    - **Real shipped code** (`github_recent_ships`) from your public GitHub repo (`fastagent-sh/fastagent`) for concrete Build-in-Public posts.
    - **Durable deduplication ledger** (`x_growth_ledger` persisted in `.growth/ledger.json` on Fly.io `/data`) so repeated sweeps never recycle yesterday's threads.
-3. **Park the #1 draft at `$0` idle & ping Slack:** Calls `x_publish_post` (mechanically gated by `requiresApproval`, `requiredRole: "growth-editor"`). `cron-trigger.ts` posts the exact draft, parent tweet URL, and copy-pasteable **Approve**, **Edit wording**, and **Skip** CLI commands to your `SLACK_WEBHOOK_URL`, while Fly.io suspends back to `$0` idle.
-4. **Publish with zero raw X keys on the agent host:** Once approved, `x_publish_post` dispatches via Duang's `$0` encrypted team vault (X OAuth `api.x.com/2/tweets` for posts/replies/quotes, or Postiz `api.postiz.com/public/v1/posts` for scheduled posts) with deterministic `idempotency_key` deduplication and logs the post in `.growth/ledger.json` for `/weekly-audit`.
+3. **Park the #1 draft at `$0` idle & ping Slack with a 1-click X intent link:** Calls `x_publish_post` (mechanically gated by `requiresApproval`, `requiredRole: "growth-editor"`). `cron-trigger.ts` posts the exact draft, parent tweet URL, a pre-filled **`https://x.com/intent/tweet`** link (click once to post in X with **`$0` X API fees**), and copy-pasteable **Approve**, **Edit wording**, and **Skip** CLI commands to your `SLACK_WEBHOOK_URL`, while Fly.io suspends back to `$0` idle.
+4. **Zero-fee manual ledger (default) or optional Duang auto-publish:**
+   - **Default (`X_PUBLISH_TARGET=manual` — `$0` X API fees):** Click the Slack link to post/reply directly in X, then run `fastagent interrupt approve` to mark the thread replied in `.growth/ledger.json`.
+   - **Optional auto-publish (`POSTIZ_INTEGRATION_ID` or `X_PUBLISH_TARGET=x`):** Dispatches directly via Duang's encrypted team vault (`api.postiz.com/public/v1/posts` or `api.x.com/2/tweets`) with deterministic `idempotency_key` deduplication.
 
 ## Tools, skills, and slash prompts
 
@@ -34,8 +36,9 @@ An always-on X growth and developer-relations teammate designed to grow early-st
    DUANG_API_KEY=your_duang_team_key
    # Optional: cap per-call Duang spend (defaults to 0.05 USD)
    # DUANG_MAX_COST_USD=0.05
-   # Optional: publish scheduled standalone posts via Duang's Postiz vault instead of X OAuth
+   # Optional: switch from default $0-fee manual Slack intent workflow to auto-publishing via Duang:
    # POSTIZ_INTEGRATION_ID=your_postiz_x_integration_id
+   # X_PUBLISH_TARGET=x
    EOF
    ```
 3. Run a live radar sweep against any public X handle:

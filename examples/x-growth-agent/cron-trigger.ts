@@ -58,6 +58,13 @@ function truncate(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
 }
 
+function buildXIntentUrl(text: string, replyToTweetId?: string, quoteTweetId?: string): string {
+  const url = new URL("https://x.com/intent/tweet");
+  url.searchParams.set("text", quoteTweetId ? `${text}\nhttps://x.com/i/status/${quoteTweetId}` : text);
+  if (replyToTweetId) url.searchParams.set("in_reply_to", replyToTweetId);
+  return url.toString();
+}
+
 const message = await agent.invoke(
   {
     conversation: `x-radar:${handle}:${today}`,
@@ -101,25 +108,26 @@ if (message.status === "completed") {
     console.log(`  deny:    ${denyCmd}`);
 
     const targetLink = args?.replyToTweetId
-      ? `\n*Replying to:* https://x.com/i/status/${args.replyToTweetId}`
+      ? `\n*Parent thread:* https://x.com/i/status/${args.replyToTweetId}`
       : args?.quoteTweetId
         ? `\n*Quoting:* https://x.com/i/status/${args.quoteTweetId}`
         : "";
     const draftText = args?.text ?? intr.summary;
+    const intentUrl = buildXIntentUrl(draftText, args?.replyToTweetId, args?.quoteTweetId);
 
     slackBlocks.push(
       {
         type: "section",
         text: {
           type: "mrkdwn",
-          text: `*Draft (${draftText.length} chars):*\n>${draftText.replace(/\n/g, "\n>")}${targetLink}`,
+          text: `*Draft (${draftText.length} chars):*\n>${draftText.replace(/\n/g, "\n>")}${targetLink}\n*1-click post in X ($0 X API fee):* <${intentUrl}|Open pre-filled draft in X>`,
         },
       },
       {
         type: "section",
         text: {
           type: "mrkdwn",
-          text: `*Approve (publish via Duang):*\n\`\`\`${approveCmd}\`\`\`\n*Edit wording & re-park:*\n\`\`\`${editCmd}\`\`\`\n*Skip:*\n\`\`\`${denyCmd}\`\`\``,
+          text: `*Approve & mark recorded (or auto-publish if X/Postiz vault enabled):*\n\`\`\`${approveCmd}\`\`\`\n*Edit wording & re-park:*\n\`\`\`${editCmd}\`\`\`\n*Skip:*\n\`\`\`${denyCmd}\`\`\``,
         },
       },
     );
