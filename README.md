@@ -219,10 +219,8 @@ Clone a complete working agent from [`examples/`](https://github.com/fastagent-s
 
 | Example | Topology | Highlights |
 | --- | --- | --- |
-| [**Multi-Tenant SaaS Copilot**](https://github.com/fastagent-sh/fastagent/tree/main/examples/saas-copilot) | Embedded (Hono + PostgreSQL) | Shared `openPostgresDatabase()`, `verifyApproval`, `useChat()` (`ui-stream`) & `AG-UI 1.0`, resumable SSE |
-| [**Sleep-When-Idle AI SRE**](https://github.com/fastagent-sh/fastagent/tree/main/examples/incident-triage-agent) | Fly.io + Alert Webhooks | `codemode` diagnostic fan-out, `$0`-idle `requiresApproval` rollback gate, mid-run `steer` |
+| [**Multi-Tenant SaaS Copilot**](https://github.com/fastagent-sh/fastagent/tree/main/examples/saas-copilot) | Embedded (Hono + Web UI + PostgreSQL) | Shared `openPostgresDatabase()`, `verifyApproval`, zero-build Web UI, `useChat()` (`ui-stream`) & `AG-UI 1.0`, resumable SSE |
 | [**GitHub Repository Agent**](https://github.com/fastagent-sh/fastagent/tree/main/examples/github-repo-agent) | Self-hosted + GitHub Actions | `@fastagent` PR/issue threads (`whenBusy: "steer"`), CI failure diagnosis, weekly stale-issue sweep, maintainer-gated writes |
-| [**Deep Research & Daily Brief**](https://github.com/fastagent-sh/fastagent/tree/main/examples/deep-research-agent) | Self-hosted + External Cron | `codemode` multi-source fan-out & filtering, `/daily-brief` prompt template, durable crash recovery |
 
 ## Packages & documentation
 

@@ -956,16 +956,10 @@ describe("repository examples load and execute their tools end-to-end", () => {
         ],
       },
       {
-        dir: "examples/incident-triage-agent",
-        secrets: {},
-        tools: ["probe_endpoint", "recent_commits", "rollback_service"],
-      },
-      {
         dir: "examples/saas-copilot/agent",
         secrets: { TENANT_ID: "acme" },
         tools: ["get_workspace_metrics", "upgrade_workspace_plan"],
       },
-      { dir: "examples/deep-research-agent", secrets: {}, tools: ["github_releases", "search_hacker_news"] },
     ];
     for (const spec of specs) {
       const def = await loadSourceDefinition(join(repoRoot, spec.dir));
@@ -974,50 +968,37 @@ describe("repository examples load and execute their tools end-to-end", () => {
     }
   });
 
-  it("executes saas-copilot and incident-triage SSRF guard through assembled agents", async () => {
-    const runTool = async (
-      relDir: string,
-      secrets: Record<string, string>,
-      toolName: string,
-      toolArgs: Record<string, string | number | string[]>,
-    ) => {
-      const def = await loadSourceDefinition(join(repoRoot, relDir));
-      const code = buildDefinition(def, secrets);
-      const faux = fauxProvider({ provider: "gw", models: [{ id: "m1" }] });
-      faux.setResponses([
-        fauxAssistantMessage([fauxToolCall(toolName, toolArgs)], { stopReason: "toolUse" }),
-        (context) => fauxAssistantMessage(lastToolResult(context)),
-      ]);
-      const agent = await assembleAgent(def, {
-        storage: new MemoryStorage(),
-        runsAs: NOT_HOSTED,
-        code,
-        models: await modelsOver(new InMemoryCredentialStore(), [faux.provider]),
-        model: "gw/m1",
-        processEnv: {},
+  it("executes saas-copilot workspace metrics through an assembled agent", async () => {
+    const def = await loadSourceDefinition(join(repoRoot, "examples/saas-copilot/agent"));
+    const code = buildDefinition(def, { TENANT_ID: "acme" });
+    const faux = fauxProvider({ provider: "gw", models: [{ id: "m1" }] });
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall("get_workspace_metrics", { windowDays: 14 })], { stopReason: "toolUse" }),
+      (context) => fauxAssistantMessage(lastToolResult(context)),
+    ]);
+    const agent = await assembleAgent(def, {
+      storage: new MemoryStorage(),
+      runsAs: NOT_HOSTED,
+      code,
+      models: await modelsOver(new InMemoryCredentialStore(), [faux.provider]),
+      model: "gw/m1",
+      processEnv: {},
+    });
+    try {
+      const session = await agent.sessions.create();
+      const msg = await agent.messages.send({ sessionId: session.id, content: "run" }, { wait: 10 });
+      expect(msg.status).toBe("completed");
+      expect(JSON.parse(msg.answer?.text ?? "")).toMatchObject({
+        tenantId: "acme",
+        sessionId: session.id,
+        windowDays: 14,
       });
-      try {
-        const session = await agent.sessions.create();
-        const msg = await agent.messages.send({ sessionId: session.id, content: "run" }, { wait: 10 });
-        expect(msg.status).toBe("completed");
-        return { sessionId: session.id, text: msg.answer?.text ?? "" };
-      } finally {
-        await agent.close();
-      }
-    };
-
-    const saas = await runTool("examples/saas-copilot/agent", { TENANT_ID: "acme" }, "get_workspace_metrics", {
-      windowDays: 14,
-    });
-    expect(JSON.parse(saas.text)).toMatchObject({ tenantId: "acme", sessionId: saas.sessionId, windowDays: 14 });
-
-    const blocked = await runTool("examples/incident-triage-agent", {}, "probe_endpoint", {
-      url: "https://127.0.0.1/admin",
-    });
-    expect(JSON.parse(blocked.text)).toMatchObject({ ok: false, error: expect.stringContaining("not permitted") });
+    } finally {
+      await agent.close();
+    }
   });
 
-  it("enforces requiresApproval metadata on example mutating tools and catches rollback webhook network failures", async () => {
+  it("enforces requiresApproval metadata on example mutating tools", async () => {
     const saasDef = await loadSourceDefinition(join(repoRoot, "examples/saas-copilot/agent"));
     const saasBuilt = buildDefinition(saasDef, { TENANT_ID: "acme" });
     const upgradeTool = saasBuilt.tools.find((t) => t.name === "upgrade_workspace_plan");
@@ -1033,21 +1014,6 @@ describe("repository examples load and execute their tools end-to-end", () => {
         },
       });
     }
-
-    const triageDef = await loadSourceDefinition(join(repoRoot, "examples/incident-triage-agent"));
-    const triageBuilt = buildDefinition(triageDef, { DEPLOY_WEBHOOK_URL: "http://127.0.0.1:1/unreachable" });
-    const rollbackTool = triageBuilt.tools.find((t) => t.name === "rollback_service");
-    expect(rollbackTool).toBeDefined();
-    const res = await rollbackTool!.execute(
-      { service: "checkout-api", targetRelease: "v1.4.1", reason: "DB pool leak" },
-      { output: () => {}, executeTool: async () => ({}) },
-      { sessionId: "ses_test" },
-    );
-    expect(res.isError).toBe(true);
-    expect(res.output?.[0]).toEqual({
-      type: "text",
-      text: expect.stringContaining("Rollback webhook request failed:"),
-    });
 
     const ghDef = await loadSourceDefinition(join(repoRoot, "examples/github-repo-agent"));
     const ghBuilt = buildDefinition(ghDef, {});
