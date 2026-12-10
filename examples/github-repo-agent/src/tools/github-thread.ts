@@ -2,7 +2,7 @@ import { defineTool, needs } from "@fastagent-sh/fastagent";
 import { assertRepoSlug, githubHeaders } from "../github-api.ts";
 
 const MAX_DIFF_CHARS = 50_000;
-const MAX_COMMENTS = 20;
+const MAX_COMMENTS = 50;
 
 export default needs(
   [{ name: "GITHUB_TOKEN", description: "GitHub token for private repos and higher API rate limits", optional: true }],
@@ -49,12 +49,15 @@ export default needs(
 
         const isPullRequest = Boolean(issue.pull_request);
         const totalComments = issue.comments ?? 0;
-        // `/issues/{number}/comments` always returns ascending order (no `direction` param); fetch the final page.
+        // `/issues/{number}/comments` always returns ascending order (no `direction` param); fetch the last 1–2 pages
+        // and slice the tail so page-boundary threads (e.g. 51 comments) still return a full latest-comments window.
         const lastPage = Math.max(1, Math.ceil(totalComments / MAX_COMMENTS));
-        const commentsUrl = `${repoBase}/issues/${number}/comments?per_page=${MAX_COMMENTS}&page=${lastPage}`;
+        const pageUrl = (page: number) => `${repoBase}/issues/${number}/comments?per_page=${MAX_COMMENTS}&page=${page}`;
+        const needPrevPage = totalComments > MAX_COMMENTS && totalComments % MAX_COMMENTS !== 0;
 
-        const [commentsRes, prRes, diffRes] = await Promise.all([
-          totalComments > 0 ? fetch(commentsUrl, { headers, signal }) : Promise.resolve(undefined),
+        const [prevCommentsRes, commentsRes, prRes, diffRes] = await Promise.all([
+          needPrevPage ? fetch(pageUrl(lastPage - 1), { headers, signal }) : Promise.resolve(undefined),
+          totalComments > 0 ? fetch(pageUrl(lastPage), { headers, signal }) : Promise.resolve(undefined),
           isPullRequest ? fetch(`${repoBase}/pulls/${number}`, { headers, signal }) : Promise.resolve(undefined),
           isPullRequest
             ? fetch(`${repoBase}/pulls/${number}`, {
@@ -64,18 +67,20 @@ export default needs(
             : Promise.resolve(undefined),
         ]);
 
+        type RawComment = {
+          id?: number;
+          user?: { login?: string };
+          author_association?: string;
+          body?: string | null;
+          created_at?: string;
+        };
         let comments: Array<Record<string, unknown>> = [];
         let commentsError: string | undefined;
         if (commentsRes !== undefined) {
           if (commentsRes.ok) {
-            const rawComments = (await commentsRes.json()) as ReadonlyArray<{
-              id?: number;
-              user?: { login?: string };
-              author_association?: string;
-              body?: string | null;
-              created_at?: string;
-            }>;
-            comments = rawComments.map((c) => ({
+            const prevRaw = prevCommentsRes?.ok ? ((await prevCommentsRes.json()) as ReadonlyArray<RawComment>) : [];
+            const lastRaw = (await commentsRes.json()) as ReadonlyArray<RawComment>;
+            comments = [...prevRaw, ...lastRaw].slice(-MAX_COMMENTS).map((c) => ({
               id: c.id,
               author: c.user?.login ?? "unknown",
               association: c.author_association,
