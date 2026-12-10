@@ -1,4 +1,5 @@
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -104,10 +105,24 @@ function getTenantEntry(tenantId: string): TenantEntry {
   const tenantRoot = resolve(process.env.TENANTS_ROOT ?? "./.tenants", tenantId);
   if (authFile) {
     const stateDir = join(tenantRoot, ".state");
-    mkdirSync(stateDir, { recursive: true });
+    mkdirSync(stateDir, { recursive: true, mode: 0o700 });
     const targetAuth = join(stateDir, "auth.json");
-    copyFileSync(authFile, targetAuth);
-    chmodSync(targetAuth, 0o600);
+    const shouldSeed =
+      !existsSync(targetAuth) || statSync(authFile).mtimeMs > statSync(targetAuth).mtimeMs;
+    if (shouldSeed) {
+      const tmpAuth = join(stateDir, `.auth.${randomUUID()}.tmp`);
+      try {
+        writeFileSync(tmpAuth, readFileSync(authFile), { mode: 0o600 });
+        renameSync(tmpAuth, targetAuth);
+      } catch (error) {
+        try {
+          unlinkSync(tmpAuth);
+        } catch {
+          // ignore cleanup errors
+        }
+        throw error;
+      }
+    }
   }
   const pending = openAgent(definition, {
     root: tenantRoot,

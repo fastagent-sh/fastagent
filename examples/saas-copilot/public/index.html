@@ -282,7 +282,12 @@
 
   <script type="module">
     const STORE_KEY = "fa_saas_copilot_ui_v1";
-    const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
+    let saved = {};
+    try {
+      saved = JSON.parse(localStorage.getItem(STORE_KEY) || "{}") || {};
+    } catch {
+      localStorage.removeItem(STORE_KEY);
+    }
 
     const state = {
       tenantId: saved.tenantId || "acme",
@@ -423,9 +428,10 @@
 
         const actions = document.createElement("div");
         actions.className = "approval-actions";
+        const approveLabel = `Approve as ${state.role}`;
         const approveBtn = document.createElement("button");
         approveBtn.className = "btn primary";
-        approveBtn.textContent = `Approve as ${state.role}`;
+        approveBtn.textContent = approveLabel;
         const denyBtn = document.createElement("button");
         denyBtn.className = "btn danger";
         denyBtn.textContent = "Deny";
@@ -437,6 +443,8 @@
         const resolveAction = async (action) => {
           approveBtn.disabled = true;
           denyBtn.disabled = true;
+          if (action === "approve") approveBtn.textContent = "Approving...";
+          else denyBtn.textContent = "Denying...";
           errBox.style.display = "none";
           try {
             const res = await fetch(`/api/sessions/${state.sessionId}/interrupts/${intr.id}`, {
@@ -451,16 +459,21 @@
                 idempotencyKey: `ui-${action}-${intr.id}-${Date.now()}`,
               }),
             });
-            const data = await res.json();
+            const data = await res.json().catch(() => ({}));
             if (!res.ok) {
-              errBox.textContent = `${res.status} (${data.error?.code || "error"}): ${data.error?.message || "Failed"} — switch role to Workspace Admin in the sidebar and retry.`;
+              const hint = res.status === 403 ? " — switch role to Workspace Admin in the sidebar and retry." : "";
+              errBox.textContent = `${res.status} (${data.error?.code || "error"}): ${data.error?.message || res.statusText}${hint}`;
               errBox.style.display = "block";
+              approveBtn.textContent = approveLabel;
+              denyBtn.textContent = "Deny";
               approveBtn.disabled = false;
               denyBtn.disabled = false;
             }
           } catch (e) {
             errBox.textContent = String(e);
             errBox.style.display = "block";
+            approveBtn.textContent = approveLabel;
+            denyBtn.textContent = "Deny";
             approveBtn.disabled = false;
             denyBtn.disabled = false;
           }
@@ -620,19 +633,26 @@
       }
     }
 
+    let sessionReqSeq = 0;
+
     async function openSession(sessionId) {
+      const reqId = ++sessionReqSeq;
+      const requestedTenant = state.tenantId;
       state.error = null;
-      const res = await fetch(`/api/sessions/${sessionId}`, { headers: { "x-tenant-id": state.tenantId } });
+      const res = await fetch(`/api/sessions/${sessionId}`, { headers: { "x-tenant-id": requestedTenant } });
+      if (reqId !== sessionReqSeq || state.tenantId !== requestedTenant) return;
       if (!res.ok) {
         state.sessionId = null;
         state.lastEntryId = null;
         state.entries = [];
         state.interrupts = [];
+        state.activeTools = [];
         saveState();
         render();
         return;
       }
       const { session, entries } = await res.json();
+      if (reqId !== sessionReqSeq || state.tenantId !== requestedTenant) return;
       state.sessionId = session.id;
       state.entries = entries || [];
       state.lastEntryId = state.entries.at(-1)?.id || null;
@@ -647,13 +667,21 @@
     }
 
     async function createSession() {
+      const reqId = ++sessionReqSeq;
+      const requestedTenant = state.tenantId;
       state.error = null;
-      const res = await fetch("/api/sessions", { method: "POST", headers: { "x-tenant-id": state.tenantId } });
+      const res = await fetch("/api/sessions", { method: "POST", headers: { "x-tenant-id": requestedTenant } });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(`Create session failed (${res.status}): ${data.error?.message || data.error || res.statusText}`);
+      }
       const session = await res.json();
+      if (reqId !== sessionReqSeq || state.tenantId !== requestedTenant) return null;
       state.sessionId = session.id;
       state.entries = [];
       state.lastEntryId = null;
       state.interrupts = [];
+      state.activeTools = [];
       state.streamingText = "";
       state.busy = false;
       saveState();
@@ -667,10 +695,15 @@
       const content = text.trim();
       if (!content || state.busy) return;
       state.error = null;
-      const sid = state.sessionId || (await createSession());
       state.busy = true;
       render();
       try {
+        const sid = state.sessionId || (await createSession());
+        if (!sid) {
+          state.busy = false;
+          render();
+          return;
+        }
         const res = await fetch(`/api/sessions/${sid}/messages`, {
           method: "POST",
           headers: { "content-type": "application/json", "x-tenant-id": state.tenantId },
@@ -684,13 +717,14 @@
         }
         void loadSessions();
       } catch (err) {
-        state.error = String(err);
+        state.error = err instanceof Error ? err.message : String(err);
         state.busy = false;
         render();
       }
     }
 
     $("tenantSelect").addEventListener("change", (e) => {
+      sessionReqSeq += 1;
       disconnectStream();
       state.tenantId = e.target.value;
       state.sessionId = null;
@@ -708,7 +742,12 @@
     });
     $("roleAdmin").addEventListener("click", () => { state.role = "workspace-admin"; saveState(); render(); });
     $("roleMember").addEventListener("click", () => { state.role = "member"; saveState(); render(); });
-    $("newSessionBtn").addEventListener("click", () => void createSession());
+    $("newSessionBtn").addEventListener("click", () => {
+      void createSession().catch((err) => {
+        state.error = err instanceof Error ? err.message : String(err);
+        render();
+      });
+    });
     $("reloadBtn").addEventListener("click", () => location.reload());
     $("composer").addEventListener("submit", (e) => {
       e.preventDefault();
@@ -723,9 +762,12 @@
       }
     });
 
-    const meta = await fetch("/api/meta").then((r) => r.json()).catch(() => ({ storage: "sqlite" }));
+    const meta = await fetch("/api/meta").then((r) => r.json()).catch(() => ({ storage: "sqlite", model: null }));
     $("storageBadge").textContent = meta.storage === "postgres" ? "PostgreSQL pool" : "SQLite WAL";
     $("storageBadge").className = "badge ok";
+    if (!meta.model) {
+      state.error = "No model configured on server — restart with FASTAGENT_MODEL=provider/modelId (see README.md).";
+    }
     await loadSessions();
     if (state.sessionId) {
       await openSession(state.sessionId);
