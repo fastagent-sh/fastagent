@@ -17,7 +17,7 @@ Key facts:
 
 - [Repository](https://github.com/fastagent-sh/fastagent): positioning, architecture, and quickstart.
 - [Coding-agent playbook](https://raw.githubusercontent.com/fastagent-sh/fastagent/main/docs/ai-start.md): self-contained executable build & verification workflow for Claude Code, Codex, Cursor, and Pi.
-- [Documentation index](https://github.com/fastagent-sh/fastagent/blob/main/docs/README.md): full 16-guide map (English + `docs/zh-CN/` mirror).
+- [Documentation index](https://github.com/fastagent-sh/fastagent/blob/main/docs/README.md): full 26-doc map (English + `docs/zh-CN/` & `docs/ja/` mirrors).
 
 ## Guides
 

@@ -249,26 +249,29 @@ it("test files never deep-import effect/internal/*", () => {
   expect(offenders).toEqual([]);
 });
 
-it("docs/ and docs/zh-CN/ stay in exact mirror parity and every guide is indexed in README.md", () => {
+it("docs/, docs/zh-CN/, and docs/ja/ stay in exact mirror parity and every guide is indexed in README.md", () => {
   const docsDir = join(REPO_ROOT, "docs");
-  const zhDir = join(docsDir, "zh-CN");
   const enFiles = readdirSync(docsDir)
     .filter((name) => name.endsWith(".md"))
     .toSorted();
-  const zhFiles = readdirSync(zhDir)
-    .filter((name) => name.endsWith(".md"))
-    .toSorted();
-  expect(zhFiles).toEqual(enFiles);
-
   const enIndex = readFileSync(join(docsDir, "README.md"), "utf8");
-  const zhIndex = readFileSync(join(zhDir, "README.md"), "utf8");
   const unindexedEn = enFiles.filter((name) => name !== "README.md" && !enIndex.includes(`(${name})`));
-  const unindexedZh = zhFiles.filter((name) => name !== "README.md" && !zhIndex.includes(`(${name})`));
   expect(unindexedEn).toEqual([]);
-  expect(unindexedZh).toEqual([]);
+
+  for (const locale of ["zh-CN", "ja"] as const) {
+    const localeDir = join(docsDir, locale);
+    const localeFiles = readdirSync(localeDir)
+      .filter((name) => name.endsWith(".md"))
+      .toSorted();
+    expect(localeFiles, `docs/${locale}`).toEqual(enFiles);
+
+    const localeIndex = readFileSync(join(localeDir, "README.md"), "utf8");
+    const unindexed = localeFiles.filter((name) => name !== "README.md" && !localeIndex.includes(`(${name})`));
+    expect(unindexed, `docs/${locale}/README.md`).toEqual([]);
+  }
 });
 
-it("every public package.json#exports subpath is documented in docs/api-reference.md and docs/zh-CN/api-reference.md", () => {
+it("every public package.json#exports subpath is documented in docs/api-reference.md, docs/zh-CN/api-reference.md, and docs/ja/api-reference.md", () => {
   const internalSubpaths = new Set(["./package.json", "./internal", "./run-cli", "./provider"]);
   const publicSpecs = ["client", "fastagent", "create-fastagent", "harness-dsh"].flatMap((dir) => {
     const manifest = JSON.parse(readFileSync(join(REPO_ROOT, "packages", dir, "package.json"), "utf8")) as {
@@ -282,7 +285,7 @@ it("every public package.json#exports subpath is documented in docs/api-referenc
       .map((key) => (key === "." ? manifest.name : `${manifest.name}/${key.slice(2)}`));
   });
 
-  for (const docPath of ["docs/api-reference.md", "docs/zh-CN/api-reference.md"]) {
+  for (const docPath of ["docs/api-reference.md", "docs/zh-CN/api-reference.md", "docs/ja/api-reference.md"]) {
     const content = readFileSync(join(REPO_ROOT, docPath), "utf8");
     const missing = publicSpecs.filter((spec) => !content.includes(`\`${spec}\``));
     expect(missing, docPath).toEqual([]);
@@ -347,7 +350,7 @@ it("repository contains no committed process artifacts (*_PLAN.md, HANDOFF*.md, 
   expect(walkMarkdown(REPO_ROOT)).toEqual([]);
 });
 
-it("benchmark DEFINITION_FORMAT matches definition.ts and cost model presets stay synced with bilingual docs", async () => {
+it("benchmark DEFINITION_FORMAT matches definition.ts and cost model presets stay synced with localized docs", async () => {
   const defSource = readFileSync(join(REPO_ROOT, "packages/fastagent/src/definition/definition.ts"), "utf8");
   const expectedFormat = Number(/export const DEFINITION_FORMAT = (\d+);/.exec(defSource)?.[1]);
   const sharedBench = (await import(join(REPO_ROOT, "scripts/bench-shared.mjs"))) as { DEFINITION_FORMAT: number };
@@ -377,6 +380,7 @@ it("benchmark DEFINITION_FORMAT matches definition.ts and cost model presets sta
 
   const enDoc = readFileSync(join(REPO_ROOT, "docs/benchmarks.md"), "utf8");
   const zhDoc = readFileSync(join(REPO_ROOT, "docs/zh-CN/benchmarks.md"), "utf8");
+  const jaDoc = readFileSync(join(REPO_ROOT, "docs/ja/benchmarks.md"), "utf8");
   for (const preset of defaults.presets) {
     const fa = Math.round(preset.monthlyCostUSD.fastagentBrainPlusHands.total);
     const vm = Math.round(preset.monthlyCostUSD.perSessionMicroVM);
@@ -384,5 +388,7 @@ it("benchmark DEFINITION_FORMAT matches definition.ts and cost model presets sta
     expect(enDoc).toContain(`**$${vm} / mo**`);
     expect(zhDoc).toContain(`**$${fa} / 月**`);
     expect(zhDoc).toContain(`**$${vm} / 月**`);
+    expect(jaDoc).toContain(`**$${fa} / 月**`);
+    expect(jaDoc).toContain(`**$${vm} / 月**`);
   }
 });
