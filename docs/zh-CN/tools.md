@@ -6,6 +6,8 @@ status: current
 
 # 工具与单轮工具批处理（Codemode）
 
+[← 文档总览](README.md) · [English](../tools.md) · **简体中文** · [日本語](../ja/tools.md)
+
 放在 `src/tools/` 目录下、导出 `defineTool()` 的 TypeScript 文件会在开发、构建与运行时自动发现加载，无需手动注册。
 
 ```ts

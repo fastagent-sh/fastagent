@@ -6,6 +6,8 @@ status: current
 
 # CLI 参考
 
+[← 文档总览](README.md) · [English](../cli.md) · **简体中文** · [日本語](../ja/cli.md)
+
 ```bash
 fastagent [-C <dir>] <command> [args] [options]
 fastagent <command> --help     # 由源码生成的权威参数与示例
@@ -94,3 +96,9 @@ fastagent <command> --help     # 由源码生成的权威参数与示例
 - **人工步骤立即返回。** 浏览器 OAuth 登录绝不阻塞非交互调用：`login --json` 以退出码 `2` 返回 `need_user_action`、供负责人在终端执行的 `terminal_command` 与校验命令 `check_command`。
 - **密钥绝不进入对话记录。** 凭证仅由负责人在自己终端输入，或存放于 `.env` 与宿主机密钥管理服务中。
 - **输出流可预测。** 结果数据写入 `stdout`；进度、会话提示、警告与错误全部写入 `stderr`。
+
+## 下一步
+
+- 管理命名远端部署与远端登录：[远端与客户端](remotes.md)
+- 在 CI 中接入 `fastagent info`、`build` 与 `deploy check`：[打包、分发与 CI/CD](packaging-and-ci.md)
+- 排查退出码与常见环境问题：[故障排查](troubleshooting.md)

@@ -6,6 +6,8 @@ status: current
 
 # 会话、记忆与持久化存储
 
+[← 文档总览](README.md) · [English](../sessions-and-storage.md) · **简体中文** · [日本語](../ja/sessions-and-storage.md)
+
 **本地零配置 SQLite；生产直连你自己的任意 PostgreSQL（BYODB）。**
 
 FastAgent 将每一轮对话、工具结果、审批中断与 `codemode` 状态都存储在计算进程之外——直接写入本地 SQLite 或你现有的 PostgreSQL 数据库，无需额外运维第二套数据库，也无数据锁定。无论进程崩溃、滚动发布还是 `$0` 闲置挂起，会话历史都会自动完整保留。

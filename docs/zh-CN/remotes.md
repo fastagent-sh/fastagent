@@ -6,6 +6,8 @@ status: current
 
 # 远端与客户端
 
+[← 文档总览](README.md) · [English](../remotes.md) · **简体中文** · [日本語](../ja/remotes.md)
+
 通过 `~/.config/fastagent/remotes.json` 在终端统一管理多套线上部署，并在任意 Node、Bun、Deno、Web API 路由或边缘函数中使用零 Node.js 依赖的 `@fastagent-sh/client` 发起调用。
 
 ## 1. 保存命名远端（`fastagent remote`）
@@ -82,3 +84,9 @@ const providers = await auth.providers();
 
 - **前端与多智能体协议适配器：** 通过 `@fastagent-sh/client/{ui-stream,ag-ui,a2a}` 对接 `useChat()`、`AG-UI 1.0` 或 `A2A 1.0`（见[前端与多智能体协议](protocols.md)）。
 - **AWS Bedrock AgentCore（IAM SigV4）：** 通过 `@fastagent-sh/client/agentcore` 的 `connectAgentCore` / `connectAgentCoreAuth` 调用 AgentCore 实例（见[部署指南 — 轨道 3](deploy.md#轨道-3amazon-bedrock-agentcore-微虚拟机)）。
+
+## 下一步
+
+- 查阅全部 HTTP 路由、流式帧与认证接口：[Agent API](agent-api.md)
+- 部署无状态容器、Fly.io / Railway 或 AWS AgentCore：[部署指南](deploy.md)
+- 排查 `unauthorized` 与 `auth_required` 差异：[错误码](errors.md) · [故障排查](troubleshooting.md)

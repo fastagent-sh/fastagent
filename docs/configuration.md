@@ -6,6 +6,8 @@ status: current
 
 # Configuration
 
+[← Docs](README.md) · **English** · [简体中文](zh-CN/configuration.md) · [日本語](ja/configuration.md)
+
 > [!TIP]
 > Looking for step-by-step guides? Jump to [Prompts, Rules & Skills](prompts-and-skills.md), [Tools & Codemode](tools.md), [Models & Providers](models.md), [Secrets & Context Layers](secrets.md), [Sessions & Storage](sessions-and-storage.md), or [Observability & OpenTelemetry](observability.md).
 

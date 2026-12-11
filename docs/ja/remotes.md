@@ -6,6 +6,8 @@ status: current
 
 # リモートとクライアント
 
+[← ドキュメント](README.md) · [English](../remotes.md) · [简体中文](../zh-CN/remotes.md) · **日本語**
+
 `~/.config/fastagent/remotes.json` を使って本番稼働中の FastAgent デプロイを端末から直接操作でき、Node、Bun、Deno、Web API ルート、Edge Worker からは Node.js 非依存の `@fastagent-sh/client` で呼び出せます。
 
 ## 1. 名前付きデプロイ先の登録（`fastagent remote`）
@@ -82,3 +84,9 @@ const providers = await auth.providers();
 
 - **フロントエンド・マルチエージェントプロトコルアダプター：** `@fastagent-sh/client/{ui-stream,ag-ui,a2a}` を使って `agent` を `@ai-sdk/react` `useChat()`、`AG-UI 1.0`、`A2A 1.0` へ公開できます（[フロントエンド・マルチエージェントプロトコル](protocols.md)）。
 - **AWS Bedrock AgentCore（IAM SigV4）：** `@fastagent-sh/client/agentcore` の `connectAgentCore` と `connectAgentCoreAuth` を使ってセッション別 AgentCore MicroVM を呼び出せます（[デプロイガイド — トラック 3](deploy.md#トラック-3-amazon-bedrock-agentcore-microvm)）。
+
+## 次のステップ
+
+- 全 HTTP ルート・ストリームフレーム・認証エンドポイントは [Agent API](agent-api.md) を参照してください。
+- ステートレスコンテナ、Fly.io / Railway、AWS AgentCore への展開は [デプロイガイド](deploy.md) を確認してください。
+- `unauthorized` と `auth_required` の対処は [エラーコード](errors.md) および [トラブルシューティング](troubleshooting.md) を参照してください。

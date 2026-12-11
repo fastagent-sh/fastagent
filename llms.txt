@@ -15,22 +15,29 @@ Key facts:
 
 ## Start here
 
-- [Repository](https://github.com/fastagent-sh/fastagent): positioning, architecture, and quickstart.
+- [Repository](https://github.com/fastagent-sh/fastagent): positioning, architecture, and quickstart ([简体中文](https://github.com/fastagent-sh/fastagent/blob/main/README.zh-CN.md) · [日本語](https://github.com/fastagent-sh/fastagent/blob/main/README.ja.md)).
 - [Coding-agent playbook](https://raw.githubusercontent.com/fastagent-sh/fastagent/main/docs/ai-start.md): self-contained executable build & verification workflow for Claude Code, Codex, Cursor, and Pi.
-- [Documentation index](https://github.com/fastagent-sh/fastagent/blob/main/docs/README.md): full 26-doc map (English + `docs/zh-CN/` & `docs/ja/` mirrors).
+- [Documentation index](https://github.com/fastagent-sh/fastagent/blob/main/docs/README.md): full 26-doc map (English + [`docs/zh-CN/`](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/README.md) & [`docs/ja/`](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/README.md) mirrors).
 
 ## Guides
 
 - [Overview](https://github.com/fastagent-sh/fastagent/blob/main/docs/overview.md): adoption paths, decoupled layers, topology matrix, and ecosystem boundaries.
 - [Quickstart](https://github.com/fastagent-sh/fastagent/blob/main/docs/quickstart.md): scaffold, sign in, add a HITL-gated tool, run `dev`, and compile `dist/`.
+- [Prompts, Rules & Agent Skills](https://github.com/fastagent-sh/fastagent/blob/main/docs/prompts-and-skills.md): hot-reloaded `SYSTEM.md` & `AGENTS.md`, progressive AAIF `skills/`, slash `prompts/`, and per-tenant `layers`.
+- [Tools & Tool Batching (Codemode)](https://github.com/fastagent-sh/fastagent/blob/main/docs/tools.md): typed `defineTool()` (JSON Schema / Zod v4), built-in `codingTools`, and QuickJS-WASM `codemode` read fan-out.
+- [Models & Providers](https://github.com/fastagent-sh/fastagent/blob/main/docs/models.md): OpenAI, Anthropic, Gemini, DeepSeek, OpenRouter, local Ollama, vLLM, and `defineOpenAICompatibleProvider()`.
+- [Sessions, Memory & Storage](https://github.com/fastagent-sh/fastagent/blob/main/docs/sessions-and-storage.md): SQLite WAL locally and Bring Your Own PostgreSQL (`openPostgresDatabase`), caller-named conversations, forking, and compaction.
 - [Human-in-the-Loop (HITL) governance](https://github.com/fastagent-sh/fastagent/blob/main/docs/human-in-the-loop.md): `requiresApproval` (tools & MCP), `api.requestInput`, `$0`-idle pauses, `verifyApproval` wake re-checks, CLI `interrupt`, and `AG-UI 1.0` resume.
 - [Sandboxes & isolation](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md): `SandboxProvider` contract, local OS confinement, built-in cloud adapters (`e2b`, `vercel`, `modal`, `opensandbox`, `cloudflare`), secret boundaries, and `workspace` `hydrate`/`flush`.
-- [Configuration](https://github.com/fastagent-sh/fastagent/blob/main/docs/configuration.md): `fastagent.config.ts`, `defineOpenAICompatibleProvider`, `codemode`, runtime `layers` & `layer.json`, `needs()` & `updateSecrets()`, shared databases, and OpenTelemetry traces.
+- [Secrets & Context Layers](https://github.com/fastagent-sh/fastagent/blob/main/docs/secrets.md): `needs()` secret isolation, live `updateSecrets()` rotation, and broadest-to-narrowest runtime `layers` (`layer.json`).
+- [Configuration](https://github.com/fastagent-sh/fastagent/blob/main/docs/configuration.md): `fastagent.config.ts`, precedence rules, HTTP server settings, storage, and environment variables.
 - [MCP servers](https://github.com/fastagent-sh/fastagent/blob/main/docs/mcp.md): `stdio` and Streamable HTTP MCP servers, `${VAR}` secrets, `requiresApproval`, and progressive capability gateways.
 - [Packaging, Distribution & CI/CD](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md): `fastagent build` (`dist/`), `ToolInvocationApi` unit tests, Promptfoo evals, and `--json` CI gates.
 - [Embedding](https://github.com/fastagent-sh/fastagent/blob/main/docs/embedding.md): `openAgent()`, shared database pools, multi-tenant isolation, `layers`, `verifyApproval`, and framework mounts.
 - [Frontend & multi-agent protocols](https://github.com/fastagent-sh/fastagent/blob/main/docs/protocols.md): `@ai-sdk/react` `useChat()` (`./ui-stream`), `AG-UI 1.0` (`./ag-ui` with HITL resume), and `A2A 1.0` (`./a2a`).
 - [Deploy](https://github.com/fastagent-sh/fastagent/blob/main/docs/deploy.md): stateless containers with shared state (no `/data` volume), Fly.io / Railway / Docker scale-to-zero, and Amazon Bedrock AgentCore (`./agentcore` + SigV4).
+- [Benchmarks & Cost Model](https://github.com/fastagent-sh/fastagent/blob/main/docs/benchmarks.md): reproducible wake-up latency (~82 ms), 500-tenant PostgreSQL density (0.36 MB/tenant), 100-way wake storm, HITL park/resume, and Brain-vs-Hands TCO model.
+- [Observability & OpenTelemetry](https://github.com/fastagent-sh/fastagent/blob/main/docs/observability.md): privacy-safe OTLP/HTTP GenAI traces, W3C `traceparent` correlation across HITL pauses, structured logs, and cumulative spend metrics.
 - [Remotes & clients](https://github.com/fastagent-sh/fastagent/blob/main/docs/remotes.md): `remotes.json`, remote CLI ops & OAuth, and `@fastagent-sh/client`.
 - [Technical architecture](https://github.com/fastagent-sh/fastagent/blob/main/docs/architecture.md): system layers, pluggable harnesses, single-writer consistency, and security boundaries.
 - [Troubleshooting](https://github.com/fastagent-sh/fastagent/blob/main/docs/troubleshooting.md): setup, `pnpm`, OS/cloud sandboxes, HITL `exit 2`, MCP negotiation, and container `/data` diagnostics.
@@ -40,4 +47,5 @@ Key facts:
 - [Agent API](https://github.com/fastagent-sh/fastagent/blob/main/docs/agent-api.md): sessions, messages, `POST /v1/invoke`, streaming, interrupts, remote auth, and HTTP routes.
 - [CLI reference](https://github.com/fastagent-sh/fastagent/blob/main/docs/cli.md): every command, flag, exit code (`0`/`1`/`2`), and non-interactive guarantee.
 - [API reference](https://github.com/fastagent-sh/fastagent/blob/main/docs/api-reference.md): all 4 packages and 20 TypeScript subpath entrypoints.
+- [Error codes](https://github.com/fastagent-sh/fastagent/blob/main/docs/errors.md): every `AgentError` & `SandboxError` code, HTTP status, retryability flag, and recovery action.
 - [Security policy](https://github.com/fastagent-sh/fastagent/blob/main/SECURITY.md): vulnerability reporting and isolation model.

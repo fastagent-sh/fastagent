@@ -6,6 +6,8 @@ status: current
 
 # サンドボックスと分離
 
+[← ドキュメント](README.md) · [English](../sandboxes.md) · [简体中文](../zh-CN/sandboxes.md) · **日本語**
+
 FastAgent はツール実行の隔離をエージェントループから切り離し、単一の差し替え可能契約 **`SandboxProvider`** に統一しています。すべてのサンドボックスモード、組み込みクラウドアダプター、カスタムプロバイダーは、プロンプト・スキル・呼び出し元コードを変更せずに `pi-durable` と `@fastagent-sh/harness-dsh` で同一に動作します。
 
 ## 1. 適切な隔離姿勢を選ぶ
@@ -181,3 +183,9 @@ export const customPoolProvider: SandboxProvider = {
   },
 };
 ```
+
+## 次のステップ
+
+- `needs()` によるツール・プロバイダー認証情報の分離は [シークレットとコンテキストレイヤー](secrets.md) を参照してください。
+- 秒単位課金クラウドサンドボックスと全体 MicroVM の TCO 比較は [ベンチマークとコストモデル](benchmarks.md) を確認してください。
+- ローカル `bwrap` / `sandbox-exec` やクラウド認証エラーの対処は [トラブルシューティング](troubleshooting.md) を参照してください。

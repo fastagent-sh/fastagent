@@ -6,6 +6,8 @@ status: current
 
 # CLI Reference
 
+[← Docs](README.md) · **English** · [简体中文](zh-CN/cli.md) · [日本語](ja/cli.md)
+
 ```bash
 fastagent [-C <dir>] <command> [args] [options]
 fastagent <command> --help     # authoritative flags and examples generated from code
@@ -94,3 +96,9 @@ Every command works reliably in CI scripts and coding-agent loops:
 - **Human-only steps return immediately.** OAuth browser sign-in never blocks non-interactive runs: `login --json` exits `2` with `need_user_action`, `terminal_command` for the owner, and `check_command` to verify completion.
 - **Secrets stay out of conversations.** Credentials are entered in the owner's own terminal or stored in `.env` / host secret stores.
 - **Predictable streams.** Results go to `stdout`; progress, session hints, warnings, and errors go to `stderr`.
+
+## Next steps
+
+- Save named production endpoints and authenticate remotely in [Remotes & Clients](remotes.md).
+- Wire `fastagent info`, `build`, and `deploy check` into CI in [Packaging, Distribution & CI/CD](packaging-and-ci.md).
+- Diagnose exit codes and setup issues in [Troubleshooting](troubleshooting.md).

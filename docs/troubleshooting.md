@@ -6,6 +6,8 @@ status: current
 
 # Troubleshooting
 
+[← Docs](README.md) · **English** · [简体中文](zh-CN/troubleshooting.md) · [日本語](ja/troubleshooting.md)
+
 Look up the exact symptom or error message below. When filing an issue, include `npx @fastagent-sh/fastagent info --json`.
 
 ## Setup & package managers

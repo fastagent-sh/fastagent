@@ -1,10 +1,12 @@
 ---
 title: Agent API
-description: "How to call a FastAgent service from any app, backend, cron job, or CLI: choose between single-call invoke, sessions, streaming, remote provider auth, error handling, and HTTP routes."
+description: "Call FastAgent from any app, backend, cron, or CLI: single-call invoke, sessions, resumable SSE streams, HITL resolve, remote auth, and HTTP API."
 status: current
 ---
 
 # Agent API
+
+[← Docs](README.md) · **English** · [简体中文](zh-CN/agent-api.md) · [日本語](ja/agent-api.md)
 
 Whether your agent runs embedded in your Node or Bun app (`openAgent`) or behind HTTP (`connectAgent`), you integrate with one contract: the Agent API.
 
@@ -228,3 +230,9 @@ curl -s https://support.example.com/v1/sessions/$SESSION/messages \
 ## Out of scope by design
 
 Per-message token billing (batched/concurrent turns share model calls); structured JSON answer schemas (define a typed tool and read its `tool_result` entry); outbound completion webhooks (use `POST /v1/invoke`, `messages.get` with `wait`, or `sessions.events`); binary attachments other than images.
+
+## Next steps
+
+- Look up every structured `AgentError` code and recovery rule in [Error Codes](errors.md).
+- Connect React `useChat()`, `AG-UI 1.0`, or `A2A 1.0` clients in [Frontend & Multi-Agent Protocols](protocols.md).
+- Embed the Agent API in-process inside your Node or Bun backend in [Embedding](embedding.md).

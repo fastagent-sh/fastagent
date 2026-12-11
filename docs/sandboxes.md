@@ -1,10 +1,12 @@
 ---
 title: Sandboxes & Isolation
-description: "Isolate read, write, edit, and bash identically across runtime harnesses through the pluggable SandboxProvider contract: container boundaries, local OS sandboxes, built-in cloud adapters, or custom providers."
+description: "Isolate read, write, edit, and bash across harnesses via SandboxProvider: containers, local OS sandboxes, E2B/Vercel/Modal/Cloudflare, or custom."
 status: current
 ---
 
 # Sandboxes & Isolation
+
+[← Docs](README.md) · **English** · [简体中文](zh-CN/sandboxes.md) · [日本語](ja/sandboxes.md)
 
 FastAgent decouples tool execution confinement from the agent loop through one pluggable contract: **`SandboxProvider`**. Every sandbox mode, built-in cloud adapter, and custom provider works identically across `pi-durable` and `@fastagent-sh/harness-dsh` without changing prompts, skills, or caller code.
 
@@ -181,3 +183,9 @@ export const customPoolProvider: SandboxProvider = {
   },
 };
 ```
+
+## Next steps
+
+- Keep tool and provider credentials isolated with `needs()` in [Secrets & Context Layers](secrets.md).
+- Compare per-second cloud sandbox TCO against whole-agent MicroVMs in [Benchmarks & Cost Model](benchmarks.md).
+- Diagnose local `bwrap` / `sandbox-exec` and cloud credential errors in [Troubleshooting](troubleshooting.md).

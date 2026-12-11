@@ -6,7 +6,7 @@ status: current
 
 # Documentation
 
-**English** · [简体中文](zh-CN/README.md) · [日本語](ja/README.md)
+[← FastAgent](../README.md) · **English** · [简体中文](zh-CN/README.md) · [日本語](ja/README.md)
 
 FastAgent lets you ship durable, production-grade AI agents in TypeScript for backend applications and cloud services. Built-in Human-in-the-Loop (HITL), isolated sandboxes, agent skills & MCP, and resumable streams. Embed it in your app, self-host over HTTP for any stack, or scale to zero on any cloud.
 

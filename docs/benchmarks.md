@@ -6,7 +6,7 @@ status: current
 
 # Always-On Agent Benchmarks & Cost Model
 
-**English** · [简体中文](zh-CN/benchmarks.md) · [日本語](ja/benchmarks.md)
+[← Docs](README.md) · **English** · [简体中文](zh-CN/benchmarks.md) · [日本語](ja/benchmarks.md)
 
 Always-on (persistent) agents spend **over 95% of wall time asleep** or waiting on upstream LLM replies and deferred human approvals. FastAgent follows the **Brain vs. Hands** split described in [Anthropic's *Building Always-On Agents*](https://claude.com/resources/articles/building-always-on-agents) and [LangChain's *Building Persistent Agents*](https://www.langchain.com/blog/building-persistent-agents): a lightweight, high-density control plane (`openAgent()`) multiplexed over a shared PostgreSQL pool, paired with isolated cloud sandboxes (`SandboxProvider`) billed only for the seconds untrusted code executes.
 
@@ -134,3 +134,9 @@ Sections 1–3 above are direct measurements. The table below is a **parameteriz
 
 - **If your agent runs untrusted code on every turn without sharing a control plane:** Pair FastAgent with a cloud `SandboxProvider` (`e2b`, `modal`, `vercel`, `cloudflare`) so the trusted control plane stays multiplexed while every shell/file action executes in an isolated VM.
 - **If you only need a single stateless LLM call inside an existing endpoint:** Calling the provider SDK directly has less surface area than a durable agent runtime. FastAgent pays off once you need multi-step durability, cross-day HITL pauses, resumable SSE, webhook idempotency, or multi-tenant isolation.
+
+## Next steps
+
+- Configure shared PostgreSQL pools and multi-tenant caching in [Embedding](embedding.md) and [Sessions, Memory & Storage](sessions-and-storage.md).
+- Offload untrusted code execution to per-second cloud sandboxes in [Sandboxes & Isolation](sandboxes.md).
+- Ship stateless containers or scale-to-zero hosts in [Deploy](deploy.md).

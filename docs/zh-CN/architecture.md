@@ -6,6 +6,8 @@ status: current
 
 # 技术架构
 
+[← 文档总览](README.md) · [English](../architecture.md) · **简体中文** · [日本語](../ja/architecture.md)
+
 FastAgent 围绕生产级 AI Agent 的六项核心工程需求进行分层设计：
 
 1. **全拓扑单一契约**，切换模型、沙箱、Harness 或托管环境时调用方零改动。
@@ -76,3 +78,9 @@ FastAgent 围绕生产级 AI Agent 的六项核心工程需求进行分层设计
 | `@fastagent-sh/fastagent` | 运行时、`openAgent`、`defineTool`、`openPostgresDatabase`、CLI、`./harness`、`./agentcore`、`./sandboxes/{e2b,vercel,modal,opensandbox,cloudflare}` | Node ≥ 22.22（推荐 24/26 LTS）或 Bun ≥ 1.4.4 |
 | `@fastagent-sh/client` | 零 Node 依赖客户端（`connectAgent`、`./auth`、`./ui-stream`、`./ag-ui`、`./a2a`、`./agentcore`） | Node 22+、浏览器、边缘运行时、Deno、Bun（ES2024） |
 | `@fastagent-sh/harness-dsh` | 可选 DeepSeek Harness（`--harness dsh`）服务端适配器 | Node ≥ 22.22（推荐 24/26 LTS）或 Bun ≥ 1.4.4 |
+
+## 下一步
+
+- 深入所有层级共享的唯一契约：[Agent API](agent-api.md)
+- 对比本地 OS 与云端沙箱隔离方案：[沙箱隔离](sandboxes.md)
+- 本地复现冷启动、500 租户密度与成本模型：[基准测试与成本模型](benchmarks.md)

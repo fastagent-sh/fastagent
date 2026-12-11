@@ -6,6 +6,8 @@ status: current
 
 # MCP 服务器
 
+[← 文档总览](README.md) · [English](../mcp.md) · **简体中文** · [日本語](../ja/mcp.md)
+
 在项目根目录 `.mcp.json`、`fastagent.config.ts`（`mcpServers`）或运行时 [`layers`](secrets.md#运行时上下文层layers) 中声明任意本地 **stdio** 或远程 **Streamable HTTP** MCP 服务器，发现的工具会自动注册为 `mcp__<server>__<tool>`。
 
 ```ts

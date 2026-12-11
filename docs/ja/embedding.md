@@ -6,6 +6,8 @@ status: current
 
 # 組み込みガイド
 
+[← ドキュメント](README.md) · [English](../embedding.md) · [简体中文](../zh-CN/embedding.md) · **日本語**
+
 コンパイル済み FastAgent を Node（`≥ 22.22`）または Bun（`≥ 1.4.4`）のバックエンドへ直接組み込むことで、既存の認証・VPC・共有データベースをそのまま活かしながら、永続セッション、クラッシュ復旧、待機 `$0` の HITL 一時停止、`codemode`、再開可能ストリーミングをすぐ利用できます。
 
 ```bash
@@ -136,3 +138,9 @@ await fastify.register(async (scope) => {
   });
 });
 ```
+
+## 次のステップ
+
+- 組み込みハンドル上で `useChat()`・`AG-UI 1.0`・`A2A 1.0` を接続するには [フロントエンド・マルチエージェントプロトコル](protocols.md) を参照してください。
+- 一時停止中 HITL ツールの承認者 RBAC 検証は [Human-in-the-Loop（HITL）ガバナンス](human-in-the-loop.md) を確認してください。
+- マルチテナント PostgreSQL プールと 500 テナント実測は [セッション・メモリ・ストレージ](sessions-and-storage.md) および [ベンチマークとコストモデル](benchmarks.md) を参照してください。

@@ -6,6 +6,8 @@ status: current
 
 # 打包、分发与 CI/CD
 
+[← 文档总览](README.md) · [English](../packaging-and-ci.md) · **简体中文** · [日本語](../ja/packaging-and-ci.md)
+
 FastAgent 项目在源码层使用 AAIF 开放标准编写指令、技能与 MCP 服务（`AGENTS.md`、`skills/<name>/SKILL.md`、`.mcp.json`），并使用 Standard JSON Schema v1（`defineTool`）定义进程内 TypeScript 工具。`fastagent build` 会将该开放标准目录打包为自包含的不可变 Node.js SemVer ESM npm 包并输出到 `dist/`，让你用与普通 TypeScript 库完全相同的软件工程流程完成版本控制、测试、发布、嵌入和回滚。
 
 ## 1. `fastagent build` 的产物结构

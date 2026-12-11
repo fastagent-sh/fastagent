@@ -6,6 +6,8 @@ status: current
 
 # FastAgent でエージェントを開発する
 
+[← ドキュメント](README.md) · [English](../ai-start.md) · [简体中文](../zh-CN/ai-start.md) · **日本語**
+
 Claude Code、Codex、Cursor、Pi などのコーディングエージェントが FastAgent プロジェクトを新規構築・編集する際のガイドラインです。
 
 ## ルールと境界

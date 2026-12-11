@@ -6,6 +6,8 @@ status: current
 
 # 嵌入指南
 
+[← 文档总览](README.md) · [English](../embedding.md) · **简体中文** · [日本語](../ja/embedding.md)
+
 将编译后的 FastAgent 直接嵌入 Node（`≥ 22.22`）或 Bun（`≥ 1.4.4`）后端，在完整保留你自己的用户鉴权、VPC 与共享数据库的同时，开箱获得持久化会话、崩溃恢复、`$0` 空闲 HITL 暂停、`codemode` 与断线可续传事件流。
 
 ```bash
@@ -134,3 +136,9 @@ await fastify.register(async (scope) => {
   });
 });
 ```
+
+## 下一步
+
+- 基于嵌入句柄接入 `useChat()`、`AG-UI 1.0` 或 `A2A 1.0`：[前端与多智能体协议](protocols.md)
+- 对挂起的 HITL 工具调用实施审批人 RBAC 校验：[HITL（人类在环）治理](human-in-the-loop.md)
+- 查看多租户 PostgreSQL 连接池与 500 租户基准：[会话、记忆与存储](sessions-and-storage.md) · [基准测试与成本模型](benchmarks.md)

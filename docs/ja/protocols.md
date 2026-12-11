@@ -6,6 +6,8 @@ status: current
 
 # フロントエンド・マルチエージェントプロトコル
 
+[← ドキュメント](README.md) · [English](../protocols.md) · [简体中文](../zh-CN/protocols.md) · **日本語**
+
 FastAgent は唯一の永続的な真実源である [Agent API](agent-api.md) を維持したまま、**ステートレスかつ Edge 対応（Node.js 依存ゼロ）のプロトコルアダプター** を `@fastagent-sh/client` に同梱しています。別のセッションストアを建てたり Edge ルートへランタイム依存を持ち込んだりすることなく、標準 UI キットやマルチエージェントメッシュと接続できます。
 
 | サブパス | 標準仕様 | 適した用途 |
@@ -170,3 +172,9 @@ export const POST = a2aHandler(agent);
 ```
 
 永続 HITL 一時停止は A2A 1.0 のタスク状態 `"TASK_STATE_INPUT_REQUIRED"`（保留中割り込みのメタデータ付き）へマッピングされるため、上流オーケストレーターエージェントはタイムアウトせず人間の操作待ちであることを把握できます。
+
+## 次のステップ
+
+- HITL 承認・構造化入力・`verifyApproval` の設定は [Human-in-the-Loop（HITL）ガバナンス](human-in-the-loop.md) を参照してください。
+- 基盤となる契約と再開可能 SSE カーソルは [Agent API](agent-api.md) を確認してください。
+- Next.js / Hono / Express / Fastify への組み込みは [組み込みガイド](embedding.md) を参照してください。

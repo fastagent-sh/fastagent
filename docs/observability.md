@@ -6,6 +6,8 @@ status: current
 
 # Observability & OpenTelemetry
 
+[← Docs](README.md) · **English** · [简体中文](zh-CN/observability.md) · [日本語](ja/observability.md)
+
 FastAgent ships built-in, **privacy-safe** OpenTelemetry tracing, structured logging, and cumulative spend tracking across every runtime harness—with zero prompt or secret leakage to telemetry backends.
 
 ## Enable OpenTelemetry (OTLP/HTTP)

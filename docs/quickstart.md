@@ -6,6 +6,8 @@ status: current
 
 # Quickstart
 
+[← Docs](README.md) · **English** · [简体中文](zh-CN/quickstart.md) · [日本語](ja/quickstart.md)
+
 In five minutes you will scaffold an agent, sign in to a model provider, add a typed TypeScript tool with Human-in-the-Loop (HITL) approval, run locally with live reload, and compile a production `dist/` artifact.
 
 **Prerequisite:** Node ≥ 22.22 (Node 24/26 LTS recommended) or Bun ≥ 1.4.4.

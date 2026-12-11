@@ -1,10 +1,12 @@
 ---
 title: Deploy
-description: "Deploy FastAgent along three production tracks: stateless containers backed by shared storage (Kubernetes / Cloud Run / ECS), scale-to-zero containers (Fly.io / Railway / Docker), and Amazon Bedrock AgentCore runtimes."
+description: "Deploy FastAgent on stateless Kubernetes/Cloud Run/ECS containers with PostgreSQL, scale-to-zero Fly.io/Railway hosts, or AWS Bedrock AgentCore."
 status: current
 ---
 
 # Deploy
+
+[← Docs](README.md) · **English** · [简体中文](zh-CN/deploy.md) · [日本語](ja/deploy.md)
 
 Ship the same compiled FastAgent artifact across standard container orchestrators, scale-to-zero PaaS hosts, or regulated AWS runtimes — behind the identical [Agent API](agent-api.md) and zero-leak CI gates.
 
@@ -158,3 +160,9 @@ fastagent login openai-codex --remote prod
 ```
 
 Rotate `FASTAGENT_API_KEY` with zero downtime by setting `FASTAGENT_API_KEY=new_key,old_key`, updating callers, and removing `old_key`.
+
+## Next steps
+
+- Export privacy-safe OTLP traces and monitor spend in [Observability & OpenTelemetry](observability.md).
+- Operate live deployments and rotate provider credentials in [Remotes & Clients](remotes.md).
+- Troubleshoot `/data` mounts and container errors in [Troubleshooting](troubleshooting.md).

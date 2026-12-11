@@ -6,6 +6,8 @@ status: current
 
 # 错误码参考
 
+[← 文档总览](README.md) · [English](../errors.md) · **简体中文** · [日本語](../ja/errors.md)
+
 被拒绝的操作会抛出携带 `{ code, message, retryable, details? }` 的 `AgentError`；执行失败的消息轮次则会在 `message.error` 上记录完全一致的结构化 `AgentErrorData`。
 
 ```ts

@@ -1,10 +1,12 @@
 ---
 title: Embedding
-description: "Embed compiled FastAgents inside Node or Bun backends (Next.js, Hono, Express, Fastify) sharing your own authentication, tenancy rules, and database connection pool."
+description: "Embed compiled FastAgents in Node or Bun backends (Next.js, Hono, Express, Fastify) sharing your auth, tenancy, and shared PostgreSQL pool."
 status: current
 ---
 
 # Embedding
+
+[← Docs](README.md) · **English** · [简体中文](zh-CN/embedding.md) · [日本語](ja/embedding.md)
 
 Embed a compiled FastAgent directly inside your Node (`≥ 22.22`) or Bun (`≥ 1.4.4`) backend to keep your existing authentication, VPC, and shared database — while getting durable sessions, crash recovery, `$0`-idle HITL pauses, `codemode`, and resumable streaming out of the box.
 
@@ -136,3 +138,9 @@ await fastify.register(async (scope) => {
   });
 });
 ```
+
+## Next steps
+
+- Connect `useChat()`, `AG-UI 1.0`, or `A2A 1.0` over your embedded handle in [Frontend & Multi-Agent Protocols](protocols.md).
+- Enforce responder RBAC on paused HITL tool calls in [Human-in-the-Loop (HITL) Governance](human-in-the-loop.md).
+- Review multi-tenant PostgreSQL pooling and 500-tenant benchmarks in [Sessions, Memory & Storage](sessions-and-storage.md) and [Benchmarks & Cost Model](benchmarks.md).

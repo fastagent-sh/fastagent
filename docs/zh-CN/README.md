@@ -6,7 +6,7 @@ status: current
 
 # 文档总览
 
-[English](../README.md) · **简体中文** · [日本語](../ja/README.md)
+[← FastAgent](../../README.zh-CN.md) · [English](../README.md) · **简体中文** · [日本語](../ja/README.md)
 
 FastAgent 让你用 TypeScript 为后端应用与云服务交付持久化、生产级的 AI Agent。开箱内置 HITL（人类在环）、隔离沙箱、Agent Skills 与 MCP 及断点续传流。支持嵌入自有应用、通过 HTTP 私有化服务任意技术栈，或在任意云端按需缩容至零。
 

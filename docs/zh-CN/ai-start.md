@@ -6,6 +6,8 @@ status: current
 
 # 使用 FastAgent 开发 Agent
 
+[← 文档总览](README.md) · [English](../ai-start.md) · **简体中文** · [日本語](../ja/ai-start.md)
+
 面向 Coding Agent（Claude Code、Codex、Cursor、Pi）使用 FastAgent 构建或迭代 Agent 项目的精简操作指引。
 
 ## 规则与边界

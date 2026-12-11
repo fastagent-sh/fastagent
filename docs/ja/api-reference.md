@@ -6,6 +6,8 @@ status: current
 
 # API リファレンス
 
+[← ドキュメント](README.md) · [English](../api-reference.md) · [简体中文](../zh-CN/api-reference.md) · **日本語**
+
 FastAgent は依存ツリーを分離した 4 つのバージョン同期 npm パッケージを公開しており、役割に必要なものだけをインストールできます。ランタイム依存ゼロのクラウド・サンドボックスアダプターは `@fastagent-sh/fastagent` と `@fastagent-sh/client` の独立サブパスエクスポートとして提供されます。全パッケージに完全な TypeScript 型定義（`dist/*.d.ts`）が同梱されています。
 
 ## エージェントを構築・組み込みする場合

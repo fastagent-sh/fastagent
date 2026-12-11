@@ -6,6 +6,8 @@ status: current
 
 # プロンプト・ルール・Agent Skills
 
+[← ドキュメント](README.md) · [English](../prompts-and-skills.md) · [简体中文](../zh-CN/prompts-and-skills.md) · **日本語**
+
 FastAgent はエージェントへの指示を TypeScript ツールと同じ Git 管理下のプレーンな Markdown ファイルに保ちます。データベース上でプロンプトを編集したり、独自のワークフローグラフ DSL を書いたりする必要はありません。
 
 ```text
