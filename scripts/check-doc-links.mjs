@@ -172,6 +172,7 @@ function extractTargets(file, prose) {
 const roots = [
   "README.md",
   "README.zh-CN.md",
+  "README.ja.md",
   "CONTRIBUTING.md",
   "SECURITY.md",
   "AGENTS.md",

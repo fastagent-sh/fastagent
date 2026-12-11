@@ -5,7 +5,7 @@
 <h3 align="center">Ship durable, production-grade AI agents in TypeScript.</h3>
 
 <p align="center">
-  <strong>English</strong> · <a href="https://github.com/fastagent-sh/fastagent/blob/main/README.zh-CN.md">简体中文</a>
+  <strong>English</strong> · <a href="https://github.com/fastagent-sh/fastagent/blob/main/README.zh-CN.md">简体中文</a> · <a href="https://github.com/fastagent-sh/fastagent/blob/main/README.ja.md">日本語</a>
 </p>
 
 <p align="center">

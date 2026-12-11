@@ -5,7 +5,7 @@
 <h3 align="center">用 TypeScript 交付持久化、生产级的 AI Agent。</h3>
 
 <p align="center">
-  <a href="https://github.com/fastagent-sh/fastagent/blob/main/README.md">English</a> · <strong>简体中文</strong>
+  <a href="https://github.com/fastagent-sh/fastagent/blob/main/README.md">English</a> · <strong>简体中文</strong> · <a href="https://github.com/fastagent-sh/fastagent/blob/main/README.ja.md">日本語</a>
 </p>
 
 <p align="center">
