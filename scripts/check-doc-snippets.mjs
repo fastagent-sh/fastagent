@@ -69,6 +69,7 @@ const files = [
   ...new Set([
     ...collectMarkdownFiles("README.md"),
     ...collectMarkdownFiles("README.zh-CN.md"),
+    ...collectMarkdownFiles("README.ja.md"),
     ...collectMarkdownFiles("docs"),
     ...collectPackageReadmes(),
   ]),
