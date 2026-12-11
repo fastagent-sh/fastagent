@@ -6,6 +6,8 @@ status: current
 
 # 提示词、规则与 Agent Skills
 
+[← 文档总览](README.md) · [English](../prompts-and-skills.md) · **简体中文** · [日本語](../ja/prompts-and-skills.md)
+
 FastAgent 使用提交在 Git 中的纯 Markdown 文件定义 Agent 行为，无需数据库后台改提示词，也无需专有状态图 DSL。
 
 ```text

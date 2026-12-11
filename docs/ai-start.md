@@ -6,6 +6,8 @@ status: current
 
 # Develop an Agent with FastAgent
 
+[← Docs](README.md) · **English** · [简体中文](zh-CN/ai-start.md) · [日本語](ja/ai-start.md)
+
 Guideline for coding agents (Claude Code, Codex, Cursor, Pi) building or editing a FastAgent project.
 
 ## Rules & boundaries

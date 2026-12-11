@@ -2,7 +2,7 @@
   <a href="https://github.com/fastagent-sh/fastagent"><img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/hero.png" alt="FastAgent — 用 TypeScript 交付持久化、生产级的 AI Agent。" width="860"></a>
 </p>
 
-<h3 align="center">用 TypeScript 交付持久化、生产级的 AI Agent。</h3>
+<h1 align="center">用 TypeScript 交付持久化、生产级的 AI Agent。</h1>
 
 <p align="center">
   <a href="https://github.com/fastagent-sh/fastagent/blob/main/README.md">English</a> · <strong>简体中文</strong> · <a href="https://github.com/fastagent-sh/fastagent/blob/main/README.ja.md">日本語</a>
@@ -56,7 +56,7 @@ Read https://raw.githubusercontent.com/fastagent-sh/fastagent/main/docs/ai-start
 
 ## 为什么选择 FastAgent？
 
-FastAgent 是专为线上后端应用与云服务打造的生产级 Agent 基础设施。将纯 `SYSTEM.md`、`AGENTS.md`、AAIF `skills/`、`.mcp.json` 与强类型 TypeScript 工具直接变为跨 **OpenAI、Anthropic、Gemini、DeepSeek、本地模型、任意技术栈与任意云端**的持久化服务：
+FastAgent 是专为线上后端应用与云服务打造的生产级 AI Agent（智能体）基础设施。将纯 `SYSTEM.md`、`AGENTS.md`、AAIF `skills/`、`.mcp.json` 与强类型 TypeScript 工具直接变为跨 **OpenAI、Anthropic、Gemini、DeepSeek、本地模型、任意技术栈与任意云端**的持久化服务：
 
 | 生产级核心需求 | FastAgent 的内置解法 |
 | --- | --- |
@@ -70,7 +70,7 @@ FastAgent 是专为线上后端应用与云服务打造的生产级 Agent 基础
 ### 为多租户规模与低云成本而设计
 
 - **直跑边缘与浏览器（约 57 kB gzipped）**：`@fastagent-sh/client` 零 Node.js 与云厂商 SDK 依赖，可直接运行在浏览器与边缘运行时。
-- **毫秒级冷启动与高租户密度**：冷启动约 100 ms，每租户仅占约 0.3 MB 内存，一台小规格服务器即可在共享数据库连接池上服务数百个活跃租户（[基准测试 →](docs/zh-CN/benchmarks.md)）。
+- **毫秒级冷启动与高租户密度**：冷启动约 100 ms，每租户仅占约 0.3 MB 内存，一台小规格服务器即可在共享数据库连接池上服务数百个活跃租户（[基准测试 →](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/benchmarks.md)）。
 - **只为活跃任务付费（空闲 `$0`）**：会话状态持久化在计算进程之外的存储层中，请求间隙与 HITL 暂停等待期间算力均自动缩容至零。
 - **默认内置安全与运行时一致性保障**：自动化安全与一致性测试持续验证单写隔离、`.env*` 与子进程密钥边界、唤醒前 `verifyApproval` 以及防绕过 HITL 的 `codemode` 约束，覆盖所有支持的运行时 Harness。
 
@@ -233,7 +233,7 @@ FastAgent 与 `@ai-sdk/react` 等前端库互补，专注做好持久化服务�
 | [`@fastagent-sh/harness-dsh`](https://github.com/fastagent-sh/fastagent/blob/main/packages/harness-dsh/README.md) | 可选 DeepSeek Harness（`@deepseek-ai/dsh`）适配器，具备 100% Agent API、HITL、`codemode` 与 `SandboxProvider` 对等支持 | Node ≥ 22.22（推荐 24/26 LTS）或 Bun ≥ 1.4.4 |
 
 **中文文档（[docs/zh-CN/](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/README.md)）：**
-[产品概览](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/overview.md) · [快速上手](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/quickstart.md) · [Coding Agent 指南](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/ai-start.md) · [HITL（人类在环）](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/human-in-the-loop.md) · [沙箱隔离](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/sandboxes.md) · [配置指南](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/configuration.md) · [MCP](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/mcp.md) · [打包与 CI](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/packaging-and-ci.md) · [嵌入指南](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/embedding.md) · [前端与多智能体协议](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/protocols.md) · [部署指南](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/deploy.md) · [远端与客户端](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/remotes.md) · [技术架构](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/architecture.md) · [Agent API](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/agent-api.md) · [CLI 参考](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/cli.md) · [API 参考](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/api-reference.md) · [故障排查](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/troubleshooting.md)
+[产品概览](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/overview.md) · [快速上手](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/quickstart.md) · [Coding Agent 指南](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/ai-start.md) · [提示词与技能](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/prompts-and-skills.md) · [工具与 Codemode](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/tools.md) · [模型与提供商](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/models.md) · [MCP](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/mcp.md) · [会话与存储](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/sessions-and-storage.md) · [HITL（人类在环）](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/human-in-the-loop.md) · [沙箱隔离](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/sandboxes.md) · [密钥与上下文层](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/secrets.md) · [配置指南](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/configuration.md) · [打包与 CI](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/packaging-and-ci.md) · [嵌入指南](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/embedding.md) · [前端与多智能体协议](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/protocols.md) · [部署指南](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/deploy.md) · [基准测试](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/benchmarks.md) · [可观测性](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/observability.md) · [远端与客户端](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/remotes.md) · [技术架构](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/architecture.md) · [Agent API](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/agent-api.md) · [CLI 参考](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/cli.md) · [API 参考](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/api-reference.md) · [错误码](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/errors.md) · [故障排查](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/troubleshooting.md)
 
 ## 贡献与开源协议
 

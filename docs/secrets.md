@@ -6,6 +6,8 @@ status: current
 
 # Secrets & Context Layers
 
+[← Docs](README.md) · **English** · [简体中文](zh-CN/secrets.md) · [日本語](ja/secrets.md)
+
 FastAgent separates **immutable agent code** committed to Git (`SYSTEM.md`, `AGENTS.md`, `skills/`, `src/tools/`, `fastagent.config.ts`) from **runtime secrets and per-tenant overlays** injected at startup or rotated live.
 
 ## Declare per-tool secrets with `needs()`

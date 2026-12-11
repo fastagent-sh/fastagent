@@ -1,10 +1,12 @@
 ---
 title: Remotes & Clients
-description: "Save named HTTP deployments in remotes.json, inspect/invoke/approve/authenticate remotely from the CLI, and connect over HTTP or AWS AgentCore SigV4 with @fastagent-sh/client."
+description: "Manage named HTTP deployments in remotes.json, operate and authenticate remotely via CLI, and connect over HTTP or AWS SigV4 with @fastagent-sh/client."
 status: current
 ---
 
 # Remotes & Clients
+
+[← Docs](README.md) · **English** · [简体中文](zh-CN/remotes.md) · [日本語](ja/remotes.md)
 
 Operate live FastAgent deployments from your terminal through `~/.config/fastagent/remotes.json`, and call them from any Node, Bun, Deno, web API route, or Edge Worker using `@fastagent-sh/client` (zero Node.js dependencies).
 
@@ -82,3 +84,9 @@ const providers = await auth.providers();
 
 - **Frontend & multi-agent protocol adapters:** Expose `agent` to `@ai-sdk/react` `useChat()`, `AG-UI 1.0`, or `A2A 1.0` via `@fastagent-sh/client/{ui-stream,ag-ui,a2a}` ([Frontend & multi-agent protocols](protocols.md)).
 - **AWS Bedrock AgentCore (IAM SigV4):** Call per-session AgentCore MicroVMs via `connectAgentCore` and `connectAgentCoreAuth` from `@fastagent-sh/client/agentcore` ([Deploy — Track 3](deploy.md#track-3-amazon-bedrock-agentcore-microvms)).
+
+## Next steps
+
+- Review every HTTP route, streaming frame, and auth endpoint in [Agent API](agent-api.md).
+- Deploy stateless containers, Fly.io / Railway, or AWS AgentCore in [Deploy](deploy.md).
+- Look up `unauthorized` vs. `auth_required` fixes in [Error Codes](errors.md) and [Troubleshooting](troubleshooting.md).

@@ -6,6 +6,8 @@ status: current
 
 # 快速上手
 
+[← 文档总览](README.md) · [English](../quickstart.md) · **简体中文** · [日本語](../ja/quickstart.md)
+
 只需 5 分钟，你将完成 Agent 脚手架初始化、模型登录、添加带 HITL（人类在环）门禁的强类型 TypeScript 工具、本地热重载运行以及生产包编译。
 
 **环境要求：** Node ≥ 22.22（推荐 Node 24/26 LTS）或 Bun ≥ 1.4.4。

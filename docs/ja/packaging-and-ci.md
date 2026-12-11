@@ -6,6 +6,8 @@ status: current
 
 # パッケージング・配布・CI/CD
 
+[← ドキュメント](README.md) · [English](../packaging-and-ci.md) · [简体中文](../zh-CN/packaging-and-ci.md) · **日本語**
+
 FastAgent プロジェクトは、指示・スキル・MCP サーバーを AAIF オープン標準（`AGENTS.md`、`skills/<name>/SKILL.md`、`.mcp.json`）で、プロセス内 TypeScript ツールを Standard JSON Schema v1（`defineTool`）で記述します。`fastagent build` はこのオープン標準のソースディレクトリを、`dist/` 配下の自己完結型・イミュータブルな Node.js SemVer ESM パッケージへコンパイルするため、他の TypeScript ライブラリとまったく同じエンジニアリングフローでバージョニング・テスト・公開・組み込み・ロールバックを行えます。
 
 ## 1. `fastagent build` の出力物

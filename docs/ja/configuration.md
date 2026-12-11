@@ -6,6 +6,8 @@ status: current
 
 # 設定ガイド
 
+[← ドキュメント](README.md) · [English](../configuration.md) · [简体中文](../zh-CN/configuration.md) · **日本語**
+
 > [!TIP]
 > ステップバイステップのガイドを探している場合は、[プロンプト・ルール・Skills](prompts-and-skills.md)、[ツールと Codemode](tools.md)、[モデルとプロバイダー](models.md)、[シークレットとコンテキストレイヤー](secrets.md)、[セッションとストレージ](sessions-and-storage.md)、[オブザーバビリティと OpenTelemetry](observability.md) を参照してください。
 

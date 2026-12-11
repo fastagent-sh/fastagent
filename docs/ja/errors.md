@@ -6,6 +6,8 @@ status: current
 
 # エラーコード
 
+[← ドキュメント](README.md) · [English](../errors.md) · [简体中文](../zh-CN/errors.md) · **日本語**
+
 拒否された操作は `{ code, message, retryable, details? }` を持つ `AgentError` で reject されます。失敗したメッセージターンも `message.error` に同一構造の `AgentErrorData` を記録します。
 
 ```ts

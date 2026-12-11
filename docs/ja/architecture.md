@@ -6,6 +6,8 @@ status: current
 
 # 技術アーキテクチャ
 
+[← ドキュメント](README.md) · [English](../architecture.md) · [简体中文](../zh-CN/architecture.md) · **日本語**
+
 FastAgent は、サーバーグレードの AI エージェントに求められる 6 つの本番要件を中心に設計されています。
 
 1. **あらゆるトポロジーを貫く単一契約：** モデル、サンドボックス、ハーネス、ホスト環境を入れ替えても呼び出し元が壊れません。
@@ -78,3 +80,9 @@ FastAgent は、サーバーグレードの AI エージェントに求められ
 | `@fastagent-sh/fastagent` | ランタイム、`openAgent`、`defineTool`、`openPostgresDatabase`、CLI、`./harness`、`./agentcore`、`./sandboxes/{e2b,vercel,modal,opensandbox,cloudflare}` | Node ≥ 22.22（24/26 LTS 推奨）または Bun ≥ 1.4.4 |
 | `@fastagent-sh/client` | Node.js 非依存の Edge 対応クライアント（`connectAgent`、`./auth`、`./ui-stream`、`./ag-ui`、`./a2a`、`./agentcore`） | Node 22+、ブラウザ、Edge Worker、Deno、Bun（ES2024） |
 | `@fastagent-sh/harness-dsh` | オプションの DeepSeek Harness（`--harness dsh`）サーバーアダプター | Node ≥ 22.22 または Bun ≥ 1.4.4 |
+
+## 次のステップ
+
+- 全レイヤーの中核となる単一契約は [Agent API](agent-api.md) を参照してください。
+- OS およびクラウドサンドボックスの隔離構成は [サンドボックスと分離](sandboxes.md) を確認してください。
+- 起動レイテンシ・500 テナント密度・TCO モデルは [ベンチマークとコストモデル](benchmarks.md) で再現できます。

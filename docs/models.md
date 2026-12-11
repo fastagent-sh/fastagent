@@ -6,6 +6,8 @@ status: current
 
 # Models & Providers
 
+[← Docs](README.md) · **English** · [简体中文](zh-CN/models.md) · [日本語](ja/models.md)
+
 FastAgent selects models using a uniform `provider/modelId` string so you can switch between cloud providers, aggregators, and private GPU servers without changing prompts, tools, or caller code.
 
 ```ts

@@ -6,6 +6,8 @@ status: current
 
 # Tools & Tool Batching (Codemode)
 
+[← Docs](README.md) · **English** · [简体中文](zh-CN/tools.md) · [日本語](ja/tools.md)
+
 Every TypeScript file under `src/tools/` exporting a `defineTool()` definition is discovered automatically at dev, build, and runtime—no manual registration required.
 
 ```ts

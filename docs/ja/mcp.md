@@ -6,6 +6,8 @@ status: current
 
 # MCP サーバー
 
+[← ドキュメント](README.md) · [English](../mcp.md) · [简体中文](../zh-CN/mcp.md) · **日本語**
+
 `.mcp.json`、`fastagent.config.ts`、または実行時 [`layers`](secrets.md#実行時コンテキストレイヤーlayers) で、ローカル **stdio** やリモート **Streamable HTTP** の Model Context Protocol（MCP）サーバーから外部ツールを接続できます。検出されたツールは自動的に `mcp__<server>__<tool>` として公開されます。
 
 ```ts

@@ -6,6 +6,8 @@ status: current
 
 # セッション・メモリ・ストレージ
 
+[← ドキュメント](README.md) · [English](../sessions-and-storage.md) · [简体中文](../zh-CN/sessions-and-storage.md) · **日本語**
+
 **ローカルでは設定不要の SQLite。本番では Bring Your Own PostgreSQL。**
 
 FastAgent はすべての会話ターン、ツール結果、承認割り込み、`codemode` スクラッチパッドをコンピュートプロセスの外、つまり自身の SQLite ファイルまたは既存の PostgreSQL データベースに保存します。別の専用 DB もベンダーロックインも不要で、セッションはクラッシュ・デプロイ・待機 `$0` のコンテナ停止をまたいで自動的に生き残ります。

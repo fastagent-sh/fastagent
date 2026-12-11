@@ -269,6 +269,30 @@ it("docs/, docs/zh-CN/, and docs/ja/ stay in exact mirror parity and every guide
     const unindexed = localeFiles.filter((name) => name !== "README.md" && !localeIndex.includes(`(${name})`));
     expect(unindexed, `docs/${locale}/README.md`).toEqual([]);
   }
+
+  const llmsTxt = readFileSync(join(REPO_ROOT, "llms.txt"), "utf8");
+  const missingInLlms = enFiles.filter((name) => name !== "README.md" && !llmsTxt.includes(`docs/${name}`));
+  expect(missingInLlms, "llms.txt").toEqual([]);
+
+  const missingLangSwitch: string[] = [];
+  const overlongDescriptions: string[] = [];
+  for (const dir of [docsDir, join(docsDir, "zh-CN"), join(docsDir, "ja")]) {
+    for (const name of enFiles) {
+      const full = join(dir, name);
+      const rel = relative(REPO_ROOT, full);
+      const content = readFileSync(full, "utf8");
+      if (!content.includes("English") || !content.includes("简体中文") || !content.includes("日本語")) {
+        missingLangSwitch.push(rel);
+      }
+      const fm = /^---\n([\s\S]*?)\n---/.exec(content)?.[1] ?? "";
+      const desc = /^description:\s*"?(.+?)"?$/m.exec(fm)?.[1] ?? "";
+      if (desc.length === 0 || desc.length > 160) {
+        overlongDescriptions.push(`${rel} (${desc.length} chars)`);
+      }
+    }
+  }
+  expect(missingLangSwitch, "trilingual language switcher").toEqual([]);
+  expect(overlongDescriptions, "frontmatter description <= 160 chars").toEqual([]);
 });
 
 it("every public package.json#exports subpath is documented in docs/api-reference.md, docs/zh-CN/api-reference.md, and docs/ja/api-reference.md", () => {

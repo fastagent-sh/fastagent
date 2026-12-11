@@ -1,10 +1,12 @@
 ---
 title: Overview
-description: "Ship durable, production-grade AI agents in TypeScript. Built-in Human-in-the-Loop (HITL), isolated sandboxes, agent skills & MCP, and resumable streams — embed it in your app, self-host over HTTP for any stack, or scale to zero on any cloud."
+description: "Ship durable, production-grade AI agents in TypeScript with HITL, isolated sandboxes, skills & MCP, and resumable streams — embed or scale to zero."
 status: current
 ---
 
 # Overview
+
+[← Docs](README.md) · **English** · [简体中文](zh-CN/overview.md) · [日本語](ja/overview.md)
 
 **Ship durable, production-grade AI agents in TypeScript.**
 

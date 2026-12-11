@@ -6,6 +6,8 @@ status: current
 
 # ツールとツールバッチ実行（Codemode）
 
+[← ドキュメント](README.md) · [English](../tools.md) · [简体中文](../zh-CN/tools.md) · **日本語**
+
 `src/tools/` 配下で `defineTool()` 定義をデフォルトエクスポートするすべての TypeScript ファイルは、開発・ビルド・実行時に自動検出されます。手動登録は不要です。
 
 ```ts

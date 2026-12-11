@@ -6,6 +6,8 @@ status: current
 
 # モデルとプロバイダー
 
+[← ドキュメント](README.md) · [English](../models.md) · [简体中文](../zh-CN/models.md) · **日本語**
+
 FastAgent は統一された `provider/modelId` 文字列でモデルを選択します。プロンプト、ツール、呼び出し元コードを一切変更せずにクラウドプロバイダー、アグリゲーター、自社 GPU サーバーを切り替えられます。
 
 ```ts

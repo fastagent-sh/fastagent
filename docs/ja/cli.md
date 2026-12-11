@@ -6,6 +6,8 @@ status: current
 
 # CLI リファレンス
 
+[← ドキュメント](README.md) · [English](../cli.md) · [简体中文](../zh-CN/cli.md) · **日本語**
+
 ```bash
 fastagent [-C <dir>] <command> [args] [options]
 fastagent <command> --help     # コードから生成される正確なフラグと使用例を表示
@@ -94,3 +96,9 @@ fastagent <command> --help     # コードから生成される正確なフラ�
 - **人間専用ステップは即座に返却：** OAuth ブラウザサインインは非対話実行をブロックしません。`login --json` は `need_user_action`、オーナー向け `terminal_command`、確認用 `check_command` を出力して `exit 2` で終了します。
 - **シークレットを会話へ出さない：** 認証情報はオーナー自身の端末で入力するか、`.env` やホストのシークレットストアで管理します。
 - **予測可能なストリーム分離：** 結果は `stdout` へ、進捗・セッションヒント・警告・エラーは `stderr` へ出力されます。
+
+## 次のステップ
+
+- 名前付き本番エンドポイント管理とリモートログインは [リモートとクライアント](remotes.md) を参照してください。
+- CI への `fastagent info`・`build`・`deploy check` の組み込みは [パッケージング・配布・CI/CD](packaging-and-ci.md) を確認してください。
+- 終了コードや環境トラブルの解決は [トラブルシューティング](troubleshooting.md) を参照してください。

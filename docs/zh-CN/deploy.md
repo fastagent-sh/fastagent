@@ -6,6 +6,8 @@ status: current
 
 # 部署指南
 
+[← 文档总览](README.md) · [English](../deploy.md) · **简体中文** · [日本語](../ja/deploy.md)
+
 同一份编译后的 FastAgent 制品可按需部署至标准容器编排集群、Scale-to-Zero PaaS 平台或强合规 AWS 隔离运行时——对外统一暴露相同的 [Agent API](agent-api.md) 与防泄漏 CI 门禁。
 
 ## 选择生产部署轨道
@@ -151,3 +153,9 @@ fastagent info --remote prod
 fastagent invoke --remote prod "status check"
 fastagent login openai-codex --remote prod
 ```
+
+## 下一步
+
+- 导出隐私安全的 OTLP 追踪并监控用量：[可观测性与 OpenTelemetry](observability.md)
+- 远程运维线上实例与轮换提供商凭据：[远端与客户端](remotes.md)
+- 排查 `/data` 挂载与容器部署问题：[故障排查](troubleshooting.md)

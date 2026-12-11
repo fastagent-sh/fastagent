@@ -6,6 +6,8 @@ status: current
 
 # Prompts, Rules & Agent Skills
 
+[← Docs](README.md) · **English** · [简体中文](zh-CN/prompts-and-skills.md) · [日本語](ja/prompts-and-skills.md)
+
 FastAgent keeps agent instructions in plain Markdown files committed right alongside your TypeScript tools—no database-edited prompts or proprietary workflow graph DSL required.
 
 ```text

@@ -6,6 +6,8 @@ status: current
 
 # 可观测性与 OpenTelemetry
 
+[← 文档总览](README.md) · [English](../observability.md) · **简体中文** · [日本語](../ja/observability.md)
+
 FastAgent 在全部运行时引擎上内置**默认隐私安全**的 OpenTelemetry 链路追踪、结构化日志与累计用量统计，确保原始提示词与密钥绝不外泄到监控平台。
 
 ## 启用 OpenTelemetry（OTLP/HTTP）

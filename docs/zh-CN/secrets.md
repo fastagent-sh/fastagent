@@ -6,6 +6,8 @@ status: current
 
 # 密钥与运行时上下文层
 
+[← 文档总览](README.md) · [English](../secrets.md) · **简体中文** · [日本語](../ja/secrets.md)
+
 FastAgent 严格区分提交到 Git 的**不可变 Agent 代码**（`SYSTEM.md`、`AGENTS.md`、`skills/`、`src/tools/`、`fastagent.config.ts`）与在启动时注入或在线轮换的**运行时密钥及租户上下文层**。
 
 ## 用 `needs()` 声明工具级密钥

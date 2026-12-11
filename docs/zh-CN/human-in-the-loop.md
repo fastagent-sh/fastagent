@@ -6,6 +6,8 @@ status: current
 
 # HITL（人类在环）治理
 
+[← 文档总览](README.md) · [English](../human-in-the-loop.md) · **简体中文** · [日本語](../ja/human-in-the-loop.md)
+
 生产环境中的 Agent 正从只读分析走向真实业务写操作：发起退款、合并 PR、修改 CRM 记录或执行线上变更。FastAgent 将 HITL（人类在环）治理直接内建在共享服务层，使**每个运行时 Harness（`pi-durable` 与 `dsh`）执行完全一致的审批门禁与结构化输入暂停**。
 
 当轮次等待人工确认时：
@@ -188,3 +190,9 @@ const agent = await openAgent(definition, {
 ```
 
 团队多人同时点击审批时，相同 `idempotencyKey` 幂等重放；不同 `idempotencyKey` 的后到请求收到 `AgentError("conflict")`（HTTP `409`），其 `details.outcome` 携带胜出的 `InterruptOutcome`（含 `resolvedBy` 与 `resolvedAt`），便于界面实时展示“已由 XX 批准”。
+
+## 下一步
+
+- 将 HITL 中断与恢复直接接入前端 UI：[前端与多智能体协议](protocols.md)
+- 结合自有鉴权与 RBAC 实现 `verifyApproval`：[嵌入指南](embedding.md)
+- 了解等待审批期间如何实现 `$0` 休眠：[部署指南](deploy.md) · [基准测试与成本模型](benchmarks.md)

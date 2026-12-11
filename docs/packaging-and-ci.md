@@ -1,10 +1,12 @@
 ---
 title: Packaging, Distribution & CI/CD
-description: "Compile a FastAgent project into a versioned npm package with fastagent build, gate releases in CI with deterministic exit codes, and roll forward or back like normal TypeScript code."
+description: "Build FastAgent projects into versioned npm packages with fastagent build, unit-test tools, and gate CI/CD releases with deterministic checks."
 status: current
 ---
 
 # Packaging, Distribution & CI/CD
+
+[← Docs](README.md) · **English** · [简体中文](zh-CN/packaging-and-ci.md) · [日本語](ja/packaging-and-ci.md)
 
 A FastAgent project authors instructions, skills, and MCP servers in AAIF open standards (`AGENTS.md`, `skills/<name>/SKILL.md`, `.mcp.json`) and in-process TypeScript tools with Standard JSON Schema v1 (`defineTool`). `fastagent build` packages that open-standard source directory into a self-contained, immutable Node.js SemVer ESM package under `dist/` so you can version, test, publish, embed, and roll back agents through the same engineering workflow as any other TypeScript library.
 

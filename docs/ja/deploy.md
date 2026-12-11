@@ -6,6 +6,8 @@ status: current
 
 # デプロイガイド
 
+[← ドキュメント](README.md) · [English](../deploy.md) · [简体中文](../zh-CN/deploy.md) · **日本語**
+
 同じコンパイル済み FastAgent 成果物を、標準コンテナオーケストレーター、ゼロスケール PaaS、または規制対応 AWS ランタイムへ、同一の [Agent API](agent-api.md) とシークレット漏洩防止 CI ゲートのまま展開できます。
 
 ## デプロイトラックを選ぶ
@@ -158,3 +160,9 @@ fastagent login openai-codex --remote prod
 ```
 
 `FASTAGENT_API_KEY` を無停止ローテーションするには、`FASTAGENT_API_KEY=new_key,old_key` を設定して呼び出し元を更新した後、`old_key` を削除します。
+
+## 次のステップ
+
+- プライバシー安全な OTLP トレース出力と利用量監視は [オブザーバビリティと OpenTelemetry](observability.md) を参照してください。
+- 本番デプロイのリモート操作と認証情報ローテーションは [リモートとクライアント](remotes.md) を確認してください。
+- `/data` マウントやコンテナ関連エラーの診断は [トラブルシューティング](troubleshooting.md) を参照してください。

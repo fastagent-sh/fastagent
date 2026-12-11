@@ -6,7 +6,9 @@ status: current
 
 # Human-in-the-Loop（HITL）ガバナンス
 
-本番エージェントは読み取り専用の分析から、返金実行・PR マージ・CRM 更新・インフラ変更といった実世界の操作へと踏み込みます。FastAgent は Human-in-the-Loop（HITL）ガバナンスを共通サービング層へ直接組み込んでいるため、**どのランタイムハーネス（`pi-durable`、`dsh`）でも同一の承認・構造化入力一時停止が強制されます**。
+[← ドキュメント](README.md) · [English](../human-in-the-loop.md) · [简体中文](../zh-CN/human-in-the-loop.md) · **日本語**
+
+本番エージェントは読み取り専用の分析から、返金実行・PR マージ・CRM 更新・インフラ変更といった実世界の操作へと踏み込みます。FastAgent は Human-in-the-Loop（HITL / ヒューマンインザループ）ガバナンスを共通サービング層へ直接組み込んでいるため、**どのランタイムハーネス（`pi-durable`、`dsh`）でも同一の承認・構造化入力一時停止が強制されます**。
 
 ターンが人間の判断を待っている間：
 - 保留中の全割り込みは、応答返却前に永続ストレージ（SQLite または PostgreSQL）へコミットされます。
@@ -206,3 +208,9 @@ const agent = await openAgent(definition, {
 2 人のオペレーターが同一の割り込みに対して同時に「承認」（または「承認」と「拒否」）をクリックした場合：
 - **同一の `idempotencyKey`** でのリトライは確定済み結果をそのまま返します。
 - **別の `idempotencyKey`** による後続呼び出しには `AgentError("conflict")`（HTTP `409`）が返り、`details.outcome` に勝者の `InterruptOutcome`（`status`、`resolvedBy`、`resolvedAt`、`reason`）が含まれるため、チーム UI で *「user:alice により承認済み」* と即座に表示できます。
+
+## 次のステップ
+
+- フロントエンド UI への HITL 割り込み・再開の組み込みは [フロントエンド・マルチエージェントプロトコル](protocols.md) を参照してください。
+- 独自認証・RBAC と連携した `verifyApproval` 実装は [組み込みガイド](embedding.md) を確認してください。
+- 承認待ち中の `$0` スリープ運用は [デプロイガイド](deploy.md) と [ベンチマークとコストモデル](benchmarks.md) を参照してください。

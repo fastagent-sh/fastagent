@@ -1,10 +1,12 @@
 ---
 title: Frontend & Multi-Agent Protocols
-description: "Connect React useChat() (UIMessageStream v1), CopilotKit / AG-UI 1.0 clients (with HITL interrupts & resume), and A2A 1.0 agent meshes using edge-ready protocol adapters."
+description: "Connect React useChat() (UIMessageStream v1), CopilotKit / AG-UI 1.0 (with HITL resume), and A2A 1.0 agent meshes via edge-ready client adapters."
 status: current
 ---
 
 # Frontend & Multi-Agent Protocols
+
+[← Docs](README.md) · **English** · [简体中文](zh-CN/protocols.md) · [日本語](ja/protocols.md)
 
 FastAgent keeps one durable source of truth — the [Agent API](agent-api.md) — and ships **stateless, edge-ready protocol adapters (zero Node.js dependencies)** in `@fastagent-sh/client` so you can connect standard UI kits and multi-agent meshes without running a second session store or pulling runtime dependencies into edge routes.
 
@@ -170,3 +172,9 @@ export const POST = a2aHandler(agent);
 ```
 
 Durable HITL pauses map to A2A 1.0 task state `"TASK_STATE_INPUT_REQUIRED"` (carrying pending interrupt metadata), so upstream orchestrator agents know when human action is required rather than timing out.
+
+## Next steps
+
+- Configure HITL approvals, structured input, and `verifyApproval` in [Human-in-the-Loop (HITL) Governance](human-in-the-loop.md).
+- Review the underlying wire contract and resumable SSE cursors in [Agent API](agent-api.md).
+- Mount protocol adapters inside Next.js, Hono, Express, or Fastify in [Embedding](embedding.md).

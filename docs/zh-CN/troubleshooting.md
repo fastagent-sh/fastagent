@@ -6,6 +6,8 @@ status: current
 
 # 故障排查
 
+[← 文档总览](README.md) · [English](../troubleshooting.md) · **简体中文** · [日本語](../ja/troubleshooting.md)
+
 按以下报错信息或现象检索修复方案。提交 Issue 时请附上 `npx @fastagent-sh/fastagent info --json` 的输出。
 
 ## 初始化与包管理器
@@ -74,3 +76,9 @@ status: current
 **解决：**
 - 挂载持久化卷至 `/data`（`-v my-agent-data:/data`）；**或者**
 - 若需运行**零挂载卷的无状态 PostgreSQL 容器**（Kubernetes / Cloud Run / ECS），同时配置 `FASTAGENT_DATABASE_URL` + `FASTAGENT_NAME`，并将 `codingTools` 设为 `false` 或切换为远程云端沙箱（`FASTAGENT_SANDBOX=e2b` / `vercel` 等，详见[部署指南 — 轨道 1](deploy.md#轨道-1无状态-postgresql-容器kubernetes-cloud-run-ecs)）。
+
+## 下一步
+
+- 查阅全部结构化 `AgentError` 与 `SandboxError` 错误码：[错误码](errors.md)
+- 检查运行日志与 W3C `traceparent` 链路追踪：[可观测性与 OpenTelemetry](observability.md)
+- 了解密钥隔离与热轮换机制：[密钥与上下文层](secrets.md)

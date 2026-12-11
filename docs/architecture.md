@@ -1,10 +1,12 @@
 ---
 title: Technical Architecture
-description: "System layers, single Agent API contract, pluggable server-grade harnesses (pi-durable & dsh), SandboxProvider isolation, HITL & codemode runtime plane, single-writer consistency, and package boundaries."
+description: "FastAgent system layers: single Agent API contract, pluggable harnesses (pi-durable & dsh), SandboxProvider, HITL, codemode, and state leases."
 status: current
 ---
 
 # Technical Architecture
+
+[← Docs](README.md) · **English** · [简体中文](zh-CN/architecture.md) · [日本語](ja/architecture.md)
 
 FastAgent is designed around six production requirements for server-grade AI agents:
 
@@ -78,3 +80,9 @@ Every accepted message and HITL interrupt commits to durable storage before ackn
 | `@fastagent-sh/fastagent` | Runtime, `openAgent`, `defineTool`, `openPostgresDatabase`, CLI, `./harness`, `./agentcore`, `./sandboxes/{e2b,vercel,modal,opensandbox,cloudflare}` | Node ≥ 22.22 (24/26 LTS recommended) or Bun ≥ 1.4.4 |
 | `@fastagent-sh/client` | Edge-ready client (`connectAgent`, `./auth`, `./ui-stream`, `./ag-ui`, `./a2a`, `./agentcore`) with zero Node.js dependencies | Node 22+, Browsers, Edge Workers, Deno, Bun (ES2024) |
 | `@fastagent-sh/harness-dsh` | Optional DeepSeek Harness (`--harness dsh`) server adapter | Node ≥ 22.22 or Bun ≥ 1.4.4 |
+
+## Next steps
+
+- Explore the single wire contract at the center of all layers in [Agent API](agent-api.md).
+- Review isolation postures across OS and cloud sandboxes in [Sandboxes & Isolation](sandboxes.md).
+- Reproduce latency, 500-tenant density, and TCO numbers in [Benchmarks & Cost Model](benchmarks.md).

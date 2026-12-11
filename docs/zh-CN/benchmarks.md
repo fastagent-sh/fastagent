@@ -6,7 +6,7 @@ status: current
 
 # Always-On Agent 基准测试与成本模型
 
-[English](../benchmarks.md) · **简体中文** · [日本語](../ja/benchmarks.md)
+[← 文档总览](README.md) · [English](../benchmarks.md) · **简体中文** · [日本語](../ja/benchmarks.md)
 
 Always-On（持久化）Agent **超过 95% 的时间处于睡眠或等待状态**（等待模型回复或人工审批）。FastAgent 采用 [Anthropic《Building Always-On Agents》](https://claude.com/resources/articles/building-always-on-agents) 与 [LangChain《Building Persistent Agents》](https://www.langchain.com/blog/building-persistent-agents) 共同确立的 **Brain vs. Hands（控制面与执行面分离）** 架构：轻量的控制面（`openAgent()`）在共享 PostgreSQL 连接池之上高密度复用，仅在需要执行不可信代码时按秒调用隔离云沙箱（`SandboxProvider`）。
 
@@ -134,3 +134,9 @@ docker rm -f fa-pg
 
 - **高频不可信代码执行场景：** 搭配云端 `SandboxProvider`（`e2b`、`modal`、`vercel`、`cloudflare`），受信任的控制面保持高密度复用，高危 Shell 与文件操作在独立沙箱中按秒隔离运行，密钥永不进入沙箱。
 - **单次无状态 LLM 调用场景：** 如果接口只需调一次大模型且无多步状态、无跨天审批、无断线重连需求，直接调用模型 SDK 更简单。
+
+## 下一步
+
+- 配置共享 PostgreSQL 连接池与多租户缓存：[嵌入指南](embedding.md) · [会话、记忆与存储](sessions-and-storage.md)
+- 将不可信代码按秒卸载到隔离云沙箱：[沙箱隔离](sandboxes.md)
+- 部署无状态容器或 Scale-to-Zero 服务：[部署指南](deploy.md)

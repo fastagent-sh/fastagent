@@ -6,7 +6,7 @@ status: current
 
 # ドキュメント
 
-[English](../README.md) · [简体中文](../zh-CN/README.md) · **日本語**
+[← FastAgent](../../README.ja.md) · [English](../README.md) · [简体中文](../zh-CN/README.md) · **日本語**
 
 FastAgent は、バックエンドアプリケーションやクラウドサービス向けに、本番グレードの永続 AI エージェントを TypeScript で構築・配信するための基盤です。Human-in-the-Loop（HITL）、隔離サンドボックス、Agent Skills & MCP、再開可能なストリームを標準搭載し、既存アプリへの組み込み、HTTP 経由でのセルフホスト、クラウド上でのゼロスケール運用まで対応します。
 

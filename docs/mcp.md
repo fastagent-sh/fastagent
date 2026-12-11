@@ -6,6 +6,8 @@ status: current
 
 # MCP Servers
 
+[← Docs](README.md) · **English** · [简体中文](zh-CN/mcp.md) · [日本語](ja/mcp.md)
+
 Connect external tools from any local **stdio** or remote **Streamable HTTP** Model Context Protocol (MCP) server in `.mcp.json`, `fastagent.config.ts`, or runtime [`layers`](secrets.md#runtime-context-layers-layers). Discovered tools appear automatically as `mcp__<server>__<tool>`.
 
 ```ts

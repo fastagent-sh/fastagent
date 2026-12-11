@@ -1,10 +1,12 @@
 ---
 title: Human-in-the-Loop (HITL) Governance
-description: "Durably pause agent turns at $0 compute for HITL approvals and structured input, re-verify permissions and arguments before resuming, and continue over CLI, Agent API, or AG-UI 1.0."
+description: "Pause agent turns at $0 compute for HITL approvals and structured input, re-verify permissions with verifyApproval, and resume via CLI or AG-UI."
 status: current
 ---
 
 # Human-in-the-Loop (HITL) Governance
+
+[← Docs](README.md) · **English** · [简体中文](zh-CN/human-in-the-loop.md) · [日本語](ja/human-in-the-loop.md)
 
 Production agents move from read-only analysis to real-world actions: issuing refunds, merging pull requests, updating CRM records, or rotating infrastructure. FastAgent builds Human-in-the-Loop (HITL) governance directly into the shared serving layer so **every runtime harness (`pi-durable` and `dsh`) enforces identical approval and structured-input pauses**.
 
@@ -206,3 +208,9 @@ const agent = await openAgent(definition, {
 If two operators click "Approve" (or "Approve" vs "Deny") on the same interrupt simultaneously:
 - Retrying with the **same** `idempotencyKey` replays the settled result cleanly.
 - A second caller with a **different** `idempotencyKey` receives `AgentError("conflict")` (HTTP `409`) whose `details.outcome` carries the winning `InterruptOutcome` (`status`, `resolvedBy`, `resolvedAt`, `reason`), so team UIs can immediately render *"Already approved by user:alice"*.
+
+## Next steps
+
+- Wire HITL interrupt & resume directly into frontend UIs in [Frontend & Multi-Agent Protocols](protocols.md).
+- Embed `verifyApproval` alongside your own auth and RBAC in [Embedding](embedding.md).
+- See how scale-to-zero hosts sleep at `$0` during approval waits in [Deploy](deploy.md) and [Benchmarks & Cost Model](benchmarks.md).

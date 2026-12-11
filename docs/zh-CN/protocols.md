@@ -6,6 +6,8 @@ status: current
 
 # 前端与多智能体协议
 
+[← 文档总览](README.md) · [English](../protocols.md) · **简体中文** · [日本語](../ja/protocols.md)
+
 FastAgent 以唯一的 [Agent API](agent-api.md) 作为持久化事实源，并在 `@fastagent-sh/client` 中提供**零 Node.js 依赖的无状态协议适配器**，让你无需维护第二套会话存储，即可在 Next.js、Hono 或边缘路由中直接对接主流前端组件与多智能体协议。
 
 | 子路径入口 | 标准规范 | 适用场景 |
@@ -159,3 +161,9 @@ export const POST = a2aHandler(agent);
 ```
 
 持久化 HITL 挂起会自动映射为 A2A 1.0 任务状态 `"TASK_STATE_INPUT_REQUIRED"`（附带中断元数据），使上游编排 Agent 明确感知需人工介入而不会盲目超时重试。
+
+## 下一步
+
+- 配置 HITL 审批、结构化输入与 `verifyApproval`：[HITL（人类在环）治理](human-in-the-loop.md)
+- 了解底层传输契约与可续传 SSE 游标：[Agent API](agent-api.md)
+- 在 Next.js、Hono、Express 或 Fastify 中挂载协议适配器：[嵌入指南](embedding.md)

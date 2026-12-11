@@ -6,6 +6,8 @@ status: current
 
 # シークレットとコンテキストレイヤー
 
+[← ドキュメント](README.md) · [English](../secrets.md) · [简体中文](../zh-CN/secrets.md) · **日本語**
+
 FastAgent は、Git 管理下の **イミュータブルなエージェントコード**（`SYSTEM.md`、`AGENTS.md`、`skills/`、`src/tools/`、`fastagent.config.ts`）と、起動時に注入またはライブローテーションされる **実行時シークレットおよびテナント別オーバーレイ** を明確に分離します。
 
 ## `needs()` でツール単位のシークレットを宣言

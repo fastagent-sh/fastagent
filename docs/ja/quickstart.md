@@ -6,6 +6,8 @@ status: current
 
 # クイックスタート
 
+[← ドキュメント](README.md) · [English](../quickstart.md) · [简体中文](../zh-CN/quickstart.md) · **日本語**
+
 5 分でエージェントをスキャフォールドし、モデルプロバイダーへサインインし、Human-in-the-Loop（HITL）承認付きの型付き TypeScript ツールを追加してローカルでライブリロード実行し、本番用の `dist/` 成果物までビルドします。
 
 **前提条件：** Node ≥ 22.22（Node 24/26 LTS 推奨）または Bun ≥ 1.4.4。

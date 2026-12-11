@@ -6,6 +6,8 @@ status: current
 
 # API Reference
 
+[← Docs](README.md) · **English** · [简体中文](zh-CN/api-reference.md) · [日本語](ja/api-reference.md)
+
 FastAgent publishes four version-locked npm packages with isolated dependency trees so you install only what your role needs. Zero-runtime-dependency cloud and sandbox adapters ship as isolated subpath exports on `@fastagent-sh/fastagent` and `@fastagent-sh/client`. Every package ships full TypeScript declarations (`dist/*.d.ts`) for inline editor documentation.
 
 ## Building or embedding an agent

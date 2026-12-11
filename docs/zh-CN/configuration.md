@@ -6,6 +6,8 @@ status: current
 
 # 配置指南
 
+[← 文档总览](README.md) · [English](../configuration.md) · **简体中文** · [日本語](../ja/configuration.md)
+
 > [!TIP]
 > 想按专题快速上手？可直接跳转至[提示词、规则与 Agent Skills](prompts-and-skills.md)、[工具与 Codemode](tools.md)、[模型与提供商](models.md)、[密钥与运行时上下文层](secrets.md)、[会话、记忆与持久化存储](sessions-and-storage.md)或[可观测性与 OpenTelemetry](observability.md)。
 

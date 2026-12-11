@@ -6,6 +6,8 @@ status: current
 
 # オブザーバビリティと OpenTelemetry
 
+[← ドキュメント](README.md) · [English](../observability.md) · [简体中文](../zh-CN/observability.md) · **日本語**
+
 FastAgent は、すべてのランタイムハーネスにわたって **プライバシー配慮済み** の OpenTelemetry トレース、構造化ログ、累計コスト計測を標準搭載しており、テレメトリバックエンドへプロンプトやシークレットを漏洩しません。
 
 ## OpenTelemetry（OTLP/HTTP）を有効化

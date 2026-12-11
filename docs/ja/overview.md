@@ -6,6 +6,8 @@ status: current
 
 # 製品概要
 
+[← ドキュメント](README.md) · [English](../overview.md) · [简体中文](../zh-CN/overview.md) · **日本語**
+
 **TypeScript で本番グレードの永続 AI エージェントを構築・配信。**
 
 Human-in-the-Loop（HITL）、隔離サンドボックス、Agent Skills & MCP、再開可能なストリームを標準搭載。既存アプリへの組み込み、HTTP 経由でのセルフホスト、クラウド上でのゼロスケール運用までそのまま対応します。

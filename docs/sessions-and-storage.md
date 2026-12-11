@@ -6,6 +6,8 @@ status: current
 
 # Sessions, Memory & Storage
 
+[← Docs](README.md) · **English** · [简体中文](zh-CN/sessions-and-storage.md) · [日本語](ja/sessions-and-storage.md)
+
 **Zero-config SQLite locally. Bring Your Own PostgreSQL in production.**
 
 FastAgent stores every conversation turn, tool result, approval interrupt, and `codemode` scratchpad entry outside the compute process—inside your own SQLite file or existing PostgreSQL database, with no second database or vendor lock-in. Sessions survive crashes, deploys, and `$0`-idle container suspends automatically.

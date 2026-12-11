@@ -6,6 +6,8 @@ status: current
 
 # 沙箱与执行隔离
 
+[← 文档总览](README.md) · [English](../sandboxes.md) · **简体中文** · [日本語](../ja/sandboxes.md)
+
 FastAgent 通过可插拔的 **`SandboxProvider`** 契约将工具执行隔离与推理循环彻底解耦。所有沙箱模式、内置云端适配器与自定义实现在 `pi-durable` 和 `@fastagent-sh/harness-dsh` 上行为 100% 一致，切换时无需改动提示词、技能或调用方代码。
 
 ## 1. 选择合适的隔离姿态
@@ -174,3 +176,9 @@ export const customPoolProvider: SandboxProvider = {
   },
 };
 ```
+
+## 下一步
+
+- 使用 `needs()` 隔离工具与模型提供商密钥：[密钥与上下文层](secrets.md)
+- 对比按秒云沙箱与整机 MicroVM 的月度成本：[基准测试与成本模型](benchmarks.md)
+- 排查本地 `bwrap` / `sandbox-exec` 与云沙箱凭据报错：[故障排查](troubleshooting.md)

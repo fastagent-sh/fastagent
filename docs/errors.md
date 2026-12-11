@@ -6,6 +6,8 @@ status: current
 
 # Error Codes
 
+[← Docs](README.md) · **English** · [简体中文](zh-CN/errors.md) · [日本語](ja/errors.md)
+
 Refused operations reject with an `AgentError` carrying `{ code, message, retryable, details? }`. Failed message turns record the exact same structured `AgentErrorData` shape on `message.error`.
 
 ```ts

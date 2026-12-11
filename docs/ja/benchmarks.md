@@ -6,7 +6,7 @@ status: current
 
 # 常駐エージェント ベンチマークとコストモデル
 
-[English](../benchmarks.md) · [简体中文](../zh-CN/benchmarks.md) · **日本語**
+[← ドキュメント](README.md) · [English](../benchmarks.md) · [简体中文](../zh-CN/benchmarks.md) · **日本語**
 
 常駐（Always-On / 永続）エージェントは **実時間の 95% 以上をスリープ状態**、または上流 LLM の応答待ちや遅延された人間承認の待機に費やします。FastAgent は [Anthropic の *Building Always-On Agents*](https://claude.com/resources/articles/building-always-on-agents) および [LangChain の *Building Persistent Agents*](https://www.langchain.com/blog/building-persistent-agents) で述べられている **Brain vs. Hands** 分離を採用しています。軽量で高密度なコントロールプレーン（`openAgent()`）を共有 PostgreSQL プール上で多重化し、信頼できないコードを実行する数秒間だけ課金される隔離クラウドサンドボックス（`SandboxProvider`）を組み合わせます。
 
@@ -134,3 +134,9 @@ docker rm -f fa-pg
 
 - **コントロールプレーンを共有せず毎ターン信頼できないコードを実行する場合：** FastAgent にクラウド `SandboxProvider`（`e2b`、`modal`、`vercel`、`cloudflare`）を組み合わせることで、信頼できるコントロールプレーンは多重化したまま全シェル・ファイル操作を隔離 VM で実行できます。
 - **既存エンドポイント内でステートレスな単発 LLM 呼び出しだけが必要な場合：** 永続エージェントランタイムよりプロバイダー SDK を直接呼ぶ方がシンプルです。FastAgent が真価を発揮するのは、マルチステップ永続化、日またぎ HITL 停止、再開可能 SSE、Webhook 冪等性、マルチテナント分離が必要になった時点です。
+
+## 次のステップ
+
+- 共有 PostgreSQL プールとマルチテナントキャッシュの構成は [組み込みガイド](embedding.md) と [セッション・メモリ・ストレージ](sessions-and-storage.md) を参照してください。
+- 信頼できないコード実行を秒単位課金のクラウドサンドボックスへ委譲するには [サンドボックスと分離](sandboxes.md) を確認してください。
+- ステートレスコンテナやゼロスケール運用は [デプロイガイド](deploy.md) を参照してください。

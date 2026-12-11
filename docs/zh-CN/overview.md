@@ -6,6 +6,8 @@ status: current
 
 # 产品概览
 
+[← 文档总览](README.md) · [English](../overview.md) · **简体中文** · [日本語](../ja/overview.md)
+
 **用 TypeScript 交付持久化、生产级的 AI Agent。**
 
 开箱内置 HITL（人类在环）、隔离沙箱、Agent Skills 与 MCP 及断点续传流。支持嵌入自有应用、通过 HTTP 私有化服务任意技术栈，或在任意云端按需缩容至零。

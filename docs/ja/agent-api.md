@@ -6,6 +6,8 @@ status: current
 
 # Agent API
 
+[← ドキュメント](README.md) · [English](../agent-api.md) · [简体中文](../zh-CN/agent-api.md) · **日本語**
+
 エージェントを Node / Bun アプリへプロセス内組み込み（`openAgent`）する場合も、HTTP 経由（`connectAgent`）で呼び出す場合も、統合する契約は 1 つだけ、Agent API です。
 
 ```ts
@@ -228,3 +230,9 @@ curl -s https://support.example.com/v1/sessions/$SESSION/messages \
 ## 設計上の対象外
 
 メッセージ単位のトークン課金（バッチ・並行ターンでモデル呼び出しを共有するため）、構造化 JSON 回答スキーマ（型付きツールを定義し `tool_result` エントリを参照）、完了時アウトバウンド Webhook（`POST /v1/invoke`、`wait` 付き `messages.get`、または `sessions.events` を使用）、画像以外のバイナリ添付。
+
+## 次のステップ
+
+- 全構造化 `AgentError` コードと復旧アクションは [エラーコード](errors.md) を参照してください。
+- React `useChat()`、`AG-UI 1.0`、`A2A 1.0` クライアントとの連携は [フロントエンド・マルチエージェントプロトコル](protocols.md) を確認してください。
+- Node / Bun バックエンドへのプロセス内組み込みは [組み込みガイド](embedding.md) を参照してください。

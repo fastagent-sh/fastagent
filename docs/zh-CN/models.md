@@ -6,6 +6,8 @@ status: current
 
 # 模型与提供商
 
+[← 文档总览](README.md) · [English](../models.md) · **简体中文** · [日本語](../ja/models.md)
+
 FastAgent 使用统一的 `provider/modelId` 格式选择模型，无需修改提示词、工具或调用方代码，即可在云端模型、聚合网关与私有 GPU 集群之间自由切换。
 
 ```ts

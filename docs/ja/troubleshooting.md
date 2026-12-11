@@ -6,6 +6,8 @@ status: current
 
 # トラブルシューティング
 
+[← ドキュメント](README.md) · [English](../troubleshooting.md) · [简体中文](../zh-CN/troubleshooting.md) · **日本語**
+
 該当する症状やエラーメッセージを以下から参照してください。Issue を起票する際は `npx @fastagent-sh/fastagent info --json` の出力を添付してください。
 
 ## セットアップとパッケージマネージャー

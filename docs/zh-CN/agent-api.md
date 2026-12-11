@@ -6,6 +6,8 @@ status: current
 
 # Agent API
 
+[← 文档总览](README.md) · [English](../agent-api.md) · **简体中文** · [日本語](../ja/agent-api.md)
+
 无论 Agent 是嵌入在你的 Node 或 Bun 应用中（`openAgent`），还是通过 HTTP 对外提供服务（`connectAgent`），你对接的都是同一份契约：Agent API。
 
 ```ts
@@ -232,3 +234,9 @@ curl -s https://agent.example.com/v1/sessions/$SESSION/messages \
 ## 设计上有意不涵盖的范围
 
 按单条消息精确拆分 Token 计费（并发/合并轮次共享模型调用）；强制结构化 JSON 回复 Schema（请定义强类型工具并读取其 `tool_result` 条目）；出站完成 Webhook 回调（请使用 `POST /v1/invoke`、`messages.get` 带 `wait` 或 `sessions.events`）；图片以外的二进制附件。
+
+## 下一步
+
+- 查阅全部结构化 `AgentError` 错误码与恢复建议：[错误码](errors.md)
+- 接入 React `useChat()`、`AG-UI 1.0` 或 `A2A 1.0` 客户端：[前端与多智能体协议](protocols.md)
+- 将 Agent API 进程内嵌入现有 Node / Bun 后端：[嵌入指南](embedding.md)

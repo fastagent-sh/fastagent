@@ -6,6 +6,8 @@ status: current
 
 # API 参考
 
+[← 文档总览](README.md) · [English](../api-reference.md) · **简体中文** · [日本語](../ja/api-reference.md)
+
 FastAgent 发布 4 个版本号同步锁定、依赖树彼此独立的 npm 包，你可以按角色只安装所需部分。零运行时依赖的云端与沙盒适配器以隔离的子路径入口随 `@fastagent-sh/fastagent` 与 `@fastagent-sh/client` 分发。每个包均包含完整 TypeScript 类型声明（`dist/*.d.ts`）以支持编辑器内联文档提示。
 
 ## 编写、打包或嵌入 Agent
