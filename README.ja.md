@@ -23,14 +23,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/fastagent-sh/fastagent/blob/main/docs/quickstart.md"><strong>クイックスタート</strong></a> ·
-  <a href="https://github.com/fastagent-sh/fastagent/blob/main/docs/ai-start.md">Coding-Agent ガイド</a> ·
-  <a href="https://github.com/fastagent-sh/fastagent/blob/main/docs/human-in-the-loop.md">HITL</a> ·
-  <a href="https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md">サンドボックス</a> ·
-  <a href="https://github.com/fastagent-sh/fastagent/blob/main/docs/protocols.md">AG-UI / A2A</a> ·
-  <a href="https://github.com/fastagent-sh/fastagent/blob/main/docs/embedding.md">組み込み</a> ·
-  <a href="https://github.com/fastagent-sh/fastagent/blob/main/docs/deploy.md">デプロイ</a> ·
-  <a href="https://github.com/fastagent-sh/fastagent/blob/main/docs/README.md">ドキュメント</a>
+  <a href="https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/quickstart.md"><strong>クイックスタート</strong></a> ·
+  <a href="https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/ai-start.md">Coding-Agent ガイド</a> ·
+  <a href="https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/human-in-the-loop.md">HITL</a> ·
+  <a href="https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/sandboxes.md">サンドボックス</a> ·
+  <a href="https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/protocols.md">AG-UI / A2A</a> ·
+  <a href="https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/embedding.md">組み込み</a> ·
+  <a href="https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/deploy.md">デプロイ</a> ·
+  <a href="https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/README.md">ドキュメント</a>
 </p>
 
 <p align="center">
@@ -70,7 +70,7 @@ FastAgent は、本番バックエンドやクラウドサービス向けに設�
 ### 高密度スケールと低いクラウドコストを両立
 
 - **エッジ環境でそのまま動作（約 57 kB gzip）：** `@fastagent-sh/client` は Node.js やクラウド SDK への依存がなく、ブラウザや Edge Worker 上で軽量に動きます。
-- **高速コールドスタートと高いテナント密度：** コールドスタート約 100 ms、1 テナントあたりメモリ約 0.3 MB。小さなサーバー 1 台と共有 DB プールだけで数百テナントを同時に稼働できます（[ベンチマーク詳細 →](https://github.com/fastagent-sh/fastagent/blob/main/docs/benchmarks.md)）。
+- **高速コールドスタートと高いテナント密度：** コールドスタート約 100 ms、1 テナントあたりメモリ約 0.3 MB。小さなサーバー 1 台と共有 DB プールだけで数百テナントを同時に稼働できます（[ベンチマーク詳細 →](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/benchmarks.md)）。
 - **処理時間のみ課金（アイドル時 $0）：** セッション状態がコンピュートプロセスの外の永続ストレージに保存されるため、リクエスト間や HITL 承認待ちの間はランナーを自動でゼロスケールできます。
 - **セキュリティとランタイム互換性をテストで保証：** シングルライター分離、`.env*` と子プロセスのシークレット境界、再開前の `verifyApproval` 検証、HITL セーフな `codemode` を、すべての対応ランタイムハーネスに対して自動コンフォーマンステストで検証しています。
 
@@ -166,7 +166,7 @@ fastagent dev --sandbox read-only
 fastagent dev --sandbox e2b
 ```
 
-厳格な AWS 分離要件（HIPAA / SOC 2 / FedRAMP）が必要な場合は、まったく同じ `dist/` パッケージを `@fastagent-sh/fastagent/agentcore` 経由でセッション単位の **Amazon Bedrock AgentCore** MicroVM 上で稼働させ、`@fastagent-sh/client/agentcore` から IAM SigV4 で呼び出せます（[Deploy — Track 3](https://github.com/fastagent-sh/fastagent/blob/main/docs/deploy.md#track-3-amazon-bedrock-agentcore-microvms)）。
+厳格な AWS 分離要件（HIPAA / SOC 2 / FedRAMP）が必要な場合は、まったく同じ `dist/` パッケージを `@fastagent-sh/fastagent/agentcore` 経由でセッション単位の **Amazon Bedrock AgentCore** MicroVM 上で稼働させ、`@fastagent-sh/client/agentcore` から IAM SigV4 で呼び出せます（[デプロイガイド — トラック 3](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/deploy.md#トラック-3-amazon-bedrock-agentcore-microvm)）。
 
 ### 任意の UI・API ルート・マルチエージェント受信箱へ接続（`@fastagent-sh/client`）
 
@@ -184,7 +184,7 @@ export const POST = agUiHandler(agent);
 
 ## アーキテクチャ概要
 
-すべての呼び出し元が単一の契約 [Agent API](https://github.com/fastagent-sh/fastagent/blob/main/docs/agent-api.md) で通信し、共通サービング層が差し替え可能なランタイムハーネス上で HITL ガバナンス、`codemode`、コンテキスト `layers`、プライバシー配慮済み OpenTelemetry トレース、`SandboxProvider` 分離を一貫して適用します。
+すべての呼び出し元が単一の契約 [Agent API](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/agent-api.md) で通信し、共通サービング層が差し替え可能なランタイムハーネス上で HITL ガバナンス、`codemode`、コンテキスト `layers`、プライバシー配慮済み OpenTelemetry トレース、`SandboxProvider` 分離を一貫して適用します。
 
 ```text
 Callers (@fastagent-sh/client · openAgent · CLI · ui-stream · AG-UI 1.0 · A2A 1.0 · AgentCore SigV4)
@@ -204,7 +204,7 @@ Callers (@fastagent-sh/client · openAgent · CLI · ui-stream · AG-UI 1.0 · A
 
 ## 他ツール・フレームワークとの比較
 
-FastAgent は `@ai-sdk/react` のようなフロントエンド UI ライブラリと競合せず、永続サーバーランタイム層に特化して補完します（[詳細な比較](https://github.com/fastagent-sh/fastagent/blob/main/docs/overview.md#how-fastagent-compares)）。
+FastAgent は `@ai-sdk/react` のようなフロントエンド UI ライブラリと競合せず、永続サーバーランタイム層に特化して補完します（[詳細な比較](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/overview.md#他ツールフレームワークとの比較)）。
 
 | 比較検討中の対象 | FastAgent の位置づけ |
 | --- | --- |
@@ -232,8 +232,8 @@ FastAgent は `@ai-sdk/react` のようなフロントエンド UI ライブラ�
 | [`@fastagent-sh/client`](https://github.com/fastagent-sh/fastagent/blob/main/packages/client/README.md) | Node.js 非依存の Edge 対応 Agent API クライアント（`connectAgent`, `./auth`, `./agentcore`）とプロトコルアダプター（`./ui-stream`, `./ag-ui`, `./a2a`） | Node 22+、ブラウザ、Edge、Deno、Bun（ES2024） |
 | [`@fastagent-sh/harness-dsh`](https://github.com/fastagent-sh/fastagent/blob/main/packages/harness-dsh/README.md) | オプションの DeepSeek Harness（`@deepseek-ai/dsh`）アダプター（Agent API・HITL・`codemode`・`SandboxProvider` に 100% 準拠） | Node ≥ 22.22（24/26 LTS 推奨）または Bun ≥ 1.4.4 |
 
-**詳細ドキュメント（英語・[docs/](https://github.com/fastagent-sh/fastagent/blob/main/docs/README.md)）：**
-[Overview](https://github.com/fastagent-sh/fastagent/blob/main/docs/overview.md) · [Quickstart](https://github.com/fastagent-sh/fastagent/blob/main/docs/quickstart.md) · [Coding-Agent Guide](https://github.com/fastagent-sh/fastagent/blob/main/docs/ai-start.md) · [HITL](https://github.com/fastagent-sh/fastagent/blob/main/docs/human-in-the-loop.md) · [Sandboxes](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md) · [Configuration](https://github.com/fastagent-sh/fastagent/blob/main/docs/configuration.md) · [MCP](https://github.com/fastagent-sh/fastagent/blob/main/docs/mcp.md) · [Packaging & CI](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md) · [Embedding](https://github.com/fastagent-sh/fastagent/blob/main/docs/embedding.md) · [Protocols (`useChat` / `AG-UI` / `A2A`)](https://github.com/fastagent-sh/fastagent/blob/main/docs/protocols.md) · [Deploy](https://github.com/fastagent-sh/fastagent/blob/main/docs/deploy.md) · [Remotes](https://github.com/fastagent-sh/fastagent/blob/main/docs/remotes.md) · [Architecture](https://github.com/fastagent-sh/fastagent/blob/main/docs/architecture.md) · [Agent API](https://github.com/fastagent-sh/fastagent/blob/main/docs/agent-api.md) · [CLI](https://github.com/fastagent-sh/fastagent/blob/main/docs/cli.md) · [API Reference](https://github.com/fastagent-sh/fastagent/blob/main/docs/api-reference.md) · [Troubleshooting](https://github.com/fastagent-sh/fastagent/blob/main/docs/troubleshooting.md)
+**日本語ドキュメント（[docs/ja/](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/README.md)）：**
+[製品概要](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/overview.md) · [クイックスタート](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/quickstart.md) · [Coding-Agent ガイド](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/ai-start.md) · [HITL ガバナンス](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/human-in-the-loop.md) · [サンドボックスと分離](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/sandboxes.md) · [設定ガイド](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/configuration.md) · [MCP](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/mcp.md) · [パッケージングと CI](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/packaging-and-ci.md) · [組み込みガイド](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/embedding.md) · [フロントエンド・マルチエージェントプロトコル（`useChat` / `AG-UI` / `A2A`）](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/protocols.md) · [デプロイガイド](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/deploy.md) · [リモートとクライアント](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/remotes.md) · [技術アーキテクチャ](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/architecture.md) · [Agent API](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/agent-api.md) · [CLI リファレンス](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/cli.md) · [API リファレンス](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/api-reference.md) · [トラブルシューティング](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/troubleshooting.md)
 
 ## コントリビューション・ライセンス
 
