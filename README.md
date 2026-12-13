@@ -8,11 +8,6 @@
 <h1 align="center">The open-source runtime for durable agents.</h1>
 
 <p align="center">
-  Build agents that keep working across requests, restarts, and deployments.<br>
-  Embed them in your application or serve them over HTTP through the same Agent API.
-</p>
-
-<p align="center">
   <a href="https://github.com/fastagent-sh/fastagent/actions/workflows/ci.yml"><img src="https://github.com/fastagent-sh/fastagent/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://www.npmjs.com/package/@fastagent-sh/fastagent"><img src="https://img.shields.io/npm/v/@fastagent-sh/fastagent.svg" alt="npm version"></a>
   <a href="https://github.com/fastagent-sh/fastagent/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license"></a>
@@ -27,9 +22,9 @@
   <a href="https://github.com/fastagent-sh/fastagent/blob/main/README.ja.md">日本語</a>
 </p>
 
-FastAgent is a TypeScript runtime for building, running, and serving AI agents in backend applications, background workers, and standalone services. Define an agent with Markdown, skills, MCP servers, and typed tools. Build it as an npm package and run it on your own infrastructure.
+FastAgent is a TypeScript runtime for building and serving stateful AI agents. It provides durable execution, persistent sessions, human-in-the-loop approvals, optional sandboxing, and resumable streams.
 
-**An agent instance can outlive the process that runs it.** A client can submit work, disconnect, and reconnect to the same session. If a tool needs human approval, you can stop the server, reopen the instance with the same stored state, and continue after approval.
+Define agents with Markdown, Agent Skills, MCP servers, and TypeScript tools. Embed them in your application or serve them over HTTP on your own infrastructure through the same Agent API.
 
 ## Quickstart
 
@@ -58,7 +53,9 @@ Run `npm run dev` for a live-reloading API at `http://127.0.0.1:8787`. To try a 
 
 ## What makes an agent durable?
 
-An **instance** gives an agent a stable identity across tasks and sessions. When a new process opens the instance, it needs to recover the conversation and pending work. Agents that use files and commands also need their workspace and execution environment.
+Build agents that keep working across requests, restarts, and deployments.
+
+An **instance** gives an agent a stable identity across tasks and sessions. Clients can disconnect and reconnect to the same session. If a tool requires human approval, you can restart the server and approve the pending call without resubmitting the request.
 
 | Capability | What the agent needs | How FastAgent handles it | Underlying resources |
 | --- | --- | --- | --- |
@@ -206,7 +203,7 @@ This call continues the conversation from `curl`. Use the [HTTP/SSE API](https:/
 
 **Isolation boundary:** sessions in one instance share its workspace. Use separate instances and isolated directories or sandboxes for mutually untrusted users. Disable built-in file and shell tools with `codingTools: false` or [configure a sandbox](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md). The default `sandbox: "off"` relies on host or container isolation.
 
-## Long-lived agents. Short-lived compute.
+## Deployment and scale-to-zero
 
 Keep the SQLite directory or reconnect to the same PostgreSQL database with the same instance name. A new process can reopen the instance without keeping a worker alive through an approval wait.
 
