@@ -39,18 +39,18 @@ For Bun, replace `fastagent` in the examples below with `bun run --bun fastagent
 
 ## Quickstart
 
-Create an agent and sign in to your model provider:
+Create an agent and send your first message. In an interactive terminal, FastAgent prompts you to choose a model and sign in if needed.
 
 ```bash
 fastagent init my-agent
 cd my-agent
-fastagent login
+fastagent invoke "Draft a release checklist for my first app."
 ```
 
-Set `model` in `fastagent.config.ts` to a [model you can access](https://github.com/fastagent-sh/fastagent/blob/main/docs/models.md), then send your first message:
+To set a default [model](https://github.com/fastagent-sh/fastagent/blob/main/docs/models.md), save its ID in `.env`. For example, if `fastagent models` lists `openai/gpt-6.3-astra`:
 
 ```bash
-fastagent invoke "Draft a release checklist for my first app."
+echo 'FASTAGENT_MODEL=openai/gpt-6.3-astra' >> .env
 ```
 
 Run `fastagent dev` to start the local API with live reload at `http://127.0.0.1:8787`.
@@ -154,31 +154,36 @@ Using the same conversation name on the same agent instance continues the sessio
 
 ## What makes an agent durable?
 
-Build agents that keep working across requests, restarts, and deployments.
+A durable agent can pick up work after the process that started it has stopped. In FastAgent, an **agent instance** gives that work a stable identity across tasks and sessions.
 
-An **instance** gives an agent a stable identity across tasks and sessions. Clients can disconnect and reconnect to the same session. If a tool requires human approval, you can restart the server and approve the pending call without resubmitting the request.
+Try restarting the server between the `curl` and `connectAgent()` calls above. Reopen the same instance with the same storage, and the follow-up question still has the original checklist in context.
 
-| Capability | What the agent needs | How FastAgent handles it | Underlying resources |
-| --- | --- | --- | --- |
-| **Durable Conversation** | Recover what was said and what tools returned. | Stores committed messages and tool results. Reopens sessions and replays entries after a cursor. | [SQLite or PostgreSQL](https://github.com/fastagent-sh/fastagent/blob/main/docs/sessions-and-storage.md) |
-| **Durable Execution** | Continue interrupted work or wait for a decision. | Records requests before acknowledging them, recovers unfinished work, and resumes [pending approvals and input requests](https://github.com/fastagent-sh/fastagent/blob/main/docs/human-in-the-loop.md). | Durable instance state and a process to resume execution |
-| **Durable Workspace** | Reopen files created by earlier work. | Binds tools to a working directory and coordinates [workspace hooks](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md) with instance ownership and recovery. | Persistent directory, mounted volume, or storage connected through hooks |
-| **Durable Environment** | Run the same commands on a fresh machine. | Opens the configured sandbox with the requested access mode and shell requirements. Provider options select an image or template where supported. | Host software, container image, or sandbox template |
+| Capability | What FastAgent does | What you provide |
+| --- | --- | --- |
+| **Durable Conversation** | Reopens sessions with their saved messages and tool results. | A persistent [SQLite directory or PostgreSQL database](https://github.com/fastagent-sh/fastagent/blob/main/docs/sessions-and-storage.md). |
+| **Durable Execution** | Records requests before acknowledging them, recovers interrupted work, and resumes after [approval or user input](https://github.com/fastagent-sh/fastagent/blob/main/docs/human-in-the-loop.md). | The same instance storage and a process to resume the work. |
+| **Durable Workspace** | Reuses a working directory or runs [workspace hooks](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md) to restore files before work resumes. | A persistent directory, mounted volume, or storage backend connected through hooks. |
+| **Durable Environment** | Configures file and shell access and starts the selected sandbox. | A host, image, or sandbox template with the required software. |
+
+For example, a video agent needs both the **footage** in its workspace and **`ffmpeg`** in its environment. Restoring the files alone won't make the command available.
 
 ### Declaring requirements
 
-**The agent declares what it needs. FastAgent coordinates how those needs are met. The deployment supplies the resources.** For example, a tool declares a credential with [`needs()`](https://github.com/fastagent-sh/fastagent/blob/main/docs/secrets.md). The host supplies the value at runtime, and FastAgent refuses to start if it is missing.
+**The agent declares what it needs. FastAgent coordinates how those needs are met. The deployment supplies the resources.**
 
-For a video agent, the source footage belongs to the **workspace**. The `ffmpeg` executable belongs to the **environment**. Moving to a fresh machine requires both the original footage and a compatible executable.
+A tool can declare a required credential with [`needs()`](https://github.com/fastagent-sh/fastagent/blob/main/docs/secrets.md). The host supplies it at runtime. If it's missing, FastAgent refuses to start.
 
-- **Files:** pass `workspace` hooks to `openAgent(definition, options)`. FastAgent calls `hydrate` before resuming work and `flush` on idle and clean shutdown while it owns the instance. These hooks operate on the host directory. Remote staging does not automatically copy edits back. A completed message is not a file checkpoint.
-- **Software:** declare file and shell access with `codingTools` and configure the `sandbox` where commands run. Supply `ffmpeg` in that environment. FastAgent does not validate a general CLI dependency manifest or reinstall software added to a temporary machine.
+Use `codingTools` to declare file and shell access and [`sandbox`](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md) to choose where commands run. Provide required software in that environment. FastAgent doesn't reinstall tools from a previous machine.
+
+Workspace hooks save files from the host directory on idle and clean shutdown. A completed message doesn't guarantee a file checkpoint, and remote sandbox edits aren't automatically copied back.
 
 ## Why FastAgent?
 
-**One Agent API.** `openAgent()` and `connectAgent()` share the same session, message, approval, and streaming operations. A webhook can submit a request, a worker can check its status, and a dashboard can resume it after approval.
+**Durability beyond a single run.** One agent instance can handle many tasks across separate sessions. Start a new session with a clean conversation and reuse files from earlier tasks in the same persistent workspace. After a restart, you can still return to the original session and approve a pending tool call.
 
-**Pluggable execution.** The [runtime](https://github.com/fastagent-sh/fastagent/blob/main/docs/architecture.md) manages the instance lifecycle and serves the API. A harness runs the model and tool loop. A sandbox provides filesystem and shell access.
+**Embed or serve the same package.** Start inside your backend and move the agent to a separate service when you need to scale it independently. `openAgent()` and `connectAgent()` share the same [Agent API](https://github.com/fastagent-sh/fastagent/blob/main/docs/agent-api.md) for sessions, messages, approvals, and streaming.
+
+**Control what runs on your infrastructure.** Choose the harness that runs the model and tool loop, restrict file and shell access, and [recheck permissions](https://github.com/fastagent-sh/fastagent/blob/main/docs/human-in-the-loop.md) before a paused tool call resumes. You can self-host the [runtime](https://github.com/fastagent-sh/fastagent/blob/main/docs/architecture.md) without a FastAgent account.
 
 ```text
         Applications · Workers · Webhooks
@@ -192,12 +197,12 @@ For a video agent, the source footage belongs to the **workspace**. The `ffmpeg`
                     Remote    PostgreSQL
 ```
 
-**Your infrastructure.** Choose a [model provider](https://github.com/fastagent-sh/fastagent/blob/main/docs/models.md), use `pi-durable` or the optional DeepSeek harness, and run file and shell tools locally or in E2B, Vercel, Modal, OpenSandbox, Cloudflare, or a custom sandbox.
-
 ## Runtime capabilities
 
 | Area | Built-in support |
 | --- | --- |
+| Execution | Multiple [model providers](https://github.com/fastagent-sh/fastagent/blob/main/docs/models.md) and two harnesses: `pi-durable` (default) and DeepSeek (optional). |
+| [Sandboxing](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md) | Local execution, E2B, Vercel, Modal, OpenSandbox, Cloudflare, or a custom sandbox. |
 | Recovery | Crash recovery, session branching, and single-writer PostgreSQL leases with idle handoff during rolling deployments. |
 | Serving | Resumable SSE streams, asynchronous messages, and request deduplication by `idempotencyKey`. External writes still need their own idempotency protection. |
 | [Human-in-the-loop](https://github.com/fastagent-sh/fastagent/blob/main/docs/human-in-the-loop.md) | Gate tool calls with `requiresApproval`, recheck authority with `verifyApproval`, or pause for structured input with `api.requestInput()`. |
