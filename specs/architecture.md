@@ -38,6 +38,26 @@ These are responsibility boundaries, not services that an operator must deploy s
 
 Both entry points MUST apply the same admission, cancellation, decision, and failure rules. The embedded host owns opening and closing the instance. HTTP clients own their connections. Provisioning machines and managing a fleet are outside the Agent API.
 
+## Where autonomy lives
+
+The runtime MUST support both a single request and a long-lived application without prescribing a goal model, planning loop, memory store, or scheduler. The application chooses the work; the harness decides how to perform it within the host's authority. FastAgent coordinates accepted execution, persistence, recovery, and control.
+
+### From an external event to accepted work
+
+1. The application authenticates the event source, maps the event to an authorized instance and session, and decides whether it warrants work. It derives a stable request key from the logical event, not the delivery attempt.
+2. The host submits an ordinary Agent API request. The runtime validates it and commits acceptance before acknowledging it. Redelivery of the same request uses the same target and key.
+3. The application owns acknowledgment to the upstream source and recovery of undelivered events. Once accepted, the runtime owns execution recovery. The host can retry an unconfirmed submission without inventing a second operation.
+
+### Waiting versus scheduling
+
+An approval or input request suspends **existing work**. Its continuation belongs to the runtime. A performance review six hours after publication is **new work**. The application chooses the time and registers it with an external scheduler, directly or through an authorized tool. The scheduler arranges delivery; infrastructure starts a worker if needed. Storing a timestamp in a conversation is insufficient.
+
+Registration is itself an external effect. The application must be able to reconcile a confirmed publication with a missing or uncertain registration. A scheduler outage does not reverse publication. The runtime does not promise future delivery, interpret cron rules, or decide which missed jobs to run.
+
+### Generated code and privileged tools
+
+A harness can combine read-only tool calls, or the agent can write and execute programs in its workspace. These capabilities grant different access. When a policy restricts an external write to a tool, generated code MUST NOT receive credentials or an alternate route that bypasses that policy. The host supplies suitable isolation and network controls. Refuse an incompatible execution environment rather than silently relaxing the boundary.
+
 ## Opening and recovering an instance
 
 1. **Resolve identity.** Authenticate the caller and map it to an authorized instance. Distinguish creating new state from reopening existing state. Missing state during recovery is an error, never an invitation to initialize an empty instance.
@@ -76,7 +96,7 @@ Different sessions may compute concurrently. Conflicting workspace changes must 
 
 ## External actions and approvals
 
-For the [release assistant](developer-experience.md#publish-a-release-with-a-worker-handoff), bind the decision to the tool, destination, arguments, and digest of the reviewed `release.html`. Recheck current policy and authority before dispatch. If the target changed, require a fresh review. Pass the verified immutable bytes to the publisher rather than reopening a mutable path after validation.
+For the [X Growth Agent](reference-agent.md), bind any required approval to the publishing tool, account, reply target, arguments, and digests of the exact text and media under review. Recheck current policy and authority before dispatch. If the target changed, require a fresh review. Pass the verified immutable bytes to the publisher rather than reopening a mutable path after validation.
 
 Before dispatch, durably record the intended effect and its stable operation key. After dispatch, record the destination's receipt or an explicit failure. A worker can die between these two records. A writer lock cannot undo a remote request already in flight.
 
@@ -90,6 +110,7 @@ A rejected approval, expired authority, or canceled message cannot authorize a n
 
 | Injected condition | Required observation |
 | --- | --- |
+| A scheduled event is delivered twice to the host | The host submits the same logical request key and target. The runtime exposes one accepted submission. |
 | Disconnect after acceptance but before delivery of the response | An identical retry with the same key finds the original submission. A conflicting request cannot replace it. |
 | Crash after a file upload but before publication | Reopen the previous committed revision. Do not report the staged files as saved. |
 | Crash after publication but before notifying the caller | Recover the new revision and matching progress together. |

@@ -36,16 +36,30 @@ A definition can create many instances. Opening an existing one requires its sto
 
 An instance records the definition revision and recovery format needed by unfinished work. Opening with an incompatible revision MUST leave the prior state intact and explain how to reopen it. Changing the default model or deploying another package version does not authorize changing the meaning of a pending approval.
 
+## Runtime state and application state
+
+The runtime owns the records needed to identify an instance, resume accepted work, and explain its outcome. The application decides what to remember, how to retrieve it, and what to do next.
+
+| Example | Authority | What FastAgent preserves |
+| --- | --- | --- |
+| An editorial goal or research method | Agent instructions or application | The association between unfinished work and its definition revision |
+| A campaign ledger stored as a workspace file | Application defines the schema and meaning | Committed file contents under the workspace contract |
+| Analytics, long-term memory, or orders in an external database | Application or external service | Committed tool results and references, not the external database |
+| A follow-up booked with a scheduler | Application and scheduler | The scheduling tool's recorded outcome and any later accepted invocation |
+| A pending approval | Runtime, subject to current host authorization | The continuation, review target, and decision history |
+
+The application decides whether to translate a business event into a message. Execution recovery starts when the runtime accepts the submission. A future job is not a pending execution merely because the agent mentioned it. A goal, plan, memory, or schedule does not need a corresponding Agent API resource.
+
 ## What belongs to an instance?
 
 ```text
 Instance: project-a
-├── Session A: release-42
+├── Session A: research-42
 │   ├── Committed conversation entries and tool results
 │   └── Accepted message → execution → pending approval
-├── Session B: support-42
+├── Session B: analysis-42
 │   └── Separate conversation entries and work
-├── Workspace: release.md and release.html at a committed revision
+├── Workspace: research, scripts, drafts, and media at a committed revision
 └── Recovery records: progress, requirements, decisions, and effect receipts
 ```
 
@@ -57,7 +71,7 @@ A new session starts with its own history. It can read common files but cannot i
 
 ### Task, message, and execution
 
-A **task** is the user's goal. It can take several messages to complete. A **message** is an accepted submission with an observable status. An **execution** is the runtime's work to process accepted input, possibly across several worker attempts. Neither task nor execution implies a separate public resource. A tool call is one step within an execution.
+A **task** is a unit of work defined by the application. It may span several submissions, come from an external event, or form part of a longer objective. A **message** is an accepted submission with an observable status. An **execution** is the runtime's work to process accepted input, possibly across several worker attempts. Neither task nor execution implies a separate public resource. A tool call is one step within an execution.
 
 | Identifier | Scope | What a retry or reconnect must preserve |
 | --- | --- | --- |
@@ -98,4 +112,4 @@ An idle session can contain a failed message. A session waiting for approval can
 - **Harness:** the model and tool loop. It can own its execution format but must honor the runtime's [recovery boundaries](architecture.md#the-commit-boundary).
 - **Approval:** an authorized decision bound to the proposed operation, normalized arguments, destination, policy, and reviewed content. An approval cannot be reused as a permission for future actions.
 
-For the [release assistant](developer-experience.md#publish-a-release-with-a-worker-handoff), `release.html` belongs to the workspace, `pandoc` belongs to the environment, and the right to publish belongs to the authorized operation. Recovering any one of them does not imply the others are available.
+For the [X Growth Agent](reference-agent.md), `content/42/demo.mp4` belongs to the workspace, FFmpeg belongs to the environment, and the right to publish belongs to the authorized operation. Recovering any one of them does not imply the others are available.

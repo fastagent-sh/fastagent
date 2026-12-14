@@ -5,9 +5,9 @@ status: proposed
 
 # Build, ship, and operate a durable agent
 
-> **Proposed walkthrough.** Source imports, requirement syntax, and checkpoint behavior below are design examples. For commands and APIs available today, use the [Quickstart](../docs/quickstart.md) and [Agent API](../docs/agent-api.md).
+> **Proposed walkthrough.** Source imports, requirement syntax, and the [X Growth Agent scenario](reference-agent.md) describe a target experience. For supported commands and APIs, see the [Quickstart](../docs/quickstart.md) and [Agent API](../docs/agent-api.md).
 
-Build a release assistant that writes a checklist, renders it as HTML, and asks before publishing. Replace the worker while it waits. A reviewer should be able to inspect the same files and continue the original request without asking the agent to start over.
+Start with a file that survives a process exit. Then build an agent that uses the results of one task to make a decision hours later, in another session and on a different worker.
 
 ## First five minutes
 
@@ -22,59 +22,60 @@ fastagent invoke --last "Add a rollback plan to the same file."
 
 - Configure a tool-capable model once. Project setup can offer to remember the model identifier, never the credential. An explicit `--model` overrides `FASTAGENT_MODEL`, which overrides the project default.
 - Unattended commands MUST return instead of waiting for input. Missing setup tells the caller what to configure next. Data commands support `--json`; diagnostics go to stderr.
-- Each invocation runs in a new process. `--last` selects the most recent session in this instance. It MUST NOT silently start a different session if the original cannot be opened.
-- The result identifies `release.md` and how to open it. The user can verify that the rollback plan was added to the original checklist without knowing the runtime's directory layout.
+- `--last` selects the most recent session in this instance. It MUST NOT silently start a different session if the original cannot be opened.
+- The result identifies `release.md` and how to open it. Verify the rollback plan without knowing the runtime's directory layout.
 
-This exercise demonstrates continuity between processes on one host. The handoff below also tests recovery without the first worker's disk.
+This example requires no social account or scheduler. It demonstrates continuity on one host, not recovery after losing a worker's disk.
 
-## Define the agent in an existing application
+## Define the X Growth Agent
 
-The same agent directory can live inside a TypeScript backend. Put it under `agents/release-assistant/` and add a publishing tool. Keep mutable data outside the source tree.
+The [reference application](reference-agent.md) researches developer questions, tests answers, produces posts and media, and measures how readers respond. Start in demo mode with synthetic data and a local publisher. Use a disposable workspace copy on each worker and retain durable state and committed files outside the workers.
 
 ```text
 app/
-├── src/app.ts
-├── agents/release-assistant/
-│   ├── index.ts                # Source entry point
-│   ├── SYSTEM.md               # Instructions for preparing a release
-│   ├── fastagent.config.ts     # Model and requirements
-│   └── src/tools/publish.ts    # Approval policy and test publisher adapter
+├── src/
+│   ├── app.ts                    # Authenticate callers and select an instance
+│   └── follow-ups.ts             # Register and deliver measurement jobs
+├── agents/x-growth-agent/
+│   ├── index.ts                  # Assembled source definition
+│   ├── SYSTEM.md                 # Account goals and editorial constraints
+│   ├── skills/                   # Research, editing, and analysis methods
+│   ├── fastagent.config.ts       # Model and execution requirements
+│   └── src/tools/                # Read sources, publish, and inspect receipts
 └── package.json
 ```
 
-The proposed source entry point exports the assembled definition, including resources resolved relative to the agent directory. Importing the configuration object alone is insufficient. Local development MUST NOT require a manual build, npm workspace, or registry publication.
+The author defines how to select topics, when to publish, and what to remember. A host can use its existing scheduler and database. None of these decisions require a FastAgent goal, schedule, or memory API.
 
 ### Declare capabilities, not infrastructure
 
-The release assistant needs a durable workspace, a Markdown renderer, and a credential for the test publisher. This is an illustrative configuration fragment, not an exported type:
+The agent writes and reuses Python scripts and edits clips with FFmpeg. An illustrative configuration fragment:
 
 ```ts
 const requirements = {
   workspace: "durable",
-  commands: { pandoc: ">=3" },
-  secrets: ["RELEASE_TOKEN"],
+  commands: { python3: ">=3.12", ffmpeg: ">=7" },
 };
 ```
 
-The deployment chooses the filesystem, image, and credential source. The runtime verifies `pandoc` where rendering runs. A copy on the host cannot satisfy a sandbox requirement. A failure must name the command, required version, observed version or absence, execution location, and remedy. It must not print credential values.
+The deployment supplies storage and a compatible execution environment. A command installed only on the host cannot satisfy a sandbox requirement. Failures identify the missing command, version requirement, execution location, and remedy.
 
-### Open from source or connect to a service
+Bind demo tools to local fixtures. For live operation, bind authorized providers and supply credentials only to the tools that need them. Keep publishing credentials and unrestricted outbound access away from generated code. Switching to autonomous operation requires explicit host policy; a prompt cannot grant authority.
 
-An application opens the instance once at startup. In this **proposed source import**, `root` identifies local storage for one trusted project. The host passes only the credentials needed by this definition.
+## Embed from source or deploy a package
+
+In the proposed source path, import the assembled definition directly into a TypeScript backend. Resolve resources relative to the agent directory. No manual build, npm workspace, or publication is required for local development.
 
 ```ts
 import { openAgent } from "@fastagent-sh/fastagent";
-import releaseAssistant from "./agents/release-assistant/index.ts";
+import growthAgent from "./agents/x-growth-agent/index.ts";
 
-const agent = await openAgent(releaseAssistant, {
-  root: "./data/project-a",
-  secrets: { RELEASE_TOKEN: process.env.RELEASE_TOKEN! },
-});
+const agent = await openAgent(growthAgent, { root: "./data/project-a" });
 ```
 
-Use a deterministic local model with no provider key for this exercise. A real provider may require additional credentials. Map authenticated requests to the correct instance in the backend. Reuse the handle across requests and `await agent.close()` on host shutdown.
+This local example uses one trusted account, a deterministic model, and demo tools. Open once at startup, reuse the handle, and call `await agent.close()` on shutdown. For worker replacement, mount persistent storage or supply equivalent durable bindings. A local path on an unrelated machine does not identify the original instance.
 
-For delivery, run `fastagent build` in the agent directory. Test and version the resulting npm package. Either import that package in place of the source entry point or run `fastagent start` with deployment storage, model configuration, and service authentication. A backend using the service replaces the opening code with:
+Run `fastagent build` in the agent directory to version, test, and distribute an npm package. Import that package instead of the source entry point, or run `fastagent start` with service authentication and the intended storage. A backend connecting to that service uses:
 
 ```ts
 import { connectAgent } from "@fastagent-sh/client";
@@ -84,33 +85,31 @@ const agent = connectAgent("http://127.0.0.1:8787", {
 });
 ```
 
-The service owns the worker lifecycle. Its API key authenticates callers; it is not the publisher token. Changing the client does not move instance data. Test each path with its own fixture, or explicitly reconnect to the same instance after releasing the previous writer.
+Only the connection changes in the caller below. The service owns the worker lifecycle. Its API key authenticates the client, not the social account. Test both paths against equivalent fixtures; changing transports does not transfer state.
 
-## Publish a release with a worker handoff
+## Publish and measure across workers
 
-Use a local test publisher outside the worker and workspace. It accepts a stable operation key, destination, and bytes, and records their digest and a receipt. Give only the publishing tool access to it. Configure a deterministic model to request the prescribed operations. No real release is published.
+Use the [three-worker scenario](reference-agent.md#one-cycle-across-three-workers) with a test clock and a policy requiring review. The host records request keys before sending, keeps returned IDs outside the worker, and routes each delivery to the same account instance.
 
-### 1. Prepare and review
-
-Use the same caller with either handle. Persist the request key before sending. Keep the returned session and message IDs outside the worker.
+### 1. Start research in session A
 
 ```ts
 const request = {
-  conversation: "release-42",
-  idempotencyKey: "prepare-release-42",
-  content: "Write release.md, render release.html with pandoc, and publish it to staging.",
+  conversation: "research-42",
+  idempotencyKey: "project-a:research:42",
+  content: "Investigate the question about shared files. Test the answer, edit a demo clip, and prepare the post for publication.",
 };
 const reply = await agent.invoke(request, { wait: 120 });
 const key = { sessionId: reply.sessionId, messageId: reply.id };
 ```
 
-`wait` bounds the client wait. If the message is queued or running, observe it with `agent.messages.get(key)` or follow session events. If the response was lost before the IDs arrived, repeat the identical request with its original key. Do not create a new task.
+`wait` limits the client wait. If the response is lost, retry the same request with its original key. If work continues, call `agent.messages.get(key)` or follow session events. Inspect a failed message's error. Do not treat a request for input as an approval.
 
-At `awaiting_approval`, record the interrupt ID, destination, and digest of the rendered HTML. Review the actual bytes. Both files must be recoverable, and the publisher log must be empty. A failed message reports its error; an input request requires input, not an approval.
+At `awaiting_approval`, inspect the exact post, destination, and media. Save the matching interrupt ID. Verify the publisher has no receipt. Discard worker 1 and its temporary disk.
 
-### 2. Replace the worker
+### 2. Review on worker 2
 
-Stop the worker and discard its local disk. Start a compatible worker with the same instance identity, durable state, workspace store, and required capabilities. Use a fresh process for the embedded path or reconnect to the replacement service. Look up the saved IDs, not the most recent conversation.
+Reopen the same instance with its persistent resources. Reconnect to the service or use the new embedded handle. Look up the saved IDs, not the latest conversation.
 
 ```ts
 const pending = await agent.messages.get(key);
@@ -118,35 +117,35 @@ const session = await agent.sessions.get(key.sessionId);
 console.log(pending.status, session.activeTools?.map((tool) => tool.name), session.usage);
 ```
 
-Verify that the same decision is pending and both files match the committed versions. Verify the renderer in the replacement execution environment. The worker must not rerender or publish merely because a client reconnected.
-
-### 3. Resolve the original decision
-
-Only after an authorized reviewer explicitly approves the displayed target, submit the saved `interruptId` through the authenticated host. The runtime rechecks authority, tool arguments, and the artifact before executing. Never automatically approve the first item returned by a list.
+Check the pending decision, committed file digests, and software in the replacement environment. Only after an authorized reviewer confirms the displayed target, submit the saved `interruptId`:
 
 ```ts
 const result = await agent.messages.resolve({
   sessionId: key.sessionId,
   interruptId,
   resolution: { action: "approve" },
-  idempotencyKey: "approve-release-42",
+  idempotencyKey: "project-a:approve:42",
 });
 ```
 
-Resolution can return before execution finishes. Follow the original message to its outcome. Compare the publisher's receipt to the reviewed digest and destination. Repeating this decision with the same key must not produce another publication.
+Follow the message to its outcome. Confirm the destination receipt, not just a successful decision. A stale approval must not publish changed content. An uncertain external write requires [reconciliation](architecture.md#external-actions-and-approvals).
 
-### 4. Reuse the work
+### 3. Begin new work in session B
 
-Start a new session on the same instance with `conversation: "support-42"`. Ask it to read `release.md` and summarize the rollback steps. Check the session entries: it can use the file but has no inherited transcript or approval from `release-42`. A separate customer instance must not see either file.
+The application registers a measurement job after confirming publication. Stop worker 2. Six hours later, the external scheduler delivers the job to the host. On worker 3, the host submits a **new** request to the same instance:
 
-## Operate without guessing
+```ts
+const review = await agent.invoke({
+  conversation: "analysis-42",
+  idempotencyKey: "project-a:measure-post-42-6h",
+  content: "Compare post-42 with post-41 at six hours. Reuse scripts/analyze.py and record the next experiment.",
+});
+```
 
-| Situation | Action | Expected observation |
-| --- | --- | --- |
-| Client disconnects | Reconnect to session events after the last committed entry ID. | Recover committed entries and current activity, not every live token. |
-| Instructions change | Send a message with `whenBusy: "steer"` during a run. | The instruction applies at the next supported step. Ordinary messages queue by default. |
-| Work must stop | Call `agent.sessions.cancel(sessionId)` on the intended session. | Inspect affected active and queued messages. Existing external effects remain. |
-| Reviewed content changes | Try to approve the old decision. | The old decision cannot publish the changed file. Review a new target. |
-| An external response is lost | Look up the operation key in the publisher log. | Reconcile the receipt or report an unknown outcome. Do not generate a fresh key to force a retry. |
+Use the same key for redelivery of this job. Check that B has a different session ID, no transcript from A, and access to the saved script. Compare the computed rates with the fixture. The publisher must still have just one receipt. Completing A did not end the agent's useful life.
 
-See the [domain model](domain-model.md) for the scope of each identifier and the [architecture](architecture.md#failure-boundaries) for recovery obligations.
+## Intervene from the host
+
+- **Reconnect:** pass the last committed entry ID to `agent.sessions.events(sessionId, { after })`. Inspect the current snapshot; live token fragments are not a durable log.
+- **Redirect:** use `whenBusy: "steer"` to provide instructions at the next supported step. Ordinary messages queue by default.
+- **Stop:** `agent.sessions.cancel(sessionId)` targets active and queued work in one session. Cancel future scheduler deliveries separately in the application. Neither operation reverses an existing post.

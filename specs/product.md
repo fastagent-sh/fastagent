@@ -9,7 +9,9 @@ status: proposed
 
 **FastAgent is the open-source runtime for durable agents.** Our goal is to make AI agents as easy to build, ship, and run as ordinary software.
 
-A developer should be able to replace the process running an agent without starting the work over. A user should be able to start a new conversation about yesterday's files without bringing yesterday's conversation into it. An operator should be able to tell which work is safe to continue.
+A **durable agent** is a software entity whose identity and work can outlive a task, session, process, or deployment. An agent can answer individual requests or pursue an ongoing objective as new inputs arrive. It does not need a continuously running process.
+
+**You define what your agent does. FastAgent manages how it runs.** The [X Growth Agent](reference-agent.md) illustrates one autonomous application. A request-driven assistant uses the same runtime without adopting its operating model.
 
 Read the [developer experience](developer-experience.md) for the end-to-end example, the [domain model](domain-model.md) for identity and ownership, and the [runtime architecture](architecture.md) for enforcement. **MUST** and **MUST NOT** describe required target behavior. Examples illustrate that behavior without fixing a public API.
 
@@ -25,16 +27,7 @@ Read the [developer experience](developer-experience.md) for the end-to-end exam
 
 ### Durable by design
 
-The unit of continuity is an **agent instance**. Its identity spans tasks, sessions, and worker lifetimes. A completed task can leave files for a later task. A pending approval can outlive the worker that requested it.
-
-| Contract | What the runtime must recover | What the deployment must supply |
-| --- | --- | --- |
-| Conversation | Committed messages, tool results, and their order within a session | Persistent state storage for the same instance |
-| Execution | Accepted work, confirmed progress, pending decisions, and known action outcomes | A compatible definition, harness, and access to the required resources |
-| Workspace | The committed files used by the agent, including edits made in a remote execution environment | A persistent filesystem or checkpoint store accessible to the replacement worker |
-| Environment | The declared capabilities needed to continue, verified where the tools execute | A compatible host, image, or sandbox template and current credentials |
-
-An agent that only calls APIs need not request a filesystem. An agent that requires durable files MUST NOT silently fall back to temporary storage. Recovery covers committed work, not live token fragments, arbitrary software installations, process memory, or every uncommitted edit.
+FastAgent provides [agent-level durability](#agent-level-durability) across tasks, sessions, and deployments. Developers can tell which work was committed and which resources they must supply again.
 
 ### Runs on your stack
 
@@ -46,12 +39,26 @@ Choosing another deployment target does not transfer state. Reopening an instanc
 
 Developers can observe progress, diagnose a failure, and intervene while work is running. The runtime MUST distinguish work waiting for a person from a failed operation or an unavailable worker. It must report the scope and result of an intervention. Closing a client connection does not cancel work. Canceling work does not undo an external write.
 
+## Agent-level durability
+
+Durable execution lets an interrupted task resume. **Agent-level durability** lets the same agent build on finished work. The unit of continuity is an **agent instance**. A new session can reuse a prior task's files without inheriting its conversation. A replacement worker can restore a pending approval and wait for an authorized decision without asking the caller to resubmit the task.
+
+| Contract | What the runtime must recover | What the deployment must supply |
+| --- | --- | --- |
+| Conversation | Committed messages, tool results, and their order within a session | Persistent state storage for the same instance |
+| Execution | Accepted work, confirmed progress, pending decisions, and known action outcomes | A compatible definition, harness, and access to the required resources |
+| Workspace | The committed files used by the agent, including edits made in a remote execution environment | A persistent filesystem or checkpoint store accessible to the replacement worker |
+| Environment | The declared capabilities needed to continue, verified where the tools execute | A compatible host, image, or sandbox template and current credentials |
+
+An agent that only calls APIs need not request a filesystem. An agent that requires durable files MUST NOT silently fall back to temporary storage. Recovery covers committed work, not live token fragments, arbitrary software installations, process memory, or every uncommitted edit.
+
 ## Responsibility boundaries
 
 | Owner | Responsibility |
 | --- | --- |
-| Agent author | Define instructions, skills, tools, requirements, and the effects of each tool. Provide a way to identify or reconcile external writes. |
-| Host application | Authenticate users, map them to authorized instances, supply policy and approval authority, and decide how to present results. |
+| Agent author | Define objectives, instructions, skills, tools, requirements, and how to identify or reconcile external writes. |
+| Harness or framework | Choose the model loop, planning, context management, and reasoning strategy. Honor the runtime's execution boundaries. |
+| Host application | Own business state, memory strategy, triggers, and scheduling rules. Authenticate callers, route inputs to authorized instances, and supply policy and approval authority. |
 | FastAgent runtime | Coordinate work, enforce access and recovery contracts, verify requirements, and report state and failures through one Agent API. |
 | Deployment | Provision and retain compute, storage, software, isolation, and credentials. A self-hosted deployment can satisfy all four contracts. |
 
@@ -59,10 +66,11 @@ The open-source runtime does not own end-user channels, fleet scheduling, manage
 
 ## Acceptance criteria
 
-Use the [release assistant](developer-experience.md#publish-a-release-with-a-worker-handoff) with a deterministic model and a local test publisher. These are acceptance conditions, not measured results.
+Use the [X Growth Agent demo](reference-agent.md#operating-modes) and the [handoff walkthrough](developer-experience.md#publish-and-measure-across-workers). These are acceptance conditions, not measured results.
 
 | Claim | Exercise | Independent check |
 | --- | --- | --- |
+| Agent-level durability | Finish publication, retire its worker, then deliver a later measurement request. | A fresh session on the same instance reuses the saved script and the application's receipt. It does not republish. |
 | Conversation | Reopen session A, then start B on the same instance. | A retains committed entries in order. B has no entries from A. |
 | Execution | Replace the worker during approval. Retry the original request with its original key. | The same work and pending decision are visible. The publisher has no receipt before approval. |
 | Workspace | Remove the original worker and its local disk. Open the workspace on the replacement. | Compare the restored file digests with those recorded before handoff. A missing checkpoint blocks publication. |

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="286" viewBox="0 0 860 286" fill="none">
+  <title>Agent-level durability</title>
+  <desc>One agent instance spans two processes. Session A creates release.md and continues after restart to add a rollback plan. Session B reads the updated file without inheriting A's conversation.</desc>
+  <style>
+    text { font: 17px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; fill: #e4e0ec; }
+    .label { font-size: 15px; fill: #bdb5cf; }
+    .heading { font-size: 20px; font-weight: 600; fill: #ffffff; }
+    .a { fill: #7de2ff; }
+    .b { fill: #56e5b5; }
+    .file { font: 16px ui-monospace, Menlo, Consolas, monospace; fill: #ffffff; }
+  </style>
+  <rect x=".5" y=".5" width="859" height="285" rx="8" fill="#131118" stroke="#393342"/>
+  <text x="26" y="36" class="heading">One agent instance</text>
+  <path d="M239 29H833" stroke="#544b63"/>
+  <circle cx="239" cy="29" r="3" fill="#ff668d"/>
+  <circle cx="833" cy="29" r="3" fill="#ff668d"/>
+
+  <path d="M26 83H269M330 83H834" stroke="#544b63"/>
+  <text x="26" y="72" class="label">Process 1</text>
+  <text x="330" y="72" class="label">Process 2</text>
+  <path d="M300 56V198" stroke="#ff668d" stroke-dasharray="4 5"/>
+
+  <rect x="26" y="103" width="243" height="84" rx="4" fill="#0b1e26"/>
+  <rect x="330" y="103" width="243" height="84" rx="4" fill="#0b1e26"/>
+  <rect x="591" y="103" width="243" height="84" rx="4" fill="#0b221f"/>
+  <text x="44" y="136" class="heading a">Session A</text>
+  <text x="44" y="165">Create the checklist</text>
+  <path d="M269 145H326M317 138L326 145L317 152" stroke="#7de2ff" stroke-width="2"/>
+  <text x="348" y="136" class="heading a">Session A continues</text>
+  <text x="348" y="165">Add a rollback plan</text>
+  <text x="609" y="136" class="heading b">New session B</text>
+  <text x="609" y="165">Read the updated file</text>
+
+  <path d="M148 187V212M452 187V212M713 187V212" stroke="#736b83" stroke-width="2"/>
+  <rect x="26" y="212" width="808" height="50" rx="4" fill="#09080c" stroke="#393342"/>
+  <text x="44" y="243">Shared workspace</text>
+  <text x="430" y="243" text-anchor="middle" class="file">release.md</text>
+  <text x="816" y="243" text-anchor="end" class="label">Same persistent storage</text>
+</svg>
