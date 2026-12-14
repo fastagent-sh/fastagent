@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/fastagent-sh/fastagent"><img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/hero.png" alt="FastAgent — 用 TypeScript 交付持久化、生产级的 AI Agent。" width="860"></a>
+  <a href="https://github.com/fastagent-sh/fastagent"><img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/hero.png" alt="FastAgent: The open-source runtime for durable agents." width="860"></a>
 </p>
 
 <h1 align="center">用 TypeScript 交付持久化、生产级的 AI Agent。</h1>
@@ -34,7 +34,7 @@
 </p>
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/fastagent-sh/fastagent@main/assets/demo.svg" alt="FastAgent 工作流：用 Markdown 与 TypeScript 创建，本地持久化调试，安全构建部署，并接入任意前端或后端。" width="860">
+  <img src="https://cdn.jsdelivr.net/gh/fastagent-sh/fastagent@main/assets/demo.svg" alt="Use fastagent invoke --last to reopen the session in a new process and add a rollback plan to release.md." width="860">
 </p>
 
 ## 5 分钟快速上手
@@ -123,7 +123,7 @@ npm exec -- fastagent deploy check --json   # 若 .env*、.fastagent/ 或 .state
 ```
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/lifecycle.svg" alt="FastAgent 生命周期：用 Markdown 与 TypeScript 编写、构建与校验标准 npm 包，并支持嵌入应用、HTTP 自托管或云端缩容至零。" width="860">
+  <img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/lifecycle.svg" alt="Build an agent directory into an npm package, then embed it in your app or serve it over HTTP using the same Agent API." width="860">
 </p>
 
 ## 团队采用 FastAgent 的两种主要方式
