@@ -1,30 +1,19 @@
 <svg width="1200" height="630" viewBox="0 0 1200 630" fill="none" xmlns="http://www.w3.org/2000/svg">
   <title>FastAgent: The open-source runtime for durable agents.</title>
+  <desc>Build, ship, and run AI agents in TypeScript. Durable by design. Runs on your stack. Under your control.</desc>
   <defs>
-    <pattern id="bezelDots" width="8" height="8" patternUnits="userSpaceOnUse">
-      <circle cx="2" cy="2" r="1.2" fill="#4a2038"/>
+    <pattern id="dots" width="10" height="10" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.6" fill="#ff527c"/>
     </pattern>
-    <pattern id="bezelMill" width="8.5" height="8.5" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
-      <line x1="0" y1="0" x2="0" y2="8.5" stroke="#ffffff" stroke-opacity="0.028" stroke-width="1"/>
-    </pattern>
-    <clipPath id="stageBezelClip">
-      <polygon points="64,316 1106,316 1136,346 1136,586 94,586 64,556"/>
-    </clipPath>
   </defs>
+  <rect width="1200" height="630" fill="#131118"/>
+  <path d="M1012 52H1377L1325 136H1090L1015 492H919Z" fill="#211c2b"/>
+  <path d="M1130 210H1279L1226 294H1112Z" fill="url(#dots)"/>
+  <path d="M0 502H780L806 528H1200V630H0Z" fill="#09080c"/>
+  <path d="M0 502H780L806 528H1200" stroke="#393342" stroke-width="2"/>
+  <rect x="64" y="502" width="82" height="4" fill="#ff2e63"/>
 
-  <rect width="1200" height="630" fill="#09080c"/>
-  <polygon points="0,0 1200,0 1200,296 820,296 792,268 0,268" fill="#131118"/>
-  <polyline points="0,268 792,268 820,296 1200,296" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1"/>
-
-  <g opacity="0.82">
-    <line x1="740" y1="54" x2="1152" y2="54" stroke="#2e283b" stroke-width="1" opacity="0.5"/>
-    <line x1="980" y1="18" x2="980" y2="286" stroke="#2e283b" stroke-width="1" opacity="0.4"/>
-    <polygon points="830,54 1114,54 1150,90 1084,156 790,156 830,116" fill="#1f1b28"/>
-    <polygon points="884,174 1136,174 1094,216 1126,248 916,248 858,208" fill="#2e283b" opacity="0.58"/>
-  </g>
-
-  <rect x="64" y="42" width="68" height="2" fill="#ff2e63"/>
-  <g transform="translate(64, 66)">
+  <g transform="translate(64 60) scale(1.6)">
     <g transform="translate(0, 2) scale(0.86) translate(-9.09, -10)">
       <polygon points="18.41,10 54.91,10 49.66,18.4 26.24,18.4 18.69,54 9.09,54" fill="#f5f3f7"/>
       <polygon points="30.19,25.8 45.04,25.8 39.79,34.2 28.41,34.2" fill="#f5f3f7"/>
@@ -32,31 +21,16 @@
     <line x1="58" y1="8" x2="58" y2="34" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1.2"/>
     <text x="76" y="29.5" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="24" font-weight="600" letter-spacing="5.8" fill="#d4cedd">FASTAGENT</text>
   </g>
-  <text x="1136" y="98" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="19" fill="#c7c4d1">@fastagent-sh/fastagent</text>
-
-  <text x="64" y="174" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="48" font-weight="600" letter-spacing="-1" fill="#ffffff">The open-source runtime for durable agents.</text>
-  <text x="64" y="230" font-family="'Chakra Petch', -apple-system, sans-serif" font-size="24" fill="#d4cedd">Build AI agents in TypeScript with persistent conversations, task progress, and files.</text>
-
-  <g clip-path="url(#stageBezelClip)">
-    <rect x="64" y="316" width="1072" height="270" fill="#191522"/>
-    <rect x="64" y="316" width="1072" height="270" fill="url(#bezelDots)"/>
-    <rect x="64" y="316" width="1072" height="270" fill="url(#bezelMill)"/>
-  </g>
-  <rect x="80" y="332" width="1040" height="238" fill="#09080c" stroke="#393342"/>
-  <path d="M104 411H1096M104 491H1096" stroke="#393342"/>
   <g font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif">
-    <g font-size="27" font-weight="600">
-      <text x="110" y="380" fill="#56e5b5">Durable by design</text>
-      <text x="110" y="460" fill="#7de2ff">Runs on your stack</text>
-      <text x="110" y="540" fill="#ff668d">Under your control</text>
+    <g font-size="85" font-weight="600" letter-spacing="-2" fill="#ffffff">
+      <text x="64" y="257">The open-source runtime</text>
+      <text x="64" y="351">for <tspan fill="#56e5b5">durable agents.</tspan></text>
     </g>
-    <g font-size="23" fill="#e4e0ec">
-      <text x="402" y="366">Resume interrupted tasks after a restart.</text>
-      <text x="402" y="394">Start a new conversation with the same saved files.</text>
-      <text x="402" y="446">Embed the agent in your app or serve it over HTTP.</text>
-      <text x="402" y="474">Both use the same npm package and Agent API.</text>
-      <text x="402" y="526">See what agents are doing and investigate failures.</text>
-      <text x="402" y="554">Give new instructions or stop a running task.</text>
+    <text x="64" y="437" font-size="43" fill="#e4e0ec">Build, ship, and run AI agents in TypeScript.</text>
+    <g font-size="36" font-weight="600">
+      <text x="64" y="585" fill="#56e5b5">Durable by design.</text>
+      <text x="600" y="585" text-anchor="middle" fill="#7de2ff">Runs on your stack.</text>
+      <text x="1136" y="585" text-anchor="end" fill="#ff668d">Under your control.</text>
     </g>
   </g>
 </svg>

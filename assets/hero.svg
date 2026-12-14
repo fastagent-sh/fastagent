@@ -1,14 +1,15 @@
-<svg width="1280" height="420" viewBox="0 0 1280 420" fill="none" xmlns="http://www.w3.org/2000/svg">
+<svg width="1280" height="540" viewBox="0 0 1280 540" fill="none" xmlns="http://www.w3.org/2000/svg">
   <title>FastAgent: The open-source runtime for durable agents.</title>
-  <rect width="1280" height="420" fill="#131118"/>
+  <desc>Resume interrupted tasks, run agents in your app or over HTTP, and intervene as they work.</desc>
+  <rect width="1280" height="540" fill="#131118"/>
   <g opacity="0.7">
     <path d="M820 38H1240M1004 0V206M1164 0V206" stroke="#2e283b"/>
     <path d="M912 38H1192L1236 82L1180 138H880L912 106Z" fill="#1f1b28"/>
     <path d="M892 153H1190L1160 183L1190 213H922L870 175Z" fill="#2e283b"/>
   </g>
 
-  <rect x="64" y="29" width="68" height="2" fill="#ff2e63"/>
-  <g transform="translate(64, 50)">
+  <rect x="64" y="24" width="82" height="3" fill="#ff2e63"/>
+  <g transform="translate(64, 43) scale(1.18)">
     <g transform="translate(0, 2) scale(0.86) translate(-9.09, -10)">
       <polygon points="18.41,10 54.91,10 49.66,18.4 26.24,18.4 18.69,54 9.09,54" fill="#f5f3f7"/>
       <polygon points="30.19,25.8 45.04,25.8 39.79,34.2 28.41,34.2" fill="#f5f3f7"/>
@@ -17,24 +18,23 @@
     <text x="76" y="29.5" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="24" font-weight="600" letter-spacing="5.8" fill="#d4cedd">FASTAGENT</text>
   </g>
 
-  <g font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif">
-    <text x="64" y="149" font-size="50" font-weight="600" letter-spacing="-1" fill="#ffffff">The open-source runtime for durable agents.</text>
-    <text x="64" y="196" font-size="26" fill="#d4cedd">Build AI agents in TypeScript with persistent conversations, task progress, and files.</text>
 
-    <path d="M0 236H812L836 260H1280V420H0Z" fill="#09080c"/>
-    <path d="M0 236H812L836 260H1280M432 280V384M834 280V384" stroke="#3b3445"/>
-    <g font-size="27" font-weight="600">
-      <text x="64" y="306" fill="#56e5b5">Durable by design</text>
-      <text x="464" y="306" fill="#7de2ff">Runs on your stack</text>
-      <text x="866" y="306" fill="#ff668d">Under your control</text>
+  <text x="1216" y="76" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="29" fill="#d4cedd">TypeScript</text>
+  <g font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif">
+    <text x="64" y="158" font-size="55" font-weight="600" letter-spacing="-1" fill="#ffffff">The open-source runtime for durable agents.</text>
+    <text x="64" y="214" font-size="34" fill="#e4e0ec">Make AI agents as easy to build, ship, and run as ordinary software.</text>
+
+    <path d="M0 252H880L902 274H1280V540H0Z" fill="#09080c"/>
+    <path d="M0 252H880L902 274H1280M64 360H1216M64 440H1216" stroke="#393342" stroke-width="2"/>
+    <g font-size="35" font-weight="600">
+      <text x="64" y="331" fill="#56e5b5">Durable by design</text>
+      <text x="64" y="411" fill="#7de2ff">Runs on your stack</text>
+      <text x="64" y="491" fill="#ff668d">Under your control</text>
     </g>
-    <g font-size="20" fill="#e4e0ec">
-      <text x="64" y="346">Resume a task after a restart.</text>
-      <text x="64" y="376">Reuse saved files in a new session.</text>
-      <text x="464" y="346">Run in your app or serve over HTTP.</text>
-      <text x="464" y="376">One package, one Agent API.</text>
-      <text x="866" y="346">Track progress and trace failures.</text>
-      <text x="866" y="376">Give new instructions or stop a task.</text>
+    <g font-size="30" fill="#e4e0ec">
+      <text x="440" y="331">Resume tasks after restarts. Reuse files across sessions.</text>
+      <text x="440" y="411">Embed agents in your app or self-host them over HTTP.</text>
+      <text x="440" y="491">Track progress, diagnose failures, and step in as needed.</text>
     </g>
   </g>
 </svg>

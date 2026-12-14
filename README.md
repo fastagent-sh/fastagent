@@ -22,13 +22,13 @@
   <a href="https://github.com/fastagent-sh/fastagent/blob/main/README.ja.md">日本語</a>
 </p>
 
-FastAgent is a TypeScript runtime for building, deploying, and running AI agents. Define agents with Markdown, Agent Skills, MCP servers, and TypeScript tools.
+FastAgent is a TypeScript runtime for AI agents that work across sessions, restarts, and deployments. Define agents with Markdown, Agent Skills, MCP servers, and TypeScript tools.
 
-- **Durable by design.** Continue conversations, resume interrupted tasks, and reuse files across sessions and deployments.
-- **Runs on your stack.** Embed agents in your application or serve them over HTTP using the same Agent API.
+- **Durable by design.** Continue a conversation, resume an interrupted task, or start a new session with the same saved files.
+- **Runs on your stack.** Embed agents in your app or self-host them over HTTP. Use the same Agent API either way.
 - **Under your control.** See what agents are doing, understand what went wrong, and intervene when needed.
 
-Self-host FastAgent on your own infrastructure. No FastAgent account required.
+You choose where agents run and where they store their state and files. No FastAgent account required.
 
 ## Install
 
@@ -51,32 +51,34 @@ cd my-agent
 fastagent invoke "Create a release checklist and save it to release.md."
 ```
 
-Continue the same task in a new process:
+After the first `invoke` exits, continue the task in a new process:
 
 ```bash
 fastagent invoke --last "Add a rollback plan to the same file."
 ```
 
-FastAgent reopens the most recent session and reuses the same workspace. Open `.fastagent/dev/release.md` to see the updated checklist.
+Open `.fastagent/dev/release.md`. The checklist should now include a rollback plan. `--last` reopens the most recent session, so the agent knows which file to edit.
 
 To set a [default model](https://github.com/fastagent-sh/fastagent/blob/main/docs/models.md), choose a `provider/modelId` from `fastagent models` and set `FASTAGENT_MODEL` to that value in `.env`.
 
 ## What makes an agent durable?
 
-An **agent instance** keeps its identity across tasks, sessions, and deployments. A new process can reopen the instance using the same storage. Each session has its own conversation history, but sessions within an instance share a workspace.
+An **agent instance** can outlive the process that runs it. A new process can reopen the same instance using its stored state and resume a pending task.
+
+Each **session** has its own conversation history. Sessions in the same instance share a **workspace**, so a new session can read `release.md` without inheriting the conversation that created it. To keep files across deployments, persist the workspace as well as the agent's state.
 
 | Capability | What is preserved | What you can do |
 | --- | --- | --- |
 | **Durable Conversation** | Messages and tool results saved in the session history | Continue a conversation after reconnecting or restarting. |
-| **Durable Execution** | Execution progress, pending approvals, and input requests | Resume interrupted tasks without resubmitting them. |
+| **Durable Execution** | Saved progress, pending approvals, and input requests | Resume an interrupted task without resubmitting it. |
 | **Durable Workspace** | Files and intermediate results saved to persistent storage | Continue working on the same files across sessions and deployments. |
-| **Durable Environment** | Environment configuration, including image or sandbox template settings | Use a compatible image or template to run the same tools on a new worker. |
+| **Durable Environment** | Configuration for the execution environment | Provide a compatible image or sandbox template so a new worker can run the same tools. |
 
 A video editing agent needs its source files in the **workspace** and `ffmpeg` in the **environment**. Both must be available to resume editing.
 
 ## Define. Build. Run. Serve.
 
-Run `fastagent dev` to start a local development server with live reload. When you're ready to ship, build a package and embed it in your application or serve it over HTTP.
+Use `fastagent dev` for local development with live reload. When you're ready to ship, build one package for both embedded and HTTP deployments.
 
 ### Define an agent
 
@@ -162,7 +164,7 @@ const agent = connectAgent("http://127.0.0.1:8787", {
 });
 ```
 
-Use the same code with either agent:
+Use the same code with either agent to send a message and inspect the session:
 
 ```ts
 const reply = await agent.invoke(
@@ -177,11 +179,16 @@ if (reply.status === "completed" && reply.answer) {
 } else {
   console.log(reply.status);
 }
+
+const { status, activeTools, usage } = await agent.sessions.get(reply.sessionId);
+console.log({ status, tools: activeTools?.map((tool) => tool.name) ?? [], usage });
 ```
 
 The remote call continues the `release` conversation started by `curl`. A separate embedded instance has its own conversation history.
 
-With `{ wait: 120 }`, the client waits up to 120 seconds for a result. Reaching that limit doesn't cancel the task. Check `reply.status` to see whether the task has finished, is still running, or needs input.
+**Check progress.** `reply.status` describes this message. The session shows current activity and cumulative usage. `{ wait: 120 }` limits the client wait to 120 seconds. Reaching that limit doesn't cancel the task.
+
+**Intervene.** New messages queue by default. To change direction during a run, send a message with `whenBusy: "steer"`. To stop both active and queued work in this session, call `await agent.sessions.cancel(reply.sessionId)`.
 
 You can also use [HTTP/SSE](https://github.com/fastagent-sh/fastagent/blob/main/docs/agent-api.md) from other languages or connect through the [`useChat`, AG-UI, and A2A adapters](https://github.com/fastagent-sh/fastagent/blob/main/docs/protocols.md).
 
@@ -192,7 +199,7 @@ You can also use [HTTP/SSE](https://github.com/fastagent-sh/fastagent/blob/main/
 | [Agent definition](https://github.com/fastagent-sh/fastagent/blob/main/docs/overview.md) | Markdown instructions, Agent Skills, MCP servers, and TypeScript tools |
 | [Models and harnesses](https://github.com/fastagent-sh/fastagent/blob/main/docs/models.md) | Multiple model providers, `pi-durable` (default), and the optional [DeepSeek Harness](https://github.com/fastagent-sh/fastagent/blob/main/packages/harness-dsh/README.md) |
 | [Sessions and storage](https://github.com/fastagent-sh/fastagent/blob/main/docs/sessions-and-storage.md) | SQLite, PostgreSQL, session branching, event replay, and crash recovery |
-| [Execution](https://github.com/fastagent-sh/fastagent/blob/main/docs/agent-api.md) | Follow live progress, send new instructions, cancel running tasks, and deduplicate requests with `idempotencyKey` |
+| [Execution](https://github.com/fastagent-sh/fastagent/blob/main/docs/agent-api.md) | Asynchronous tasks, resumable streams, session cancellation, and request deduplication with `idempotencyKey` |
 | [Human-in-the-loop](https://github.com/fastagent-sh/fastagent/blob/main/docs/human-in-the-loop.md) | Tool approvals, structured input, and permission checks on resume |
 | [Workspace and sandboxing](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md) | Persistent workspaces, local execution, E2B, Vercel, Modal, OpenSandbox, Cloudflare, and custom sandbox providers |
 | [Security](https://github.com/fastagent-sh/fastagent/blob/main/docs/secrets.md) | Per-tool credentials, tool access controls, and live secret rotation |
@@ -224,12 +231,14 @@ fastagent deploy check --json
 
 ## Reliability and performance
 
+[Existing benchmarks](https://github.com/fastagent-sh/fastagent/blob/main/docs/benchmarks.md) measure startup, standby memory, and concurrent load with a simulated model. They also test resuming a pending approval after a clean shutdown. That test doesn't cover a forced crash or the recovery of files and software on a replacement worker.
+
 ### Recovery verification
 
 | Scenario | What to verify | Result |
 | --- | --- | --- |
-| Crash recovery | Whether injected failures cause lost work or duplicate actions despite idempotency safeguards | Not yet verified |
-| Agent continuity | Whether a replacement worker can complete tasks with the expected session history, files, and software | Not yet verified |
+| Crash recovery | After a forced crash, is any committed work lost or any external action repeated? | Fault-injection tests pending |
+| Agent continuity | Can a replacement worker continue with the expected session history, files, and software? | Worker-replacement tests pending |
 
 ### Performance benchmarks
 
@@ -238,8 +247,6 @@ fastagent deploy check --json
 | Recovery latency | P95 time from worker restart to the first resumed execution step | Not yet measured |
 | Durability overhead | P95 additional latency per execution step compared with the same harness running without FastAgent | Not yet measured |
 | Session restore latency | P95 time to reopen a session as its history grows from 100 to 100,000 entries | Not yet measured |
-
-[Existing benchmarks](https://github.com/fastagent-sh/fastagent/blob/main/docs/benchmarks.md) cover startup time, memory per tenant, concurrent requests, and approval resumption after a clean shutdown. They use a simulated model to isolate runtime and storage costs.
 
 ## Examples
 
