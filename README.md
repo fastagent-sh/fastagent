@@ -226,7 +226,21 @@ fastagent deploy init docker
 fastagent deploy check --json
 ```
 
-See the [deployment guide](https://github.com/fastagent-sh/fastagent/blob/main/docs/deploy.md) for Docker, Kubernetes, Cloud Run, Fly.io, Railway, and Amazon Bedrock AgentCore. The [benchmarks](https://github.com/fastagent-sh/fastagent/blob/main/docs/benchmarks.md) measure startup time, memory per tenant, and approval recovery.
+See the [deployment guide](https://github.com/fastagent-sh/fastagent/blob/main/docs/deploy.md) for Docker, Kubernetes, Cloud Run, Fly.io, Railway, and Amazon Bedrock AgentCore.
+
+## Reliability and performance benchmarks
+
+How reliably can an agent resume work after a failure, and how much latency does durability add?
+
+| Benchmark | What to measure | Result |
+| --- | --- | --- |
+| Crash recovery | Fault scenarios passed / tested, checking for lost work and duplicate actions after a forced shutdown. | Not yet measured |
+| Agent continuity | Tasks completed on a replacement worker with the expected session history, files, and software. | Not yet measured |
+| Recovery latency | P95 time from worker restart to the first resumed step. | Not yet measured |
+| Durability overhead | P95 added latency per step compared with running the same harness directly. | Not yet measured |
+| Long session history | P95 time to reopen a session as its history grows from 100 to 100,000 entries. | Not yet measured |
+
+[Existing benchmarks](https://github.com/fastagent-sh/fastagent/blob/main/docs/benchmarks.md) cover startup time, memory per tenant, concurrent requests, and approval resumption after a clean shutdown. They use a simulated model to isolate runtime and storage costs.
 
 ## Examples
 
