@@ -178,6 +178,7 @@ const roots = [
   "AGENTS.md",
   "llms.txt",
   "docs",
+  "specs",
   "examples",
   ".github",
   ".github/ISSUE_TEMPLATE/config.yml",
