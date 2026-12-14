@@ -8,7 +8,7 @@
       <line x1="0" y1="0" x2="0" y2="8.5" stroke="#ffffff" stroke-opacity="0.03" stroke-width="1"/>
     </pattern>
     <clipPath id="rightBezelClip">
-      <polygon points="1004,44 1216,44 1244,72 1244,344 1032,344 1004,316"/>
+      <polygon points="956,44 1216,44 1244,72 1244,344 984,344 956,316"/>
     </clipPath>
   </defs>
 
@@ -19,7 +19,7 @@
   <g opacity="0.88">
     <line x1="760" y1="68" x2="1248" y2="68" stroke="#2e283b" stroke-width="1" opacity="0.55"/>
     <line x1="760" y1="344" x2="1248" y2="344" stroke="#2e283b" stroke-width="1" opacity="0.55"/>
-    <line x1="1004" y1="20" x2="1004" y2="380" stroke="#2e283b" stroke-width="1" opacity="0.45"/>
+    <line x1="956" y1="20" x2="956" y2="380" stroke="#2e283b" stroke-width="1" opacity="0.45"/>
     <line x1="1164" y1="20" x2="1164" y2="380" stroke="#2e283b" stroke-width="1" opacity="0.3"/>
 
     <polygon points="864,68 1192,68 1236,112 1156,192 820,192 864,148" fill="#1f1b28"/>
@@ -29,23 +29,23 @@
 
   <!-- Milled Micro-Dot Bezel Accent Monolith (top-right architectural detail) -->
   <g clip-path="url(#rightBezelClip)" opacity="0.78">
-    <rect x="1004" y="44" width="240" height="300" fill="#191522"/>
-    <rect x="1004" y="44" width="240" height="300" fill="url(#bezelDots)"/>
-    <rect x="1004" y="44" width="240" height="300" fill="url(#bezelMill)"/>
+    <rect x="956" y="44" width="288" height="300" fill="#191522"/>
+    <rect x="956" y="44" width="288" height="300" fill="url(#bezelDots)"/>
+    <rect x="956" y="44" width="288" height="300" fill="url(#bezelMill)"/>
   </g>
-  <polygon points="1024,64 1218,64 1226,72 1226,324 1032,324 1024,316" fill="#060508" fill-opacity="0.9" stroke="#ffffff" stroke-opacity="0.12"/>
-  <rect x="1024" y="64" width="56" height="2" fill="#ff2e63"/>
-  <g font-family="'Chakra Petch', -apple-system, sans-serif" font-size="22" font-weight="600" fill="#ffffff">
-    <text x="1044" y="109">Durable</text>
-    <text x="1044" y="185">Portable</text>
-    <text x="1044" y="261">Controlled</text>
+  <polygon points="976,64 1218,64 1226,72 1226,324 984,324 976,316" fill="#060508" fill-opacity="0.9" stroke="#ffffff" stroke-opacity="0.12"/>
+  <rect x="976" y="64" width="56" height="2" fill="#ff2e63"/>
+  <g font-family="'Chakra Petch', -apple-system, sans-serif" font-size="20" font-weight="600" fill="#ffffff">
+    <text x="996" y="109">Durable by design</text>
+    <text x="996" y="185">Runs on your stack</text>
+    <text x="996" y="261">Under your control</text>
   </g>
   <g font-family="'JetBrains Mono', ui-monospace, monospace" font-size="15">
-    <text x="1044" y="134" fill="#34d399">Resume work</text>
-    <text x="1044" y="210" fill="#7de2ff">Embed or serve</text>
-    <text x="1044" y="286" fill="#ff668d">Require approval</text>
+    <text x="996" y="134" fill="#34d399">Resume work</text>
+    <text x="996" y="210" fill="#7de2ff">Embed or serve</text>
+    <text x="996" y="286" fill="#ff668d">Monitor and steer</text>
   </g>
-  <path d="M1044 155h162 M1044 231h162" stroke="#ffffff" stroke-opacity="0.14"/>
+  <path d="M996 155h210 M996 231h210" stroke="#ffffff" stroke-opacity="0.14"/>
 
   <!-- Top-left Architectural Crimson Index Bar -->
   <rect x="76" y="54" width="72" height="2" fill="#ff2e63"/>

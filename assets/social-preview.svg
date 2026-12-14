@@ -64,6 +64,6 @@
 
   <rect x="88.5" y="520" width="1023" height="43.5" fill="#100e15"/>
   <line x1="88" y1="520" x2="1112" y2="520" stroke="#ffffff" stroke-opacity="0.13"/>
-  <text x="112" y="549" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="20" font-weight="600" fill="#d4cedd">Durable · Portable · Controlled</text>
+  <text x="112" y="549" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="20" font-weight="600" fill="#d4cedd">Durable by design. Runs on your stack. Under your control.</text>
   <text x="1088" y="549" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="18" fill="#ff527c">github.com/fastagent-sh/fastagent</text>
 </svg>
