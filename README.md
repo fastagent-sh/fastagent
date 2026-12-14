@@ -26,30 +26,131 @@ FastAgent is a TypeScript runtime for building and serving stateful AI agents. I
 
 Define agents with Markdown, Agent Skills, MCP servers, and TypeScript tools. Embed them in your application or serve them over HTTP on your own infrastructure through the same Agent API.
 
+## Install
+
+| Runtime | Install the CLI | Check the version |
+| --- | --- | --- |
+| Node.js 22.22+ (npm) | `npm install -g @fastagent-sh/fastagent` | `fastagent --version` |
+| Bun 1.4.4+ | `bun add -g @fastagent-sh/fastagent` | `bun run --bun fastagent --version` |
+
+For Bun, replace `fastagent` in the examples below with `bun run --bun fastagent` to run the CLI without Node.js.
+
+[Create a project without a global install](https://github.com/fastagent-sh/fastagent/blob/main/docs/quickstart.md).
+
 ## Quickstart
 
-Use Node.js 22.22+ or Bun 1.4.4+. You need a model provider or a local model, but no FastAgent account or separate database server.
+Create an agent and sign in to your model provider:
 
 ```bash
-npm create fastagent@latest my-agent
+fastagent init my-agent
 cd my-agent
-npm exec -- fastagent login
+fastagent login
 ```
 
-Set `model` in `fastagent.config.ts` to a [model you can access](https://github.com/fastagent-sh/fastagent/blob/main/docs/models.md). For a text-only agent, set `codingTools: false`.
-
-Try two separate processes against the same conversation:
+Set `model` in `fastagent.config.ts` to a [model you can access](https://github.com/fastagent-sh/fastagent/blob/main/docs/models.md), then send your first message:
 
 ```bash
-npm exec -- fastagent invoke --conversation launch "Our release is called Cedar."
-npm exec -- fastagent invoke --conversation launch "What is our release called?"
+fastagent invoke "Draft a release checklist for my first app."
 ```
 
-The first process exits. The second reopens the session from local SQLite. Change `launch` to start another conversation in the same instance.
+Run `fastagent dev` to start the local API with live reload at `http://127.0.0.1:8787`.
 
-Conversation names are local to an instance. By default, `invoke` and `dev` use `.fastagent/dev/`, while `start` uses `.fastagent/start/`. The embedded example below uses its own directory. Reusing `launch` across those directories does not share history.
+## Define. Build. Run. Serve.
 
-Run `npm run dev` for a live-reloading API at `http://127.0.0.1:8787`. To try a pause that survives a restart, [add a tool that requires approval](https://github.com/fastagent-sh/fastagent/blob/main/docs/quickstart.md#3-add-a-typed-tool-with-hitl-approval).
+```text
+Agent directory  ── build ──►  npm package
+                                   ├── openAgent() ─────► instance in your backend
+                                   └── fastagent start ─► instance serving HTTP/SSE
+```
+
+### Define an agent in a directory
+
+Edit `SYSTEM.md` to set the agent's instructions. If you already have an agent directory, run `fastagent init` inside it to add missing project files.
+
+```text
+my-agent/
+├── SYSTEM.md             System instructions
+├── AGENTS.md             Standing rules
+├── skills/               Reusable skills, each with a SKILL.md
+├── .mcp.json             MCP server connections
+├── src/tools/            TypeScript tools and approval rules
+└── fastagent.config.ts   Model, harness, and sandbox settings
+```
+
+Start with [instructions and Agent Skills](https://github.com/fastagent-sh/fastagent/blob/main/docs/prompts-and-skills.md). Add [TypeScript tools](https://github.com/fastagent-sh/fastagent/blob/main/docs/tools.md) or [MCP servers](https://github.com/fastagent-sh/fastagent/blob/main/docs/mcp.md) as needed. No workflow graph is required.
+
+### Build a package
+
+```bash
+fastagent build
+```
+
+`dist/` is a [standard npm package](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md). Version, test, and publish it separately from the credentials, sessions, and working files of each instance. Use `fastagent deploy check --json` to check the deployment context in CI.
+
+### Run inside your application
+
+[Embed the runtime](https://github.com/fastagent-sh/fastagent/blob/main/docs/embedding.md) in Node.js or Bun without starting an HTTP server. This example imports the local build and passes an OpenAI key explicitly for an agent configured with an OpenAI model.
+
+```ts
+import { resolve } from "node:path";
+import { openAgent } from "@fastagent-sh/fastagent";
+import definition from "./dist/index.js";
+
+const agent = await openAgent(definition, {
+  root: resolve("./data/assistant"),
+  secrets: { OPENAI_API_KEY: process.env.OPENAI_API_KEY! },
+});
+
+try {
+  const reply = await agent.invoke(
+    { content: "Draft a release checklist for my first app." },
+    { wait: 120 },
+  );
+  console.log(reply.status, reply.answer?.text);
+} finally {
+  await agent.close();
+}
+```
+
+In a backend, open the instance once, reuse it across requests, and close it on shutdown. One package can power many instances. For example, give each tenant a distinct `name` on a shared [PostgreSQL pool](https://github.com/fastagent-sh/fastagent/blob/main/docs/embedding.md), separate credentials, and an isolated workspace. Your application authenticates users and authorizes access to sessions.
+
+### Serve over HTTP
+
+Generate a key with `openssl rand -hex 32` and set `FASTAGENT_API_KEY` to that value in both terminals. This key authenticates callers to your service. Keep it separate from your model provider key.
+
+Start the compiled agent from the project directory:
+
+```bash
+fastagent start --bind 127.0.0.1
+```
+
+In the second terminal, start a conversation named `release`:
+
+```bash
+curl http://127.0.0.1:8787/v1/invoke \
+  -H "Authorization: Bearer $FASTAGENT_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"conversation":"release","content":"Draft a release checklist for my first app.","wait":120}'
+```
+
+### Connect from another application
+
+Install the client in the calling application with `npm install @fastagent-sh/client` or `bun add @fastagent-sh/client`. The client has no Node.js dependencies and runs in browsers and edge workers. Keep instance API keys on a trusted backend, as in this server-side example:
+
+```ts
+import { connectAgent } from "@fastagent-sh/client";
+
+const agent = connectAgent("http://127.0.0.1:8787", {
+  apiKey: process.env.FASTAGENT_API_KEY!,
+});
+const reply = await agent.invoke(
+  { conversation: "release", content: "Which checklist item should we tackle first?" },
+  { wait: 120 },
+);
+console.log(reply.status, reply.answer?.text);
+```
+
+Using the same conversation name on the same agent instance continues the session started with `curl`. Use the [HTTP/SSE API](https://github.com/fastagent-sh/fastagent/blob/main/docs/agent-api.md) from any language, inspect `/v1/openapi.json`, or connect through the [`useChat`, AG-UI, and A2A adapters](https://github.com/fastagent-sh/fastagent/blob/main/docs/protocols.md).
 
 ## What makes an agent durable?
 
@@ -72,103 +173,6 @@ For a video agent, the source footage belongs to the **workspace**. The `ffmpeg`
 
 - **Files:** pass `workspace` hooks to `openAgent(definition, options)`. FastAgent calls `hydrate` before resuming work and `flush` on idle and clean shutdown while it owns the instance. These hooks operate on the host directory. Remote staging does not automatically copy edits back. A completed message is not a file checkpoint.
 - **Software:** declare file and shell access with `codingTools` and configure the `sandbox` where commands run. Supply `ffmpeg` in that environment. FastAgent does not validate a general CLI dependency manifest or reinstall software added to a temporary machine.
-
-## Define. Build. Run. Serve.
-
-```text
-Agent directory  ── build ──►  npm package
-                                   ├── openAgent() ─────► instance in your backend
-                                   └── fastagent start ─► instance serving HTTP/SSE
-```
-
-### Define an agent in a directory
-
-Start with the files you already have. Run `npm create fastagent@latest` inside an existing agent directory to add missing project files without overwriting your work.
-
-```text
-my-agent/
-├── SYSTEM.md             System instructions
-├── AGENTS.md             Standing rules
-├── skills/               Reusable skills, each with a SKILL.md
-├── .mcp.json             MCP server connections
-├── src/tools/            TypeScript tools and approval rules
-└── fastagent.config.ts   Model, harness, and sandbox settings
-```
-
-Start with [instructions and Agent Skills](https://github.com/fastagent-sh/fastagent/blob/main/docs/prompts-and-skills.md). Add [TypeScript tools](https://github.com/fastagent-sh/fastagent/blob/main/docs/tools.md) or [MCP servers](https://github.com/fastagent-sh/fastagent/blob/main/docs/mcp.md) as needed. No workflow graph is required.
-
-### Build a package
-
-```bash
-npm exec -- fastagent build
-```
-
-`dist/` is a [standard npm package](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md). Version, test, and publish it separately from the credentials, sessions, and working files of each instance. Use `npm exec -- fastagent deploy check --json` to check the deployment context in CI.
-
-### Run inside your application
-
-[Embed the runtime](https://github.com/fastagent-sh/fastagent/blob/main/docs/embedding.md) in Node.js or Bun without starting an HTTP server. This example imports the local build and passes an OpenAI key explicitly for an agent configured with an OpenAI model.
-
-```ts
-import { resolve } from "node:path";
-import { openAgent } from "@fastagent-sh/fastagent";
-import definition from "./dist/index.js";
-
-const agent = await openAgent(definition, {
-  root: resolve("./data/assistant"),
-  secrets: { OPENAI_API_KEY: process.env.OPENAI_API_KEY! },
-});
-
-try {
-  const reply = await agent.invoke(
-    { conversation: "launch", content: "Draft a release checklist for Cedar." },
-    { wait: 120 },
-  );
-  console.log(reply.status, reply.answer?.text);
-} finally {
-  await agent.close();
-}
-```
-
-In a backend, open the instance once, reuse it across requests, and close it on shutdown. One package can power many instances. For example, give each tenant a distinct `name` on a shared [PostgreSQL pool](https://github.com/fastagent-sh/fastagent/blob/main/docs/embedding.md), separate credentials, and an isolated workspace. Your application authenticates users and authorizes access to sessions.
-
-### Serve over HTTP
-
-Generate a key with `openssl rand -hex 32` and set `FASTAGENT_API_KEY` to that value in both terminals. This key authenticates callers to your service. Keep it separate from your model provider key.
-
-Start the compiled agent from the project directory:
-
-```bash
-npm exec -- fastagent start --bind 127.0.0.1
-```
-
-In the second terminal, invoke it from any HTTP client:
-
-```bash
-curl http://127.0.0.1:8787/v1/invoke \
-  -H "Authorization: Bearer $FASTAGENT_API_KEY" \
-  -H 'Content-Type: application/json' \
-  -d '{"conversation":"launch","content":"Draft a release checklist for Cedar.","wait":120}'
-```
-
-### Connect from another application
-
-Run `npm install @fastagent-sh/client` in the calling application. The client has no Node.js dependencies and runs in browsers and edge workers. Keep instance API keys on a trusted backend, as in this server-side example:
-
-```ts
-import { connectAgent } from "@fastagent-sh/client";
-
-const agent = connectAgent("http://127.0.0.1:8787", {
-  apiKey: process.env.FASTAGENT_API_KEY!,
-});
-const reply = await agent.invoke(
-  { conversation: "launch", content: "Which checklist item should we tackle first?" },
-  { wait: 120 },
-);
-console.log(reply.status, reply.answer?.text);
-```
-
-This call continues the conversation from `curl`. Use the [HTTP/SSE API](https://github.com/fastagent-sh/fastagent/blob/main/docs/agent-api.md) from any language, inspect `/v1/openapi.json`, or connect through the [`useChat`, AG-UI, and A2A adapters](https://github.com/fastagent-sh/fastagent/blob/main/docs/protocols.md).
 
 ## Why FastAgent?
 
@@ -213,7 +217,7 @@ Keep the SQLite directory or reconnect to the same PostgreSQL database with the 
 
 | Package | Purpose |
 | --- | --- |
-| [`create-fastagent`](https://github.com/fastagent-sh/fastagent/blob/main/packages/create-fastagent/README.md) | Create a project or adopt an existing agent directory. |
+| [`create-fastagent`](https://github.com/fastagent-sh/fastagent/blob/main/packages/create-fastagent/README.md) | Run `npm create fastagent@latest` without installing the CLI globally. |
 | [`@fastagent-sh/fastagent`](https://www.npmjs.com/package/@fastagent-sh/fastagent) | Build, run, embed, and serve agents. |
 | [`@fastagent-sh/client`](https://github.com/fastagent-sh/fastagent/blob/main/packages/client/README.md) | Connect to remote agents and adapt streaming protocols. |
 | [`@fastagent-sh/harness-dsh`](https://github.com/fastagent-sh/fastagent/blob/main/packages/harness-dsh/README.md) | Run the DeepSeek harness behind the Agent API. |
