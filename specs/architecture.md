@@ -56,13 +56,13 @@ Registration is itself an external effect. The application must be able to recon
 
 ## Opening and recovering an instance
 
-1. **Resolve identity.** Authenticate the caller and resolve the authorized [instance address and opening intent](domain-model.md#instance-identity). Recovery MUST NOT initialize missing state.
+1. **Resolve the binding.** Authenticate the caller and load the authorized [address and expected instance ID](instance-opening.md#what-the-host-supplies) from trusted host configuration. [Provisioning](instance-opening.md#creation-contract) is separate. Recovery MUST NOT initialize missing state.
 2. **Acquire write authority.** Before changing state, obtain an exclusive writer generation for this instance. A generation is a token that lets storage reject writes from former owners. A local implementation may use equivalent exclusion that covers outstanding writes.
-3. **Read the recovery record.** Check the definition revision, harness format, committed progress, workspace revision, and any pending decisions or unresolved effects. Reject incompatible recovery before invoking tools.
+3. **Verify identity before recovery.** Under the same ownership boundary, [match the committed instance ID](instance-opening.md#opening-contract) before reading user data or performing recovery effects. Then check the definition revision, harness format, committed progress, workspace revision, and any pending decisions or unresolved effects. Reject incompatible recovery before invoking tools.
 4. **Bind resources.** Restore the required workspace at the execution location. Apply the configured access and isolation boundaries with current credentials. Verify required commands and versions there. Refuse a missing mandatory capability before dependent work begins. Do not install arbitrary software or weaken isolation as a fallback.
 5. **Reconcile and continue.** Resolve uncertain external outcomes before repeating dependent work. Keep approvals and input requests pending until valid decisions arrive. Resume eligible work from its last committed boundary.
 
-Inspection of already committed status and diagnostics should remain possible for an authorized caller when execution dependencies are unavailable. Inspection alone MUST NOT run a model, invoke a tool, or consume an approval.
+After identity verification, inspection of committed status and diagnostics should remain possible for an authorized caller when execution dependencies are unavailable. Inspection alone MUST NOT run a model, invoke a tool, or consume an approval.
 
 ## The commit boundary
 

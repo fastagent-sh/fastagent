@@ -22,7 +22,7 @@ fastagent invoke --last "Add a rollback plan to the same file."
 
 - Configure a tool-capable model once. Project setup can offer to remember the model identifier, never the credential. An explicit `--model` overrides `FASTAGENT_MODEL`, which overrides the project default.
 - Unattended commands MUST return instead of waiting for input. Missing setup tells the caller what to configure next. Data commands support `--json`; diagnostics go to stderr.
-- `--last` selects the most recent session in this instance. It MUST NOT silently start a different session if the original cannot be opened.
+- The CLI can [provision the project-local instance once](instance-opening.md#defaults-and-limits). `--last` reopens the latest session. If its instance or session is missing, report the problem instead of starting over.
 - The result identifies `release.md` and how to open it. Verify the rollback plan without knowing the runtime's directory layout.
 
 This example requires no social account or scheduler. It demonstrates continuity on one host, not recovery after losing a worker's disk.
@@ -64,21 +64,26 @@ Bind demo tools to local fixtures and live tools to the application's providers.
 
 ## Embed from source or deploy a package
 
-In the proposed source path, import the assembled definition directly into a TypeScript backend. Resolve resources relative to the agent directory. No manual build, npm workspace, or publication is required for local development.
+Import the assembled definition directly into a TypeScript backend. Resolve resources relative to the agent directory. No manual build, npm workspace, or publication is required for local development.
+
+In this [proposed host API](instance-opening.md#two-host-operations), the application saves a new instance ID in the project record and calls `createInstance` once during onboarding. At startup, load that record independently of the mounted data directory:
 
 ```ts
 import { resolve } from "node:path";
 import { openAgent } from "@fastagent-sh/fastagent";
 import growthAgent from "./agents/x-growth-agent/index.ts";
 
-const agent = await openAgent(growthAgent, { root: resolve("./data/project-a") });
+const agent = await openAgent(growthAgent, {
+  root: resolve("./data/project-a"),
+  instanceId: project.agentInstanceId,
+});
 ```
 
-`growthAgent` describes what to run. The dedicated root selects project A's [instance](domain-model.md#instance-identity). `agent` is the handle your app uses to call it. To run the same definition for project B, give B its own root. Changing the displayed name while sharing A's root does not isolate B.
+`growthAgent` describes what to run. The root locates the state, and `instanceId` confirms it belongs to project A. `agent` is the handle. Give project B its own root and ID. If A's root is empty or contains B's database, stop and check the mount. Do not provision a replacement on startup.
 
 This demo uses a deterministic model and local tools. Open once at startup, reuse the handle, and call `await agent.close()` on shutdown. To reopen A on a replacement worker, supply the original persistent storage, not an empty directory at the same path.
 
-Run `fastagent build` in the agent directory to version, test, and distribute an npm package. Import that package instead of the source entry point, or run `fastagent start` with service authentication and the intended storage. A backend connecting to that service uses:
+Run `fastagent build` in the agent directory to version, test, and distribute an npm package. Import that package instead of the source entry point, or run `fastagent start` with service authentication and the provisioned instance binding. A backend connecting to that service uses:
 
 ```ts
 import { connectAgent } from "@fastagent-sh/client";

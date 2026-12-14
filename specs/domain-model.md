@@ -63,25 +63,19 @@ An instance address consists of a **state namespace** and a **stable instance ke
 | Local SQLite | The persistent state under a dedicated `root` | Implicit: one instance per root. Changing `name` alone does not separate instances. |
 | Shared PostgreSQL | The shared FastAgent state store | The host-assigned instance `name`. Different accounts can share a pool without sharing a key. |
 
+An **instance ID** identifies the particular instance at that address. An address can be reused after retirement; an ID cannot. A **binding** pairs the address with the ID the host expects. A matching address alone cannot distinguish an original volume from a replacement at the same path.
+
 The host MUST authorize the mapping from a caller to an instance. Knowing a key does not grant access. A package name, code revision, display name, conversation label, process ID, or service URL alone cannot establish identity. A path on two unrelated disks does not establish shared identity either.
 
 For example, a service operating 10,000 accounts can load one growth agent definition and map each account to a different instance key. An account with separate production and test agents needs two identities. Conversely, several authorized collaborators can share one project's instance. The runtime does not impose one instance per user.
 
 ### Creation and reopening
 
-The following are **intents**, not new methods. The host must distinguish first use from recovery. A local development command may explicitly choose first-use initialization for its own project.
-
-| Situation | Required outcome |
-| --- | --- |
-| Create at a new address | Establish one identity before returning a usable handle. If the address is already taken, refuse creation without overwriting existing state. Concurrent creation attempts must have at most one winner. |
-| Reopen an existing address | Return a handle to the original instance after compatibility checks. The handle need not be the same JavaScript object. |
-| Open while another writer is active | Reuse the existing handle at the host, wait for handoff, or report contention. Never create a second writer or silently select another instance. |
-| Reopen missing, inaccessible, or incompatible state | Report the reason. Do not substitute a fresh instance. |
-| Supply only a definition | Without a host-selected address or an unambiguous configured default, refuse a durable open. Never infer a shared tenant from the definition. |
+[Creating and opening an instance](instance-opening.md) are separate intents. Creation commits a new identity without starting work. Opening checks the expected identity and compatibility before returning a handle. A new handle does not imply a new instance.
 
 ### Definition revisions and upgrades
 
-**A revision identifies code and resources. An instance address identifies whose work continues.** Each instance selects one definition revision for new work at a time. Publishing a new package MUST NOT switch existing instances to it. A host can update one instance to a compatible revision without changing its identity or updating other instances. Package version strings alone cannot prove compatibility.
+**A revision identifies the program. An address locates state. An instance ID identifies whose work continues.** Each instance selects one definition revision for new work at a time. Publishing a new package MUST NOT switch existing instances to it. A host can update one instance to a compatible revision without changing its identity or updating other instances. Package version strings alone cannot prove compatibility.
 
 Unfinished work retains the revision and recovery format it requires. If a replacement cannot honor that binding, it MUST refuse recovery, identify the required revision, and preserve the existing state. It must not silently reinterpret an outstanding decision under new code. This does not require multiple revisions to run concurrently.
 
@@ -130,7 +124,7 @@ A **task** is a unit of work defined by the application. It may span several sub
 
 | Identifier | Scope | What a retry or reconnect must preserve |
 | --- | --- | --- |
-| Instance identity | [State namespace and instance key](#instance-identity) | The owner of state and files |
+| Instance ID | [Host binding](#instance-identity) to an address and expected identity | The same owner across restarts and compatible upgrades |
 | Session ID | Instance | The specific history and inbox |
 | Request idempotency key | Instance and invocation target, including initial session creation | The same submission for the same request; reject conflicting reuse |
 | Message ID | Session | The accepted submission and its observable result |
