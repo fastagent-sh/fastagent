@@ -89,14 +89,14 @@ fastagent build
 
 ### Run inside your application
 
-[Embed the runtime](https://github.com/fastagent-sh/fastagent/blob/main/docs/embedding.md) in Node.js or Bun without starting an HTTP server. This example imports the local build and passes an OpenAI key explicitly for an agent configured with an OpenAI model.
+Import the built agent by package name and run it in your Node.js or Bun application. In this example, `@acme/release-assistant` is a [local workspace package](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md#option-b-consume-directly-in-a-monorepo-workspace) configured to use OpenAI. You don't need to publish it or start a separate server.
 
 ```ts
 import { resolve } from "node:path";
 import { openAgent } from "@fastagent-sh/fastagent";
-import definition from "./dist/index.js";
+import assistant from "@acme/release-assistant";
 
-const agent = await openAgent(definition, {
+const agent = await openAgent(assistant, {
   root: resolve("./data/assistant"),
   secrets: { OPENAI_API_KEY: process.env.OPENAI_API_KEY! },
 });
