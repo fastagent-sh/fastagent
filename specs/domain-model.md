@@ -46,7 +46,7 @@ The runtime owns the records needed to identify an instance, resume accepted wor
 | A campaign ledger stored as a workspace file | Application defines the schema and meaning | Committed file contents under the workspace contract |
 | Analytics, long-term memory, or orders in an external database | Application or external service | Committed tool results and references, not the external database |
 | A follow-up booked with a scheduler | Application and scheduler | The scheduling tool's recorded outcome and any later accepted invocation |
-| A pending approval | Runtime, subject to current host authorization | The continuation, review target, and decision history |
+| A pending approval | Harness requests a decision under application policy | The interrupt, continuation, and recorded response |
 
 The application decides whether to translate a business event into a message. Execution recovery starts when the runtime accepts the submission. A future job is not a pending execution merely because the agent mentioned it. A goal, plan, memory, or schedule does not need a corresponding Agent API resource.
 
@@ -56,7 +56,7 @@ The application decides whether to translate a business event into a message. Ex
 Instance: project-a
 ├── Session A: research-42
 │   ├── Committed conversation entries and tool results
-│   └── Accepted message → execution → pending approval
+│   └── Accepted message → execution → saved progress
 ├── Session B: analysis-42
 │   └── Separate conversation entries and work
 ├── Workspace: research, scripts, drafts, and media at a committed revision
@@ -93,7 +93,7 @@ Message status answers **what happened to this submission?** Session status answ
 | --- | --- | --- |
 | `queued` | Accepted but not yet executing | Observe or cancel session work |
 | `running` | Execution has started and has no terminal result or pending human decision | Observe, send instructions, or request cancellation |
-| `awaiting_approval` | A proposed action requires an authorized decision | Inspect the target and approve or deny the matching interrupt |
+| `awaiting_approval` | The harness requested approval | Inspect the request and approve or deny the matching interrupt |
 | `input_required` | Execution needs structured input | Submit input matching the request |
 | `completed` | The message finished successfully under its declared contracts | Read the result and any committed artifacts |
 | `incomplete` | Execution reached a limit without a complete answer | Inspect partial output and decide whether to send new work |
@@ -110,6 +110,6 @@ An idle session can contain a failed message. A session waiting for approval can
 - **Environment:** the capabilities available to a tool, including command versions. Recreate and verify these capabilities on replacement. Do not rely on a previous process, an interactive installation, or cached credentials.
 - **Sandbox:** an isolation boundary for executing tools. It can contain a working copy of the workspace. Replacing it must not discard acknowledged durable changes. A sandbox is neither a session nor the source of durable identity.
 - **Harness:** the model and tool loop. It can own its execution format but must honor the runtime's [recovery boundaries](architecture.md#the-commit-boundary).
-- **Approval:** an authorized decision bound to the proposed operation, normalized arguments, destination, policy, and reviewed content. An approval cannot be reused as a permission for future actions.
+- **Approval:** an optional [interrupt requested by the harness](architecture.md#optional-approval-interface). A response resolves that request only. The harness determines how the decision affects execution.
 
-For the [X Growth Agent](reference-agent.md), `content/42/demo.mp4` belongs to the workspace, FFmpeg belongs to the environment, and the right to publish belongs to the authorized operation. Recovering any one of them does not imply the others are available.
+For the [X Growth Agent](reference-agent.md), the workspace holds `content/42/demo.mp4`, the environment supplies FFmpeg, and the harness applies the application's publishing policy.

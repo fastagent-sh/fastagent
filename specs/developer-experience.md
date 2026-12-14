@@ -60,7 +60,7 @@ const requirements = {
 
 The deployment supplies storage and a compatible execution environment. A command installed only on the host cannot satisfy a sandbox requirement. Failures identify the missing command, version requirement, execution location, and remedy.
 
-Bind demo tools to local fixtures. For live operation, bind authorized providers and supply credentials only to the tools that need them. Keep publishing credentials and unrestricted outbound access away from generated code. Switching to autonomous operation requires explicit host policy; a prompt cannot grant authority.
+Bind demo tools to local fixtures and live tools to the application's providers.
 
 ## Embed from source or deploy a package
 
@@ -89,7 +89,7 @@ Only the connection changes in the caller below. The service owns the worker lif
 
 ## Publish and measure across workers
 
-Use the [three-worker scenario](reference-agent.md#one-cycle-across-three-workers) with a test clock and a policy requiring review. The host records request keys before sending, keeps returned IDs outside the worker, and routes each delivery to the same account instance.
+Use the [three-worker scenario](reference-agent.md#one-cycle-across-three-workers) with a test clock and local publisher. The host records request keys before sending, keeps returned IDs outside the worker, and routes each delivery to the same account instance.
 
 ### 1. Start research in session A
 
@@ -97,38 +97,27 @@ Use the [three-worker scenario](reference-agent.md#one-cycle-across-three-worker
 const request = {
   conversation: "research-42",
   idempotencyKey: "project-a:research:42",
-  content: "Investigate the question about shared files. Test the answer, edit a demo clip, and prepare the post for publication.",
+  content: "Investigate the question about shared files. Test the answer, edit a demo clip, and publish the post.",
 };
-const reply = await agent.invoke(request, { wait: 120 });
+const reply = await agent.invoke(request);
 const key = { sessionId: reply.sessionId, messageId: reply.id };
 ```
 
-`wait` limits the client wait. If the response is lost, retry the same request with its original key. If work continues, call `agent.messages.get(key)` or follow session events. Inspect a failed message's error. Do not treat a request for input as an approval.
+Save the IDs on acceptance instead of waiting for completion. If the response is lost, retry the same request with its original key. Follow progress with `agent.messages.get(key)` or session events.
 
-At `awaiting_approval`, inspect the exact post, destination, and media. Save the matching interrupt ID. Verify the publisher has no receipt. Discard worker 1 and its temporary disk.
+Have the demo harness stop at the checkpoint after saving the draft and media, before dispatch. Replace worker 1 and discard its temporary disk.
 
-### 2. Review on worker 2
+### 2. Continue on worker 2
 
 Reopen the same instance with its persistent resources. Reconnect to the service or use the new embedded handle. Look up the saved IDs, not the latest conversation.
 
 ```ts
-const pending = await agent.messages.get(key);
+const current = await agent.messages.get(key);
 const session = await agent.sessions.get(key.sessionId);
-console.log(pending.status, session.activeTools?.map((tool) => tool.name), session.usage);
+console.log(current.status, session.activeTools?.map((tool) => tool.name), session.usage);
 ```
 
-Check the pending decision, committed file digests, and software in the replacement environment. Only after an authorized reviewer confirms the displayed target, submit the saved `interruptId`:
-
-```ts
-const result = await agent.messages.resolve({
-  sessionId: key.sessionId,
-  interruptId,
-  resolution: { action: "approve" },
-  idempotencyKey: "project-a:approve:42",
-});
-```
-
-Follow the message to its outcome. Confirm the destination receipt, not just a successful decision. A stale approval must not publish changed content. An uncertain external write requires [reconciliation](architecture.md#external-actions-and-approvals).
+Verify the restored files and software. Follow the original message to its outcome and confirm the destination receipt. An uncertain external write requires [reconciliation](architecture.md#external-actions).
 
 ### 3. Begin new work in session B
 
@@ -143,6 +132,21 @@ const review = await agent.invoke({
 ```
 
 Use the same key for redelivery of this job. Check that B has a different session ID, no transcript from A, and access to the saved script. Compare the computed rates with the fixture. The publisher must still have just one receipt. Completing A did not end the agent's useful life.
+
+## Respond to an optional approval request
+
+If the harness requests approval, the message reports `awaiting_approval`. Show the request to an authorized reviewer. After the reviewer chooses to approve, pass the matching `interruptId` to the [approval interface](architecture.md#optional-approval-interface):
+
+```ts
+const result = await agent.messages.resolve({
+  sessionId: key.sessionId,
+  interruptId,
+  resolution: { action: "approve" },
+  idempotencyKey: "project-a:approve:42",
+});
+```
+
+The harness receives the decision. Follow the message to its outcome; resolving an interrupt does not mean the post was published.
 
 ## Intervene from the host
 

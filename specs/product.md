@@ -57,9 +57,9 @@ An agent that only calls APIs need not request a filesystem. An agent that requi
 | Owner | Responsibility |
 | --- | --- |
 | Agent author | Define objectives, instructions, skills, tools, requirements, and how to identify or reconcile external writes. |
-| Harness or framework | Choose the model loop, planning, context management, and reasoning strategy. Honor the runtime's execution boundaries. |
-| Host application | Own business state, memory strategy, triggers, and scheduling rules. Authenticate callers, route inputs to authorized instances, and supply policy and approval authority. |
-| FastAgent runtime | Coordinate work, enforce access and recovery contracts, verify requirements, and report state and failures through one Agent API. |
+| Harness or framework | Choose the model loop, planning, and context management. Apply application policy to decide when to request approval and how to handle the response. |
+| Host application | Own business state, memory strategy, triggers, and scheduling rules. Authenticate callers, route inputs to authorized instances, and define business policies. |
+| FastAgent runtime | Coordinate execution and recovery, enforce configured access boundaries, and expose durable interrupts through the Agent API. |
 | Deployment | Provision and retain compute, storage, software, isolation, and credentials. A self-hosted deployment can satisfy all four contracts. |
 
 The open-source runtime does not own end-user channels, fleet scheduling, managed billing, or a hosted credential vault. It cannot guarantee model correctness or exactly-once effects in an independent external system.
@@ -72,11 +72,12 @@ Use the [X Growth Agent demo](reference-agent.md#operating-modes) and the [hando
 | --- | --- | --- |
 | Agent-level durability | Finish publication, retire its worker, then deliver a later measurement request. | A fresh session on the same instance reuses the saved script and the application's receipt. It does not republish. |
 | Conversation | Reopen session A, then start B on the same instance. | A retains committed entries in order. B has no entries from A. |
-| Execution | Replace the worker during approval. Retry the original request with its original key. | The same work and pending decision are visible. The publisher has no receipt before approval. |
+| Execution | Replace the worker after the draft is committed. Retry the original request with its original key. | The same submission continues without an implicit approval step. |
+| Optional approval | Repeat with a harness that requests approval before publication. | The same pending interrupt survives handoff. The harness receives the decision without a second submission. |
 | Workspace | Remove the original worker and its local disk. Open the workspace on the replacement. | Compare the restored file digests with those recorded before handoff. A missing checkpoint blocks publication. |
 | Environment | Put the required command on the host but omit it from the sandbox. | The error identifies the missing capability and execution location. No dependent tool runs. |
 | Portability | Repeat the scenario embedded and over HTTP with separate, equivalent fixtures. | The same caller observes equivalent decisions, errors, and results. Neither run needs a managed account. |
 | Operability | Disconnect, reconnect, inspect, and cancel a session with queued work. | The client can identify the active and queued messages affected. Another session is unchanged. |
-| Safe recovery | Change the reviewed file, revoke permission, or lose the response to a publish request. | Stale approval cannot authorize a write. An uncertain write is reconciled or reported, never blindly repeated. |
+| Safe recovery | Lose the response to a publish request. | An uncertain write is reconciled or reported, never blindly repeated. |
 
 A successful clean restart is not evidence of crash recovery. Repeat at the [failure boundaries](architecture.md#failure-boundaries) and check the independent publisher log, not just the agent's final response.

@@ -30,8 +30,8 @@ These are responsibility boundaries, not services that an operator must deploy s
 | Boundary | Owns | Must not assume |
 | --- | --- | --- |
 | Host and transport | Authentication, authorized routing, client connection, deadlines, and delivery of events | A disconnect means the user canceled work |
-| Runtime kernel | Admission, ownership, lifecycle, requirements, policy checks, recovery decisions, and observable outcomes | The current process will survive the next step |
-| Harness | Model calls, context construction, tool scheduling, and harness-specific progress | A returned tool result is already committed or safe to repeat |
+| Runtime kernel | Admission, ownership, lifecycle, requirements, durable interrupts, recovery decisions, and observable outcomes | The current process will survive the next step |
+| Harness | Model calls, context construction, tool dispatch, and application-specific approval checks | A returned tool result is already committed or safe to repeat |
 | Storage binding | Durable records, conditional updates, and exclusive writer authority | Local time or a previously acquired lock is sufficient authority to publish |
 | Workspace binding | Capture, restore, and integrity of files at the tool's execution location | The host's working directory mirrors a remote sandbox |
 | Environment binding | Resolve capabilities and verify them where tools run | Packages contain installed software, credentials, or mutable instance data |
@@ -54,16 +54,12 @@ An approval or input request suspends **existing work**. Its continuation belong
 
 Registration is itself an external effect. The application must be able to reconcile a confirmed publication with a missing or uncertain registration. A scheduler outage does not reverse publication. The runtime does not promise future delivery, interpret cron rules, or decide which missed jobs to run.
 
-### Generated code and privileged tools
-
-A harness can combine read-only tool calls, or the agent can write and execute programs in its workspace. These capabilities grant different access. When a policy restricts an external write to a tool, generated code MUST NOT receive credentials or an alternate route that bypasses that policy. The host supplies suitable isolation and network controls. Refuse an incompatible execution environment rather than silently relaxing the boundary.
-
 ## Opening and recovering an instance
 
 1. **Resolve identity.** Authenticate the caller and map it to an authorized instance. Distinguish creating new state from reopening existing state. Missing state during recovery is an error, never an invitation to initialize an empty instance.
 2. **Acquire write authority.** Before changing state, obtain an exclusive writer generation for this instance. A generation is a token that lets storage reject writes from former owners. A local implementation may use equivalent exclusion that covers outstanding writes.
 3. **Read the recovery record.** Check the definition revision, harness format, committed progress, workspace revision, and any pending decisions or unresolved effects. Reject incompatible recovery before invoking tools.
-4. **Bind resources.** Restore the required workspace at the execution location. Resolve current credentials, policy, and isolation. Verify required commands and versions there. Refuse a missing mandatory capability before dependent work begins. Do not install arbitrary software or weaken isolation as a fallback.
+4. **Bind resources.** Restore the required workspace at the execution location. Apply the configured access and isolation boundaries with current credentials. Verify required commands and versions there. Refuse a missing mandatory capability before dependent work begins. Do not install arbitrary software or weaken isolation as a fallback.
 5. **Reconcile and continue.** Resolve uncertain external outcomes before repeating dependent work. Keep approvals and input requests pending until valid decisions arrive. Resume eligible work from its last committed boundary.
 
 Inspection of already committed status and diagnostics should remain possible for an authorized caller when execution dependencies are unavailable. Inspection alone MUST NOT run a model, invoke a tool, or consume an approval.
@@ -76,8 +72,8 @@ A **recovery record** identifies one consistent point from which another worker 
 | --- | --- |
 | Accept a submission | Commit the target session, message identity, request key if supplied, and sufficient input to recover the work. |
 | Confirm a step | Commit its result and the progress that consumes it together with references to required durable outputs. |
-| Ask for approval or input | Commit the continuation, pending interrupt, and any referenced artifacts. An approval must identify the exact action and content under review. |
-| Resolve a decision | Validate the decision against the pending request and commit its outcome. Record authorization separately from whether the effect succeeded. |
+| Harness requests approval or input | Commit the continuation and the interrupt supplied by the harness before reporting the wait. |
+| Resolve an interrupt | Verify caller access and match the response to the pending interrupt. Commit the decision before resuming the harness. |
 | Complete a message | Commit the answer, outcome, and all promised durable artifacts before exposing `completed`. |
 
 Live text and tool progress can arrive before a commit. A client must be able to tell a live update from a committed entry. On reconnect, replay committed entries after the supplied cursor, then supply current activity and live updates. An invalid cursor must not silently skip history.
@@ -94,9 +90,13 @@ The conditional update is the commit point. A provider can use a different mecha
 
 Different sessions may compute concurrently. Conflicting workspace changes must serialize or report a conflict. A stale snapshot MUST NOT overwrite a newer commit. If an upload finishes after ownership changes, the old worker must not be able to publish it, even if its initial check succeeded.
 
-## External actions and approvals
+## Optional approval interface
 
-For the [X Growth Agent](reference-agent.md), bind any required approval to the publishing tool, account, reply target, arguments, and digests of the exact text and media under review. Recheck current policy and authority before dispatch. If the target changed, require a fresh review. Pass the verified immutable bytes to the publisher rather than reopening a mutable path after validation.
+The application defines the policy. The harness decides when to request approval, what to present, and how to act on approval or denial. Without a request from the harness, the runtime MUST NOT introduce an approval step.
+
+FastAgent exposes pending interrupts and accepts responses through `agent.messages.resolve`. Once requested, the wait MUST survive worker replacement. The runtime returns the recorded decision to the harness without treating it as proof that an external action succeeded.
+
+## External actions
 
 Before dispatch, durably record the intended effect and its stable operation key. After dispatch, record the destination's receipt or an explicit failure. A worker can die between these two records. A writer lock cannot undo a remote request already in flight.
 
@@ -104,7 +104,7 @@ Before dispatch, durably record the intended effect and its stable operation key
 - If the destination supports safe deduplication, retry the identical operation with the original key only while still authorized.
 - Otherwise, expose the uncertain outcome and block automatic repetition. An operator must be able to identify the operation that needs reconciliation.
 
-A rejected approval, expired authority, or canceled message cannot authorize a new external action. Cancellation does not imply that an action already dispatched was reversed.
+Cancellation does not reverse an action already dispatched.
 
 ## Failure boundaries
 
@@ -116,7 +116,7 @@ A rejected approval, expired authority, or canceled message cannot authorize a n
 | Crash after publication but before notifying the caller | Recover the new revision and matching progress together. |
 | Writer A starts an upload, B takes ownership and commits, A finishes late | B's revision remains authoritative. A cannot publish or continue dispatching work. |
 | A file is corrupt or a required command exists only on the host | Stop before dependent work. Identify the failed requirement, location, and corrective action. Never substitute an empty workspace. |
-| Approval target or authorization changes during handoff | No publication under the old decision. Explain whether new review or renewed access is required. |
+| A worker is replaced while a harness-requested approval is pending | Restore the same interrupt. Reject unauthorized or conflicting responses. Replaying the same resolution with its original key must not resume work twice. |
 | Publisher accepts the write but its response is lost | Reconcile by operation key or surface uncertainty. No blind retry. |
 | An authorized client cancels while a tool is running | Identify affected session work and any outstanding effects. Other sessions remain intact. |
 
