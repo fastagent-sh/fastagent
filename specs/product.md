@@ -9,7 +9,7 @@ status: proposed
 
 **FastAgent is the open-source runtime for durable agents.** Our goal is to make AI agents as easy to build, ship, and run as ordinary software.
 
-A **durable agent** is a software entity whose identity and work can outlive a task, session, process, or deployment. An agent can answer individual requests or pursue an ongoing objective as new inputs arrive. It does not need a continuously running process.
+A **durable agent** keeps its identity and work across tasks, sessions, restarts, and deployments. One [definition](domain-model.md#what-is-an-agent) can power many independent instances. An agent can answer individual requests or pursue an ongoing objective as new inputs arrive. It does not need a continuously running process.
 
 **You define what your agent does. FastAgent manages how it runs.** The [X Growth Agent](reference-agent.md) illustrates one autonomous application. A request-driven assistant uses the same runtime without adopting its operating model.
 

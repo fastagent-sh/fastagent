@@ -67,13 +67,16 @@ Bind demo tools to local fixtures and live tools to the application's providers.
 In the proposed source path, import the assembled definition directly into a TypeScript backend. Resolve resources relative to the agent directory. No manual build, npm workspace, or publication is required for local development.
 
 ```ts
+import { resolve } from "node:path";
 import { openAgent } from "@fastagent-sh/fastagent";
 import growthAgent from "./agents/x-growth-agent/index.ts";
 
-const agent = await openAgent(growthAgent, { root: "./data/project-a" });
+const agent = await openAgent(growthAgent, { root: resolve("./data/project-a") });
 ```
 
-This local example uses one trusted account, a deterministic model, and demo tools. Open once at startup, reuse the handle, and call `await agent.close()` on shutdown. For worker replacement, mount persistent storage or supply equivalent durable bindings. A local path on an unrelated machine does not identify the original instance.
+`growthAgent` describes what to run. The dedicated root selects project A's [instance](domain-model.md#instance-identity). `agent` is the handle your app uses to call it. To run the same definition for project B, give B its own root. Changing the displayed name while sharing A's root does not isolate B.
+
+This demo uses a deterministic model and local tools. Open once at startup, reuse the handle, and call `await agent.close()` on shutdown. To reopen A on a replacement worker, supply the original persistent storage, not an empty directory at the same path.
 
 Run `fastagent build` in the agent directory to version, test, and distribute an npm package. Import that package instead of the source entry point, or run `fastagent start` with service authentication and the intended storage. A backend connecting to that service uses:
 

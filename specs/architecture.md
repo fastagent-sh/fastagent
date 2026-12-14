@@ -56,7 +56,7 @@ Registration is itself an external effect. The application must be able to recon
 
 ## Opening and recovering an instance
 
-1. **Resolve identity.** Authenticate the caller and map it to an authorized instance. Distinguish creating new state from reopening existing state. Missing state during recovery is an error, never an invitation to initialize an empty instance.
+1. **Resolve identity.** Authenticate the caller and resolve the authorized [instance address and opening intent](domain-model.md#instance-identity). Recovery MUST NOT initialize missing state.
 2. **Acquire write authority.** Before changing state, obtain an exclusive writer generation for this instance. A generation is a token that lets storage reject writes from former owners. A local implementation may use equivalent exclusion that covers outstanding writes.
 3. **Read the recovery record.** Check the definition revision, harness format, committed progress, workspace revision, and any pending decisions or unresolved effects. Reject incompatible recovery before invoking tools.
 4. **Bind resources.** Restore the required workspace at the execution location. Apply the configured access and isolation boundaries with current credentials. Verify required commands and versions there. Refuse a missing mandatory capability before dependent work begins. Do not install arbitrary software or weaken isolation as a fallback.
