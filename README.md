@@ -85,7 +85,7 @@ Start with [instructions and Agent Skills](https://github.com/fastagent-sh/fasta
 fastagent build
 ```
 
-`dist/` is a [standard npm package](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md). Version, test, and publish it separately from the credentials, sessions, and working files of each instance. Use `fastagent deploy check --json` to check the deployment context in CI.
+`dist/` is a [standard npm package](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md). Version, test, and publish it separately from the credentials, sessions, and working files of each instance.
 
 ### Run inside your application
 
@@ -199,38 +199,48 @@ Workspace hooks save files from the host directory on idle and clean shutdown. A
 
 ## Runtime capabilities
 
-| Area | Built-in support |
+| Area | What you can do |
 | --- | --- |
-| Execution | Multiple [model providers](https://github.com/fastagent-sh/fastagent/blob/main/docs/models.md) and two harnesses: `pi-durable` (default) and DeepSeek (optional). |
-| [Sandboxing](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md) | Local execution, E2B, Vercel, Modal, OpenSandbox, Cloudflare, or a custom sandbox. |
-| Recovery | Crash recovery, session branching, and single-writer PostgreSQL leases with idle handoff during rolling deployments. |
-| Serving | Resumable SSE streams, asynchronous messages, and request deduplication by `idempotencyKey`. External writes still need their own idempotency protection. |
-| [Human-in-the-loop](https://github.com/fastagent-sh/fastagent/blob/main/docs/human-in-the-loop.md) | Gate tool calls with `requiresApproval`, recheck authority with `verifyApproval`, or pause for structured input with `api.requestInput()`. |
-| [Tools](https://github.com/fastagent-sh/fastagent/blob/main/docs/tools.md) | Typed tool definitions and optional `codemode` for batching reads and filtering results in a sandboxed JavaScript context. |
-| [Embedding](https://github.com/fastagent-sh/fastagent/blob/main/docs/embedding.md) | Shared database pools, per-instance context `layers`, and live secret rotation via `updateSecrets()`. |
-| [Operations](https://github.com/fastagent-sh/fastagent/blob/main/docs/observability.md) | OpenTelemetry tracing, usage reporting, and non-interactive [CLI commands](https://github.com/fastagent-sh/fastagent/blob/main/docs/cli.md) for automation. |
+| [Sessions and recovery](https://github.com/fastagent-sh/fastagent/blob/main/docs/sessions-and-storage.md) | Reopen or branch a session, recover interrupted work, and hand off idle instances during rolling deployments with PostgreSQL. |
+| [Messaging and streaming](https://github.com/fastagent-sh/fastagent/blob/main/docs/agent-api.md) | Submit work asynchronously, reconnect to an SSE stream, and deduplicate retries with `idempotencyKey`. External writes still need their own idempotency protection. |
+| [Human-in-the-loop](https://github.com/fastagent-sh/fastagent/blob/main/docs/human-in-the-loop.md) | Require approval for tool calls, verify the approver's permissions, or pause for structured input. |
+| [Tools](https://github.com/fastagent-sh/fastagent/blob/main/docs/tools.md) | Define tools in TypeScript. Use `codemode` to batch reads and filter results in sandboxed JavaScript. |
+| [Models and harnesses](https://github.com/fastagent-sh/fastagent/blob/main/docs/models.md) | Choose a model provider and run the agent with `pi-durable` (default) or the [DeepSeek harness](https://github.com/fastagent-sh/fastagent/blob/main/packages/harness-dsh/README.md). |
+| [Sandboxing](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md) | Run file and shell tools locally or in a remote sandbox. Choose E2B, Vercel, Modal, OpenSandbox, Cloudflare, or a custom provider. |
+| [Embedding](https://github.com/fastagent-sh/fastagent/blob/main/docs/embedding.md) | Share a PostgreSQL pool across instances, customize each instance's context, and rotate secrets without restarting. |
+| [Operations](https://github.com/fastagent-sh/fastagent/blob/main/docs/observability.md) | Trace requests with OpenTelemetry, track token usage, and run deployment checks in CI with the [CLI](https://github.com/fastagent-sh/fastagent/blob/main/docs/cli.md). |
 
-**Isolation boundary:** sessions in one instance share its workspace. Use separate instances and isolated directories or sandboxes for mutually untrusted users. Disable built-in file and shell tools with `codingTools: false` or [configure a sandbox](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md). The default `sandbox: "off"` relies on host or container isolation.
+**Isolation:** Sessions in one instance share a workspace. For mutually untrusted users, use separate instances with isolated directories or sandboxes. The default `sandbox: "off"` relies on host or container isolation. Set `codingTools: false` to disable built-in file and shell tools.
 
 ## Deployment and scale-to-zero
 
-Keep the SQLite directory or reconnect to the same PostgreSQL database with the same instance name. A new process can reopen the instance without keeping a worker alive through an approval wait.
+A pending approval can survive a worker shutdown. FastAgent saves the request and resumes it after approval. On platforms configured to scale to zero, the host stops idle workers and wakes them on demand. Storage charges may still apply.
 
-[Deploy](https://github.com/fastagent-sh/fastagent/blob/main/docs/deploy.md) with Docker, Kubernetes, Fly.io, Railway, Cloud Run, or AWS Bedrock AgentCore. On platforms that support scaling to zero, the host can release compute between tasks and wake the agent on demand. Storage and billing depend on the host. See the [wake-up, tenant density, and approval benchmarks](https://github.com/fastagent-sh/fastagent/blob/main/docs/benchmarks.md) for measurements and reproducible commands.
+- **SQLite:** Keep the instance directory on a persistent volume.
+- **PostgreSQL:** Reconnect to the same database with the same instance name. Persist workspace files separately if the agent needs them across deployments.
 
-## Packages and examples
+From the agent directory, generate the Docker files and check the build context for local secrets and state:
+
+```bash
+fastagent deploy init docker
+fastagent deploy check --json
+```
+
+See the [deployment guide](https://github.com/fastagent-sh/fastagent/blob/main/docs/deploy.md) for Docker, Kubernetes, Cloud Run, Fly.io, Railway, and Amazon Bedrock AgentCore. The [benchmarks](https://github.com/fastagent-sh/fastagent/blob/main/docs/benchmarks.md) measure startup time, memory per tenant, and approval recovery.
+
+## Examples
+
+- **[SaaS copilot](https://github.com/fastagent-sh/fastagent/tree/main/examples/saas-copilot)**: Refresh a Hono-backed chat mid-response, reconnect to the stream, and test role-based approvals.
+- **[GitHub repository agent](https://github.com/fastagent-sh/fastagent/tree/main/examples/github-repo-agent)**: Keep a conversation per issue or pull request and require maintainer approval before posting.
+- **[X growth agent](https://github.com/fastagent-sh/fastagent/tree/main/examples/x-growth-agent)**: Wake an agent on a schedule, research posts, and send drafts for editorial approval.
+
+## Packages
 
 | Package | Purpose |
 | --- | --- |
-| [`create-fastagent`](https://github.com/fastagent-sh/fastagent/blob/main/packages/create-fastagent/README.md) | Run `npm create fastagent@latest` without installing the CLI globally. |
-| [`@fastagent-sh/fastagent`](https://www.npmjs.com/package/@fastagent-sh/fastagent) | Build, run, embed, and serve agents. |
-| [`@fastagent-sh/client`](https://github.com/fastagent-sh/fastagent/blob/main/packages/client/README.md) | Connect to remote agents and adapt streaming protocols. |
-| [`@fastagent-sh/harness-dsh`](https://github.com/fastagent-sh/fastagent/blob/main/packages/harness-dsh/README.md) | Run the DeepSeek harness behind the Agent API. |
-
-| Runnable example | What it demonstrates |
-| --- | --- |
-| [SaaS copilot](https://github.com/fastagent-sh/fastagent/tree/main/examples/saas-copilot) | Embed in Hono, share a PostgreSQL pool, and check approval roles. |
-| [GitHub repository agent](https://github.com/fastagent-sh/fastagent/tree/main/examples/github-repo-agent) | Map issue threads to conversations and require maintainer approval before posting. |
-| [X growth agent](https://github.com/fastagent-sh/fastagent/tree/main/examples/x-growth-agent) | Trigger research on a schedule and wait for editorial approval. |
+| [`@fastagent-sh/fastagent`](https://www.npmjs.com/package/@fastagent-sh/fastagent) | TypeScript runtime and CLI for building, embedding, and serving agents. |
+| [`@fastagent-sh/client`](https://github.com/fastagent-sh/fastagent/blob/main/packages/client/README.md) | Standalone HTTP/SSE client and streaming protocol adapters. |
+| [`create-fastagent`](https://github.com/fastagent-sh/fastagent/blob/main/packages/create-fastagent/README.md) | Create a project with `npm create fastagent@latest` without a global install. |
+| [`@fastagent-sh/harness-dsh`](https://github.com/fastagent-sh/fastagent/blob/main/packages/harness-dsh/README.md) | Optional DeepSeek harness for the same Agent API. |
 
 [Coding agent guide](https://github.com/fastagent-sh/fastagent/blob/main/docs/ai-start.md) · [Contributing](https://github.com/fastagent-sh/fastagent/blob/main/CONTRIBUTING.md) · [Security](https://github.com/fastagent-sh/fastagent/blob/main/SECURITY.md) · [MIT license](https://github.com/fastagent-sh/fastagent/blob/main/LICENSE)
