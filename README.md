@@ -22,15 +22,13 @@
   <a href="https://github.com/fastagent-sh/fastagent/blob/main/README.ja.md">日本語</a>
 </p>
 
-FastAgent is a TypeScript runtime for building and running AI agents that can pick up work across sessions, restarts, and deployments. Define agents with Markdown, Agent Skills, MCP servers, and TypeScript tools.
+FastAgent is a TypeScript runtime for building, deploying, and running AI agents. Define agents with Markdown, Agent Skills, MCP servers, and TypeScript tools.
 
-- **Durable.** Resume interrupted work, return to a conversation, or start a new one with files from earlier tasks.
-- **Portable.** Embed an agent in your application or serve the same package over HTTP through one Agent API.
-- **Controlled.** Choose where tools run, which credentials they receive, and which actions need approval.
+- **Durable.** Continue conversations, resume interrupted tasks, and reuse files across sessions and deployments.
+- **Portable.** Embed agents in your application or serve them over HTTP using the same Agent API.
+- **Controlled.** Decide where agents run, which tools and credentials they can access, and which actions require approval.
 
-Run on your own infrastructure without a FastAgent account or managed service.
-
-[Try it locally](#quickstart): write a release checklist, let the process exit, then update the same file in a new process.
+Self-host FastAgent on your own infrastructure. No FastAgent account required.
 
 ## Install
 
@@ -39,75 +37,72 @@ Run on your own infrastructure without a FastAgent account or managed service.
 | Node.js 22.22+ | `npm install -g @fastagent-sh/fastagent` |
 | Bun 1.4.4+ | `bun add -g @fastagent-sh/fastagent` |
 
-For Bun without Node.js, use `bun run --bun fastagent` in place of `fastagent`. You can also [create a project without a global install](https://github.com/fastagent-sh/fastagent/blob/main/docs/quickstart.md).
+If you use Bun without Node.js, replace `fastagent` with `bun run --bun fastagent` in the commands below.
+
+Prefer a local installation? [Create a project without installing the CLI globally](https://github.com/fastagent-sh/fastagent/blob/main/docs/quickstart.md).
 
 ## Quickstart
 
-Create an agent and ask it to write a file. In an interactive terminal, choose a model that supports tool calls and sign in if prompted.
+Create an agent and generate a release checklist. When prompted, choose a model that supports tool calling and sign in to your provider.
 
 ```bash
 fastagent init my-agent
 cd my-agent
-fastagent invoke "Write a release checklist for my app and save it as release.md."
+fastagent invoke "Create a release checklist and save it to release.md."
 ```
 
-When the command exits, continue the work in a **new process**:
+Continue the same task in a new process:
 
 ```bash
 fastagent invoke --last "Add a rollback plan to the same file."
 ```
 
-Open `.fastagent/dev/release.md` to check the result. The second process reopened the last session, so the agent could identify the file from the conversation and edit it in the same workspace.
+FastAgent reopens the most recent session and reuses the same workspace. Open `.fastagent/dev/release.md` to see the updated checklist.
 
-To reuse your [model](https://github.com/fastagent-sh/fastagent/blob/main/docs/models.md) across runs, set `FASTAGENT_MODEL` in `.env` to an ID from `fastagent models`.
+To set a [default model](https://github.com/fastagent-sh/fastagent/blob/main/docs/models.md), choose a `provider/modelId` from `fastagent models` and set `FASTAGENT_MODEL` to that value in `.env`.
 
 ## What makes an agent durable?
 
-An **agent instance** has a stable identity across tasks and sessions. Each session has its own conversation history. Sessions in the same instance can work on the same files.
+An **agent instance** keeps its identity across tasks, sessions, and deployments. A new process can reopen the instance using the same storage. Each session has its own conversation history, but sessions within an instance share a workspace.
 
-```text
-One agent instance
-├── Session A   Draft a release checklist → wait for approval → resume
-├── Session B   Review the checklist in a separate conversation
-└── Workspace   release.md
-```
-
-| Capability | What carries over | What you can do |
+| Capability | What is preserved | What you can do |
 | --- | --- | --- |
-| **Durable Conversation** | Committed messages and tool results | Reopen a session or reconnect to its event stream. |
-| **Durable Execution** | Saved progress, pending approvals, and input requests | Resume interrupted work without resubmitting the task. |
-| **Durable Workspace** | Files and intermediate results saved to persistent storage | Continue editing them in another session or on a replacement worker. |
-| **Durable Environment** | Sandbox settings and image or template selection, where supported | Run the same commands on a fresh worker provisioned with compatible software. |
+| **Durable Conversation** | Messages and tool results saved in the session history | Continue a conversation after reconnecting or restarting. |
+| **Durable Execution** | Execution progress, pending approvals, and input requests | Resume interrupted tasks without resubmitting them. |
+| **Durable Workspace** | Files and intermediate results saved to persistent storage | Continue working on the same files across sessions and deployments. |
+| **Durable Environment** | Environment configuration, including image or sandbox template settings | Use a compatible image or template to run the same tools on a new worker. |
 
-For example, a video agent needs its footage in the **workspace** and `ffmpeg` in the **environment**. A replacement worker needs both. Keep the files on persistent storage and provide the executable in the worker image or sandbox.
+A video editing agent needs its source files in the **workspace** and `ffmpeg` in the **environment**. Both must be available to resume editing.
 
 ## Define. Build. Run. Serve.
 
-Run `fastagent dev` to start the local API from source with live reload. For distribution, build one package that you can embed in a backend or serve independently.
+Run `fastagent dev` to start a local development server with live reload. When you're ready to ship, build a package and embed it in your application or serve it over HTTP.
 
 ### Define an agent
 
-Start with `SYSTEM.md`. Add [Agent Skills](https://github.com/fastagent-sh/fastagent/blob/main/docs/prompts-and-skills.md), [MCP servers](https://github.com/fastagent-sh/fastagent/blob/main/docs/mcp.md), and [TypeScript tools](https://github.com/fastagent-sh/fastagent/blob/main/docs/tools.md) as needed.
+Write your agent's instructions in `SYSTEM.md`. Extend its capabilities with [Agent Skills](https://github.com/fastagent-sh/fastagent/blob/main/docs/prompts-and-skills.md), [MCP servers](https://github.com/fastagent-sh/fastagent/blob/main/docs/mcp.md), and [TypeScript tools](https://github.com/fastagent-sh/fastagent/blob/main/docs/tools.md).
+
+An agent directory might look like this:
 
 ```text
 my-agent/
-├── SYSTEM.md             Instructions
-├── AGENTS.md             Standing rules
-├── skills/               Reusable skills, each with a SKILL.md
-├── .mcp.json             MCP server connections
-├── src/tools/            Tools and approval rules
-└── fastagent.config.ts   Model, harness, and sandbox settings
+├── SYSTEM.md             System instructions
+├── AGENTS.md             Project instructions
+├── skills/               Reusable Agent Skills
+├── .mcp.json             MCP server configuration
+├── src/tools/            TypeScript tools and approval policies
+└── fastagent.config.ts   Runtime configuration
 ```
 
 Already have an agent directory? Run `fastagent init` inside it to add missing project files.
 
 ### Declare requirements
 
-**The agent declares what it needs. FastAgent coordinates how those needs are met. The deployment supplies the resources.**
+The agent declares what it needs. FastAgent checks required credentials and configures tool access. Your deployment provides storage and software.
 
-- **Credentials:** Declare required secrets with [`needs()`](https://github.com/fastagent-sh/fastagent/blob/main/docs/secrets.md). FastAgent refuses to start if the host omits a required value.
-- **Files:** Use a persistent directory or [workspace hooks](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md) to restore files before work resumes. Hooks save the host directory on idle and clean shutdown. Message completion alone doesn't guarantee a file checkpoint, and remote sandbox edits aren't automatically copied back.
-- **Software:** Set `codingTools` to choose file and shell tools and `sandbox` to select where they run. Supply required programs there. FastAgent doesn't reinstall software from an earlier machine.
+- **Credentials.** Declare secrets with [`needs()`](https://github.com/fastagent-sh/fastagent/blob/main/docs/secrets.md) and supply them at runtime. FastAgent refuses to start if a required secret is missing.
+- **Workspace.** Use a persistent directory or [workspace hooks](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md) to save and restore files. Hooks save the host directory when the instance becomes idle and during a clean shutdown. Completing a message doesn't guarantee a file checkpoint. Remote sandbox edits aren't automatically copied back to the host.
+- **Environment.** Use `codingTools` to select file and shell tools and `sandbox` to choose where they run. Install the required software on the host or include it in your image or sandbox template.
 
 ### Build a package
 
@@ -115,18 +110,18 @@ Already have an agent directory? Run `fastagent init` inside it to add missing p
 fastagent build
 ```
 
-The result in `dist/` is a [standard npm package](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md). Version and deploy it separately from each instance's credentials, sessions, and working files.
+FastAgent builds your agent into a [standard npm package](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md) in `dist/`. You can version, test, publish, and deploy it like any other TypeScript package. Credentials, sessions, and workspace files stay separate.
 
-### Embed in your application
+### Run inside your application
 
-Install `@fastagent-sh/fastagent` in your Node.js or Bun backend. Import the agent by package name. Here, `@acme/release-assistant` is a [local workspace package](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md#option-b-consume-directly-in-a-monorepo-workspace) configured for OpenAI. No registry or separate HTTP server is required.
+Install `@fastagent-sh/fastagent` in your Node.js or Bun backend, then import your agent package and open an instance. This example uses a [local workspace package](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md#option-b-consume-directly-in-a-monorepo-workspace) configured for OpenAI.
 
 ```ts
 import { resolve } from "node:path";
 import { openAgent } from "@fastagent-sh/fastagent";
-import assistant from "@acme/release-assistant";
+import releaseAssistant from "@acme/release-assistant";
 
-const agent = await openAgent(assistant, {
+const agent = await openAgent(releaseAssistant, {
   root: resolve("./data/assistant"),
   secrets: { OPENAI_API_KEY: process.env.OPENAI_API_KEY! },
 });
@@ -136,13 +131,15 @@ const agent = await openAgent(assistant, {
 
 ### Serve over HTTP
 
-To run the built agent as a service instead, generate a key with `openssl rand -hex 32`. Set `FASTAGENT_API_KEY` to the same value in the server and trusted client terminals. Keep it separate from the model provider key.
+Generate a service API key once with `openssl rand -hex 32`. Set `FASTAGENT_API_KEY` to that value in both terminals. This key authenticates callers to your service. Keep it separate from your model provider credentials.
+
+In the first terminal, start the built agent from the project directory:
 
 ```bash
 fastagent start --bind 127.0.0.1
 ```
 
-In the client terminal, start a conversation:
+In the second terminal, send a request:
 
 ```bash
 curl http://127.0.0.1:8787/v1/invoke \
@@ -153,7 +150,9 @@ curl http://127.0.0.1:8787/v1/invoke \
 
 ## One Agent API
 
-Use the embedded `agent` above, or install `@fastagent-sh/client` and connect to the service from a trusted backend. Keep instance API keys out of browser code:
+`openAgent()` and `connectAgent()` expose the same Agent API for sessions, messages, approvals, and streaming.
+
+To connect to a running service, install `@fastagent-sh/client` in your backend. Keep the service API key out of browser code.
 
 ```ts
 import { connectAgent } from "@fastagent-sh/client";
@@ -163,47 +162,63 @@ const agent = connectAgent("http://127.0.0.1:8787", {
 });
 ```
 
-**The same application code works with either agent:**
+Use the same code with either agent:
 
 ```ts
 const reply = await agent.invoke(
   { conversation: "release", content: "What should we check before deployment?" },
   { wait: 120 },
 );
-console.log(reply.status, reply.answer?.text);
+
+if (reply.status === "completed" && reply.answer) {
+  console.log(reply.answer.text);
+} else if (reply.error) {
+  console.error(reply.error.message);
+} else {
+  console.log(reply.status);
+}
 ```
 
-The remote call continues the conversation started by `curl`. Conversation names belong to an instance, so a separate embedded instance starts its own history. `wait` limits the client wait in seconds. Check the status before using the answer.
+The remote call continues the `release` conversation started by `curl`. A separate embedded instance has its own conversation history.
 
-Both clients support sessions, messages, approvals, and streaming. Use [HTTP/SSE](https://github.com/fastagent-sh/fastagent/blob/main/docs/agent-api.md) from other languages or connect through the [`useChat`, AG-UI, and A2A adapters](https://github.com/fastagent-sh/fastagent/blob/main/docs/protocols.md).
+With `{ wait: 120 }`, the client waits up to 120 seconds for a result. Reaching that limit doesn't cancel the task. Check `reply.status` to see whether the task has finished, is still running, or needs input.
+
+You can also use [HTTP/SSE](https://github.com/fastagent-sh/fastagent/blob/main/docs/agent-api.md) from other languages or connect through the [`useChat`, AG-UI, and A2A adapters](https://github.com/fastagent-sh/fastagent/blob/main/docs/protocols.md).
 
 ## Runtime capabilities
 
-| Area | Support |
+| Capability | Support |
 | --- | --- |
-| [Agent definition](https://github.com/fastagent-sh/fastagent/blob/main/docs/overview.md) | Markdown, Agent Skills, MCP servers, and typed TypeScript tools. |
-| [Models and harnesses](https://github.com/fastagent-sh/fastagent/blob/main/docs/models.md) | Choose your model provider and the harness that runs the tool loop: `pi-durable` (default) or the [DeepSeek harness](https://github.com/fastagent-sh/fastagent/blob/main/packages/harness-dsh/README.md). |
-| [Sessions and storage](https://github.com/fastagent-sh/fastagent/blob/main/docs/sessions-and-storage.md) | SQLite, PostgreSQL, session branching, event replay, and crash recovery. |
-| [Execution](https://github.com/fastagent-sh/fastagent/blob/main/docs/agent-api.md) | Asynchronous messages, resumable streams, and request deduplication with `idempotencyKey`. External writes need their own idempotency protection. |
-| [Tools and approvals](https://github.com/fastagent-sh/fastagent/blob/main/docs/human-in-the-loop.md) | Structured input, approval checks, and permission checks on resume. Use [`codemode`](https://github.com/fastagent-sh/fastagent/blob/main/docs/tools.md) to batch reads and filter results. |
-| [Workspaces and sandboxes](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md) | Local execution, E2B, Vercel, Modal, OpenSandbox, Cloudflare, and custom sandbox providers. |
-| [Embedding](https://github.com/fastagent-sh/fastagent/blob/main/docs/embedding.md) | Shared PostgreSQL pools, per-instance context, and live secret rotation. |
-| [Observability](https://github.com/fastagent-sh/fastagent/blob/main/docs/observability.md) | OpenTelemetry traces, token usage, and cost reporting. |
+| [Agent definition](https://github.com/fastagent-sh/fastagent/blob/main/docs/overview.md) | Markdown instructions, Agent Skills, MCP servers, and TypeScript tools |
+| [Models and harnesses](https://github.com/fastagent-sh/fastagent/blob/main/docs/models.md) | Multiple model providers, `pi-durable` (default), and the optional [DeepSeek Harness](https://github.com/fastagent-sh/fastagent/blob/main/packages/harness-dsh/README.md) |
+| [Sessions and storage](https://github.com/fastagent-sh/fastagent/blob/main/docs/sessions-and-storage.md) | SQLite, PostgreSQL, session branching, event replay, and crash recovery |
+| [Execution](https://github.com/fastagent-sh/fastagent/blob/main/docs/agent-api.md) | Asynchronous tasks, resumable streams, and request deduplication with `idempotencyKey` |
+| [Human-in-the-loop](https://github.com/fastagent-sh/fastagent/blob/main/docs/human-in-the-loop.md) | Tool approvals, structured input, and permission checks on resume |
+| [Workspace and sandboxing](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md) | Persistent workspaces, local execution, E2B, Vercel, Modal, OpenSandbox, Cloudflare, and custom sandbox providers |
+| [Security](https://github.com/fastagent-sh/fastagent/blob/main/docs/secrets.md) | Per-tool credentials, tool access controls, and live secret rotation |
+| [Embedding](https://github.com/fastagent-sh/fastagent/blob/main/docs/embedding.md) | Shared PostgreSQL pools and per-instance configuration |
+| [Observability](https://github.com/fastagent-sh/fastagent/blob/main/docs/observability.md) | OpenTelemetry traces, token usage, and cost reporting |
+
+A [harness](https://github.com/fastagent-sh/fastagent/blob/main/docs/architecture.md) runs the model and tool loop. Both harnesses support [`codemode`](https://github.com/fastagent-sh/fastagent/blob/main/docs/tools.md) for batching reads and filtering results in sandboxed JavaScript.
+
+Reuse the same `idempotencyKey` when retrying a request. Tools that write to external systems need their own safeguards against duplicate writes.
 
 ## Deployment
 
-Run FastAgent in your application, as a standalone service, or in a container. To prepare a Docker deployment and check the build context for local state and secrets:
+Deploy FastAgent as part of your application or as a standalone HTTP service. You can run either in a container.
+
+To generate Docker configuration files and check the build context for local state and secrets:
 
 ```bash
 fastagent deploy init docker
 fastagent deploy check --json
 ```
 
-**Storage.** Keep the SQLite instance directory on a persistent volume, or reconnect to PostgreSQL with the same instance name. With PostgreSQL, persist workspace files separately.
+**Storage.** Store instance state in SQLite on a persistent volume or in PostgreSQL. With PostgreSQL, keep the instance name stable across deployments and persist workspace files separately.
 
-**Isolation.** Sessions share an instance's workspace. Use separate instances and isolated directories or sandboxes for mutually untrusted users. The default `sandbox: "off"` relies on host or container isolation. Set `codingTools: false` to disable built-in file and shell tools.
+**Isolation.** Sessions within an instance share a workspace. Use separate instances and isolated workspaces for mutually untrusted users. By default, FastAgent relies on host or container isolation (`sandbox: "off"`). Configure a [sandbox](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md) for additional isolation, or set `codingTools: false` to disable built-in file and shell tools.
 
-**Scale to zero.** A worker can shut down while an approval is pending. On supported platforms, the host wakes a worker on demand. Storage charges may still apply.
+**Scale to zero.** On supported platforms, workers can scale to zero while idle or waiting for human input. A new worker can reopen the instance and resume work. Storage and other infrastructure costs depend on your deployment.
 
 [Deployment guides](https://github.com/fastagent-sh/fastagent/blob/main/docs/deploy.md): Docker, Kubernetes, Cloud Run, Fly.io, Railway, and Amazon Bedrock AgentCore.
 
@@ -213,37 +228,37 @@ fastagent deploy check --json
 
 | Scenario | What to verify | Result |
 | --- | --- | --- |
-| Crash recovery | Fault scenarios passed / tested, checking for lost work and duplicate actions after a forced shutdown. | Not yet measured |
-| Agent continuity | Tasks completed on a replacement worker with the expected session history, files, and software. | Not yet measured |
+| Crash recovery | Whether injected failures cause lost work or duplicate actions despite idempotency safeguards | Not yet verified |
+| Agent continuity | Whether a replacement worker can complete tasks with the expected session history, files, and software | Not yet verified |
 
 ### Performance benchmarks
 
 | Benchmark | What to measure | Result |
 | --- | --- | --- |
-| Recovery latency | P95 time from worker restart to the first resumed step. | Not yet measured |
-| Durability overhead | P95 added latency per step compared with running the same harness directly. | Not yet measured |
-| Long session history | P95 time to reopen a session as its history grows from 100 to 100,000 entries. | Not yet measured |
+| Recovery latency | P95 time from worker restart to the first resumed execution step | Not yet measured |
+| Durability overhead | P95 additional latency per execution step compared with the same harness running without FastAgent | Not yet measured |
+| Session restore latency | P95 time to reopen a session as its history grows from 100 to 100,000 entries | Not yet measured |
 
 [Existing benchmarks](https://github.com/fastagent-sh/fastagent/blob/main/docs/benchmarks.md) cover startup time, memory per tenant, concurrent requests, and approval resumption after a clean shutdown. They use a simulated model to isolate runtime and storage costs.
 
 ## Examples
 
-- **[Release checklist](#quickstart)**: Run two processes against the same local workspace and inspect the updated file.
-- **[SaaS copilot](https://github.com/fastagent-sh/fastagent/tree/main/examples/saas-copilot)**: Refresh a Hono-backed chat mid-response, reconnect to the stream, and test role-based approvals.
-- **[GitHub repository agent](https://github.com/fastagent-sh/fastagent/tree/main/examples/github-repo-agent)**: Keep a conversation per issue or pull request and require maintainer approval before posting.
-- **[X growth agent](https://github.com/fastagent-sh/fastagent/tree/main/examples/x-growth-agent)**: Wake an agent on a schedule, research posts, and send drafts for editorial approval.
+- **[Release checklist](#quickstart)**: Continue a task in a new process and inspect the updated file.
+- **[SaaS copilot](https://github.com/fastagent-sh/fastagent/tree/main/examples/saas-copilot)**: Embed a multi-tenant copilot in Hono with resumable streaming and role-based approvals.
+- **[GitHub repository agent](https://github.com/fastagent-sh/fastagent/tree/main/examples/github-repo-agent)**: Maintain a conversation for each issue or pull request and require maintainer approval before posting.
+- **[X growth agent](https://github.com/fastagent-sh/fastagent/tree/main/examples/x-growth-agent)**: Run scheduled research, draft posts, and request editorial approval before publishing.
 
 ## Packages
 
 | Package | Purpose |
 | --- | --- |
-| [`@fastagent-sh/fastagent`](https://www.npmjs.com/package/@fastagent-sh/fastagent) | TypeScript runtime and CLI for building, embedding, and serving agents. |
-| [`@fastagent-sh/client`](https://github.com/fastagent-sh/fastagent/blob/main/packages/client/README.md) | Standalone HTTP/SSE client and streaming protocol adapters. |
-| [`create-fastagent`](https://github.com/fastagent-sh/fastagent/blob/main/packages/create-fastagent/README.md) | Create a project with `npm create fastagent@latest` without a global install. |
-| [`@fastagent-sh/harness-dsh`](https://github.com/fastagent-sh/fastagent/blob/main/packages/harness-dsh/README.md) | Optional DeepSeek harness for the same Agent API. |
+| [`@fastagent-sh/fastagent`](https://www.npmjs.com/package/@fastagent-sh/fastagent) | Core TypeScript runtime and CLI for building, running, and deploying agents |
+| [`@fastagent-sh/client`](https://github.com/fastagent-sh/fastagent/blob/main/packages/client/README.md) | Standalone TypeScript client for the Agent API |
+| [`create-fastagent`](https://github.com/fastagent-sh/fastagent/blob/main/packages/create-fastagent/README.md) | Project scaffolding for new and existing agent directories |
+| [`@fastagent-sh/harness-dsh`](https://github.com/fastagent-sh/fastagent/blob/main/packages/harness-dsh/README.md) | DeepSeek Harness integration for FastAgent |
 
 ## Resources
 
-[Documentation](https://github.com/fastagent-sh/fastagent/blob/main/docs/README.md) · [Agent API](https://github.com/fastagent-sh/fastagent/blob/main/docs/agent-api.md) · [CLI](https://github.com/fastagent-sh/fastagent/blob/main/docs/cli.md) · [Roadmap](https://github.com/fastagent-sh/fastagent/issues/1312) · [GitHub Issues](https://github.com/fastagent-sh/fastagent/issues)
+[Documentation](https://github.com/fastagent-sh/fastagent/blob/main/docs/README.md) · [Agent API](https://github.com/fastagent-sh/fastagent/blob/main/docs/agent-api.md) · [CLI reference](https://github.com/fastagent-sh/fastagent/blob/main/docs/cli.md) · [Examples](https://github.com/fastagent-sh/fastagent/tree/main/examples) · [Roadmap](https://github.com/fastagent-sh/fastagent/issues/1312)
 
-[Coding agent guide](https://github.com/fastagent-sh/fastagent/blob/main/docs/ai-start.md) · [Contributing](https://github.com/fastagent-sh/fastagent/blob/main/CONTRIBUTING.md) · [Security](https://github.com/fastagent-sh/fastagent/blob/main/SECURITY.md) · [MIT license](https://github.com/fastagent-sh/fastagent/blob/main/LICENSE)
+[Guide for coding agents](https://github.com/fastagent-sh/fastagent/blob/main/docs/ai-start.md) · [Contributing](https://github.com/fastagent-sh/fastagent/blob/main/CONTRIBUTING.md) · [GitHub Issues](https://github.com/fastagent-sh/fastagent/issues) · [Security](https://github.com/fastagent-sh/fastagent/blob/main/SECURITY.md) · [MIT license](https://github.com/fastagent-sh/fastagent/blob/main/LICENSE)
