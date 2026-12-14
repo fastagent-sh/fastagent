@@ -1,4 +1,5 @@
 <svg width="1200" height="630" viewBox="0 0 1200 630" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <title>FastAgent: The open-source runtime for durable agents.</title>
   <defs>
     <pattern id="bezelDots" width="8" height="8" patternUnits="userSpaceOnUse">
       <circle cx="2" cy="2" r="1.2" fill="#4a2038"/>
@@ -11,12 +12,10 @@
     </clipPath>
   </defs>
 
-  <!-- Deep Void Base (#09080c bg-deep) + Atmospheric Upper Surface (#131118 bg-surface) -->
   <rect width="1200" height="630" fill="#09080c"/>
   <polygon points="0,0 1200,0 1200,296 820,296 792,268 0,268" fill="#131118"/>
   <polyline points="0,268 792,268 820,296 1200,296" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1"/>
 
-  <!-- Background CAD Crosshairs & Chamfered Sculpture -->
   <g opacity="0.82">
     <line x1="740" y1="54" x2="1152" y2="54" stroke="#2e283b" stroke-width="1" opacity="0.5"/>
     <line x1="980" y1="18" x2="980" y2="286" stroke="#2e283b" stroke-width="1" opacity="0.4"/>
@@ -24,7 +23,6 @@
     <polygon points="884,174 1136,174 1094,216 1126,248 916,248 858,208" fill="#2e283b" opacity="0.58"/>
   </g>
 
-  <!-- Top Header Lockup: BrandMark (F1 | FASTAGENT L3) + Package Name -->
   <rect x="64" y="42" width="68" height="2" fill="#ff2e63"/>
   <g transform="translate(64, 66)">
     <g transform="translate(0, 2) scale(0.86) translate(-9.09, -10)">
@@ -37,33 +35,28 @@
   <text x="1136" y="98" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="19" fill="#c7c4d1">@fastagent-sh/fastagent</text>
 
   <text x="64" y="174" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="48" font-weight="600" letter-spacing="-1" fill="#ffffff">The open-source runtime for durable agents.</text>
-  <text x="64" y="232" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="25" fill="#d4cedd">Build AI agents in TypeScript. Embed them in your app or serve them over HTTP.</text>
+  <text x="64" y="230" font-family="'Chakra Petch', -apple-system, sans-serif" font-size="24" fill="#d4cedd">Build AI agents in TypeScript with persistent conversations, task progress, and files.</text>
 
-  <!-- Milled Micro-Mesh BezelFrame + Recessed CodeWindow Stage -->
   <g clip-path="url(#stageBezelClip)">
     <rect x="64" y="316" width="1072" height="270" fill="#191522"/>
     <rect x="64" y="316" width="1072" height="270" fill="url(#bezelDots)"/>
     <rect x="64" y="316" width="1072" height="270" fill="url(#bezelMill)"/>
   </g>
-
-  <!-- Inner fa-stage-panel (#060508 + 1px hairline + 72px crimson top-left bar) -->
-  <rect x="88" y="338" width="1024" height="226" fill="#060508" stroke="#ffffff" stroke-opacity="0.14"/>
-  <line x1="89" y1="339" x2="1111" y2="339" stroke="#ffffff" stroke-opacity="0.09"/>
-  <rect x="88" y="338" width="72" height="2" fill="#ff2e63"/>
-
-  <line x1="88" y1="386" x2="1112" y2="386" stroke="#ffffff" stroke-opacity="0.13"/>
-  <g font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="18" fill="#c7c4d1">
-    <text x="112" y="369">my-agent/</text>
-    <text x="1088" y="369" text-anchor="end">Define. Build. Run. Serve.</text>
+  <rect x="80" y="332" width="1040" height="238" fill="#09080c" stroke="#393342"/>
+  <path d="M104 411H1096M104 491H1096" stroke="#393342"/>
+  <g font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif">
+    <g font-size="27" font-weight="600">
+      <text x="110" y="380" fill="#56e5b5">Durable by design</text>
+      <text x="110" y="460" fill="#7de2ff">Runs on your stack</text>
+      <text x="110" y="540" fill="#ff668d">Under your control</text>
+    </g>
+    <g font-size="23" fill="#e4e0ec">
+      <text x="402" y="366">Resume interrupted tasks after a restart.</text>
+      <text x="402" y="394">Start a new conversation with the same saved files.</text>
+      <text x="402" y="446">Embed the agent in your app or serve it over HTTP.</text>
+      <text x="402" y="474">Both use the same npm package and Agent API.</text>
+      <text x="402" y="526">See what agents are doing and investigate failures.</text>
+      <text x="402" y="554">Give new instructions or stop a running task.</text>
+    </g>
   </g>
-
-  <g font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="23" font-weight="500" fill="#ffffff">
-    <text x="112" y="439"><tspan fill="#ff2e63">$ </tspan>fastagent invoke <tspan fill="#7de2ff">"Save a release checklist to release.md"</tspan></text>
-    <text x="112" y="491"><tspan fill="#ff2e63">$ </tspan>fastagent invoke <tspan fill="#34d399">--last</tspan> <tspan fill="#7de2ff">"Add a rollback plan to the same file"</tspan></text>
-  </g>
-
-  <rect x="88.5" y="520" width="1023" height="43.5" fill="#100e15"/>
-  <line x1="88" y1="520" x2="1112" y2="520" stroke="#ffffff" stroke-opacity="0.13"/>
-  <text x="112" y="549" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="20" font-weight="600" fill="#d4cedd">Durable by design. Runs on your stack. Under your control.</text>
-  <text x="1088" y="549" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="18" fill="#ff527c">github.com/fastagent-sh/fastagent</text>
 </svg>

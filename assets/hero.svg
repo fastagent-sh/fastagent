@@ -1,80 +1,40 @@
 <svg width="1280" height="420" viewBox="0 0 1280 420" fill="none" xmlns="http://www.w3.org/2000/svg">
   <title>FastAgent: The open-source runtime for durable agents.</title>
-  <defs>
-    <pattern id="bezelDots" width="8" height="8" patternUnits="userSpaceOnUse">
-      <circle cx="2" cy="2" r="1.2" fill="#4a2038"/>
-    </pattern>
-    <pattern id="bezelMill" width="8.5" height="8.5" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
-      <line x1="0" y1="0" x2="0" y2="8.5" stroke="#ffffff" stroke-opacity="0.03" stroke-width="1"/>
-    </pattern>
-    <clipPath id="rightBezelClip">
-      <polygon points="956,44 1216,44 1244,72 1244,344 984,344 956,316"/>
-    </clipPath>
-  </defs>
-
-  <!-- Base Atmospheric Surface (#131118 bg-surface) -->
   <rect width="1280" height="420" fill="#131118"/>
-
-  <!-- Architectural CAD Crosshairs & Chamfered Monolith Sculpture (right atmospheric field) -->
-  <g opacity="0.88">
-    <line x1="760" y1="68" x2="1248" y2="68" stroke="#2e283b" stroke-width="1" opacity="0.55"/>
-    <line x1="760" y1="344" x2="1248" y2="344" stroke="#2e283b" stroke-width="1" opacity="0.55"/>
-    <line x1="956" y1="20" x2="956" y2="380" stroke="#2e283b" stroke-width="1" opacity="0.45"/>
-    <line x1="1164" y1="20" x2="1164" y2="380" stroke="#2e283b" stroke-width="1" opacity="0.3"/>
-
-    <polygon points="864,68 1192,68 1236,112 1156,192 820,192 864,148" fill="#1f1b28"/>
-    <polygon points="832,210 1178,210 1126,262 1168,304 878,304 798,252" fill="#2e283b" opacity="0.62"/>
-    <polygon points="920,320 1188,320 1164,344 896,344" fill="#1f1b28"/>
+  <g opacity="0.7">
+    <path d="M820 38H1240M1004 0V206M1164 0V206" stroke="#2e283b"/>
+    <path d="M912 38H1192L1236 82L1180 138H880L912 106Z" fill="#1f1b28"/>
+    <path d="M892 153H1190L1160 183L1190 213H922L870 175Z" fill="#2e283b"/>
   </g>
 
-  <!-- Milled Micro-Dot Bezel Accent Monolith (top-right architectural detail) -->
-  <g clip-path="url(#rightBezelClip)" opacity="0.78">
-    <rect x="956" y="44" width="288" height="300" fill="#191522"/>
-    <rect x="956" y="44" width="288" height="300" fill="url(#bezelDots)"/>
-    <rect x="956" y="44" width="288" height="300" fill="url(#bezelMill)"/>
-  </g>
-  <polygon points="976,64 1218,64 1226,72 1226,324 984,324 976,316" fill="#060508" fill-opacity="0.9" stroke="#ffffff" stroke-opacity="0.12"/>
-  <rect x="976" y="64" width="56" height="2" fill="#ff2e63"/>
-  <g font-family="'Chakra Petch', -apple-system, sans-serif" font-size="20" font-weight="600" fill="#ffffff">
-    <text x="996" y="109">Durable by design</text>
-    <text x="996" y="185">Runs on your stack</text>
-    <text x="996" y="261">Under your control</text>
-  </g>
-  <g font-family="'JetBrains Mono', ui-monospace, monospace" font-size="15">
-    <text x="996" y="134" fill="#34d399">Resume work</text>
-    <text x="996" y="210" fill="#7de2ff">Embed or serve</text>
-    <text x="996" y="286" fill="#ff668d">Monitor and steer</text>
-  </g>
-  <path d="M996 155h210 M996 231h210" stroke="#ffffff" stroke-opacity="0.14"/>
-
-  <!-- Top-left Architectural Crimson Index Bar -->
-  <rect x="76" y="54" width="72" height="2" fill="#ff2e63"/>
-
-  <!-- Official FastAgent BrandMark (F1 colinear aero mark | FASTAGENT L3 lockup) -->
-  <g transform="translate(76, 84)">
-    <g transform="translate(0, 2) scale(1.12) translate(-9.09, -10)">
+  <rect x="64" y="29" width="68" height="2" fill="#ff2e63"/>
+  <g transform="translate(64, 50)">
+    <g transform="translate(0, 2) scale(0.86) translate(-9.09, -10)">
       <polygon points="18.41,10 54.91,10 49.66,18.4 26.24,18.4 18.69,54 9.09,54" fill="#f5f3f7"/>
       <polygon points="30.19,25.8 45.04,25.8 39.79,34.2 28.41,34.2" fill="#f5f3f7"/>
     </g>
-    <line x1="74" y1="10" x2="74" y2="44" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1.5"/>
-    <text x="96" y="37" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="30" font-weight="600" letter-spacing="7.2" fill="#d4cedd">FASTAGENT</text>
+    <line x1="58" y1="8" x2="58" y2="34" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1.2"/>
+    <text x="76" y="29.5" font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif" font-size="24" font-weight="600" letter-spacing="5.8" fill="#d4cedd">FASTAGENT</text>
   </g>
 
   <g font-family="'Chakra Petch', 'Space Grotesk', -apple-system, sans-serif">
-    <text x="76" y="207" font-size="41" font-weight="600" letter-spacing="-0.8" fill="#ffffff">The open-source runtime for durable agents.</text>
-    <g font-size="23" fill="#d4cedd">
-      <text x="76" y="254">Build AI agents in TypeScript that pick up where they left off.</text>
-      <text x="76" y="287">Embed them in your app or serve them over HTTP.</text>
+    <text x="64" y="149" font-size="50" font-weight="600" letter-spacing="-1" fill="#ffffff">The open-source runtime for durable agents.</text>
+    <text x="64" y="196" font-size="26" fill="#d4cedd">Build AI agents in TypeScript with persistent conversations, task progress, and files.</text>
+
+    <path d="M0 236H812L836 260H1280V420H0Z" fill="#09080c"/>
+    <path d="M0 236H812L836 260H1280M432 280V384M834 280V384" stroke="#3b3445"/>
+    <g font-size="27" font-weight="600">
+      <text x="64" y="306" fill="#56e5b5">Durable by design</text>
+      <text x="464" y="306" fill="#7de2ff">Runs on your stack</text>
+      <text x="866" y="306" fill="#ff668d">Under your control</text>
+    </g>
+    <g font-size="20" fill="#e4e0ec">
+      <text x="64" y="346">Resume a task after a restart.</text>
+      <text x="64" y="376">Reuse saved files in a new session.</text>
+      <text x="464" y="346">Run in your app or serve over HTTP.</text>
+      <text x="464" y="376">One package, one Agent API.</text>
+      <text x="866" y="346">Track progress and trace failures.</text>
+      <text x="866" y="376">Give new instructions or stop a task.</text>
     </g>
   </g>
-
-  <g transform="translate(76, 316)">
-    <polygon points="0,0 316,0 326,10 326,44 0,44" fill="#060508" stroke="#ffffff" stroke-opacity="0.16"/>
-    <rect width="3" height="44" fill="#ff2e63"/>
-    <text x="18" y="29" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace" font-size="18" fill="#ffffff"><tspan fill="#ff527c">$ </tspan>fastagent init <tspan fill="#7de2ff">my-agent</tspan></text>
-  </g>
-
-  <!-- Signature Architectural 45° HorizonStep (#09080c bg-deep) -->
-  <polygon points="0,420 0,388 836,388 868,420 1280,420" fill="#09080c"/>
-  <polyline points="0,388 836,388 868,420" fill="none" stroke="#ffffff" stroke-opacity="0.11" stroke-width="1"/>
 </svg>

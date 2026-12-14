@@ -26,7 +26,7 @@ FastAgent is a TypeScript runtime for building, deploying, and running AI agents
 
 - **Durable by design.** Continue conversations, resume interrupted tasks, and reuse files across sessions and deployments.
 - **Runs on your stack.** Embed agents in your application or serve them over HTTP using the same Agent API.
-- **Under your control.** Monitor progress, diagnose failures, and steer or cancel running tasks.
+- **Under your control.** See what agents are doing, understand what went wrong, and intervene when needed.
 
 Self-host FastAgent on your own infrastructure. No FastAgent account required.
 
@@ -192,7 +192,7 @@ You can also use [HTTP/SSE](https://github.com/fastagent-sh/fastagent/blob/main/
 | [Agent definition](https://github.com/fastagent-sh/fastagent/blob/main/docs/overview.md) | Markdown instructions, Agent Skills, MCP servers, and TypeScript tools |
 | [Models and harnesses](https://github.com/fastagent-sh/fastagent/blob/main/docs/models.md) | Multiple model providers, `pi-durable` (default), and the optional [DeepSeek Harness](https://github.com/fastagent-sh/fastagent/blob/main/packages/harness-dsh/README.md) |
 | [Sessions and storage](https://github.com/fastagent-sh/fastagent/blob/main/docs/sessions-and-storage.md) | SQLite, PostgreSQL, session branching, event replay, and crash recovery |
-| [Execution](https://github.com/fastagent-sh/fastagent/blob/main/docs/agent-api.md) | Asynchronous tasks, resumable streams, steering, cancellation, and request deduplication with `idempotencyKey` |
+| [Execution](https://github.com/fastagent-sh/fastagent/blob/main/docs/agent-api.md) | Follow live progress, send new instructions, cancel running tasks, and deduplicate requests with `idempotencyKey` |
 | [Human-in-the-loop](https://github.com/fastagent-sh/fastagent/blob/main/docs/human-in-the-loop.md) | Tool approvals, structured input, and permission checks on resume |
 | [Workspace and sandboxing](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md) | Persistent workspaces, local execution, E2B, Vercel, Modal, OpenSandbox, Cloudflare, and custom sandbox providers |
 | [Security](https://github.com/fastagent-sh/fastagent/blob/main/docs/secrets.md) | Per-tool credentials, tool access controls, and live secret rotation |
