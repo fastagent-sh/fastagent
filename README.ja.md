@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/fastagent-sh/fastagent"><img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/hero.png" alt="FastAgent — TypeScript で本番グレードの永続 AI エージェントを構築。" width="860"></a>
+  <a href="https://github.com/fastagent-sh/fastagent"><img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/hero.png" alt="FastAgent: The open-source runtime for durable agents." width="860"></a>
 </p>
 
 <h1 align="center">TypeScript で本番グレードの永続 AI エージェントを構築・配信。</h1>
@@ -34,7 +34,7 @@
 </p>
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/fastagent-sh/fastagent@main/assets/demo.svg" alt="FastAgent ワークフロー: Markdown と TypeScript で作成し、永続セッションでローカル実行、安全にビルドして任意のフロントエンド・バックエンドへ接続。" width="860">
+  <img src="https://cdn.jsdelivr.net/gh/fastagent-sh/fastagent@main/assets/demo.svg" alt="Use fastagent invoke --last to reopen the session in a new process and add a rollback plan to release.md." width="860">
 </p>
 
 ## クイックスタート（5分）
@@ -123,7 +123,7 @@ npm exec -- fastagent deploy check --json   # .env*、.fastagent/、.state/ の�
 ```
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/lifecycle.svg" alt="FastAgent ライフサイクル: Markdown と TypeScript で作成し、標準 npm パッケージとしてビルド・検証し、組み込み・セルフホスト・ゼロスケールで配信。" width="860">
+  <img src="https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/lifecycle.svg" alt="Build an agent directory into an npm package, then embed it in your app or serve it over HTTP using the same Agent API." width="860">
 </p>
 
 ## FastAgent の 2 つの導入パターン
