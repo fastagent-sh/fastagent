@@ -11,7 +11,9 @@ status: proposed
 
 An **agent** is a program that uses a model to decide how to respond to input and which actions to take within the capabilities it is given. It may answer one request or pursue an ongoing objective. FastAgent does not prescribe a planning loop, tool set, or memory system.
 
-When identity matters, use a more precise term:
+For example, you can write one X Growth Agent and use it to operate two accounts. The accounts share the program, but each has its own conversations, files, and unfinished work. Each of those independent agents is an **agent instance**.
+
+Three terms distinguish the program, its work, and access to it:
 
 - **Definition:** what can I run?
 - **Instance:** whose work am I continuing?
@@ -33,24 +35,25 @@ Agent directory ── load from source ───────────► Def
 | Agent definition | An assembled, reusable value describing behavior, capabilities, requirements, and defaults | Loading a new revision |
 | Agent package | A versioned artifact that distributes a definition and its resources | Building another artifact |
 
-A configuration file is one input to a definition. A source entry point and a package entry point both export a definition, not a factory, running process, or preselected instance. Loading, building, and importing MUST NOT create an instance or select a customer's state.
+In the [proposed API](instance-opening.md#four-operations), `defineAgent()` produces a reusable definition. A configuration file is one input. A source entry point and a package entry point can export the assembled definition directly. Loading, building, and importing MUST NOT create an instance or select a customer's state.
 
 A **definition revision** is an immutable snapshot of the assembled program. Reloading edited source produces a new snapshot without changing one already in use. The same declared inputs loaded from source and from a package must describe equivalent behavior and requirements. A revision can declare secret names; credentials, mutable files, and per-instance data do not belong in it.
 
 ## Instance and handle
 
-An **agent instance** is one logical agent with its own identity and continuity of work. It exists from creation until deletion, including periods when no process has it open. One definition can serve many instances. One instance can use successive compatible definition revisions.
+An **instance** keeps its identity from creation until deletion, even when no worker is running. A **handle** is how a caller interacts with it. Opening another handle does not create another agent.
 
 ```text
-Growth agent definition
-├── Project A instance
-│   ├── Local handle
-│   └── Service ── Remote handle
-└── Project B instance
-    └── Local handle
+One X Growth Agent definition
+├── FastAgent account → Agent A
+│   ├── Conversations, work history, and files for FastAgent
+│   └── Access from the host and its HTTP clients
+└── Duang account → Agent B
+    ├── Conversations, work history, and files for Duang
+    └── Access from its own authorized callers
 ```
 
-In the [embedding example](developer-experience.md#embed-from-source-or-deploy-a-package), `growthAgent` is the imported definition. `agent` is a local handle returned by `openAgent()`. A service can expose that same instance to a remote handle created by `connectAgent()`. A connection is not a copy of the instance.
+In the [embedding example](developer-experience.md#embed-from-source-or-deploy-a-package), `growthAgent` is the shared program. The first `createAgent()` returns a local handle to A. Tomorrow, `openAgent()` returns a new handle to **the same A**. Creating B at a different address starts independent work. Neither opening a new session in A nor connecting to A over HTTP creates B.
 
 A **worker** is a replaceable process that runs an instance. A **service** exposes the Agent API over a network. Neither owns the instance's identity. Closing a local handle releases runtime resources; losing a worker, disconnecting a client, or replacing a service does not delete the instance.
 
@@ -63,7 +66,7 @@ An instance address consists of a **state namespace** and a **stable instance ke
 | Local SQLite | The persistent state under a dedicated `root` | Implicit: one instance per root. Changing `name` alone does not separate instances. |
 | Shared PostgreSQL | The shared FastAgent state store | The host-assigned instance `name`. Different accounts can share a pool without sharing a key. |
 
-An **instance ID** identifies the particular instance at that address. An address can be reused after retirement; an ID cannot. A **binding** pairs the address with the ID the host expects. A matching address alone cannot distinguish an original volume from a replacement at the same path.
+FastAgent generates an **instance ID** once at creation and exposes it as `agent.id` on local handles. An address can be reused after retirement; an ID cannot. In production, the host pairs the address with an independently saved `expectedId` to [detect a wrong but valid store](instance-opening.md#production-identity-checks).
 
 The host MUST authorize the mapping from a caller to an instance. Knowing a key does not grant access. A package name, code revision, display name, conversation label, process ID, or service URL alone cannot establish identity. A path on two unrelated disks does not establish shared identity either.
 
@@ -71,7 +74,7 @@ For example, a service operating 10,000 accounts can load one growth agent defin
 
 ### Creation and reopening
 
-[Creating and opening an instance](instance-opening.md) are separate intents. Creation commits a new identity without starting work. Opening checks the expected identity and compatibility before returning a handle. A new handle does not imply a new instance.
+[Creating and opening an agent](instance-opening.md) both return a usable local handle by default. Creation establishes a new identity. Opening requires existing state and never creates a replacement. A provisioning job can request initialization alone and receive only the generated ID.
 
 ### Definition revisions and upgrades
 
@@ -124,7 +127,7 @@ A **task** is a unit of work defined by the application. It may span several sub
 
 | Identifier | Scope | What a retry or reconnect must preserve |
 | --- | --- | --- |
-| Instance ID | [Host binding](#instance-identity) to an address and expected identity | The same owner across restarts and compatible upgrades |
+| Instance ID | [Runtime-generated identity](#instance-identity) independent of the address | The same owner across restarts and compatible upgrades |
 | Session ID | Instance | The specific history and inbox |
 | Request idempotency key | Instance and invocation target, including initial session creation | The same submission for the same request; reject conflicting reuse |
 | Message ID | Session | The accepted submission and its observable result |

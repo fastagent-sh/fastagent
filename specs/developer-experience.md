@@ -5,7 +5,7 @@ status: proposed
 
 # Build, ship, and operate a durable agent
 
-> **Proposed walkthrough.** Source imports, requirement syntax, and the [X Growth Agent scenario](reference-agent.md) describe a target experience. For supported commands and APIs, see the [Quickstart](../docs/quickstart.md) and [Agent API](../docs/agent-api.md).
+> **Proposed walkthrough.** The [agent creation API](instance-opening.md), source imports, requirement syntax, and the [X Growth Agent scenario](reference-agent.md) describe a target experience. For supported commands and APIs, see the [Quickstart](../docs/quickstart.md) and [Agent API](../docs/agent-api.md).
 
 Start with a file that survives a process exit. Then build an agent that uses the results of one task to make a decision hours later, in another session and on a different worker.
 
@@ -64,26 +64,26 @@ Bind demo tools to local fixtures and live tools to the application's providers.
 
 ## Embed from source or deploy a package
 
-Import the assembled definition directly into a TypeScript backend. Resolve resources relative to the agent directory. No manual build, npm workspace, or publication is required for local development.
+Define the program once with `defineAgent()` or import an assembled definition from the agent directory. The proposed source entry point resolves resources relative to that directory. Local development requires no manual build, npm workspace, or registry publication.
 
-In this [proposed host API](instance-opening.md#two-host-operations), the application saves a new instance ID in the project record and calls `createInstance` once during onboarding. At startup, load that record independently of the mounted data directory:
+**First use.** Create a new agent for project A. The returned handle is ready for work. FastAgent assigns its ID.
 
 ```ts
 import { resolve } from "node:path";
-import { openAgent } from "@fastagent-sh/fastagent";
+import { createAgent } from "@fastagent-sh/fastagent";
 import growthAgent from "./agents/x-growth-agent/index.ts";
 
-const agent = await openAgent(growthAgent, {
-  root: resolve("./data/project-a"),
-  instanceId: project.agentInstanceId,
-});
+const root = resolve("./data/project-a");
+const agent = await createAgent(growthAgent, { root });
 ```
 
-`growthAgent` describes what to run. The root locates the state, and `instanceId` confirms it belongs to project A. `agent` is the handle. Give project B its own root and ID. If A's root is empty or contains B's database, stop and check the mount. Do not provision a replacement on startup.
+Use `agent` directly in the [caller below](#publish-and-measure-across-workers). Do not call `openAgent()` as a second startup step. Reuse the handle across requests, then call `await agent.close()` at shutdown. To operate a second account, create another agent from `growthAgent` with its own root.
 
-This demo uses a deterministic model and local tools. Open once at startup, reuse the handle, and call `await agent.close()` on shutdown. To reopen A on a replacement worker, supply the original persistent storage, not an empty directory at the same path.
+**Later local startups.** Import `openAgent` instead of `createAgent` and replace the creation line with `const agent = await openAgent(growthAgent, { root });`. The handle changes; its ID and saved work do not. An empty directory at the same path is an error.
 
-Run `fastagent build` in the agent directory to version, test, and distribute an npm package. Import that package instead of the source entry point, or run `fastagent start` with service authentication and the provisioned instance binding. A backend connecting to that service uses:
+**Production.** Record the generated ID outside the agent's storage and pass it as `expectedId` on every startup. This detects a valid database mounted for the wrong account. See [production identity checks](instance-opening.md#production-identity-checks) for a separate provisioning job that does not activate the agent.
+
+**Package and serve.** Run `fastagent build` in the agent directory to version, test, and distribute an npm package. Import that package instead of the source entry point, or run `fastagent start` with service authentication and the provisioned instance binding. A backend connecting to that service uses:
 
 ```ts
 import { connectAgent } from "@fastagent-sh/client";

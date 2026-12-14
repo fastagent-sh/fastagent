@@ -70,7 +70,7 @@ Use the [X Growth Agent demo](reference-agent.md#operating-modes) and the [hando
 
 | Claim | Exercise | Independent check |
 | --- | --- | --- |
-| [Instance identity](instance-opening.md#acceptance-cases) | Restart with an empty volume, then another account's valid volume. | Neither open creates replacement state, reads another account's work, or invokes a tool. |
+| [Instance identity](instance-opening.md#acceptance-cases) | Restart with an empty volume, then use a production binding with the wrong account's volume. | Neither open creates replacement state, reads another account's work, or invokes a tool. |
 | Agent-level durability | Finish publication, retire its worker, then deliver a later measurement request. | A fresh session on the same instance reuses the saved script and the application's receipt. It does not republish. |
 | Conversation | Reopen session A, then start B on the same instance. | A retains committed entries in order. B has no entries from A. |
 | Execution | Replace the worker after the draft is committed. Retry the original request with its original key. | The same submission continues without an implicit approval step. |

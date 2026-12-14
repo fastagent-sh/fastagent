@@ -12,7 +12,7 @@ The agent declares what it needs. FastAgent coordinates how those needs are met.
 ## One runtime, two entry points
 
 ```text
-Application ── openAgent ──────────────┐
+Host ── createAgent or openAgent ──────┐
                                       ├── Agent API ── Runtime kernel
 Client ── connectAgent ── HTTP/SSE ──┘                     │
                                       ┌────────────────────┼───────────────────┐
@@ -36,7 +36,7 @@ These are responsibility boundaries, not services that an operator must deploy s
 | Workspace binding | Capture, restore, and integrity of files at the tool's execution location | The host's working directory mirrors a remote sandbox |
 | Environment binding | Resolve capabilities and verify them where tools run | Packages contain installed software, credentials, or mutable instance data |
 
-Both entry points MUST apply the same admission, cancellation, decision, and failure rules. The embedded host owns opening and closing the instance. HTTP clients own their connections. Provisioning machines and managing a fleet are outside the Agent API.
+Both entry points MUST apply the same admission, cancellation, decision, and failure rules. The host owns local creation, activation, and closing handles. [Initialization without activation](instance-opening.md#initialize-without-activating) commits the identity without keeping a worker active. HTTP clients own their connections. Provisioning machines and managing a fleet are outside the Agent API.
 
 ## Where autonomy lives
 
@@ -56,9 +56,9 @@ Registration is itself an external effect. The application must be able to recon
 
 ## Opening and recovering an instance
 
-1. **Resolve the binding.** Authenticate the caller and load the authorized [address and expected instance ID](instance-opening.md#what-the-host-supplies) from trusted host configuration. [Provisioning](instance-opening.md#creation-contract) is separate. Recovery MUST NOT initialize missing state.
+1. **Resolve the address.** Authorize the caller and select the store. A [production startup](instance-opening.md#production-identity-checks) also requires an independently saved ID. A [default creation](instance-opening.md#creation-contract) activates only the ID it just committed. Recovery MUST NOT initialize missing state.
 2. **Acquire write authority.** Before changing state, obtain an exclusive writer generation for this instance. A generation is a token that lets storage reject writes from former owners. A local implementation may use equivalent exclusion that covers outstanding writes.
-3. **Verify identity before recovery.** Under the same ownership boundary, [match the committed instance ID](instance-opening.md#opening-contract) before reading user data or performing recovery effects. Then check the definition revision, harness format, committed progress, workspace revision, and any pending decisions or unresolved effects. Reject incompatible recovery before invoking tools.
+3. **Verify identity before recovery.** Under the same ownership boundary, [verify the committed identity](instance-opening.md#opening-contract) and compare any expected ID before reading user data or performing recovery effects. Then check the definition revision, harness format, committed progress, workspace revision, and any pending decisions or unresolved effects. Reject incompatible recovery before invoking tools.
 4. **Bind resources.** Restore the required workspace at the execution location. Apply the configured access and isolation boundaries with current credentials. Verify required commands and versions there. Refuse a missing mandatory capability before dependent work begins. Do not install arbitrary software or weaken isolation as a fallback.
 5. **Reconcile and continue.** Resolve uncertain external outcomes before repeating dependent work. Keep approvals and input requests pending until valid decisions arrive. Resume eligible work from its last committed boundary.
 
