@@ -79,7 +79,7 @@ Unfinished work retains the revision and recovery format it requires. If a repla
 
 ### Identity checks
 
-- Open the same definition for A and B. An instance-specific marker written in A must be absent in B, even with identical conversation names.
+- Open the same definition for A and B. An instance-specific marker written in A must be absent in B, even with identical session IDs.
 - Reach A through a second client, then close and reopen A. The remote client and the reopened handle must observe A's marker. A missing volume must not be mistaken for first use.
 - Offer a new revision to A while B stays on the old one. A's identity must remain stable, B's revision must not change, and incompatible unfinished work must remain recoverable under the original revision.
 
@@ -112,18 +112,18 @@ Instance: project-a
 
 ### Conversation and session
 
-A [**session**](session-model.md) groups messages that share history and a scope for control within one instance. A **conversation** is the exchange recorded there. Callers can [select a session](session-model.md#choosing-a-session) by name or ID, or let FastAgent create one. A fresh history does not imply a private workspace.
+A [**session**](session-model.md) groups messages that share history and a scope for control within one instance. A **conversation** is the exchange recorded there. Callers can [select a session](session-model.md#choosing-a-session) by ID or let FastAgent create one. A fresh history does not imply a private workspace.
 
 ### Task, message, and execution
 
-A **task** is a unit of work defined by the application. A **message** tracks one accepted submission. An [**execution**](execution-model.md) is the work an instance advances and recovers together. A queued message may never start, a steering message can join ongoing work, and one execution can span multiple worker attempts. Neither tasks nor executions require a separate public resource.
+A **task** is a unit of work defined by the application. A **message** tracks one accepted input and its outcome. An **entry** records a committed fact in session history. A queued message can have an ID before it has an entry. An [**execution**](execution-model.md) is the work an instance advances and recovers together. A queued message may never start, a steering message can join ongoing work, and one execution can span multiple worker attempts. Neither tasks nor executions require a separate public resource.
 
 | Identifier | Scope | What a retry or reconnect must preserve |
 | --- | --- | --- |
 | Instance ID | [Logical instance](#instance-identity) independent of its location | The same identity across restarts and compatible upgrades |
 | Session ID | Instance | The specific history and inbox |
-| Request idempotency key | Instance and invocation target, including initial session creation | Within the [retry window](session-model.md#retries-and-name-reuse), find the original submission or refuse if retired; reject conflicting reuse |
-| Message ID | Session | The accepted submission and its observable result |
+| Request idempotency key | Instance and invocation target, including initial session creation | Within the [retry window](session-model.md#retries-and-identity-reuse), find the original submission or refuse if retired; reject conflicting reuse |
+| Message ID | Instance | [Direct access](agent-api.md#submit-wait-and-reconnect) to one accepted input and its outcome, even when several inputs share an answer |
 | Interrupt ID | Session and owning message | One request for input or a decision about a specific action |
 | Effect key | External destination and logical operation | Correlation across attempts, independent of the worker or HTTP connection |
 

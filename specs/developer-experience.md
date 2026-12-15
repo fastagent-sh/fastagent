@@ -93,7 +93,7 @@ const agent = connectAgent("http://127.0.0.1:8787", {
 });
 ```
 
-Only the connection changes in the caller below. The service owns the worker lifecycle. Its API key authenticates the client, not the social account. Test both paths against equivalent fixtures; changing transports does not transfer state.
+Only the connection changes in the caller below. Both handles implement the [proposed interaction API](agent-api.md#shared-typescript-interface). The service owns the worker lifecycle. Its API key authenticates the client, not the social account. Test both paths against equivalent fixtures; changing transports does not transfer state.
 
 ## Publish and measure across workers
 
@@ -103,25 +103,24 @@ Use the [three-worker scenario](reference-agent.md#one-cycle-across-three-worker
 
 ```ts
 const request = {
-  conversation: "research-42",
   idempotencyKey: "project-a:research:42",
   content: "Investigate the question about shared files. Test the answer, edit a demo clip, and publish the post.",
 };
-const reply = await agent.invoke(request);
-const key = { sessionId: reply.sessionId, messageId: reply.id };
+const reply = await agent.invoke(request, { waitMs: 0 });
+const messageId = reply.id;
 ```
 
-Here `conversation` selects the [thread to continue](session-model.md#choosing-a-session); `idempotencyKey` identifies one submission. Save the IDs on acceptance instead of waiting for completion. If the response is lost, retry the same request with its original key within the [retry window](session-model.md#retries-and-name-reuse). Follow progress with `agent.messages.get(key)` or session events.
+Omitting `sessionId` starts a fresh history. Save `messageId` on acceptance. If the response is lost, retry the same request with its original key within the [retry window](session-model.md#retries-and-identity-reuse).
 
 For this demo, stop worker 1 after the draft and media are confirmed durable but before the publish request. Discard only the worker's temporary disk.
 
 ### 2. Continue on worker 2
 
-Reopen the same instance with its persistent resources. Reconnect to the service or use the new embedded handle. Look up the saved IDs, not the latest conversation. This is the [same execution](execution-model.md#where-one-execution-ends-and-another-begins). Do not send the research prompt again.
+Reopen the same instance with its persistent resources. Reconnect to the service or use the new embedded handle. Use the saved message ID, not the latest conversation. This is the [same execution](execution-model.md#where-one-execution-ends-and-another-begins). Do not send the research prompt again.
 
 ```ts
-const current = await agent.messages.get(key);
-const session = await agent.sessions.get(key.sessionId);
+const current = await agent.messages.get(messageId);
+const session = await agent.sessions.get(current.sessionId);
 console.log(current.status, session.activeTools?.map((tool) => tool.name), session.usage);
 ```
 
@@ -133,23 +132,21 @@ The application registers a measurement job after confirming publication. Stop w
 
 ```ts
 const review = await agent.invoke({
-  conversation: "analysis-42",
   idempotencyKey: "project-a:measure-post-42-6h",
   content: "Compare post-42 with post-41 at six hours. Reuse scripts/analyze.py and record the next experiment.",
 });
 ```
 
-Use the same key for redelivery of this job. Check that B has a different session ID, no transcript from A, and access to the saved script. Compare the computed rates with the fixture. The publisher must still have just one receipt. Completing A did not end the agent's useful life.
+Check `review.status` and follow `review.id` if work is still pending. Use the same key for redelivery of this job within the retry window. Check that B has a different session ID, no transcript from A, and access to the saved script. Compare the computed rates with the fixture. The publisher must still have just one receipt. Completing A did not end the agent's useful life.
 
 ## Respond to an optional approval request
 
 If the harness requests approval, the message reports `awaiting_approval`. Show the request to an authorized reviewer. After the reviewer chooses to approve, pass the matching `interruptId` to the [approval interface](architecture.md#optional-approval-interface):
 
 ```ts
-const result = await agent.messages.resolve({
-  sessionId: key.sessionId,
+const result = await agent.messages.resolve(messageId, {
   interruptId,
-  resolution: { action: "approve" },
+  action: "approve",
   idempotencyKey: "project-a:approve:42",
 });
 ```
@@ -159,5 +156,5 @@ The harness receives the decision. Follow the message to its outcome; resolving 
 ## Intervene from the host
 
 - **Reconnect:** pass the last committed entry ID to `agent.sessions.events(sessionId, { after })`. Inspect the current snapshot; live token fragments are not a durable log.
-- **Redirect:** use `whenBusy: "steer"` to provide instructions at the next supported step. Track the [steering message](execution-model.md#admission-and-steering) by its own ID. Acceptance does not mean the instructions have been applied. Ordinary messages queue by default.
+- **Redirect:** while research is running, use `agent.messages.steer(messageId, { content: "Include the benchmark results." })`. Track the [steering message](execution-model.md#admission-and-steering) by its own ID. If the target has finished, submit a follow-up explicitly instead.
 - **Stop:** `agent.sessions.cancel(sessionId)` targets active, waiting, and queued work in one session. Cancel future scheduler deliveries separately in the application. Neither operation reverses an existing post.

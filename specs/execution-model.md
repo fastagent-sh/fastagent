@@ -18,10 +18,10 @@ The test is whether the agent continues unfinished work or takes on new work. Ne
 | Event | Effect on work |
 | --- | --- |
 | A caller submits an ordinary message | Acceptance makes the message durable. Taking it for processing starts an execution. It may wait in a queue or be canceled before it starts. |
-| A caller sends a steering message | It has its own receipt. If incorporated at a supported step, it joins the active execution and can share its answer. |
+| A caller sends a steering message | Once accepted, it has its own receipt. If incorporated at a supported step, it joins the active execution and can share its answer. |
 | A reviewer resolves a pending interrupt | The decision belongs to the existing execution. It is neither a new user message nor a new execution. |
 | A model call retries, a tool runs, or a replacement worker resumes | The same execution continues. A worker attempt is one worker's effort to advance it. |
-| A caller retries with the same key and target within the [retry window](session-model.md#retries-and-name-reuse), reconnects, or reads history | Return the existing work or its outcome, or refuse if unavailable. Do not run it again. |
+| A caller retries with the same key and target within the [retry window](session-model.md#retries-and-identity-reuse), reconnects, or reads history | Return the existing work or its outcome, or refuse if unavailable. Do not run it again. |
 | An application requests more work after a terminal outcome | A new submission can start a new execution, even in the same session and for the same business task. |
 
 For the [X Growth Agent](reference-agent.md#one-cycle-across-three-workers), workers 1 and 2 share **one** execution: create the draft, then publish. The application's six-hour schedule holds no execution open. Worker 3 takes the measurement request and starts **another** execution on the same instance. A redelivery within the retry window with the same target and key must not start a third.
@@ -39,14 +39,16 @@ Execution 2:                                                     take M2 → ans
 
 An execution through the message API stays in one [session](session-model.md), including when `invoke` selects or creates it for the caller. An event from a scheduler can use this same path. The kernel needs an instance and recoverable input, not a conversation transcript. This proposal introduces no sessionless submission path.
 
-Callers can already follow work with `sessionId` and `messageId`, resolve a specific interrupt, and cancel session work. No independent execution handle is needed for these operations. A business task can span many executions and remains application-defined.
+In the [proposed interface](agent-api.md#shared-typescript-interface), one message ID locates the submission on the same instance. It is not a handle to cancel every input that shares its execution. A business task can span many executions and remains application-defined.
 
 ## Admission and steering
 
 - **Refused:** no input accepted. For example, `whenBusy: "reject"` on a busy session leaves no queued message. A missing response or `unconfirmed` error is not evidence of refusal.
-- **Accepted:** the [acceptance commit](architecture.md#the-commit-boundary) precedes acknowledgment. Within the [retry window](session-model.md#retries-and-name-reuse), retrying the same request with its key must find the same message or refuse if retired, even if the first request also created a session. A retry may observe a later status.
+- **Accepted:** the [acceptance commit](architecture.md#the-commit-boundary) precedes acknowledgment. Within the [retry window](session-model.md#retries-and-identity-reuse), retrying the same request with its key must find the same message or refuse if retired, even if the first request also created a session. A retry may observe a later status.
 - **Queued:** preserve pending input and its admission order across replacement. Ordinary follow-ups wait their turn. They must not become steering instructions during recovery.
-- **Steering:** `whenBusy: "steer"` requests incorporation before ordinary follow-ups at the next supported step. Record whether it was incorporated. Never apply it twice, report it as applied merely because it was queued, or treat it as an interrupt response. If the execution ends before taking it, keep it pending as separate work unless canceled. Recheck authorization before acting.
+- **Steering:** `messages.steer(id, input)` targets only the execution currently processing that message. Refuse an inactive target or a harness that cannot enforce the target. Never interpret this instruction as an interrupt response or an ordinary follow-up.
+
+Acceptance gives a steer its own message ID. At the next supported step, confirm the target still owns the work and record incorporation with the steering message's entry. A queued steer has not yet been applied. If the target finishes before incorporation, settle the steer as `canceled` without an entry. Within the retry window, a keyed retry must return the original steering message before checking whether the target is still active. Never retarget the instruction.
 
 The target [conflict rule](architecture.md#failure-boundaries) would refuse reuse of a request key with different input. Today `messages.send` returns the original message when the same key is reused with different content in the same session. Changing this behavior requires separate Agent API review.
 
@@ -75,14 +77,14 @@ If a dependency is temporarily unavailable, preserve the last confirmed state an
 
 Use the existing [message statuses](domain-model.md#observable-state). A terminal result is final for that message. Reaching a limit can end work as `incomplete`; a follow-up is new work. A denied approval can still lead to a useful answer. Ending an execution says nothing about whether the application's longer objective is complete.
 
-`wait`, a disconnected stream, and a client abort affect observation only. [Session cancellation](session-model.md#admission-and-control) targets active, waiting, and queued work in the selected session. Report what was stopped. Once cancellation commits, late results and decisions cannot restart that work. If completion committed first, cancellation cannot rewrite it. Neither outcome retracts a request already sent to an external system.
+The [wait limit](agent-api.md#submit-wait-and-reconnect), a disconnected stream, and a client abort affect observation only. [Session cancellation](session-model.md#admission-and-control) targets active, waiting, and queued work in the selected session. Report what was stopped. Once cancellation commits, late results and decisions cannot restart that work. If completion committed first, cancellation cannot rewrite it. Neither outcome retracts a request already sent to an external system.
 
 ## Acceptance cases
 
 Run through embedded and HTTP callers with a controllable harness. Compare message IDs, committed entries, outcomes, and an independent tool log. Do not infer execution boundaries from the number of model calls.
 
 1. Lose the first acceptance response before the caller knows the session ID. Retry with the same key. Observe one session and one submission. Separately verify that refusal records no work.
-2. Hold M1 in a tool, queue M2, then steer with M3. Incorporate M3 and replace the worker. M1 and M3 retain distinct receipts and share the answer. M2 runs afterward. Repeat with M1 reaching its limit before incorporation: M3 must not disappear.
+2. Hold M1 in a tool, queue M2, then steer with M3. Incorporate M3 and replace the worker. M1 and M3 retain distinct receipts and share the answer. M2 runs afterward. Repeat with M1 reaching its limit before incorporation: M3 must be visibly canceled without reaching M2.
 3. Stop once before an interrupt is resolved and once after the decision commits. Recover the same wait or continue from the recorded decision respectively. A duplicate decision cannot dispatch the tool twice.
 4. Replace the worker after a confirmed step with one step left. Verify the result is reused and the remaining limit is unchanged. An incompatible harness must refuse recovery without consuming work.
 5. Lose the response to an external write. Verify the independent destination log and the reported uncertainty. A missing receipt alone must never cause another write.

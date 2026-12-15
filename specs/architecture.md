@@ -19,7 +19,7 @@ An agent can exist without a running process. FastAgent borrows identity and act
 | Resource binding | Verify required capabilities where tools run. Honor configured isolation and report unavailable resources. |
 | Observation and control | Expose status, errors, and the scope and outcome of interventions, including while work is waiting. |
 
-These are responsibilities, not five services or public resource types. One process with local resources can satisfy them. Embedded callers and HTTP clients use the same Agent API for shared operations. The host owns local handles and service lifetime; a client disconnect does not cancel work.
+These are responsibilities, not five services or public resource types. One process with local resources can satisfy them. Embedded callers and HTTP clients use the same [Agent API](agent-api.md) for shared operations. The host owns local handles and service lifetime; a client disconnect does not cancel work.
 
 ## Where autonomy lives
 
@@ -86,7 +86,7 @@ The runtime and harness preserve known outcomes for the work they coordinate. If
 
 | Injected condition | Required observation |
 | --- | --- |
-| Delivery repeats within the [retry window](session-model.md#retries-and-name-reuse) after the acceptance response was lost | An identical request with the same key and target finds the original submission or is refused if retired. Conflicting reuse is refused. |
+| Delivery repeats within the [retry window](session-model.md#retries-and-identity-reuse) after the acceptance response was lost | An identical request with the same key and target finds the original submission or is refused if retired. Conflicting reuse is refused. |
 | A worker stops before a required save is confirmed | No false success. Resume from confirmed progress or explain why recovery is blocked. |
 | A worker stops after confirming an output but before notifying the caller | The outcome and promised output are recoverable together. |
 | A stale runtime sync finishes after a replacement saves newer work | The newer work remains authoritative. The old owner cannot commit further progress. |

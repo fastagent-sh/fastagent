@@ -34,7 +34,7 @@ These are application choices. The demo keeps its own ledger, compares file dige
 
 ## One cycle across three workers
 
-The names, timing, and data below are demo fixtures. The application decides the sequence. FastAgent does not require a planning loop or a particular scheduler.
+The session names below are demo labels, not API selectors. Timing and data are fixtures. The application decides the sequence. FastAgent does not require a planning loop or a particular scheduler.
 
 ### 1. Research and create
 
