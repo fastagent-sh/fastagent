@@ -65,12 +65,9 @@ Exclusive ownership of a commit does not require serializing every execution. A 
 
 ## Workspace durability
 
-Two examples satisfy the same [workspace contract](durability.md#durable-workspace) under different deployment conditions:
+The runtime binds the instance's [working files](workspace.md#binding-the-actual-files) to the locations where tools run. Confirm [required saves](workspace.md#when-a-write-counts-as-saved) before publishing dependent progress, waits, or success. Reattaching a retained volume and synchronizing a disposable sandbox can both satisfy this rule.
 
-- **Persistent filesystem:** a worker may simply reattach the same volume. No runtime-managed file history is required.
-- **Temporary sandbox:** synchronization must cover the files tools actually changed. A snapshot, checkpoint, or conditional update can protect a handoff. Copying only the host directory is insufficient if remote edits never reach it.
-
-The distinction is **who caused the overwrite**. If two tools intentionally write the same path, the filesystem and tool contracts apply. An application can use Git worktrees or a conditional edit tool when it needs stronger guarantees. If a late runtime upload or restore overwrites newer acknowledged work, the runtime's recovery contract has failed. Delegating synchronization does not remove this obligation.
+A tool overwriting a file follows that tool's write semantics. A late runtime upload overwriting newer confirmed work violates the [handoff contract](workspace.md#handoff-and-failure). Delegating synchronization does not remove this responsibility.
 
 ## Optional approval interface
 

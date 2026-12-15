@@ -58,7 +58,7 @@ const requirements = {
 };
 ```
 
-The deployment supplies [storage for saved work](durability.md#durable-workspace) and a [compatible execution environment](durability.md#durable-environment). A command installed only on the host cannot satisfy a sandbox requirement. Failures identify the missing command, version requirement, execution location, and remedy.
+The deployment supplies [storage for saved work](workspace.md#deployment-choices) and a [compatible execution environment](durability.md#durable-environment). A command installed only on the host cannot satisfy a sandbox requirement. Failures identify the missing command, version requirement, execution location, and remedy.
 
 Bind demo tools to local fixtures and live tools to the application's providers.
 

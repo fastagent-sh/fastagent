@@ -52,7 +52,7 @@ content/42/demo.mp4
 
 ### 2. Publish after a handoff
 
-The demo promises that all five files above are durable at the last step before publication. Record their digests outside worker 1. Kill it after that step is confirmed but before dispatch. Discard its temporary disk. The publisher log should be empty. In the optional approval variant, the files must be available before the review request is exposed.
+The demo promises that all five files above are durable at the last step before publication. Record their digests outside worker 1. Kill it after that step is confirmed but before dispatch. Discard its temporary disk. The publisher log should be empty. In the optional approval variant, [save the review files](workspace.md#when-a-write-counts-as-saved) before exposing the request. The demo records the reviewed digests and compares them with the bytes it sends. If they differ, stop and request a new review. This is application policy.
 
 Worker 2 reopens the instance and continues from confirmed progress. Compare the files to the demo's saved digests and verify the required software. The demo publisher assigns post ID `post-42`. Record the receipt. A compose link or a successful request submission alone is not proof of publication.
 

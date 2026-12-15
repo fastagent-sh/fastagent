@@ -42,7 +42,7 @@ These are choices, not a sequence. An application can import an assembled defini
 | Conflicting ownership | Coordinate a safe handoff or report contention. Do not allow conflicting runtime commits. |
 | Compatible state and valid authority | Follow the [recovery sequence](architecture.md#opening-and-recovering-an-instance), then return a handle to the original agent. |
 
-A refused open must not initialize state, insert a replacement registration, or substitute an empty workspace. Closing a handle releases runtime resources without deleting the agent.
+A refused open must not initialize state, insert a replacement registration, or substitute an empty workspace. Distinguish an [intentionally empty workspace](workspace.md#binding-the-actual-files) from a missing mount before seeding files. Closing a handle releases runtime resources without deleting the agent.
 
 ### Production identity checks
 
