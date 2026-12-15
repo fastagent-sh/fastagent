@@ -29,7 +29,7 @@ This example requires no social account or scheduler. It demonstrates continuity
 
 ## Define the X Growth Agent
 
-The [reference application](reference-agent.md) researches developer questions, tests answers, produces posts and media, and measures how readers respond. Start in demo mode with synthetic data and a local publisher. Use a disposable workspace copy on each worker and retain durable state and committed files outside the workers.
+The [reference application](reference-agent.md) researches developer questions, tests answers, produces posts and media, and measures how readers respond. Start in demo mode with synthetic data and a local publisher. For the handoff exercise, keep state and saved files available independently of each worker. Reattaching a persistent volume and restoring a temporary sandbox are two ways to do this.
 
 ```text
 app/
@@ -66,7 +66,7 @@ Bind demo tools to local fixtures and live tools to the application's providers.
 
 Define the program once with `defineAgent()` or import an assembled definition from the agent directory. The proposed source entry point resolves resources relative to that directory. Local development requires no manual build, npm workspace, or registry publication.
 
-**First use.** Create a new agent for project A. The returned handle is ready for work. FastAgent assigns its ID.
+**First use.** Create a new agent for project A. The returned handle is ready for work. FastAgent assigns its ID. This [candidate SDK example](instance-opening.md#candidate-sdk-syntax) uses a dedicated local directory.
 
 ```ts
 import { resolve } from "node:path";
@@ -81,9 +81,9 @@ Use `agent` directly in the [caller below](#publish-and-measure-across-workers).
 
 **Later local startups.** Import `openAgent` instead of `createAgent` and replace the creation line with `const agent = await openAgent(growthAgent, { root });`. The handle changes; its ID and saved work do not. An empty directory at the same path is an error.
 
-**Production.** Record the generated ID outside the agent's storage and pass it as `expectedId` on every startup. This detects a valid database mounted for the wrong account. See [production identity checks](instance-opening.md#production-identity-checks) for a separate provisioning job that does not activate the agent.
+**Production.** Verify the intended identity independently of the data you open. A valid volume for the wrong account must not pass that check. See [production identity checks](instance-opening.md#production-identity-checks) and the [optional provisioning example](instance-opening.md#initialize-without-activating).
 
-**Package and serve.** Run `fastagent build` in the agent directory to version, test, and distribute an npm package. Import that package instead of the source entry point, or run `fastagent start` with service authentication and the provisioned instance binding. A backend connecting to that service uses:
+**Package and serve.** Run `fastagent build` in the agent directory to version, test, and distribute an npm package. Import that package instead of the source entry point, or run `fastagent start` with service authentication and access to the intended instance. A backend connecting to that service uses:
 
 ```ts
 import { connectAgent } from "@fastagent-sh/client";
@@ -113,7 +113,7 @@ const key = { sessionId: reply.sessionId, messageId: reply.id };
 
 Save the IDs on acceptance instead of waiting for completion. If the response is lost, retry the same request with its original key. Follow progress with `agent.messages.get(key)` or session events.
 
-Have the demo harness stop at the checkpoint after saving the draft and media, before dispatch. Replace worker 1 and discard its temporary disk.
+For this demo, stop worker 1 after the draft and media are confirmed durable but before the publish request. Discard only the worker's temporary disk.
 
 ### 2. Continue on worker 2
 
@@ -125,7 +125,7 @@ const session = await agent.sessions.get(key.sessionId);
 console.log(current.status, session.activeTools?.map((tool) => tool.name), session.usage);
 ```
 
-Verify the restored files and software. Follow the original message to its outcome and confirm the destination receipt. An uncertain external write requires [reconciliation](architecture.md#external-actions).
+Check that the saved files are available and the required software works. Follow the original message to its outcome. Use the demo publisher's log to confirm publication. An uncertain external write requires [reconciliation](architecture.md#external-actions).
 
 ### 3. Begin new work in session B
 

@@ -22,7 +22,7 @@ The test of [agent-level durability](product.md#agent-level-durability) comes **
 | Publisher and ledger | Record the intended account, content, operation key, destination receipt, and subsequent observations. |
 | Scheduler or event source | Deliver a follow-up request or incoming event to the host, including while no worker is running. |
 
-These are application choices. Another agent can use only messages and tools, without a filesystem, scheduled work, or an editorial process.
+These are application choices. The demo keeps its own ledger, compares file digests, and schedules a follow-up. Those choices do not require a runtime ledger, versioned filesystem, or scheduler. Another agent can use only messages and tools.
 
 ## Operating modes
 
@@ -52,9 +52,9 @@ content/42/demo.mp4
 
 ### 2. Publish after a handoff
 
-In the demo, interrupt worker 1 after it commits the draft and media but before it dispatches the publish request. Discard its local disk. The publisher log should be empty.
+In the demo, worker 1 confirms the draft and media are saved before sending a publish request. Interrupt it between those operations. Discard its temporary disk. The publisher log should be empty.
 
-Worker 2 reopens the instance and continues from the committed step. Verify the restored files and required software. The demo publisher assigns post ID `post-42`. Record the receipt. A compose link or a successful request submission alone is not proof of publication.
+Worker 2 reopens the instance and continues from confirmed progress. Compare the files to the demo's saved digests and verify the required software. The demo publisher assigns post ID `post-42`. Record the receipt. A compose link or a successful request submission alone is not proof of publication.
 
 ### 3. Measure and adapt in a new session
 
@@ -69,18 +69,18 @@ B reads the receipt and reuses `scripts/analyze.py`. It has no transcript from A
 
 The program must distinguish more clicks from a lower click-through rate. The agent records a hypothesis and a follow-up experiment, not a causal conclusion. Missing metrics are unknown, not zero. The next research cycle must be able to retrieve the experiment without replaying either conversation.
 
-An incoming mention can start separate work while the follow-up is pending. The application checks for a prior response, gathers context, then answers, drafts for review, or declines according to policy. A delayed metrics delivery must not replay the publication.
+An incoming mention can arrive before the follow-up. The application may queue it or process it independently, depending on the harness. If two tasks edit the same draft, the application can assign separate files or use a tool that rejects stale edits. FastAgent does not merge their changes. A delayed metrics delivery must not replay publication.
 
 ## What to verify
 
 Run the [product acceptance cases](product.md#acceptance-criteria) using the demo. Compare independent evidence rather than generated prose:
 
-- **Runtime:** compare instance and session identities, committed entries, message outcomes, pending decisions, restored file digests, and verified software. Repeat with embedded and HTTP callers.
-- **Application:** inspect the external ledger, publisher receipts, scheduler deliveries, computed rates, and saved next experiment. Reconcile a missing follow-up from confirmed receipts if the host stops between publishing and scheduling. Deliver the same event twice and verify one logical follow-up.
+- **Runtime:** verify instance and session identity, committed entries, message outcomes, requested interrupts, access to saved files, and required software. Repeat with embedded and HTTP callers.
+- **Application:** compare file digests and inspect the external ledger, publisher receipts, scheduler deliveries, computed rates, and saved next experiment. Reconcile a missing follow-up from confirmed receipts if the host stops between publishing and scheduling. Deliver the same event twice and verify one logical follow-up.
 - **Isolation:** repeat with a second account. Its instance cannot reuse the first account's files, decisions, or credentials.
 
 ## Cross-domain check: Shopify
 
 Replace the feed with an inventory webhook, the post with a proposed catalog update, and the metrics follow-up with a stock check. Shopify remains authoritative for stock and orders. The application owns reorder thresholds, merchant permissions, and event mapping.
 
-For a refund whose response is lost, reconcile against the provider's transaction record before retrying. If the outcome cannot be determined, stop and surface it for review. The same [external action contract](architecture.md#external-actions) must work without adding post, order, campaign, or refund types to the runtime.
+For a refund whose response is lost, the application checks the provider's transaction record before retrying. If the outcome cannot be determined, the runtime must surface the uncertain result rather than replaying the tool blindly. The same [external action contract](architecture.md#external-actions) must work without adding post, order, campaign, or refund types to the runtime.

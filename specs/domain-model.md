@@ -21,6 +21,8 @@ Three terms distinguish the program, its work, and access to it:
 
 In TypeScript, `Agent` describes the operations available through a handle. The term *agent* alone does not imply a separate resource or identifier.
 
+An instance combines **identity**, **behavior** from a definition, and **state** that carries work forward. It uses resources such as a workspace and an execution environment. Replacing a resource does not by itself create a new agent.
+
 ## From source to a definition
 
 ```text
@@ -59,38 +61,31 @@ A **worker** is a replaceable process that runs an instance. A **service** expos
 
 ## Instance identity
 
-An instance address consists of a **state namespace** and a **stable instance key** within it. The same key in different namespaces addresses different instances. This is a logical address, not a proposed pair of API fields.
+**Identity** answers “which agent?” **Location** answers “where can I find its state?” **Authority** answers “who may act for it?” A storage path, package name, conversation label, or service URL alone cannot answer all three.
 
-| Example | Namespace | Key |
-| --- | --- | --- |
-| Local SQLite | The persistent state under a dedicated `root` | Implicit: one instance per root. Changing `name` alone does not separate instances. |
-| Shared PostgreSQL | The shared FastAgent state store | The host-assigned instance `name`. Different accounts can share a pool without sharing a key. |
+FastAgent assigns a stable identity when creating an instance. Moving its state to compatible resources can preserve that identity. Reusing a location after deletion creates a different agent. A copy of the same data may also contain the same ID: the copy alone cannot establish which worker is authorized or which state is current.
 
-FastAgent generates an **instance ID** once at creation and exposes it as `agent.id` on local handles. An address can be reused after retirement; an ID cannot. In production, the host pairs the address with an independently saved `expectedId` to [detect a wrong but valid store](instance-opening.md#production-identity-checks).
-
-The host MUST authorize the mapping from a caller to an instance. Knowing a key does not grant access. A package name, code revision, display name, conversation label, process ID, or service URL alone cannot establish identity. A path on two unrelated disks does not establish shared identity either.
-
-For example, a service operating 10,000 accounts can load one growth agent definition and map each account to a different instance key. An account with separate production and test agents needs two identities. Conversely, several authorized collaborators can share one project's instance. The runtime does not impose one instance per user.
+The host authorizes access. One account can have separate test and production agents; several collaborators can share a single project agent. A deployment may locate state by a directory or a key in a shared database. These are implementation choices, not additional Agent API resources.
 
 ### Creation and reopening
 
-[Creating and opening an agent](instance-opening.md) both return a usable local handle by default. Creation establishes a new identity. Opening requires existing state and never creates a replacement. A provisioning job can request initialization alone and receive only the generated ID.
+[Creation and opening](instance-opening.md) both return a usable local handle by default. Creation establishes a new identity. Opening requires existing state and never creates a replacement. Production hosts must be able to [verify identity independently](instance-opening.md#production-identity-checks).
 
 ### Definition revisions and upgrades
 
-**A revision identifies the program. An address locates state. An instance ID identifies whose work continues.** Each instance selects one definition revision for new work at a time. Publishing a new package MUST NOT switch existing instances to it. A host can update one instance to a compatible revision without changing its identity or updating other instances. Package version strings alone cannot prove compatibility.
+A revision identifies the program. Each instance selects one definition revision for new work at a time. Publishing a new package MUST NOT switch existing instances to it. A host can update one instance to a compatible revision without changing its identity or updating other instances. Package version strings alone cannot prove compatibility.
 
-Unfinished work retains the revision and recovery format it requires. If a replacement cannot honor that binding, it MUST refuse recovery, identify the required revision, and preserve the existing state. It must not silently reinterpret an outstanding decision under new code. This does not require multiple revisions to run concurrently.
+Unfinished work retains the revision and recovery format it requires. If a replacement cannot load that revision or read that format, it MUST refuse recovery, identify the required revision, and preserve the existing state. It must not silently reinterpret an outstanding decision under new code. This does not require multiple revisions to run concurrently.
 
 ### Identity checks
 
 - Open the same definition for A and B. An instance-specific marker written in A must be absent in B, even with identical conversation names.
 - Reach A through a second client, then close and reopen A. The remote client and the reopened handle must observe A's marker. A missing volume must not be mistaken for first use.
-- Offer a new revision to A while B stays on the old one. A's identity must remain stable, B's binding must not change, and incompatible unfinished work must remain recoverable under the original revision.
+- Offer a new revision to A while B stays on the old one. A's identity must remain stable, B's revision must not change, and incompatible unfinished work must remain recoverable under the original revision.
 
 ## Runtime state and application state
 
-The runtime owns the records needed to identify an instance, resume accepted work, and explain its outcome. The application decides what to remember, how to retrieve it, and what to do next.
+The runtime owns the records needed to identify an instance, resume accepted work, and explain its outcome. The application decides what to remember, how to retrieve it, and what to do next. Storage is how these records and files persist. They can share infrastructure without sharing ownership or transaction semantics.
 
 | Example | Authority | What FastAgent preserves |
 | --- | --- | --- |
@@ -111,7 +106,7 @@ Instance: project-a
 │   └── Accepted message → execution → saved progress
 ├── Session B: analysis-42
 │   └── Separate conversation entries and work
-├── Workspace: research, scripts, drafts, and media at a committed revision
+├── Workspace: saved research, scripts, drafts, and media
 └── Recovery records: progress, requirements, decisions, and effect receipts
 ```
 
@@ -127,13 +122,12 @@ A **task** is a unit of work defined by the application. It may span several sub
 
 | Identifier | Scope | What a retry or reconnect must preserve |
 | --- | --- | --- |
-| Instance ID | [Runtime-generated identity](#instance-identity) independent of the address | The same owner across restarts and compatible upgrades |
+| Instance ID | [Logical instance](#instance-identity) independent of its location | The same identity across restarts and compatible upgrades |
 | Session ID | Instance | The specific history and inbox |
 | Request idempotency key | Instance and invocation target, including initial session creation | The same submission for the same request; reject conflicting reuse |
 | Message ID | Session | The accepted submission and its observable result |
 | Interrupt ID | Session and owning message | One request for input or a decision about a specific action |
 | Effect key | External destination and logical operation | Correlation across attempts, independent of the worker or HTTP connection |
-| Workspace revision | Instance | The exact committed file set, not a mutable path |
 
 An idempotency key for a message does not deduplicate writes in an external system. An effect key is useful only if the destination can recognize or reconcile the operation. No identifier grants access by itself.
 
@@ -152,13 +146,13 @@ Message status answers **what happened to this submission?** Session status answ
 | `failed` | The accepted submission could not finish | Inspect the error and any uncertain effects before retrying |
 | `canceled` | The submission was stopped or withdrawn | Check for effects already performed |
 
-The last four states are terminal for that message. Resolving one interrupt can leave others pending. A denial is a decision about a tool call, not necessarily a failed message. A client timeout, lost connection, or expired writer lease is not a cancellation. Recovery continues the accepted submission; it does not create a second user message.
+The last four states are terminal for that message. Resolving one interrupt can leave others pending. A denial is a decision about a tool call, not necessarily a failed message. A client timeout, lost connection, or change of worker is not a cancellation. Recovery continues the accepted submission; it does not create a second user message.
 
 An idle session can contain a failed message. A session waiting for approval can have no live worker. A `running` message alone is not proof that a worker is healthy. The runtime MUST derive observed status from committed decisions and execution progress, not from an open socket.
 
 ## Files, software, and authority
 
-- **Workspace:** the instance's working files. Sessions share committed revisions. A durable workspace has a recoverable revision even when no worker is active. A path names a location, not immutable content.
+- **Workspace:** the working files available to an instance. A [durable workspace](architecture.md#workspace-durability) preserves acknowledged work across the failures it covers. Sharing files does not imply version history, automatic merging, or transactions between sessions.
 - **Environment:** the capabilities available to a tool, including command versions. Recreate and verify these capabilities on replacement. Do not rely on a previous process, an interactive installation, or cached credentials.
 - **Sandbox:** an isolation boundary for executing tools. It can contain a working copy of the workspace. Replacing it must not discard acknowledged durable changes. A sandbox is neither a session nor the source of durable identity.
 - **Harness:** the model and tool loop. It can own its execution format but must honor the runtime's [recovery boundaries](architecture.md#the-commit-boundary).
