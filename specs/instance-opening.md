@@ -37,10 +37,10 @@ These are choices, not a sequence. An application can import an assembled defini
 | Condition | Required behavior |
 | --- | --- |
 | Ambiguous target or insufficient access | Refuse. A definition name is not authorization. |
-| Missing, inaccessible, or incompatible state | Distinguish the cause, preserve existing data, and suggest a safe next action. Never fall back to creation. |
+| Missing, inaccessible, or incompatible instance state | Distinguish the cause, preserve existing data and refuse activation before native repair. An empty namespace for another harness cannot substitute for the original history. |
 | Required identity check fails | Refuse before exposing user content, restoring files, or running work. Do not disclose the other account's identity. |
 | Conflicting ownership | Coordinate a safe handoff or report contention. Do not allow conflicting runtime commits. |
-| A continuation is incompatible with the deployed program or harness | Stop [affected work](runtime-mutability.md#which-program-runs) before dispatch. Preserve the queue, interrupts and decisions. Report what must be repaired. |
+| A continuation is incompatible with the deployed program or harness | If the instance is readable, isolate [affected work](runtime-mutability.md#which-program-runs) and report what must be repaired. Preserve the queue, interrupts and decisions. If isolation cannot be enforced, refuse activation. |
 | Compatible state and valid authority | Follow the [recovery sequence](architecture.md#opening-and-recovering-an-instance), then return a handle to the original agent. |
 
 A refused open must not initialize state, insert a replacement registration, or substitute an empty workspace. Distinguish an [intentionally empty workspace](workspace.md#binding-the-actual-files) from a missing mount before seeding files. Closing a handle releases runtime resources without deleting the agent.
@@ -117,3 +117,4 @@ Exercise local and shared backends where applicable. Inspect durable state and e
 7. Attempt a conflicting open during handoff. Verify the same identity afterward and that the former owner cannot overwrite confirmed progress.
 8. Retire A and create B at the same location. A's trusted identity must not activate B even with the same definition.
 9. Run the local Quickstart, remove the store, and retry with and without `--last`. Neither invocation may create replacement state.
+10. Open a populated instance with an incompatible harness and an empty native namespace. Verify no new history, dispatch or decision consumption. Reopen with the original compatible harness and recover the same receipts, queue and pending wait.

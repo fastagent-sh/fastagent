@@ -23,15 +23,19 @@ For an approval before dispatch, use a `ToolTask` gate that can sleep on a signa
 
 1. Associate the public interrupt with the native task, the specific question, the operation and the messages it blocks. Reuse that association on repeated gate evaluation. Confirm the wait and required review files before publication. Do not infer approval from a sleeping task alone.
 2. Authenticate the responder. Match the owner and question, validate the response and preserve one decision. Use a native signal in the decision commit when possible; otherwise [reconcile the handoff](../harness-contract.md#joining-two-commits). An early or duplicate signal does not establish caller authorization. A closed task alone does not prove which decision won.
-3. On wake, enforce outstanding sibling decisions, current access and the approved operation before dispatch. No later argument rewrite may silently change it. If the gate is missing or cannot honor the recorded wait, block the action. Installing a compatible program must not implicitly approve it.
+3. Check the decisions [required by this action](../durability.md#observable-outcomes). Independent parallel calls may proceed separately; a sequential call may ask only after the first finishes. No later argument rewrite may silently change an approved operation. A missing gate cannot implicitly approve a pending request.
 
-Use this path only where the gate actually controls dispatch, including nested calls. If a tool or extension cannot honor the wait, refuse that path rather than terminate with a placeholder and report success.
+A wake at a sleeping `beforeTool` gate re-enters the call checks. A tool waking from its own park can instead enter `execute` with saved arguments and a checkpoint. Replay after a committed intent can also call `execute` directly when both replay policies allow it. Neither path can rely on a fresh `beforeTool` call.
+
+Enforce the [dispatch checks](../harness-contract.md#advancing-work) at the last point controlling each path, including nested calls. Before re-entry, validate the saved arguments against the current tool and check current authority even when replay is safe. If validation fails, block before the tool body. If the integration cannot enforce a required check, decline that execution mode.
 
 ## Recovery and publication
 
 Open for inspection without scheduling work. Before `resume()` or any operation that can enable scheduling, verify ownership, resources, required extensions and unresolved controls. Reopening can reevaluate sleeping gates. Checking the registry after work starts is insufficient.
 
-Use Pi's prepared requests, tool intents, results and replay rules. Reconcile a possibly dispatched action using [external evidence](../architecture.md#external-actions) before an unsafe retry. Pi's `maxTurns` limits tool rounds in one run. Preserve the [consumed budget](../execution-model.md#step-budget) if an integration spans native runs. Apply [live settings](../runtime-mutability.md#which-settings-apply) only at supported boundaries.
+Reuse prepared requests and confirmed tool results. Pi charges one tool round when the batch enters the run, before its calls execute. Parallel calls share that charge. A text-only final answer adds no tool round. Check the [remaining allowance](../execution-model.md#step-budget) before another round of generation, including after a limit change or run replacement. A parked call resumes within its charged round.
+
+A submission can settle before `afterRun` work finishes. Do not use native `done` alone to release [dependent work](../architecture.md#the-commit-boundary) or confirm required saves. Unrelated background tasks need not delay settlement.
 
 Use conversation abort and verify the affected submissions and recorded stop before acknowledging cancellation. Project committed entries and submission outcomes through the same settlement rules for reads and watches. Watch deltas are transient. Use native paging and compaction; a compacted context must not replace public history.
 
@@ -42,4 +46,5 @@ Run [H1–H12](../harness-contract.md#conformance-cases). In particular:
 - Throw after provisional admission. Then commit, lose the response and retry after replacement. Only the committed case retains both receipt and submission.
 - Hold the final model response and attempt a targeted steer. Verify refusal or correct incorporation or cancellation, with no entry in the next run.
 - Park on the last allowed tool round. Replace the worker, repeat with a missing gate, and race duplicate decisions with cancellation. Verify the task, action log, remaining budget and every dependent message.
+- Repeat with a tool parked inside `execute` and with a replay-safe call interrupted after intent. Change the schema or revoke access before restart. Verify zero new tool-body entries, not merely an eventual error.
 - Fail or abort a run with a pending queue. Verify eligible follow-ups progress without another caller and canceled inputs stay canceled.

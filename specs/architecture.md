@@ -33,10 +33,10 @@ An approval or input request instead suspends **existing work**. The runtime pre
 
 Keep loaded definitions immutable. The [runtime mutability contract](runtime-mutability.md) distinguishes program upgrades, instance activation, live session settings and execution progress.
 
-1. **Identify the work.** Follow the [opening contract](instance-opening.md#opening-contract). Verify access, identity, and compatibility before exposing user content or resuming work. Never initialize missing state during recovery.
-2. **Establish authority.** Coordinate ownership before changing runtime state. Identity alone does not confer write authority. Changes from a former owner, including outstanding runtime writes, must not supersede a valid handoff.
-3. **Bind required resources.** Validate the deployment configuration. Restore required files and verify [execution capabilities](environment.md#where-to-check), isolation and current authority where tools run before dependent work. Return [script errors](environment.md#agent-managed-dependencies) to the harness for the agent to handle.
-4. **Continue from confirmed progress.** Preserve pending interrupts. Identify uncertain effects before repeating dependent work. If continuation is unsafe, report the blocker and next safe action.
+1. **Inspect without execution.** Verify access and the intended identity before exposing content. Check retained state and native history for compatibility using [read-only inspection](instance-opening.md#opening-contract). Never initialize missing state or invoke a repairing resume to inspect it.
+2. **Authorize recovery.** Establish write ownership and recheck the state under that authority before any native repair. Identify committed stops, waits, decisions and results. A former owner's outstanding writes cannot supersede the handoff.
+3. **Reconcile native recovery.** Opening for execution can itself write repair records. [Reconcile those records](harness-contract.md#reconciling-partial-commits) with the original evidence before releasing work. Failed initialization does not imply rollback. If opening can also dispatch actions, satisfy the next step's checks first.
+4. **Resume eligible work.** Bind current configuration, restore required files and verify [execution capabilities](environment.md#where-to-check), isolation and access before dependent work. Apply outstanding controls before scheduling. If continuation is unsafe, report the blocker and next safe action.
 
 Authorized inspection of committed status should remain possible when execution dependencies are unavailable. Inspection alone MUST NOT invoke a model, run a tool, or consume an approval.
 
@@ -53,7 +53,7 @@ The [durability contracts](durability.md) define what a replacement can rely on.
 | Decision accepted | The decision matched to its request, before the harness resumes |
 | Work ended | The final disposition of each affected message and applicable answer or error. Confirm promised outputs before publishing success. |
 
-A live update is not a commit. An internal harness result must not bypass [public settlement](durability.md#observable-outcomes). Completing a message does not by itself promise a snapshot of every file or a transaction across external systems.
+A native answer, the end of a native run and [public settlement](durability.md#observable-outcomes) can occur at different times. Do not let later work consume an unconfirmed prerequisite or prevent an earlier commitment from being met. For example, before B overwrites a report still being saved for A, protect A's promised bytes or delay the conflicting write. Enforce this at the resource or scheduling boundary, not just by delaying the response. Independent work may proceed. This requires neither instance-wide serialization nor a snapshot of every file.
 
 ## Concurrency boundaries
 

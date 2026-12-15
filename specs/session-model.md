@@ -60,7 +60,7 @@ The session gives `whenBusy` a target. A follow-up waits behind work in that thr
 
 `agent.sessions.cancel(id)` stops the session's active, waiting, and queued work at the cancellation commit. Return the affected message IDs. A racing submission is either included or admitted afterward. The session remains usable. A second cancel targets the work present at that later commit. Never automatically retry an unconfirmed session cancellation. Cancellation cannot revoke an external effect, cancel another session, or prevent a future scheduler delivery.
 
-A pending decision in A must not cause B to report that it needs input or approval. This does not promise parallel execution or dedicated resources. A session's [current activity](domain-model.md#observable-state) is independent of its past outcomes and of worker availability.
+An unrelated follow-up queued behind a decision stays `queued`. See [when the caller stops waiting](agent-api.md#submit-wait-and-reconnect). A decision in one session does not put another session into a waiting status. This does not promise parallel execution or dedicated resources. A session's [current activity](domain-model.md#observable-state) is independent of its past outcomes and of worker availability.
 
 ## Retries and identity reuse
 

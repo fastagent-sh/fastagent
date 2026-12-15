@@ -9,7 +9,9 @@ status: proposed
 
 ## Activation and input
 
-Use session persistence and the native inbox projection. Inspect committed events without starting an agent. Establish ownership before opening for execution. Install scoped settings, tool restrictions, listeners and dispatch checks in agent setup before prompt assembly. Setup composes the agent; drive it only after successful initialization. A failed setup must leave pending work recoverable.
+Inspect the retained log and native inbox projection without starting an agent. Follow the [opening sequence](../architecture.md#opening-and-recovering-an-instance) before calling `ctx.agents.resume()`: it acquires a writer and can persist synthetic tool results, step ends and an interrupted turn end **before** `setup`. A rejected setup does not roll those writes back.
+
+Preserve the pre-repair evidence needed to distinguish an actual outcome from a synthetic closure. Install scoped settings, restrictions, listeners and dispatch checks in setup. Do not drive the agent from setup. Reconcile the repaired history before a wake or new request. If setup fails, the next attempt must still find the original inputs and controls.
 
 A recoverable admission identifies the original input, its order, mode, target and public receipt. If an admission record precedes native delivery, use that same identity in the DSH message source. Do not expose provisional IDs or request keys through memory indexes. On an ambiguous write, check storage before retrying.
 
@@ -30,7 +32,7 @@ An event can describe a different input in the same session. Correlate the entir
 A synchronous `session/event` can precede persistence. Use the configured backend's durability barrier, such as `ctx.sessions.flush(session)`, where a guarantee depends on a pending append. Do not require a separate flush for every event if a confirmed batch already covers it.
 
 - **Actions.** Before dispatch of a non-repeatable tool, confirm the corresponding `tool/call` or equivalent intent. On failure, do not dispatch. DSH can distinguish `TOOL_NOT_STARTED` from `TOOL_OUTCOME_UNKNOWN` only if the integration enforces this ordering. Without trustworthy evidence, treat a possible effect as unknown. Reuse committed results.
-- **Decisions.** A live approval listener can ask a question but cannot by itself preserve an outstanding wait. Keep the request, owner, dependent messages, operation and continuation recoverable without the listener. Verify the decision and current authority before proceeding. If native repair closes an interrupted turn, do not treat that closure as the outcome of a parked operation.
+- **Decisions.** A live listener cannot preserve an outstanding wait. Before recording a wait, ensure its question, owner, dependents, operation and continuation can survive native repair. A synthetic `TOOL_OUTCOME_UNKNOWN` cannot resolve a recorded wait or override a confirmed result. Conversely, a wait alone cannot prove an earlier effect never ran. Reconcile by call and operation before projecting the next model context or public history; never present contradictory results for one call. If this cannot be done safely, block recovery. Do not advertise durable interrupts until this path is verified.
 - **Cancellation.** A driver abort stops live activity. Confirm a stop covering active, waiting and queued inputs before returning their IDs. Consult it before releasing the inbox on restart. Neither a late turn end nor a new worker can override it.
 - **Publication.** Use confirmed native results to repair incomplete public views. If the answer was saved but its message update failed, reconcile the remaining obligations instead of calling `followup()` to regenerate it. A model delta or an in-memory projection cannot prove persistence.
 
@@ -38,7 +40,7 @@ A synchronous `session/event` can precede persistence. Use the configured backen
 
 Use `nextStep` and `nextTurn` for their respective input modes. Admission to `nextStep` alone does not constrain the eventual turn. Reject unsupported [targeted steering](../execution-model.md#admission-and-steering); never restore a steer as an ordinary follow-up.
 
-Use the pre-step boundary for [budget checks](../execution-model.md#step-budget), accounting for earlier confirmed usage even when the native turn number changes. A proposal rejected before entry does not consume a step. Preserve the selection for a prepared request and apply [session updates](../runtime-mutability.md#which-settings-apply) to later requests.
+Check the [execution budget](../execution-model.md#step-budget) at `agent/pre-step`. Charge one logical model step, including its tool batch, when committing the first attempt for dispatch. Neither an inbox claim nor `step/start` alone proves this: preparation can still fail. Preserve the charge and selection before sending the request. Reuse both on retry, even across native turns. A turn-local step number or a synthetic step end cannot establish prior consumption. Apply [session updates](../runtime-mutability.md#which-settings-apply) to later requests.
 
 Project history from committed session events. Keep the model surface separate. Replacing it with a message count is not a summary. If no meaningful compaction strategy is available, report that before altering context. A fork may inherit history but not inbox ownership, pending decisions or authority to advance the parent.
 
@@ -47,6 +49,7 @@ Project history from committed session events. Keep the model surface separate. 
 Run [H1–H12](../harness-contract.md#conformance-cases). In particular:
 
 - Reject setup with retained inbox input. Restore access and verify one incorporation, with restrictions in force before the first request. Include both input modes and a crash between claim and incorporation.
+- Persist a wait with an open native call. Restart, reject setup after repair, then restart again. Inspect the durable log before and after each open, the next model input and the public wait. No extra decision, fabricated success or repeated action is allowed.
 - Delay persistence of a dispatch intent. Check the independent destination before releasing the barrier and after an immediate crash in the tool. Verify the recovery guidance as well as the action count.
 - Fail an admission write and retry on the same worker and a replacement. Separately stop between native completion and public settlement. Compare the original answer, durable entries and model request count.
 - Stop after a cancellation receipt or during the second step of a limited turn. Verify the next worker honors the stop or the remaining limit. Test slow observers and the actual next model context after compaction.

@@ -70,7 +70,7 @@ Define the program once with `defineAgent()` or import an assembled definition f
 
 **Editing and redeploying.** Load a new definition to change instructions, skills and tools together. An embedded host can reactivate one instance without restarting the application. The [updated program](runtime-mutability.md#which-program-runs) can continue the same instance's work. Keep new tools compatible with pending operations and test upgrades with outstanding approvals. Supply new static credentials at activation without rebuilding the package.
 
-**First use.** Create a new agent for project A. The returned handle is ready for work. FastAgent assigns its ID. This [candidate SDK example](instance-opening.md#candidate-sdk-syntax) uses a dedicated local directory.
+**First use.** Create a new agent for project A. The returned handle is ready for work. FastAgent assigns its ID. This [candidate SDK example](instance-opening.md#candidate-sdk-syntax) uses a dedicated local directory. Assume the host has already supplied an isolated shell with Python and FFmpeg and retained the project directory. `root` alone does not install software, create isolation or protect against disk loss.
 
 ```ts
 import { resolve } from "node:path";

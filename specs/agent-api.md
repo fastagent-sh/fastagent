@@ -39,17 +39,20 @@ import type {
   SessionEvent as EventData, SessionId, Usage,
 } from "@fastagent-sh/client";
 
-type Terminal = Snapshot & (
-  | { readonly status: "completed" | "incomplete" | "canceled" }
-  | { readonly status: "failed"; readonly error: NonNullable<Snapshot["error"]> }
+type Common = Omit<Snapshot, "status" | "answer" | "error" | "interrupts">;
+type Approval = Extract<PendingInterrupt, { kind: "approval" }>;
+type InputRequest = Extract<PendingInterrupt, { kind: "input" }>;
+type Terminal = Common & { readonly interrupts?: never } & (
+  | { readonly status: "completed" | "incomplete"; readonly answer?: NonNullable<Snapshot["answer"]>; readonly error?: never }
+  | { readonly status: "canceled"; readonly answer?: never; readonly error?: never }
+  | { readonly status: "failed"; readonly answer?: never; readonly error: NonNullable<Snapshot["error"]> }
 );
-type Message = Terminal | (Snapshot & (
-  | { readonly status: "queued" | "running" }
-  | {
-      readonly status: "awaiting_approval" | "input_required";
-      readonly interrupts: readonly [PendingInterrupt, ...PendingInterrupt[]];
-    }
-));
+type Pending = Common & { readonly answer?: never; readonly error?: never } & (
+  | { readonly status: "queued" | "running"; readonly interrupts?: never }
+  | { readonly status: "input_required"; readonly interrupts: readonly [InputRequest, ...InputRequest[]] }
+  | { readonly status: "awaiting_approval"; readonly interrupts: readonly [Approval, ...PendingInterrupt[]] }
+);
+type Message = Terminal | Pending;
 type SessionEvent = Exclude<EventData, { type: "done" }> | { type: "done"; message: Terminal };
 type MessageStreamEvent = SessionEvent | { type: "message"; message: Message };
 
@@ -101,7 +104,7 @@ export interface Agent {
 - **Input:** `content` accepts text or a nonempty array of text/image parts. Reject invalid fields before admission, including obsolete selectors. Silently ignoring a selector could start the wrong conversation.
 - **Identity:** a message ID is unique within the instance, never reassigned, and sufficient for lookup. The key-based overload looks up ordinary input sent to an explicit session. Use the message ID for steering receipts.
 - **Access:** the SDK should let hosts parse saved strings without casts (candidate: `MessageId.parse(savedId)`, likewise for session and interrupt IDs). Reject malformed or empty IDs. Parsing does not prove ownership. Verify authorization for every operation, including retries.
-- **Outcomes:** validate the [status invariants](durability.md#observable-outcomes) on both bindings. Never interpret an unknown status as success or emit `done` for it.
+- **Outcomes:** both bindings must validate the [status invariants](durability.md#observable-outcomes) before exposing a snapshot or event. If approvals and input requests coexist, put an approval first and include the entire blocking set. This ordering conveys no dispatch priority. Reject contradictory fields, unknown statuses and nonterminal `done` events.
 - **Settings:** use `sessions.create` for initial settings and `sessions.update` for [live changes](session-model.md#when-settings-change) to active and future work. Retrying input must not mutate configuration. See [session creation and conflicts](session-model.md#choosing-a-session).
 
 ## Submit, wait, and reconnect
@@ -110,12 +113,14 @@ export interface Agent {
 
 | Call | When it returns |
 | --- | --- |
-| `invoke(request)` | At a terminal outcome or a required decision. Use an explicit limit or signal when the caller has a deadline. |
+| `invoke(request)` | At a terminal outcome, a required decision for this message, or a confirmed predecessor wait that prevents this message from starting |
 | `invoke(request, { waitMs: 0 })` | As soon as acceptance is confirmed, even if the message is still queued |
 | `messages.get(id)` or `get(id, { waitMs: 0 })` | Immediately with the current snapshot |
-| Either call with positive `waitMs` | At a terminal outcome, a pending interrupt, or the requested wait limit |
+| Either call with positive `waitMs` | At this message's terminal outcome, its own required decision, or the requested wait limit |
 
-`waitMs` bounds observation after admission or lookup, not the whole network call. Accept only nonnegative safe integers. At the limit, return the latest confirmed message, not a timeout failure. Do not silently shorten a caller's wait to a transport's polling interval. The SDK may continue observing by ID across transport polls. Submit only once. Never wait for a human to answer before returning the pending requests.
+If A needs a decision and B must wait behind it in the same session, default `invoke(B)` returns B's `queued` receipt as soon as that dependency is confirmed, including when A parks after B was accepted. Ordinary contention alone does not end the wait. Never attach A's interrupts to B. Authorized callers can inspect the session and follow B by ID. A positive `waitMs` explicitly requests bounded observation of B across a predecessor's wait.
+
+`waitMs` bounds observation after admission or lookup, not the whole network call. Accept only nonnegative safe integers. At the limit, return the latest confirmed message, not a timeout failure. Do not silently shorten a caller's wait to a transport's polling interval. The SDK may continue observing by ID across transport polls. Submit only once. Return the observed message's own pending requests without waiting for a human response.
 
 ```ts
 const request = { content: "Prepare the weekly report.", idempotencyKey: "weekly:42" };
@@ -131,7 +136,7 @@ Save the request key before sending and the message ID once known. Switching bet
 
 | Observation | Safe next step |
 | --- | --- |
-| Explicit refusal (`AgentError`) | No new input was accepted. Correct the request. |
+| Explicit refusal before admission (`AgentError`, excluding `unconfirmed`) | No new input was accepted. Correct the request. |
 | Acceptance uncertain (`unconfirmed` or lost reply) | Retry the identical request with its original key inside the [retry window](session-model.md#retries-and-identity-reuse). Without a key or receipt, reconcile before resending. |
 | Caller aborts or observation fails | Stop observing, not the work. Preserve any known message ID and key in the receipt or error details. Look up the ID if known; otherwise treat acceptance as uncertain. |
 | Accepted message reports `failed` | Inspect its error and any uncertain effects. A retry with the same key retrieves the failure; it does not restart work. |
@@ -148,7 +153,11 @@ for await (const event of agent.stream({ content: "Summarize the release notes."
 }
 ```
 
-The first event after admission identifies the message. Follow only authorized activity for this input, including a shared answer. Do not expose another caller's unrelated inputs or metadata. End with terminal `done`, a `message` snapshot containing the complete pending set for this input, or `stream_error` on delivery failure. One `interrupt_requested` event is not the full set. A retry of settled work can return its receipt and outcome without replaying live deltas.
+The first event after admission identifies the message. Follow only authorized activity for this input, including a shared answer. Never expose another caller's unrelated inputs or metadata. End observation with one of:
+
+- `done` with the terminal outcome, including on a retry of settled work. Live deltas need not replay.
+- A `message` snapshot with the full pending set, or a `queued` snapshot when a predecessor blocks this input [as above](#submit-wait-and-reconnect). Neither settles the message. An ordinary queue acknowledgment or a single `interrupt_requested` event is insufficient.
+- `stream_error` for delivery failure on an established stream.
 
 Disconnecting does not cancel. Reconnect with `messages.get(id)` for status or `sessions.events(sessionId, { after })` for [committed session history](durability.md#durable-conversation). Never resubmit just to observe.
 
@@ -164,9 +173,9 @@ Disconnecting does not cancel. Reconnect with `messages.get(id)` for status or `
 Run these with the same caller against embedded and HTTP handles. Use a deterministic harness and an independent tool log.
 
 1. Complete the [first call](#first-call), including a successful tool-only answer. Continue the returned session and verify the updated file. An unknown explicit session ID must fail without creating a session.
-2. Hold progress past the wait limit. Read the same nonterminal message, then release the work. Aborting a wait must not cancel it. An interrupt returns without waiting for a decision.
+2. Hold progress past the wait limit. Read the same nonterminal message, then release the work. Aborting a wait must not cancel it. An interrupt returns without waiting for a decision. Queue B before and after A parks. Default invocation and streaming return B queued without exposing A. Verify a bounded wait expires queued or observes B after A resumes. No new submission is needed.
 3. Lose the first response, retry with the same key through the other observation method, then reopen. The original ID retrieves the result without a second tool effect.
 4. Disconnect mid-stream. Recover committed entries and status. A stream delivery error must not turn into a failed message or expose another message's deltas.
 5. Race a steer against completion and a queued follow-up. Confirm incorporation in the intended work or explicit non-delivery. Never apply it to the follow-up.
-6. Exercise [shared waits](durability.md#claim-to-test-matrix) with two pending approvals. Reject a decision for the wrong owner and an unauthorized lookup by ID. Repeat an accepted decision after replacement without a second dispatch.
+6. Exercise [shared waits](durability.md#claim-to-test-matrix) with two pending approvals. Reject a decision for the wrong owner and an unauthorized lookup by ID. Repeat an accepted decision after replacement without a second dispatch. Mix approval and input requests, resolve the last approval and verify `input_required` with only the remaining inputs. Reject empty waits, success with errors or interrupts, pending answers and nonterminal `done`.
 7. Cancel active and queued messages together. Verify affected IDs and unchanged results in another session. Reopen and reject late decisions for canceled work.
