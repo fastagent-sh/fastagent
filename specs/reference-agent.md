@@ -60,7 +60,7 @@ Worker 2 reopens the instance and continues from confirmed progress. Compare the
 
 Once publication is confirmed, the application records a follow-up due six hours later in its scheduler. Terminate worker 2. Advance the demo clock and have the scheduler deliver `measure-post-42-6h` to the host. The host starts worker 3 against the same instance and opens session B, `analysis-42`.
 
-B reads the receipt and reuses `scripts/analyze.py`. It has no transcript from A. Compare two synthetic observations with the same measurement window:
+B reads the receipt and reuses `scripts/analyze.py`. It has no transcript from A. Verify the interpreter and [any additional script dependencies](environment.md#dependencies-discovered-during-work) on worker 3 before analysis. Compare two synthetic observations with the same measurement window:
 
 | Post | Impressions | Link clicks | Click-through rate |
 | --- | ---: | ---: | ---: |

@@ -49,7 +49,7 @@ The author defines how to select topics, when to publish, and what to remember. 
 
 ### Declare capabilities, not infrastructure
 
-The agent writes and reuses Python scripts and edits clips with FFmpeg. An illustrative configuration fragment:
+The agent writes and reuses Python scripts and edits clips with FFmpeg. Here both commands are required by the agent's own scripts. If only a separate rendering tool needs FFmpeg, [declare it there instead](requirements.md#authoring-surface). Candidate configuration:
 
 ```ts
 const requirements = {
@@ -58,7 +58,7 @@ const requirements = {
 };
 ```
 
-The deployment supplies [storage for saved work](workspace.md#deployment-choices) and a [compatible execution environment](durability.md#durable-environment). A command installed only on the host cannot satisfy a sandbox requirement. Failures identify the missing command, version requirement, execution location, and remedy.
+The deployment supplies [storage for saved work](workspace.md#deployment-choices) and a [compatible execution environment](environment.md#where-to-check). A command installed only on the host cannot satisfy a sandbox requirement. Failures identify the missing command, version requirement, execution location, and remedy.
 
 Bind demo tools to local fixtures and live tools to the application's providers.
 

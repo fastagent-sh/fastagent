@@ -67,9 +67,9 @@ All reads, waits, and streams must agree on committed outcomes for the same mess
 
 **Guarantee.** Recover the requirements for the work and re-establish the declared capabilities where each dependent tool runs. A tool that needs FFmpeg in a sandbox cannot rely on a host check.
 
-**Prerequisites and ownership.** The definition declares capabilities and version constraints. The deployment supplies a compatible environment, isolation, and current authorized credentials. The runtime verifies the actual binding. A harness or tool must identify its execution location and expose enough evidence for verification.
+**Prerequisites and ownership.** The definition and selected tools [declare capabilities and version constraints](requirements.md). The deployment supplies a compatible environment, isolation, and current authorized credentials. The runtime verifies the actual binding. A harness or tool must identify its execution location and expose enough evidence for verification.
 
-**Commit and recovery.** Preserve the required definition revision and requirements with the work. Verification establishes readiness for the current binding only. Recheck on replacement or a relevant change before dependent dispatch. Reacquire credentials under current authority; a past check is not a grant. An equivalent new environment can satisfy the contract.
+**Commit and recovery.** Preserve the required definition revision and requirements with the work. Verification establishes readiness for the current binding only. Recheck on replacement or a relevant change before dependent dispatch. Reacquire credentials under current authority; a past check is not a grant. An equivalent new environment can satisfy the contract. [Dependencies discovered during work](environment.md#dependencies-discovered-during-work) need their own reproducible setup or verified retention.
 
 **Failure and limits.** A missing, incompatible, or unverifiable capability blocks dependent work. Identify the requirement, expected and observed capability where safe, execution location, and corrective action without exposing secrets. Never fall back to a less isolated host. Do not promise the same machine, running processes, caches, undeclared installations, or saved credential values.
 

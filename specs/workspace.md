@@ -11,11 +11,11 @@ A **workspace** is the set of working files an agent instance can use across tas
 
 ## What a developer declares
 
-An agent that only calls APIs need not request a workspace. An agent that relies on saved files can declare `workspace: "durable"` in its [requirements](developer-experience.md#declare-capabilities-not-infrastructure). This is candidate syntax. The author need not choose a storage provider, allocate a workspace ID, or call a save API.
+An agent that only calls APIs need not request a workspace. A [tool declaration](requirements.md#what-fastagent-can-derive) can already require file access. Declare `workspace: "durable"` when the program also relies on saved files across workers. See [workspace requirements](requirements.md#workspace-requirements) for the proposed minimums. The author need not choose a storage provider, allocate a workspace ID, or call a save API.
 
-By default the declaration covers ordinary working files under the workspace root, excluding protected resources and explicitly temporary areas. It must at least survive [worker process loss](durability.md#scope-of-a-claim) with the backing storage intact. The deployment specifies the paths, supported file features, retention, and any wider failure coverage. FastAgent must communicate these limits to callers and tools and refuse an unmet requirement before dependent work starts.
+By default the durable declaration covers ordinary working files under the workspace root, excluding protected resources and explicitly temporary areas. It must at least survive [worker process loss](durability.md#scope-of-a-claim) with the backing storage intact. The deployment specifies the paths, supported file features, retention, and any wider failure coverage. FastAgent must communicate these limits to callers and tools and refuse an unmet requirement before dependent work starts.
 
-For example, after `release.md` is reported as saved, a tool in a fresh session must be able to read it by that relative path after a covered restart. For a local project, show the developer where to open it. For remote work, identify the file in the tool's workspace and the authorized way to retrieve it. Never present a nonexistent host path as the output.
+For example, after `release.md` is reported as saved, a tool in a fresh session must be able to read it by that relative path after a covered restart. For a local project, show the developer where to open it. For remote work, report the logical file location. The host or client controls how to retrieve it. Never present a nonexistent host path as the output.
 
 ## File ownership and lifetime
 
@@ -49,10 +49,10 @@ A write can be **visible** to a tool before it is **recoverable** by a replaceme
 | Tool returns or model reports progress | A local write may be visible. Do not report it as durable until confirmed. Generated prose is not a save receipt. |
 | Confirm a resumable step | Preserve covered changes the continuation relies on before confirming that step. If a required output cannot be verified on recovery, stop before consuming it. Do not blindly rerun its producer. |
 | Request review or other input | Save any files required to make that decision before exposing the interrupt. A path alone does not freeze the reviewed content. |
-| Report `completed` | Confirm the work's covered changes, including deletions, before publishing success. A later idle flush cannot be the first protection against a crash. |
+| Report `completed` | Confirm required durable outputs, including promised removals, before publishing success. Unrelated work does not require a workspace-wide save. |
 | Fail, cancel, or hit a limit | Preserve earlier commitments. Report which additional outputs, if any, were confirmed. Do not imply rollback or a successful final save. |
 
-The harness identifies recovery boundaries. The workspace integration must account for changes made outside built-in file tools, including shell writes. If a tool can change arbitrary covered files and cannot enumerate them, protect the covered working set or decline the guarantee. This need not copy every file if the backing filesystem already satisfies the contract.
+The harness identifies recovery boundaries. Applications and tools identify required outputs; the runtime does not infer dependencies from scripts. The workspace integration must account for covered changes made outside built-in file tools, including shell writes. If a tool can change arbitrary covered files and cannot enumerate them, protect the covered working set or decline the guarantee. This need not copy every file if the backing filesystem already satisfies the contract.
 
 ## Deployment choices
 
