@@ -31,7 +31,7 @@ These contracts do not promise uninterrupted service, a recovery deadline, or su
 
 ## Durable Execution
 
-**Guarantee.** Account for every accepted message from admission through its final outcome, including time spent queued or waiting without a worker. Replacing a worker changes neither the submission nor the remaining execution limits.
+**Guarantee.** Account for every accepted message from admission through its final outcome, including time spent queued or waiting without a worker. A replacement worker preserves the submission, [effective execution settings](runtime-mutability.md#which-settings-apply) and remaining limits, including across compatible program upgrades.
 
 **Prerequisites and ownership.** FastAgent coordinates admission, ownership, control, and publication of outcomes. A compatible harness must supply a recoverable continuation and distinguish inputs already incorporated from pending ones. Tools provide the evidence and retry semantics for [external actions](architecture.md#external-actions). A message key alone cannot deduplicate a publication or refund.
 
@@ -69,7 +69,7 @@ All reads, waits, and streams must agree on committed outcomes for the same mess
 
 **Prerequisites and ownership.** The deployment supplies compute, isolation, and credentials. FastAgent verifies the [actual binding](environment.md#where-to-check). Agents can [manage software dependencies](environment.md#agent-managed-dependencies) through authorized tools.
 
-**Commit and recovery.** Retain the required definition revision and tool requirements with the work. Recheck affected resources and current authority on replacement or a relevant change before dependent dispatch. A recorded installation proves neither current availability nor permission to repeat it.
+**Commit and recovery.** Check that the deployed tools and resources can support the saved work. Recheck affected resources and current authority on replacement or a relevant change before dependent dispatch. A recorded installation proves neither current availability nor permission to repeat it.
 
 **Failure and limits.** If a required execution capability is missing or unverifiable, block dependent work and identify the requirement, location, and remedy without exposing secrets. Never weaken isolation. A script failing inside a working shell returns a tool error to the harness. Recovery does not promise the same machine, processes, caches, or installed packages.
 
@@ -88,7 +88,7 @@ Use a deterministic model, a controlled tool, and a second process with no acces
 | C1 · History | Save one answer and a tool result, capture a cursor, append more, kill the worker, then reconnect and compact. | Compare retained entries and their order with the recorded sequence. No gap or new tool call. An invalid cursor fails explicitly. |
 | C2 · Isolation | Start a fresh session and try the original IDs on an unauthorized instance. | No inherited entries, pending actions, or cross-instance disclosure. |
 | E1 · Admission | Lose the first response, retry with the same key inside the window, then replace a worker with queued input. | One original submission, preserved queue order, no duplicate work. Conflicting reuse is refused. |
-| E2 · Shared wait | Hold A in a tool, queue B, incorporate steer C, then request two approvals. Replace the worker; resolve one twice. Repeat with structured input. | A and C cannot finish early. Read, wait, and stream expose the same pending IDs and owners. One decision leaves the other pending. B does not inherit them. No duplicate dispatch. |
+| E2 · Shared wait | Hold A in a tool, queue B, incorporate steer C, then request two approvals. Replace the worker; resolve one twice. Repeat with structured input and separately with a [compatible tool upgrade](runtime-mutability.md#acceptance-cases). | A and C cannot finish early. Read, wait, and stream expose the same pending IDs and owners. One decision leaves the other pending. B does not inherit them. A compatible upgrade alone neither invalidates the decision nor causes duplicate dispatch. |
 | E3 · Finality | Race cancellation with completion in both orders. Let a former worker finish late. | All later reads preserve the winning outcome. No stale commit or revival. Check the tool log separately for already dispatched actions. |
 | E4 · Uncertain write | Drop the publisher's receipt after the destination records success. Repeat with no reconciliation support. | Recover the recorded outcome or surface uncertainty. No blind second publication. |
 | W1 · Files | Save, edit, and delete [fixture files](workspace.md#acceptance-cases). Discard temporary disk after acknowledgment. Repeat with a reattached volume and a synchronized sandbox. | Verify contents and deletions where tools run. Delay an old sync until after a newer save; the newer files remain authoritative. |

@@ -60,8 +60,8 @@ On replacement, use the [instance recovery checks](architecture.md#opening-and-r
 
 | Last confirmed fact | What the replacement must do |
 | --- | --- |
-| Input accepted but not taken | Preserve its place and disposition. Do not ask the caller to resubmit. |
-| Work started | Recover the inputs already taken, required revision, recorded results, and remaining limits. Do not reset a step budget on restart. |
+| Input accepted but not taken | Preserve its identity, place and disposition. Resolve [execution settings](runtime-mutability.md#which-settings-apply) when work starts. Do not ask the caller to resubmit. |
+| Work started | Recover the inputs already taken, effective settings, recorded results and remaining limits. Never reset a budget or reapply session defaults on restart. |
 | Waiting for input or approval | Restore all outstanding requests, their owners, and the messages still waiting on them. No live worker is required. A decision only resolves its matching request. |
 | Decision accepted but not yet acted on | Deliver its recorded outcome to the continuation without asking again or advancing twice. Check current authority before dispatch. |
 | External action possibly dispatched | Follow the [external action contract](architecture.md#external-actions) before retrying or relying on success. Loss of a receipt does not prove non-delivery. |

@@ -50,6 +50,10 @@ A new session does not inherit another session's history by default. A harness m
 
 Session access controls do not isolate shared files, credentials, or external accounts. The host must authorize the selected instance and session before reading or changing them. Use separate resource and access boundaries for mutually untrusted users.
 
+## When settings change
+
+`sessions.update` changes defaults for [future executions](runtime-mutability.md#which-settings-apply). For example, if A is waiting for approval and B is queued, lowering `maxSteps` affects B when it starts. A keeps its remaining budget, even after a restart. Steering A does not start a new budget. Use cancellation to stop current work.
+
 ## Admission and control
 
 The session gives `whenBusy` a target. A follow-up waits behind work in that thread. A [steering message](execution-model.md#admission-and-steering) targets work that is still processing the specified message in that thread. A normal message cannot resolve a pending interrupt. Match each response to the authorized session and outstanding request.

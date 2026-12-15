@@ -23,7 +23,7 @@ These are choices, not a sequence. An application can import an assembled defini
 ## Creation contract
 
 1. Verify authorization and that the target is unused. A store that cannot be read is not an empty store. An instance with no messages is still an existing instance.
-2. FastAgent generates the identity and commits it with the initial state and required definition revision. Concurrent creators for the same target must not establish competing instances. A losing call cannot overwrite or silently adopt the winner.
+2. FastAgent generates the identity and commits it with the initial state. Concurrent creators for the same target must not establish competing instances. A losing call cannot overwrite or silently adopt the winner.
 3. Return a ready handle to that exact instance by default. A host may request initialization alone, without activating a worker. Creation itself must not invoke a model, dispatch a tool, or start a service.
 
 ### Interrupted creation
@@ -40,6 +40,7 @@ These are choices, not a sequence. An application can import an assembled defini
 | Missing, inaccessible, or incompatible state | Distinguish the cause, preserve existing data, and suggest a safe next action. Never fall back to creation. |
 | Required identity check fails | Refuse before exposing user content, restoring files, or running work. Do not disclose the other account's identity. |
 | Conflicting ownership | Coordinate a safe handoff or report contention. Do not allow conflicting runtime commits. |
+| A continuation is incompatible with the deployed program or harness | Stop [affected work](runtime-mutability.md#which-program-runs) before dispatch. Preserve the queue, interrupts and decisions. Report what must be repaired. |
 | Compatible state and valid authority | Follow the [recovery sequence](architecture.md#opening-and-recovering-an-instance), then return a handle to the original agent. |
 
 A refused open must not initialize state, insert a replacement registration, or substitute an empty workspace. Distinguish an [intentionally empty workspace](workspace.md#binding-the-actual-files) from a missing mount before seeding files. Closing a handle releases runtime resources without deleting the agent.
@@ -54,7 +55,7 @@ Local development may rely on a dedicated location alone. This detects missing s
 
 - **Quickstart:** a freshly initialized project's own development target may allow one-time creation. Never infer first use from missing state. Repeating `init` must not reset an agent.
 - **Restarts:** `fastagent start`, `--last`, explicit storage targets, and subsequent CLI invocations require existing state. Never call `createAgent()` in a generic `openAgent()` error handler.
-- **Replacement:** reuse of a retired location creates a new identity. A compatible [revision upgrade](domain-model.md#definition-revisions-and-upgrades) retains the original identity.
+- **Replacement:** reuse of a retired location creates a new identity. A compatible [program upgrade](domain-model.md#program-upgrades) retains the original identity.
 
 ## Candidate SDK syntax
 

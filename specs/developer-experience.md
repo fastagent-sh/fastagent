@@ -65,6 +65,8 @@ Bind demo tools to local fixtures and live tools to the application's providers.
 
 Define the program once with `defineAgent()` or import an assembled definition from the agent directory. The proposed source entry point resolves resources relative to that directory. Local development requires no manual build, npm workspace, or registry publication.
 
+**Editing and redeploying.** Replace the worker to load changed instructions, skills and tools together. The [updated program](runtime-mutability.md#which-program-runs) can continue the same instance's work. Keep new tools compatible with pending operations and test upgrades with outstanding approvals. Supply new static credentials at activation without rebuilding the package.
+
 **First use.** Create a new agent for project A. The returned handle is ready for work. FastAgent assigns its ID. This [candidate SDK example](instance-opening.md#candidate-sdk-syntax) uses a dedicated local directory.
 
 ```ts

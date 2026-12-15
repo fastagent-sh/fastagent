@@ -31,6 +31,8 @@ An approval or input request instead suspends **existing work**. The runtime pre
 
 ## Opening and recovering an instance
 
+Prefer replaceable workers over mutable runtimes. The [runtime mutability contract](runtime-mutability.md) distinguishes program upgrades, activation settings, session defaults and live controls.
+
 1. **Identify the work.** Follow the [opening contract](instance-opening.md#opening-contract). Verify access, identity, and compatibility before exposing user content or resuming work. Never initialize missing state during recovery.
 2. **Establish authority.** Coordinate ownership before changing runtime state. Identity alone does not confer write authority. Changes from a former owner, including outstanding runtime writes, must not supersede a valid handoff.
 3. **Prepare required resources.** Reattach or restore the workspace where tools run. Verify [required execution capabilities](environment.md#where-to-check), isolation, and current authority before dependent work. Return [script errors](environment.md#agent-managed-dependencies) to the harness for the agent to handle.
@@ -45,7 +47,7 @@ The [durability contracts](durability.md) define what a replacement can rely on.
 | Before reporting | What must be recoverable |
 | --- | --- |
 | Submission accepted | Its target, identity, request key if supplied, and sufficient input to continue |
-| Input taken for processing | Which inputs now share a continuation and which are still queued |
+| Input taken for processing | Which inputs now share a continuation, its [effective settings](runtime-mutability.md#which-settings-apply), and which inputs are still queued |
 | Step confirmed | The result, progress that depends on it, and any outputs promised as durable at this step |
 | Waiting for input or approval | All required interrupts, their owners, the dependent inputs, the continuation, and any files promised for review |
 | Decision accepted | The decision matched to its request, before the harness resumes |
@@ -71,7 +73,7 @@ A tool overwriting a file follows that tool's write semantics. A late runtime up
 
 ## Optional approval interface
 
-The harness decides when to request approval and how to act on the outcome under application policy. FastAgent does not add approval steps. Once requested, the wait survives worker replacement. The runtime verifies caller access, matches the interrupt, records the decision, and delivers it to the harness. Approval is not proof that an action succeeded.
+The harness decides when to request approval and how to act on the outcome under application policy. FastAgent does not add approval steps. Once requested, the wait survives worker replacement. The runtime verifies caller access, matches the interrupt, records the decision, and delivers it to the harness. The application owns the [meaning of the decision across upgrades](runtime-mutability.md#which-program-runs). The kernel does not require rule IDs, policy versions or a role model. Approval is not proof that an action succeeded.
 
 ## External actions
 

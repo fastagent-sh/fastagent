@@ -21,7 +21,7 @@ For example, after `release.md` is reported as saved, a tool in a fresh session 
 
 | What | Authority | Effect of replacing a worker |
 | --- | --- | --- |
-| Definition source, packaged instructions, skills | Agent author and selected definition revision | Load the required revision. Do not restore the package over working files. |
+| Definition source, packaged instructions, skills | Agent author | Load the deployed program. Do not restore the package over working files. |
 | Runtime state, including history and recovery records | Runtime | Recover through the state store. Do not expose it as a working file or include it in workspace transfers. |
 | Working files, including scripts the agent writes | Instance, subject to application access policy | Reattach or restore covered changes at the tool location. A new session or a fork does not copy or rewind them. |
 | Scratch files, caches, running processes | Execution environment | May disappear. [Installed dependencies](environment.md#agent-managed-dependencies) are not guaranteed to work on a replacement, even if their files are saved. |

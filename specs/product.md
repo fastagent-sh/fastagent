@@ -33,7 +33,7 @@ FastAgent provides [agent-level durability](#agent-level-durability) across task
 
 Developers can run an agent from source, then distribute it as a standard npm package. An application can embed the agent or connect to a self-hosted HTTP service. Both paths MUST expose the same Agent API behavior for shared operations. No FastAgent account or managed service is required.
 
-Choosing another deployment target does not transfer state. Reopening an instance requires its identity, compatible state, and access to its resources. A new deployment must not assume it can read arbitrary harness history or upgrade pending work in place.
+Choosing another deployment target does not transfer state. Reopening an instance requires its identity, compatible state, and access to its resources. A [compatible program upgrade](runtime-mutability.md#which-program-runs) can continue pending work without the original package. The harness must still be able to read the saved state.
 
 ### Under your control
 

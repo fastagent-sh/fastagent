@@ -34,12 +34,12 @@ Agent directory ── load from source ───────────► Def
 | Term | Role | What changes it |
 | --- | --- | --- |
 | Agent directory | Editable source: instructions, configuration, skills, tools, and static resources | Editing the project |
-| Agent definition | An assembled, reusable value describing behavior, capabilities, requirements, and defaults | Loading a new revision |
+| Agent definition | An assembled, reusable value describing behavior, capabilities, requirements, and defaults | Loading a new definition |
 | Agent package | A versioned artifact that distributes a definition and its resources | Building another artifact |
 
 In the [proposed API](instance-opening.md#four-operations), `defineAgent()` produces a reusable definition. A configuration file is one input. A source entry point and a package entry point can export the assembled definition directly. Loading, building, and importing MUST NOT create an instance or select a customer's state.
 
-A **definition revision** is an immutable snapshot of the assembled program. Reloading edited source produces a new snapshot without changing one already in use. The same declared inputs loaded from source and from a package must describe equivalent behavior and requirements. A revision can declare secret names; credentials, mutable files, and per-instance data do not belong in it.
+A loaded definition is an immutable snapshot of the assembled program, including its [instructions, skills and tools](runtime-mutability.md#which-program-runs). Loading the same program from source or a package must yield equivalent behavior and requirements. A definition can declare secret names; credentials, mutable working files and per-instance data do not belong in it.
 
 ## Instance and handle
 
@@ -71,17 +71,15 @@ The host authorizes access. One account can have separate test and production ag
 
 [Creation and opening](instance-opening.md) both return a usable local handle by default. Creation establishes a new identity. Opening requires existing state and never creates a replacement. Production hosts must be able to [verify identity independently](instance-opening.md#production-identity-checks).
 
-### Definition revisions and upgrades
+### Program upgrades
 
-A revision identifies the program. Each instance selects one definition revision for new work at a time. Publishing a new package MUST NOT switch existing instances to it. A host can update one instance to a compatible revision without changing its identity or updating other instances. Package version strings alone cannot prove compatibility.
-
-Unfinished work retains the revision and recovery format it requires. If a replacement cannot load that revision or read that format, it MUST refuse recovery, identify the required revision, and preserve the existing state. It must not silently reinterpret an outstanding decision under new code. This does not require multiple revisions to run concurrently.
+Publishing a package does not deploy it. A host can [replace a worker](runtime-mutability.md#which-program-runs) with one running an updated definition. The same instance keeps its identity, history, queue, confirmed progress and pending decisions. Developers own application compatibility across releases.
 
 ### Identity checks
 
 - Open the same definition for A and B. An instance-specific marker written in A must be absent in B, even with identical session IDs.
 - Reach A through a second client, then close and reopen A. The remote client and the reopened handle must observe A's marker. A missing volume must not be mistaken for first use.
-- Offer a new revision to A while B stays on the old one. A's identity must remain stable, B's revision must not change, and incompatible unfinished work must remain recoverable under the original revision.
+- Deploy an updated program to A only. A retains its identity and continues compatible work. B keeps running its existing program.
 
 ## Runtime state and application state
 
@@ -89,7 +87,7 @@ The runtime owns the records needed to identify an instance, resume accepted wor
 
 | Example | Authority | What FastAgent preserves |
 | --- | --- | --- |
-| An editorial goal or research method | Agent instructions or application | The association between unfinished work and its definition revision |
+| An editorial goal or research method | Agent instructions or application | Accepted inputs and confirmed progress, not a copy of the original program |
 | A campaign ledger stored as a workspace file | Application defines the schema and meaning | Committed file contents under the workspace contract |
 | Analytics, long-term memory, or orders in an external database | Application or external service | Committed tool results and references, not the external database |
 | A follow-up booked with a scheduler | Application and scheduler | The scheduling tool's recorded outcome and any later accepted invocation |
@@ -107,7 +105,7 @@ Instance: project-a
 ├── Session B: analysis-42
 │   └── Separate conversation entries and work
 ├── Workspace: saved research, scripts, drafts, and media
-└── Recovery records: progress, requirements, decisions, and effect receipts
+└── Recovery records: execution settings, progress, decisions, and effect receipts
 ```
 
 ### Conversation and session
