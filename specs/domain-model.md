@@ -112,9 +112,7 @@ Instance: project-a
 
 ### Conversation and session
 
-A **session** is the unit of conversation history, message admission, and cancellation. A **conversation** is the dialogue within it. The `conversation` argument is a caller-chosen name mapped to a session within one instance. A session ID addresses one specific session. An unknown explicit ID MUST NOT fall back to the latest session or create a replacement.
-
-A new session starts with its own history. It can read common files but cannot inherit another session's messages, pending approvals, or decisions. Explicit forks can copy a selected history prefix; they MUST NOT copy authority to execute a pending action. Deleting a session does not delete shared files. Session access controls alone cannot isolate mutually untrusted users.
+A [**session**](session-model.md) groups messages that share history and a scope for control within one instance. A **conversation** is the exchange recorded there. Callers can [select a session](session-model.md#choosing-a-session) by name or ID, or let FastAgent create one. A fresh history does not imply a private workspace.
 
 ### Task, message, and execution
 
@@ -124,7 +122,7 @@ A **task** is a unit of work defined by the application. A **message** tracks on
 | --- | --- | --- |
 | Instance ID | [Logical instance](#instance-identity) independent of its location | The same identity across restarts and compatible upgrades |
 | Session ID | Instance | The specific history and inbox |
-| Request idempotency key | Instance and invocation target, including initial session creation | The same submission for the same request; reject conflicting reuse |
+| Request idempotency key | Instance and invocation target, including initial session creation | Within the [retry window](session-model.md#retries-and-name-reuse), find the original submission or refuse if retired; reject conflicting reuse |
 | Message ID | Session | The accepted submission and its observable result |
 | Interrupt ID | Session and owning message | One request for input or a decision about a specific action |
 | Effect key | External destination and logical operation | Correlation across attempts, independent of the worker or HTTP connection |

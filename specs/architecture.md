@@ -86,7 +86,7 @@ The runtime and harness preserve known outcomes for the work they coordinate. If
 
 | Injected condition | Required observation |
 | --- | --- |
-| Delivery repeats after the response to acceptance was lost | An identical request with the same key and target finds the original submission. Conflicting reuse is refused. |
+| Delivery repeats within the [retry window](session-model.md#retries-and-name-reuse) after the acceptance response was lost | An identical request with the same key and target finds the original submission or is refused if retired. Conflicting reuse is refused. |
 | A worker stops before a required save is confirmed | No false success. Resume from confirmed progress or explain why recovery is blocked. |
 | A worker stops after confirming an output but before notifying the caller | The outcome and promised output are recoverable together. |
 | A stale runtime sync finishes after a replacement saves newer work | The newer work remains authoritative. The old owner cannot commit further progress. |

@@ -83,7 +83,7 @@ Use the [X Growth Agent demo](reference-agent.md#operating-modes) and the [hando
 | --- | --- | --- |
 | [Instance identity](instance-opening.md#acceptance-cases) | Restart with missing state, then try a different account's valid state under strict verification. | Neither open creates replacement state, reads another account's work, or invokes a tool. |
 | Agent-level durability | Finish publication, retire its worker, then deliver a later measurement request. | A fresh session on the same instance reuses the saved script and the application's receipt. It does not republish. |
-| Conversation | Reopen session A, then start B on the same instance. | A retains committed entries in order. B has no entries from A. |
+| [Conversation](session-model.md#acceptance-cases) | Reopen session A, then start B on the same instance. | A retains committed entries in order. B has no entries from A. Steering or canceling B does not redirect or cancel A. |
 | [Execution](execution-model.md#acceptance-cases) | Replace the worker after the draft is committed. Retry the original request with its original key. | The same submission continues without an implicit approval step. |
 | Optional approval | Repeat with a harness that requests approval before publication. | The same pending interrupt survives handoff. The harness receives the decision without a second submission. |
 | Workspace | Replace a worker after a confirmed save. Repeat with a persistent volume and a temporary sandbox that syncs files. | The replacement reads the expected files. Missing required output blocks dependent work. |

@@ -111,7 +111,7 @@ const reply = await agent.invoke(request);
 const key = { sessionId: reply.sessionId, messageId: reply.id };
 ```
 
-Save the IDs on acceptance instead of waiting for completion. If the response is lost, retry the same request with its original key. Follow progress with `agent.messages.get(key)` or session events.
+Here `conversation` selects the [thread to continue](session-model.md#choosing-a-session); `idempotencyKey` identifies one submission. Save the IDs on acceptance instead of waiting for completion. If the response is lost, retry the same request with its original key within the [retry window](session-model.md#retries-and-name-reuse). Follow progress with `agent.messages.get(key)` or session events.
 
 For this demo, stop worker 1 after the draft and media are confirmed durable but before the publish request. Discard only the worker's temporary disk.
 

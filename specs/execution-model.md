@@ -21,10 +21,10 @@ The test is whether the agent continues unfinished work or takes on new work. Ne
 | A caller sends a steering message | It has its own receipt. If incorporated at a supported step, it joins the active execution and can share its answer. |
 | A reviewer resolves a pending interrupt | The decision belongs to the existing execution. It is neither a new user message nor a new execution. |
 | A model call retries, a tool runs, or a replacement worker resumes | The same execution continues. A worker attempt is one worker's effort to advance it. |
-| A caller retries the same submission with its key, reconnects, or reads history | Return the existing work or its outcome. Do not submit or run it again. |
+| A caller retries with the same key and target within the [retry window](session-model.md#retries-and-name-reuse), reconnects, or reads history | Return the existing work or its outcome, or refuse if unavailable. Do not run it again. |
 | An application requests more work after a terminal outcome | A new submission can start a new execution, even in the same session and for the same business task. |
 
-For the [X Growth Agent](reference-agent.md#one-cycle-across-three-workers), workers 1 and 2 share **one** execution: create the draft, then publish. The application's six-hour schedule holds no execution open. Worker 3 takes the measurement request and starts **another** execution on the same instance. A redelivery with the same request key must not start a third.
+For the [X Growth Agent](reference-agent.md#one-cycle-across-three-workers), workers 1 and 2 share **one** execution: create the draft, then publish. The application's six-hour schedule holds no execution open. Worker 3 takes the measurement request and starts **another** execution on the same instance. A redelivery within the retry window with the same target and key must not start a third.
 
 ## Messages and sessions
 
@@ -37,14 +37,14 @@ Execution 1: take M1 → incorporate M3 → wait for input → resume → answer
 Execution 2:                                                     take M2 → answer M2
 ```
 
-A session scopes conversation, admission, and cancellation for the message API. It can contain many executions. An execution through this API stays in one session, including when `invoke` selects or creates it for the caller. An event from a scheduler can use this same path. The kernel needs an instance and recoverable input, not a conversation transcript. This proposal introduces no sessionless submission path.
+An execution through the message API stays in one [session](session-model.md), including when `invoke` selects or creates it for the caller. An event from a scheduler can use this same path. The kernel needs an instance and recoverable input, not a conversation transcript. This proposal introduces no sessionless submission path.
 
 Callers can already follow work with `sessionId` and `messageId`, resolve a specific interrupt, and cancel session work. No independent execution handle is needed for these operations. A business task can span many executions and remains application-defined.
 
 ## Admission and steering
 
 - **Refused:** no input accepted. For example, `whenBusy: "reject"` on a busy session leaves no queued message. A missing response or `unconfirmed` error is not evidence of refusal.
-- **Accepted:** the [acceptance commit](architecture.md#the-commit-boundary) precedes acknowledgment. Within the [key's scope](domain-model.md#task-message-and-execution), retrying the same request must find the same message, even if the first request also created a session. A retry may observe a later status.
+- **Accepted:** the [acceptance commit](architecture.md#the-commit-boundary) precedes acknowledgment. Within the [retry window](session-model.md#retries-and-name-reuse), retrying the same request with its key must find the same message or refuse if retired, even if the first request also created a session. A retry may observe a later status.
 - **Queued:** preserve pending input and its admission order across replacement. Ordinary follow-ups wait their turn. They must not become steering instructions during recovery.
 - **Steering:** `whenBusy: "steer"` requests incorporation before ordinary follow-ups at the next supported step. Record whether it was incorporated. Never apply it twice, report it as applied merely because it was queued, or treat it as an interrupt response. If the execution ends before taking it, keep it pending as separate work unless canceled. Recheck authorization before acting.
 
@@ -75,7 +75,7 @@ If a dependency is temporarily unavailable, preserve the last confirmed state an
 
 Use the existing [message statuses](domain-model.md#observable-state). A terminal result is final for that message. Reaching a limit can end work as `incomplete`; a follow-up is new work. A denied approval can still lead to a useful answer. Ending an execution says nothing about whether the application's longer objective is complete.
 
-`wait`, a disconnected stream, and a client abort affect observation only. `sessions.cancel` targets active, waiting, and queued work in the selected session. Report what was stopped. Once cancellation commits, late results and decisions cannot restart that work. If completion committed first, cancellation cannot rewrite it. Neither outcome retracts a request already sent to an external system.
+`wait`, a disconnected stream, and a client abort affect observation only. [Session cancellation](session-model.md#admission-and-control) targets active, waiting, and queued work in the selected session. Report what was stopped. Once cancellation commits, late results and decisions cannot restart that work. If completion committed first, cancellation cannot rewrite it. Neither outcome retracts a request already sent to an external system.
 
 ## Acceptance cases
 
