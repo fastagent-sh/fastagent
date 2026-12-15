@@ -23,7 +23,7 @@ These are responsibilities, not five services or public resource types. One proc
 
 ## Where autonomy lives
 
-The application decides what to do and when. The harness implements the model loop and selects tools. The deployment supplies compute, storage, software, credentials, and isolation. [Requirements](requirements.md) describe minimum capabilities and never grant access. The runtime coordinates what it accepts through its interfaces.
+The application decides what to do and when. The [harness](harness-contract.md) implements the model loop and selects tools. Its integration must account for [handoffs across separate commits](harness-contract.md#joining-two-commits). The deployment supplies compute, storage, software, credentials, and isolation. [Requirements](requirements.md) describe minimum capabilities and never grant access. The runtime coordinates what it accepts through its interfaces.
 
 For example, the [X Growth Agent](reference-agent.md) measures a post six hours after publication. The application registers a job, reconciles uncertain registration, and maps each delivery to the authorized account and a stable request key. The scheduler delivers the event. A redelivery uses the same target and key. FastAgent's recovery responsibility starts at acceptance, not when the application planned the job.
 

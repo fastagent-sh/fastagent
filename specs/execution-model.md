@@ -60,7 +60,7 @@ An explicit [session update](runtime-mutability.md#which-settings-apply) changes
 
 ## Recovery contract
 
-The **runtime** owns admission, authority to commit, and observable outcomes. The **harness** supplies enough information to continue its model and tool loop safely. A continuation is that information, not a prescribed serialization format. The runtime must not claim recoverability if the selected harness cannot supply it.
+The **runtime** owns admission, authority to commit, and observable outcomes. The **harness** supplies [evidence of incorporation and progress](harness-contract.md#responsibility-and-authority) to continue its model and tool loop safely. A continuation is that information, not a prescribed serialization format. The runtime must not claim recoverability if the selected harness cannot supply it.
 
 On replacement, use the [instance recovery checks](architecture.md#opening-and-recovering-an-instance) and the last confirmed progress:
 
