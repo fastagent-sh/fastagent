@@ -102,7 +102,7 @@ export interface Agent {
 - **Identity:** a message ID is unique within the instance, never reassigned, and sufficient for lookup. The key-based overload looks up ordinary input sent to an explicit session. Use the message ID for steering receipts.
 - **Access:** the SDK should let hosts parse saved strings without casts (candidate: `MessageId.parse(savedId)`, likewise for session and interrupt IDs). Reject malformed or empty IDs. Parsing does not prove ownership. Verify authorization for every operation, including retries.
 - **Outcomes:** validate the [status invariants](durability.md#observable-outcomes) on both bindings. Never interpret an unknown status as success or emit `done` for it.
-- **Settings:** use `sessions.create` or `sessions.update` for [future executions](session-model.md#when-settings-change). Retrying input must not mutate configuration. See [session creation and conflicts](session-model.md#choosing-a-session).
+- **Settings:** use `sessions.create` for initial settings and `sessions.update` for [live changes](session-model.md#when-settings-change) to active and future work. Retrying input must not mutate configuration. See [session creation and conflicts](session-model.md#choosing-a-session).
 
 ## Submit, wait, and reconnect
 

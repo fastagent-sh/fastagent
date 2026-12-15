@@ -57,7 +57,7 @@ One X Growth Agent definition
 
 In the [embedding example](developer-experience.md#embed-from-source-or-deploy-a-package), `growthAgent` is the shared program. The first `createAgent()` returns a local handle to A. Tomorrow, `openAgent()` returns a new handle to **the same A**. Creating B at a different address starts independent work. Neither opening a new session in A nor connecting to A over HTTP creates B.
 
-A **worker** is a replaceable process that runs an instance. A **service** exposes the Agent API over a network. Neither owns the instance's identity. Closing a local handle releases runtime resources; losing a worker, disconnecting a client, or replacing a service does not delete the instance.
+A **worker** is a replaceable process that can run one or more instances. Each instance binds its own configuration at activation. A **service** exposes the Agent API over a network. Neither owns the instance's identity. Closing a local handle releases runtime resources; losing a worker, disconnecting a client, or replacing a service does not delete the instance.
 
 ## Instance identity
 
@@ -73,7 +73,7 @@ The host authorizes access. One account can have separate test and production ag
 
 ### Program upgrades
 
-Publishing a package does not deploy it. A host can [replace a worker](runtime-mutability.md#which-program-runs) with one running an updated definition. The same instance keeps its identity, history, queue, confirmed progress and pending decisions. Developers own application compatibility across releases.
+Publishing a package does not deploy it. A host can [activate an instance with an updated definition](runtime-mutability.md#which-program-runs) in the same process or a replacement worker. The same instance keeps its identity, history, queue, confirmed progress and pending decisions. Developers own application compatibility across releases.
 
 ### Identity checks
 
@@ -105,7 +105,7 @@ Instance: project-a
 ├── Session B: analysis-42
 │   └── Separate conversation entries and work
 ├── Workspace: saved research, scripts, drafts, and media
-└── Recovery records: execution settings, progress, decisions, and effect receipts
+└── Recovery records: committed settings, progress, consumed steps, decisions, and effect receipts
 ```
 
 ### Conversation and session

@@ -52,6 +52,12 @@ Acceptance gives a steer its own message ID. At the next supported step, confirm
 
 The target [conflict rule](architecture.md#failure-boundaries) would refuse reuse of a request key with different input. Today `messages.send` returns the original message when the same key is reused with different content in the same session. Changing this behavior requires separate Agent API review.
 
+## Step budget
+
+The harness defines a step. The budget belongs to the execution, even if the harness uses several internal messages to continue it. For a finite limit, check `max(0, maxSteps - consumedSteps)` before starting another step. Count a step once. An interrupt, decision, steer, retry of the same step or worker replacement neither refunds consumed steps nor starts a fresh budget.
+
+An explicit [session update](runtime-mutability.md#which-settings-apply) changes the limit, not the count. Raising 20 to 50 after 12 steps leaves 38. Lowering it to 10 leaves zero. Finish accounting for the current step, including any required decision. If an answer is complete, settle it normally. If more steps are needed but none remain, report `incomplete` without starting another step. Raising the limit later cannot revive a terminal message.
+
 ## Recovery contract
 
 The **runtime** owns admission, authority to commit, and observable outcomes. The **harness** supplies enough information to continue its model and tool loop safely. A continuation is that information, not a prescribed serialization format. The runtime must not claim recoverability if the selected harness cannot supply it.
@@ -60,8 +66,8 @@ On replacement, use the [instance recovery checks](architecture.md#opening-and-r
 
 | Last confirmed fact | What the replacement must do |
 | --- | --- |
-| Input accepted but not taken | Preserve its identity, place and disposition. Resolve [execution settings](runtime-mutability.md#which-settings-apply) when work starts. Do not ask the caller to resubmit. |
-| Work started | Recover the inputs already taken, effective settings, recorded results and remaining limits. Never reset a budget or reapply session defaults on restart. |
+| Input accepted but not taken | Preserve its identity, place and disposition. Do not ask the caller to resubmit. |
+| Work started | Recover the inputs taken, [committed settings](runtime-mutability.md#which-settings-apply), any prepared request's selection, recorded results and consumed steps. Restart alone cannot change the remaining budget. |
 | Waiting for input or approval | Restore all outstanding requests, their owners, and the messages still waiting on them. No live worker is required. A decision only resolves its matching request. |
 | Decision accepted but not yet acted on | Deliver its recorded outcome to the continuation without asking again or advancing twice. Check current authority before dispatch. |
 | External action possibly dispatched | Follow the [external action contract](architecture.md#external-actions) before retrying or relying on success. Loss of a receipt does not prove non-delivery. |
@@ -90,3 +96,4 @@ Run through embedded and HTTP callers with a controllable harness. Compare messa
 5. Lose the response to an external write. Verify the independent destination log and the reported uncertainty. A missing receipt alone must never cause another write.
 6. Race cancellation with completion in both commit orders. Reopen the instance. Only the winning outcome remains, other sessions are unaffected, and a late response cannot revive canceled work.
 7. Finish publication, then deliver the measurement job twice. Verify one publication and one logical measurement. Repeat in the original session to show that new work does not require a new session.
+8. Use a harness that counts one model request and its tool round as a step. Set `maxSteps: 2` and script three tool rounds followed by an answer. Pause for approval on round two. Compare uninterrupted, approved and reopened-then-approved paths: two requests, two tool actions, no third request, same message ends `incomplete`. Repeat with the limit raised to four while waiting: two more steps remain, enough to finish. Lower it below the count and verify no further step starts.

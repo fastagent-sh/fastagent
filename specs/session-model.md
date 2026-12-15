@@ -41,9 +41,9 @@ In the [X Growth Agent](reference-agent.md#one-cycle-across-three-workers), publ
 | Scope | What belongs there |
 | --- | --- |
 | Instance | Agent identity, definition selection, access to shared resources, and any shared workspace |
-| Session | Ordered committed entries, settings for future work, session usage, and which messages are pending or active together |
+| Session | Ordered committed entries, live settings, session usage, and which messages are pending or active together |
 | Message | Submission identity, status, and outcome, even when a steering message shares an answer |
-| Execution | Inputs taken together, confirmed progress, decisions, remaining limits, and evidence needed to resume |
+| Execution | Inputs taken together, confirmed progress, decisions, consumed steps, and evidence needed to resume |
 | Harness | How to select, summarize, and assemble context for the next model call |
 
 A new session does not inherit another session's history by default. A harness may use only part of the history, and an application may supply additional context. Compaction must not erase pending work or make a prior action eligible for replay. The [conversation contract](durability.md#durable-conversation) governs replay, cursor validity, and live-only updates.
@@ -52,7 +52,7 @@ Session access controls do not isolate shared files, credentials, or external ac
 
 ## When settings change
 
-`sessions.update` changes defaults for [future executions](runtime-mutability.md#which-settings-apply). For example, if A is waiting for approval and B is queued, lowering `maxSteps` affects B when it starts. A keeps its remaining budget, even after a restart. Steering A does not start a new budget. Use cancellation to stop current work.
+`sessions.update` affects this session's active and future work at [field-specific boundaries](runtime-mutability.md#which-settings-apply). If A waits for approval and B is queued, switching models changes A's next unprepared request and B's subsequent requests. The pending decision still belongs to A. Changing `maxSteps` adjusts A's limit without restoring spent steps. When B starts a new execution, its count starts at zero.
 
 ## Admission and control
 
@@ -90,6 +90,6 @@ Use equivalent embedded and HTTP callers. Inspect IDs, entries, settings, and an
 2. Race two creates with the same requested ID and distinct keys. Verify one creation and one conflict. Rename the title and reopen. Verify the original ID and isolation from another instance using the same ID.
 3. Pause A for input and queue a follow-up. Submit to B. Cancel A and verify both stopped IDs, no change to B, and successful subsequent work in A. Do not require B to run concurrently.
 4. Fork A while it waits. Compare the selected entries. The fork cannot retrieve the source message as its own, resolve A's interrupt, or dispatch its pending action. Shared files remain current.
-5. Create with a step limit of 3, send one message, then update the limit to 7. Retry creation and submission with their respective keys. Verify one message and a limit of 7 for future work.
+5. Create with a step limit of 3, send one message, then update the limit to 7. Retry creation and submission with their respective keys. Verify one message, a limit of 7 and no reset of consumed steps.
 6. Delete a session. Reject its old ID, a retained retry, and attempted ID reuse after key expiry. Map the same business name to a new ID. Verify an old cancel cannot affect the new session.
 7. Compact a long history, disconnect, and reopen. Verify ordered recovery from a retained cursor, explicit refusal of an invalid cursor, and no tool dispatch from reading history.

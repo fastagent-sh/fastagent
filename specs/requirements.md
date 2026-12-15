@@ -39,8 +39,8 @@ A tool can check its own software prerequisites. FastAgent does not infer packag
 ## Validation and failure
 
 - **Load or build:** validate declarations without provisioning resources, reading secret values, or running credential-dependent factories. Reject unknown fields and unsupported values. Source and package must agree for the same program.
-- **Activate:** verify the required resources [where tools run](environment.md#where-to-check). If any are missing or denied, identify the consumer, location, unmet requirement, and corrective action. Do not silently disable a selected tool. Preserve the [created instance](instance-opening.md#interrupted-creation) and allow authorized status inspection.
-- **Dispatch and recovery:** enforce current authority separately for each consumer. A writer cannot grant a reader write access. Never store credential values in a definition or recovery record.
+- **Activate:** validate required configuration, static inputs and resource bindings. Refuse known missing or denied requirements. Identify the consumer, location, unmet requirement and corrective action. Do not silently disable a selected tool. Preserve the [created instance](instance-opening.md#interrupted-creation) and allow authorized status inspection.
+- **Dispatch and recovery:** acquire any deferred resources and verify capabilities [where tools run](environment.md#where-to-check) before dependent work. Enforce current authority separately for each consumer. A writer cannot grant a reader write access. Never store credential values in a definition or recovery record.
 
 ## Acceptance cases
 

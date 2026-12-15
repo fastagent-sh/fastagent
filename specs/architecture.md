@@ -31,11 +31,11 @@ An approval or input request instead suspends **existing work**. The runtime pre
 
 ## Opening and recovering an instance
 
-Prefer replaceable workers over mutable runtimes. The [runtime mutability contract](runtime-mutability.md) distinguishes program upgrades, activation settings, session defaults and live controls.
+Keep loaded definitions immutable. The [runtime mutability contract](runtime-mutability.md) distinguishes program upgrades, instance activation, live session settings and execution progress.
 
 1. **Identify the work.** Follow the [opening contract](instance-opening.md#opening-contract). Verify access, identity, and compatibility before exposing user content or resuming work. Never initialize missing state during recovery.
 2. **Establish authority.** Coordinate ownership before changing runtime state. Identity alone does not confer write authority. Changes from a former owner, including outstanding runtime writes, must not supersede a valid handoff.
-3. **Prepare required resources.** Reattach or restore the workspace where tools run. Verify [required execution capabilities](environment.md#where-to-check), isolation, and current authority before dependent work. Return [script errors](environment.md#agent-managed-dependencies) to the harness for the agent to handle.
+3. **Bind required resources.** Validate the deployment configuration. Restore required files and verify [execution capabilities](environment.md#where-to-check), isolation and current authority where tools run before dependent work. Return [script errors](environment.md#agent-managed-dependencies) to the harness for the agent to handle.
 4. **Continue from confirmed progress.** Preserve pending interrupts. Identify uncertain effects before repeating dependent work. If continuation is unsafe, report the blocker and next safe action.
 
 Authorized inspection of committed status should remain possible when execution dependencies are unavailable. Inspection alone MUST NOT invoke a model, run a tool, or consume an approval.
@@ -47,9 +47,9 @@ The [durability contracts](durability.md) define what a replacement can rely on.
 | Before reporting | What must be recoverable |
 | --- | --- |
 | Submission accepted | Its target, identity, request key if supplied, and sufficient input to continue |
-| Input taken for processing | Which inputs now share a continuation, its [effective settings](runtime-mutability.md#which-settings-apply), and which inputs are still queued |
-| Step confirmed | The result, progress that depends on it, and any outputs promised as durable at this step |
-| Waiting for input or approval | All required interrupts, their owners, the dependent inputs, the continuation, and any files promised for review |
+| Input taken for processing | Which inputs now share a continuation and which are still queued |
+| Step confirmed | The result, progress including [consumed steps](execution-model.md#step-budget), and any outputs promised as durable at this step |
+| Waiting for input or approval | All required interrupts, their owners, the dependent inputs, the continuation including budget usage, and any files promised for review |
 | Decision accepted | The decision matched to its request, before the harness resumes |
 | Work ended | The final disposition of each affected message and applicable answer or error. Confirm promised outputs before publishing success. |
 

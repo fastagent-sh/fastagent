@@ -7,21 +7,22 @@ status: proposed
 
 > **Proposed contract.** These rules apply to source and packaged agents. They do not change the [released SDK](../docs/embedding.md) or [development server](../docs/quickstart.md).
 
-**Deploying a new version changes the agent's behavior, not its identity.** Keep the program stable for the lifetime of a worker. A replacement can continue the same work with an updated program.
+**A loaded definition is immutable. Session settings are live.** Deploying a new version changes the agent's behavior, not its identity.
 
 ## What can change and when
 
 | Change | When it takes effect |
 | --- | --- |
-| Program instructions, prompt templates, packaged skills, tool implementations, MCP declarations, requirements and defaults | Together when a worker loads the [deployed definition](domain-model.md#program-upgrades). |
-| Host configuration, including the sandbox, model providers and static secrets | At worker activation. A replacement binds current resources without resetting accepted work. |
-| Session model, thinking level, instructions, tool selection and step limit | When a new execution starts. A title change is immediately visible and has no effect on execution. |
+| Program instructions, templates, packaged skills, tools, MCP declarations and defaults | Together when the host activates the instance with a [new definition](domain-model.md#program-upgrades). |
+| Sandbox and provider configuration, storage bindings and static secrets | At instance activation. Resources can be acquired or reconnected [on demand](environment.md#where-to-check). |
+| Session settings | At the [next applicable boundary](#which-settings-apply), even within the current execution. |
+| Execution progress, tool results, waits and decisions | As work advances, subject to the [commit boundaries](architecture.md#the-commit-boundary). |
 | Steering, cancellation and interrupt decisions | At their respective [control boundaries](execution-model.md#completion-and-control), including while work is active or waiting. |
 | Working files, generated programs and installed packages | As tools change them, subject to [workspace](workspace.md) and [environment](environment.md) guarantees. |
 
 ## Which program runs
 
-Editing source or publishing a package does not change a running worker. Even lazily loaded instructions and skills must agree with its loaded tools. A project file the agent edits in its workspace does not become a trusted program instruction or registered tool by virtue of its name.
+Editing source or publishing a package does not change a loaded definition. Lazy reads of program instructions and skills must agree with that definition's tools. A host can activate one instance with a new definition without restarting its process or changing other instances. A workspace file does not become a trusted instruction or a registered tool by virtue of its name.
 
 A replacement uses the deployed program for queued and unfinished work. Developers maintain compatibility with existing application data and pending operations. FastAgent preserves [confirmed progress](execution-model.md#recovery-contract) without pinning a package to each message or retaining old builds. If the harness cannot read a continuation, a required tool is missing or saved arguments no longer validate, stop before the affected action, preserve state and report the incompatibility.
 
@@ -29,9 +30,17 @@ For example, a bug fix to a refund tool can ship while a refund awaits approval.
 
 ## Which settings apply
 
-When the harness first takes input for a new execution, resolve the effective settings from the deployed program, deployment defaults and committed session overrides. Order a concurrent update before or after that start. Use one complete set, never a mixture. An ordinary follow-up still in the queue takes the latest settings when it starts. An input joining an existing execution uses that execution's settings.
+A successful `sessions.update` commits one change to the session. Reads and recovery must reflect it. An update neither starts work nor restarts a request. Resolve session overrides over deployment and program defaults. Reject an invalid update without applying a subset.
 
-Preserve those settings and the remaining budget across model calls, retries, interrupts and worker replacement. Do not substitute a new default for an unavailable selection. A harness may still route among models or select tools within the original execution policy.
+| Setting | Effect of a committed update |
+| --- | --- |
+| Title | Visible immediately. Does not affect execution or identity. |
+| Model, thinking level, session instructions and offered tools | Apply when preparing the next model request, including after a tool result or interrupt. A request already in preparation keeps its selection, including retries of that request. |
+| `maxSteps` | Apply at the next [step budget check](execution-model.md#step-budget), preserving steps already consumed. |
+
+Order an update racing with request preparation before or after that boundary. Each request sees a complete selection. Queuing input does not freeze settings. Reopening restores the latest committed settings without reconfiguring an already prepared request or silently substituting a different model for an unavailable selection.
+
+**Tool selection is not authorization.** Before accepting a new tool call for dispatch or approval, check that the tool was offered for the request and is still selected. If removed, return a tool error without dispatch. Changing selection does not cancel a dispatched call or erase a pending interrupt. A previously requested action can proceed after approval only under current authority.
 
 ## What stays current
 
@@ -43,8 +52,9 @@ A provider can refresh credentials and an MCP client can reconnect without chang
 
 Use a scripted model, controlled pauses and an independent tool log. Repeat with each harness, loading from source and from a built package.
 
-1. **Coherent program.** Pause in a tool, edit instructions, a skill and tool code, then continue. The running worker still uses the original instructions, skill and tool. After replacement, all three change together.
-2. **Queued input.** Hold A, queue B, change the session model, instructions and tool selection, and lower the step limit from five to one. A retains its original settings through a steer and replacement. B starts with all the changes. Race the update with B's start and check both commit orders.
+1. **Coherent program.** Share a definition between two instances. Edit instructions, a skill and tool code while one is busy. Both keep the original program. Activate only one with the new definition in the same process; only that instance sees all three changes.
+2. **Live settings.** Hold A in a tool, queue B and update model, thinking level, instructions and tools together. Inspect actual requests: A's next call and B see the new selection. Race preparation with the update in both orders and retry the prepared request. No mixed selection or repeated work.
 3. **Upgrade while queued.** Admit B on version 1. Start a worker on version 2 without access to the old package. B runs under version 2 with its original ID, queue position and committed session overrides. No resubmission is needed.
 4. **Approval across replacement.** Deploy a compatible tool change while approval is pending. Repeat after the decision commits but before dispatch. Recover the same interrupt or decision and verify one authorized action by the new implementation. Repeat with incompatible saved arguments: report the mismatch and record zero dispatches.
 5. **Current authority.** Replace a worker with a new credential for the same account. Verify subsequent access uses the new binding. Repeat with access revoked or the wrong account bound: no dependent action, no fallback to old credentials, and no lost progress.
+6. **Tool selection.** Remove a tool while the model is generating a call to it. Verify an error and zero dispatches. Repeat after dispatch and after parking for approval. The former finishes normally; the latter retains its interrupt. Revoke access before approval and verify zero dispatches even if approved.
