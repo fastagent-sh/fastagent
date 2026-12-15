@@ -46,7 +46,7 @@ In the [X Growth Agent](reference-agent.md#one-cycle-across-three-workers), publ
 | Execution | Inputs taken together, confirmed progress, decisions, remaining limits, and evidence needed to resume |
 | Harness | How to select, summarize, and assemble context for the next model call |
 
-A new session does not inherit another session's history by default. A harness may use only part of the history, and an application may supply additional context. Compaction must not erase pending work or make a prior action eligible for replay. A client resuming from a retained cursor can recover committed entries in order. Report an unavailable cursor explicitly. Live token deltas need not survive.
+A new session does not inherit another session's history by default. A harness may use only part of the history, and an application may supply additional context. Compaction must not erase pending work or make a prior action eligible for replay. The [conversation contract](durability.md#durable-conversation) governs replay, cursor validity, and live-only updates.
 
 Session access controls do not isolate shared files, credentials, or external accounts. The host must authorize the selected instance and session before reading or changing them. Use separate resource and access boundaries for mutually untrusted users.
 

@@ -25,19 +25,33 @@ if (first.status === "completed") {
 }
 ```
 
-`invoke` submits work and returns a message snapshot. Check [status](domain-model.md#observable-state), not the presence of text: a tool can finish successfully without an answer. Omit `sessionId` for a fresh history. Pass the returned ID to continue exactly that session.
+Use `agent.invoke()` with `content` for text and multimodal input. It returns a message snapshot. Check [status](domain-model.md#observable-state), not the presence of text: a tool can finish successfully without an answer. Omit `sessionId` for a fresh history. Pass the returned ID to continue exactly that session.
 
 ## Shared TypeScript interface
 
-This is the complete proposed interaction surface of an embedded or remote handle. The type imports reuse the [existing data shapes](../packages/client/src/agent-api.ts), not the released method signatures. [Creating, opening, serving, and closing](instance-opening.md#four-operations) are separate host responsibilities.
+This is the complete proposed interaction surface of an embedded or remote handle. The type imports reuse [existing data shapes](../packages/client/src/agent-api.ts) and refine known message outcomes. They do not describe the released method signatures. [Creating, opening, serving, and closing](instance-opening.md#four-operations) are separate host responsibilities.
 
 ```ts
 import type {
   AgentInfo, CompactOptions, CreateSessionOptions, EntriesOptions, Entry,
-  InterruptId, InterruptResolution, ListOptions, Message, MessageId,
-  MessageStreamEvent, Page, SendRequest, Session, SessionChanges,
-  SessionEvent, SessionId, Usage,
+  InterruptId, InterruptResolution, ListOptions, Message as Snapshot, MessageId,
+  Page, PendingInterrupt, SendRequest, Session, SessionChanges,
+  SessionEvent as EventData, SessionId, Usage,
 } from "@fastagent-sh/client";
+
+type Terminal = Snapshot & (
+  | { readonly status: "completed" | "incomplete" | "canceled" }
+  | { readonly status: "failed"; readonly error: NonNullable<Snapshot["error"]> }
+);
+type Message = Terminal | (Snapshot & (
+  | { readonly status: "queued" | "running" }
+  | {
+      readonly status: "awaiting_approval" | "input_required";
+      readonly interrupts: readonly [PendingInterrupt, ...PendingInterrupt[]];
+    }
+));
+type SessionEvent = Exclude<EventData, { type: "done" }> | { type: "done"; message: Terminal };
+type MessageStreamEvent = SessionEvent | { type: "message"; message: Message };
 
 type Input = Pick<SendRequest, "content" | "idempotencyKey" | "metadata">;
 type Request = Input & (
@@ -86,7 +100,8 @@ export interface Agent {
 
 - **Input:** `content` accepts text or a nonempty array of text/image parts. Reject invalid fields before admission, including obsolete selectors. Silently ignoring a selector could start the wrong conversation.
 - **Identity:** a message ID is unique within the instance, never reassigned, and sufficient for lookup. The key-based overload looks up ordinary input sent to an explicit session. Use the message ID for steering receipts.
-- **Access:** parse saved IDs at the boundary. TypeScript distinguishes the three ID types, but a string does not prove ownership. Verify authorization for every operation, including retries.
+- **Access:** the SDK should let hosts parse saved strings without casts (candidate: `MessageId.parse(savedId)`, likewise for session and interrupt IDs). Reject malformed or empty IDs. Parsing does not prove ownership. Verify authorization for every operation, including retries.
+- **Outcomes:** validate the [status invariants](durability.md#observable-outcomes) on both bindings. Never interpret an unknown status as success or emit `done` for it.
 - **Settings:** use `sessions.create` or `sessions.update`. Retrying input must not mutate configuration. See [session creation and conflicts](session-model.md#choosing-a-session).
 
 ## Submit, wait, and reconnect
@@ -95,12 +110,12 @@ export interface Agent {
 
 | Call | When it returns |
 | --- | --- |
-| `invoke(request)` | At a terminal outcome, an interrupt needing a response, or the proposed default wait of 30 seconds, whichever comes first |
+| `invoke(request)` | At a terminal outcome or a required decision. Use an explicit limit or signal when the caller has a deadline. |
 | `invoke(request, { waitMs: 0 })` | As soon as acceptance is confirmed, even if the message is still queued |
 | `messages.get(id)` or `get(id, { waitMs: 0 })` | Immediately with the current snapshot |
 | Either call with positive `waitMs` | At a terminal outcome, a pending interrupt, or the requested wait limit |
 
-`waitMs` bounds observation after admission or lookup, not the whole network call. Accept only nonnegative safe integers. At the limit, return the latest confirmed message, not a timeout failure. Do not silently shorten a caller's wait to a transport's polling interval. An abort signal stops the caller's observation, not accepted work. These defaults do not require the CLI to wait for human input.
+`waitMs` bounds observation after admission or lookup, not the whole network call. Accept only nonnegative safe integers. At the limit, return the latest confirmed message, not a timeout failure. Do not silently shorten a caller's wait to a transport's polling interval. The SDK may continue observing by ID across transport polls. Submit only once. Never wait for a human to answer before returning the pending requests.
 
 ```ts
 const request = { content: "Prepare the weekly report.", idempotencyKey: "weekly:42" };
@@ -112,13 +127,20 @@ const current = await agent.messages.get(messageId, { waitMs: 5_000 });
 console.log(current.status, current.sessionId);
 ```
 
-Save the request key before sending and the message ID once known. If acceptance is uncertain, retry the same request with its original key within the [retry window](session-model.md#retries-and-identity-reuse). Without a key or receipt, reconcile before resending. Switching between `invoke` and `stream` or changing the wait does not change the input. A refusal rejects with `AgentError`; an accepted message that fails carries `status: "failed"` and an error.
+Save the request key before sending and the message ID once known. Switching between `invoke` and `stream` or changing the wait does not change the input.
+
+| Observation | Safe next step |
+| --- | --- |
+| Explicit refusal (`AgentError`) | No new input was accepted. Correct the request. |
+| Acceptance uncertain (`unconfirmed` or lost reply) | Retry the identical request with its original key inside the [retry window](session-model.md#retries-and-identity-reuse). Without a key or receipt, reconcile before resending. |
+| Caller aborts or observation fails | Stop observing, not the work. Preserve any known message ID and key in the receipt or error details. Look up the ID if known; otherwise treat acceptance as uncertain. |
+| Accepted message reports `failed` | Inspect its error and any uncertain effects. A retry with the same key retrieves the failure; it does not restart work. |
 
 ## Stream a reply
 
 ```ts
 for await (const event of agent.stream({ content: "Summarize the release notes." })) {
-  if (event.type === "message") console.log(event.message.id);
+  if (event.type === "message") console.log(event.message.id, event.message.interrupts);
   if (event.type === "delta" && event.channel === "text") process.stdout.write(event.text);
   if (event.type === "interrupt_requested") console.log(event.interrupt.summary);
   if (event.type === "done") console.log(event.message.status, event.message.error);
@@ -126,7 +148,9 @@ for await (const event of agent.stream({ content: "Summarize the release notes."
 }
 ```
 
-The first event after admission identifies the message. Follow that message, not unrelated session traffic. End with its terminal `done`, a pending interrupt, or `stream_error` on delivery failure. A retry of settled work can return its receipt and outcome without replaying live deltas. Disconnecting does not cancel. Reconnect with `messages.get(id)` for status or `sessions.events(sessionId, { after })` for committed session history. Never resubmit just to observe.
+The first event after admission identifies the message. Follow only authorized activity for this input, including a shared answer. Do not expose another caller's unrelated inputs or metadata. End with terminal `done`, a `message` snapshot containing the complete pending set for this input, or `stream_error` on delivery failure. One `interrupt_requested` event is not the full set. A retry of settled work can return its receipt and outcome without replaying live deltas.
+
+Disconnecting does not cancel. Reconnect with `messages.get(id)` for status or `sessions.events(sessionId, { after })` for [committed session history](durability.md#durable-conversation). Never resubmit just to observe.
 
 ## Control the right work
 
@@ -144,5 +168,5 @@ Run these with the same caller against embedded and HTTP handles. Use a determin
 3. Lose the first response, retry with the same key through the other observation method, then reopen. The original ID retrieves the result without a second tool effect.
 4. Disconnect mid-stream. Recover committed entries and status. A stream delivery error must not turn into a failed message or expose another message's deltas.
 5. Race a steer against completion and a queued follow-up. Confirm incorporation in the intended work or explicit non-delivery. Never apply it to the follow-up.
-6. Reject a decision for the wrong message and an unauthorized lookup by ID. Repeat an accepted decision after replacement without a second dispatch.
+6. Exercise [shared waits](durability.md#claim-to-test-matrix) with two pending approvals. Reject a decision for the wrong owner and an unauthorized lookup by ID. Repeat an accepted decision after replacement without a second dispatch.
 7. Cancel active and queued messages together. Verify affected IDs and unchanged results in another session. Reopen and reject late decisions for canceled work.

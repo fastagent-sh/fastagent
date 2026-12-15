@@ -62,10 +62,10 @@ On replacement, use the [instance recovery checks](architecture.md#opening-and-r
 | --- | --- |
 | Input accepted but not taken | Preserve its place and disposition. Do not ask the caller to resubmit. |
 | Work started | Recover the inputs already taken, required revision, recorded results, and remaining limits. Do not reset a step budget on restart. |
-| Waiting for input or approval | Restore the same outstanding requests. No live worker is required. A decision only resolves its matching request. |
+| Waiting for input or approval | Restore all outstanding requests, their owners, and the messages still waiting on them. No live worker is required. A decision only resolves its matching request. |
 | Decision accepted but not yet acted on | Deliver its recorded outcome to the continuation without asking again or advancing twice. Check current authority before dispatch. |
 | External action possibly dispatched | Follow the [external action contract](architecture.md#external-actions) before retrying or relying on success. Loss of a receipt does not prove non-delivery. |
-| Terminal outcome committed | Return it for every affected message. Never restart the execution, even if the original caller missed the response. |
+| Terminal outcome committed | Return each affected message's own recorded outcome. Never restart the execution, even if the original caller missed the response. |
 
 The harness defines its **steps** and where it can confirm progress. FastAgent does not prescribe one step per model or tool call. Unconfirmed computation may run again and produce different output. Recovery must reuse confirmed results, not regenerate them from the transcript.
 
@@ -75,7 +75,7 @@ If a dependency is temporarily unavailable, preserve the last confirmed state an
 
 ## Completion and control
 
-Use the existing [message statuses](domain-model.md#observable-state). A terminal result is final for that message. Reaching a limit can end work as `incomplete`; a follow-up is new work. A denied approval can still lead to a useful answer. Ending an execution says nothing about whether the application's longer objective is complete.
+Use the existing [message statuses](domain-model.md#observable-state). Apply the [shared-work settlement rule](durability.md#observable-outcomes) before publishing any terminal result. Reaching a limit can end work as `incomplete`; a follow-up is new work. A denied approval can still lead to a useful answer. Ending an execution says nothing about whether the application's longer objective is complete.
 
 The [wait limit](agent-api.md#submit-wait-and-reconnect), a disconnected stream, and a client abort affect observation only. [Session cancellation](session-model.md#admission-and-control) targets active, waiting, and queued work in the selected session. Report what was stopped. Once cancellation commits, late results and decisions cannot restart that work. If completion committed first, cancellation cannot rewrite it. Neither outcome retracts a request already sent to an external system.
 

@@ -40,18 +40,18 @@ Authorized inspection of committed status should remain possible when execution 
 
 ## The commit boundary
 
-A commitment is a promise about what another worker can recover. The storage layout and commit protocol are implementation choices.
+The [durability contracts](durability.md) define what a replacement can rely on. The following publication rules apply regardless of storage layout or commit protocol.
 
 | Before reporting | What must be recoverable |
 | --- | --- |
 | Submission accepted | Its target, identity, request key if supplied, and sufficient input to continue |
 | Input taken for processing | Which inputs now share a continuation and which are still queued |
 | Step confirmed | The result, progress that depends on it, and any outputs promised as durable at this step |
-| Waiting for input or approval | The pending interrupt and its continuation |
+| Waiting for input or approval | All required interrupts, their owners, the dependent inputs, the continuation, and any files promised for review |
 | Decision accepted | The decision matched to its request, before the harness resumes |
-| Work ended | The terminal outcome of each affected message, applicable answer or error, and any promised durable outputs |
+| Work ended | The final disposition of each affected message and applicable answer or error. Confirm promised outputs before publishing success. |
 
-A live update is not a commit. Reconnecting clients can recover committed entries after a valid cursor and inspect current activity. An invalid cursor must not silently skip history. Completing a message does not by itself promise a snapshot of every file or a transaction across external systems.
+A live update is not a commit. An internal harness result must not bypass [public settlement](durability.md#observable-outcomes). Completing a message does not by itself promise a snapshot of every file or a transaction across external systems.
 
 ## Concurrency boundaries
 
@@ -65,7 +65,7 @@ Exclusive ownership of a commit does not require serializing every execution. A 
 
 ## Workspace durability
 
-A deployment offering a durable workspace MUST specify which files survive, when changes count as saved, and which failures it covers. The runtime must verify that the chosen resources satisfy the agent's requirements. If saving or restoring required work fails, it MUST NOT acknowledge that work as durable or silently substitute an empty directory.
+Two examples satisfy the same [workspace contract](durability.md#durable-workspace) under different deployment conditions:
 
 - **Persistent filesystem:** a worker may simply reattach the same volume. No runtime-managed file history is required.
 - **Temporary sandbox:** synchronization must cover the files tools actually changed. A snapshot, checkpoint, or conditional update can protect a handoff. Copying only the host directory is insufficient if remote edits never reach it.
@@ -84,16 +84,7 @@ The runtime and harness preserve known outcomes for the work they coordinate. If
 
 ## Failure boundaries
 
-| Injected condition | Required observation |
-| --- | --- |
-| Delivery repeats within the [retry window](session-model.md#retries-and-identity-reuse) after the acceptance response was lost | An identical request with the same key and target finds the original submission or is refused if retired. Conflicting reuse is refused. |
-| A worker stops before a required save is confirmed | No false success. Resume from confirmed progress or explain why recovery is blocked. |
-| A worker stops after confirming an output but before notifying the caller | The outcome and promised output are recoverable together. |
-| A stale runtime sync finishes after a replacement saves newer work | The newer work remains authoritative. The old owner cannot commit further progress. |
-| A required file is unavailable or a command exists only on the host | Stop before dependent work. Identify the requirement, execution location, and remedy. |
-| A worker is replaced during a requested approval | Restore the same interrupt. Reject unauthorized or conflicting responses. An identical retry must not resume work twice. |
-| An external write may have succeeded before a crash | Reconcile, retry safely, or report uncertainty. No blind repetition. |
-| An authorized client cancels during a tool call | Identify affected work and outstanding effects. Other sessions are unaffected by that cancellation. |
+Use the [claim-to-test matrix](durability.md#claim-to-test-matrix) to inject failures on either side of a commit. A keyed retry within the [retry window](session-model.md#retries-and-identity-reuse) must return the original input's outcome or current state, not run it again. Refuse conflicting reuse or a retired target.
 
 A refused call rejects with `AgentError`. Terminal failures of accepted messages report `failed` and an error. An established stream reports delivery failure with `stream_error`. If storage is unavailable, report the last confirmed state and any uncertainty instead of inventing a durable outcome.
 

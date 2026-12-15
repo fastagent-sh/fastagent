@@ -52,7 +52,7 @@ content/42/demo.mp4
 
 ### 2. Publish after a handoff
 
-In the demo, worker 1 confirms the draft and media are saved before sending a publish request. Interrupt it between those operations. Discard its temporary disk. The publisher log should be empty.
+The demo promises that all five files above are durable at the last step before publication. Record their digests outside worker 1. Kill it after that step is confirmed but before dispatch. Discard its temporary disk. The publisher log should be empty. In the optional approval variant, the files must be available before the review request is exposed.
 
 Worker 2 reopens the instance and continues from confirmed progress. Compare the files to the demo's saved digests and verify the required software. The demo publisher assigns post ID `post-42`. Record the receipt. A compose link or a successful request submission alone is not proof of publication.
 
@@ -73,7 +73,7 @@ An incoming mention can arrive before the follow-up. The application may queue i
 
 ## What to verify
 
-Run the [product acceptance cases](product.md#acceptance-criteria) using the demo. Compare independent evidence rather than generated prose:
+Use the demo for the [claim-to-test matrix](durability.md#claim-to-test-matrix). Compare independent evidence rather than generated prose:
 
 - **Runtime:** verify instance and session identity, committed entries, message outcomes, requested interrupts, access to saved files, and required software. Repeat with embedded and HTTP callers.
 - **Application:** compare file digests and inspect the external ledger, publisher receipts, scheduler deliveries, computed rates, and saved next experiment. Reconcile a missing follow-up from confirmed receipts if the host stops between publishing and scheduling. Deliver the same event twice and verify one logical follow-up.

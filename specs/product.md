@@ -56,10 +56,10 @@ The unit of continuity is an **agent instance**. A new session can reuse a prior
 
 | Contract | What the runtime must recover | What the deployment must supply |
 | --- | --- | --- |
-| Conversation | Committed messages, tool results, and their order within a session | Persistent state storage for the same instance |
-| [Execution](execution-model.md) | Accepted inputs, confirmed progress, pending decisions, and known or uncertain action outcomes | A compatible definition, harness, and access to the required resources |
-| Workspace | Files acknowledged as durable where tools actually run, including remote edits | Resources that retain or restore those files across the agreed failures |
-| Environment | The declared capabilities needed to continue, verified where the tools execute | A compatible host, image, or sandbox template and current credentials |
+| [Conversation](durability.md#durable-conversation) | Committed entries, tool results, and their order within a session | Persistent state storage for the same instance |
+| [Execution](durability.md#durable-execution) | Accepted inputs, confirmed progress, pending decisions, and known or uncertain action outcomes | A compatible definition, harness, and access to the required resources |
+| [Workspace](durability.md#durable-workspace) | Files acknowledged as durable where tools actually run, including remote edits | Resources that retain or restore those files across the agreed failures |
+| [Environment](durability.md#durable-environment) | The declared capabilities needed to continue, verified where the tools execute | A compatible host, image, or sandbox template and current credentials |
 
 An agent that only calls APIs need not request a filesystem. An agent that requires durable files MUST NOT silently fall back to temporary storage. Recovery covers committed work, not live token fragments, arbitrary software installations, process memory, or every uncommitted edit.
 
@@ -93,4 +93,4 @@ Use the [X Growth Agent demo](reference-agent.md#operating-modes) and the [hando
 | Operability | Disconnect, reconnect, inspect, and cancel a session with queued work. | The client can identify the active and queued messages affected. Another session is unchanged. |
 | Safe recovery | Lose the response to a publish request. | An uncertain write is reconciled or reported, never blindly repeated. |
 
-A successful clean restart is not evidence of crash recovery. Repeat at the [failure boundaries](architecture.md#failure-boundaries) and check the independent publisher log, not just the agent's final response.
+A successful clean restart is not evidence of crash recovery. Use the [claim-to-test matrix](durability.md#claim-to-test-matrix) to check recovery at each boundary, including the independent publisher log.

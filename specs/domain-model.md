@@ -144,14 +144,14 @@ Message status answers **what happened to this submission?** Session status answ
 | `failed` | The accepted submission could not finish | Inspect the error and any uncertain effects before retrying |
 | `canceled` | The submission was stopped or withdrawn | Check for effects already performed |
 
-The last four states are terminal for that message. Resolving one interrupt can leave others pending. A denial is a decision about a tool call, not necessarily a failed message. A client timeout, lost connection, or change of worker is not a cancellation. Recovery continues the accepted submission; it does not create a second user message.
+The last four states are terminal for that message. Apply the [outcome contract](durability.md#observable-outcomes) when several messages share work or several interrupts are pending. A denial is a decision about a tool call, not necessarily a failed message. A client timeout, lost connection, or change of worker is not a cancellation. Recovery continues the accepted submission; it does not create a second user message.
 
 An idle session can contain a failed message. A session waiting for approval can have no live worker. A `running` message alone is not proof that a worker is healthy. The runtime MUST derive observed status from committed decisions and execution progress, not from an open socket.
 
 ## Files, software, and authority
 
-- **Workspace:** the working files available to an instance. A [durable workspace](architecture.md#workspace-durability) preserves acknowledged work across the failures it covers. Sharing files does not imply version history, automatic merging, or transactions between sessions.
-- **Environment:** the capabilities available to a tool, including command versions. Recreate and verify these capabilities on replacement. Do not rely on a previous process, an interactive installation, or cached credentials.
+- **Workspace:** the working files available to an instance. A [durable workspace](durability.md#durable-workspace) preserves acknowledged work across the failures it covers. Sharing files does not imply version history, automatic merging, or transactions between sessions.
+- **Environment:** the [capabilities available to a tool](durability.md#durable-environment), including command versions. Recreate and verify these capabilities on replacement. Do not rely on a previous process, an interactive installation, or cached credentials.
 - **Sandbox:** an isolation boundary for executing tools. It can contain a working copy of the workspace. Replacing it must not discard acknowledged durable changes. A sandbox is neither a session nor the source of durable identity.
 - **Harness:** the model and tool loop. It can own its execution format but must honor the runtime's [recovery boundaries](architecture.md#the-commit-boundary).
 - **Approval:** an optional [interrupt requested by the harness](architecture.md#optional-approval-interface). A response resolves that request only. The harness determines how the decision affects execution.

@@ -58,7 +58,7 @@ const requirements = {
 };
 ```
 
-The deployment supplies storage and a compatible execution environment. A command installed only on the host cannot satisfy a sandbox requirement. Failures identify the missing command, version requirement, execution location, and remedy.
+The deployment supplies [storage for saved work](durability.md#durable-workspace) and a [compatible execution environment](durability.md#durable-environment). A command installed only on the host cannot satisfy a sandbox requirement. Failures identify the missing command, version requirement, execution location, and remedy.
 
 Bind demo tools to local fixtures and live tools to the application's providers.
 
@@ -141,17 +141,17 @@ Check `review.status` and follow `review.id` if work is still pending. Use the s
 
 ## Respond to an optional approval request
 
-If the harness requests approval, the message reports `awaiting_approval`. Show the request to an authorized reviewer. After the reviewer chooses to approve, pass the matching `interruptId` to the [approval interface](architecture.md#optional-approval-interface):
+If the harness requests approval, the message reports `awaiting_approval`. Show the request to an authorized reviewer. After the reviewer chooses to approve, pass the selected approval's owning message ID and interrupt ID to the [approval interface](architecture.md#optional-approval-interface). Here `approval` is the reviewed request, which may belong to a steering message:
 
 ```ts
-const result = await agent.messages.resolve(messageId, {
-  interruptId,
+const result = await agent.messages.resolve(approval.messageId, {
+  interruptId: approval.id,
   action: "approve",
   idempotencyKey: "project-a:approve:42",
 });
 ```
 
-The harness receives the decision. Follow the message to its outcome; resolving an interrupt does not mean the post was published.
+The harness receives the decision. Inspect the [remaining interrupts](durability.md#observable-outcomes) and follow the original message to its outcome. A decision is not a publication receipt.
 
 ## Intervene from the host
 
