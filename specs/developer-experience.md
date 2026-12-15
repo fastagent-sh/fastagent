@@ -95,7 +95,7 @@ const live = await openAgent(liveDefinition, {
 });
 ```
 
-Use the same `env` option on `createAgent()` for first use. The instance receives values; the [declarations](requirements.md#deployment-and-delivery) determine which consumers need them.
+Use the same `env` option on `createAgent()` for first use. The host supplies `DUANG_API_KEY`; the [publisher factory](requirements.md#consumer-declarations) receives it as `apiKey`. Renaming the factory option does not change deployment configuration.
 
 **Production.** Verify the intended identity independently of the data you open. A valid volume for the wrong account must not pass that check. See [production identity checks](instance-opening.md#production-identity-checks) and the [optional provisioning example](instance-opening.md#initialize-without-activating).
 

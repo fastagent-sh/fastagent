@@ -38,20 +38,20 @@ Neither `executables` nor `env` enables a shell. Reject these requirements if th
 
 ## Consumer declarations
 
-Use the same declaration format for a tool or provider. For example, a publisher that needs a key but does not want to share it with shell commands declares it only here:
+For a tool or provider, name each property after the factory option and use `env` to identify its deployment variable. Pass the factory directly:
 
 ```ts
 export default needs(
   {
-    DUANG_API_KEY: { secret: true },
-    DUANG_MAX_COST_USD: { default: "5" },
-    POSTIZ_INTEGRATION_ID: { optional: true },
+    apiKey: { env: "DUANG_API_KEY", secret: true },
+    maxCostUsd: { env: "DUANG_MAX_COST_USD", default: "5" },
+    integrationId: { env: "POSTIZ_INTEGRATION_ID", optional: true },
   },
-  (env) => createPublisher(env),
+  createPublisher,
 );
 ```
 
-`createPublisher` is application code. The factory receives only its declared names. Required and defaulted values are strings; optional values may be absent. The consumer parses and validates business values such as a cost limit.
+`createPublisher` receives one options object: `{ apiKey: string; maxCostUsd: string; integrationId?: string }`. An inline factory can destructure those properties with the same inferred types. FastAgent omits missing optional properties. The publisher parses and validates the cost limit. It never needs to know the deployment variable names.
 
 ```ts
 type EnvSpec = { readonly description?: string } & (
@@ -60,11 +60,14 @@ type EnvSpec = { readonly description?: string } & (
 );
 
 type EnvDeclaration = Readonly<Record<string, EnvSpec>>;
+type DependencySpec = EnvSpec & { readonly env: string };
 ```
 
-- Use [environment variable names](../packages/fastagent/src/needs.ts). `{}` requires a value. Treat an unset or empty input as missing. Use a nonempty public default if declared, omit a missing optional input, otherwise refuse activation.
+`environment.env` maps variable names to `EnvSpec` directly. `needs()` maps local option names to `DependencySpec`. Both use the same rules:
+
+- Validate the [variable name](../packages/fastagent/src/needs.ts) at the source: the shell declaration key or the factory declaration's `env` field. Inputs are required by default. Treat an unset or empty input as missing. Use a nonempty public default if declared, omit a missing optional input, otherwise refuse activation.
 - Mark sensitive inputs with `secret: true`. Never put secrets in defaults or descriptions. FastAgent must not expose bound values in configuration reports, logs or errors. Consumers are responsible for keeping credentials out of their own outputs.
-- A name identifies one input per instance. List every consumer, require a value if any consumer requires it, and reject conflicting sensitivity or defaults (including a default on only one declaration). Use different names for different values. Do not merge consumer access.
+- Group declarations by deployment variable, never by local option name. List every consumer, require a value if any consumer requires it, and reject conflicting sensitivity or defaults (including a default on only one declaration). Sharing a variable does not merge access.
 
 ## What FastAgent can derive
 
@@ -78,7 +81,7 @@ Give each consumer only the values it declares and the deployment allows. A tool
 
 ## Validation and failure
 
-- **Load or build:** reject invalid declarations, unknown fields and conflicts before constructing consumers. Derive package metadata from the same declarations as the source. Include names, descriptions, public defaults, required and secret flags, consumers and environment requirements. Exclude deployment values.
+- **Load or build:** reject invalid declarations, unknown fields and conflicts before constructing consumers. Derive package metadata from the same declarations as the source. Include deployment variable names, descriptions, public defaults, required and secret flags, consumers and environment requirements. Exclude deployment values.
 - **Inspect:** `fastagent info` can list a built package's requirements without executing its JavaScript, reading credentials or allocating resources. Loading source can execute code. A valid package is not evidence that a deployment is ready.
 - **Activate and recover:** check required inputs and [target capabilities](environment.md#where-to-check). Identify the consumer, missing or denied requirement, location and remedy without exposing values. Never store secrets in recovery records. Do not silently disable tools or discard an [already created instance](instance-opening.md#interrupted-creation).
 
@@ -91,3 +94,4 @@ Give each consumer only the values it declares and the deployment allows. A tool
 5. Bind distinct tool and shell secrets. Inspect factory inputs and a nested shell. Only the shell secret reaches the child. Neither appears in unrelated inputs, runtime diagnostics or recovery records. Deny a new shell binding on upgrade and verify no dispatch.
 6. Check defaults, overrides, optional absence and empty required values. Reject secret defaults, conflicting declarations, invalid names, unknown fields and invalid workspace values before factory execution.
 7. Run two instances of one package with different values in the same process. Reopen one with a replacement value. Check actual consumer inputs, the other instance and the unchanged host environment.
+8. Map `DUANG_API_KEY` to `apiKey` in one factory and `token` in another. Verify one deployment input, two consumers and only the local property in each factory. Bind a different variable to `apiKey` in a third factory. Verify independent values and that supplying `apiKey` alone cannot satisfy `DUANG_API_KEY`.
