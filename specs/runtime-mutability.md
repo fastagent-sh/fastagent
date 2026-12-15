@@ -14,7 +14,7 @@ status: proposed
 | Change | When it takes effect |
 | --- | --- |
 | Program instructions, templates, packaged skills, tools, MCP declarations and defaults | Together when the host activates the instance with a [new definition](domain-model.md#program-upgrades). |
-| Sandbox and provider configuration, storage bindings and static secrets | At instance activation. Resources can be acquired or reconnected [on demand](environment.md#where-to-check). |
+| Sandbox and provider configuration, storage bindings and [instance environment values](requirements.md#deployment-and-delivery) | At instance activation. Resources can be acquired or reconnected [on demand](environment.md#where-to-check). |
 | Session settings | At the [next applicable boundary](#which-settings-apply), even within the current execution. |
 | Execution progress, tool results, waits and decisions | As work advances, subject to the [commit boundaries](architecture.md#the-commit-boundary). |
 | Steering, cancellation and interrupt decisions | At their respective [control boundaries](execution-model.md#completion-and-control), including while work is active or waiting. |

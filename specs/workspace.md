@@ -11,7 +11,7 @@ A **workspace** is the set of working files an agent instance can use across tas
 
 ## What a developer declares
 
-An agent that only calls APIs need not request a workspace. FastAgent derives file access needs from [enabled tools](requirements.md#what-fastagent-can-derive). Declare [`workspace: "durable"`](requirements.md#authoring-surface) when the program also relies on saved files across workers. The author need not choose a storage provider, allocate a workspace ID, or call a save API.
+An agent that only calls APIs need not request a workspace. FastAgent derives file access needs from [enabled tools](requirements.md#what-fastagent-can-derive). Declare [`environment.workspace: "durable"`](requirements.md#authoring-surface) when the program also relies on saved files across workers. The author need not choose a storage provider, allocate a workspace ID, or call a save API.
 
 By default the durable declaration covers ordinary working files under the workspace root, excluding protected resources and explicitly temporary areas. It must at least survive [worker process loss](durability.md#scope-of-a-claim) with the backing storage intact. The deployment specifies the paths, supported file features, retention, and any wider failure coverage. FastAgent must communicate these limits to callers and tools and refuse an unmet requirement before dependent work starts.
 

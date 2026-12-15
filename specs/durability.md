@@ -65,7 +65,7 @@ All reads, waits, and streams must agree on committed outcomes for the same mess
 
 ## Durable Environment
 
-**Guarantee.** Re-establish the [execution capabilities](requirements.md#what-fastagent-can-derive) the agent needs where its tools run. A replacement can provide a fresh environment.
+**Guarantee.** Re-establish the [execution capabilities](requirements.md#authoring-surface) the agent needs where its tools run. A replacement can provide a fresh environment.
 
 **Prerequisites and ownership.** The deployment supplies compute, isolation, and credentials. FastAgent verifies the [actual binding](environment.md#where-to-check). Agents can [manage software dependencies](environment.md#agent-managed-dependencies) through authorized tools.
 
@@ -93,8 +93,8 @@ Use a deterministic model, a controlled tool, and a second process with no acces
 | E4 · Uncertain write | Drop the publisher's receipt after the destination records success. Repeat with no reconciliation support. | Recover the recorded outcome or surface uncertainty. No blind second publication. |
 | W1 · Files | Save, edit, and delete [fixture files](workspace.md#acceptance-cases). Discard temporary disk after acknowledgment. Repeat with a reattached volume and a synchronized sandbox. | Verify contents and deletions where tools run. Delay an old sync until after a newer save; the newer files remain authoritative. |
 | W2 · Partial save | Fail a required save or remove the saved video before restoration. | No false save or dependent success. No publish attempt. A missing confirmed file under a covered failure is a failed recovery. |
-| ENV1 · Capabilities | Lose the required sandbox, then restore an isolated shell without the script's module. Exercise [successful and failed repairs](environment.md#acceptance-cases). | No host fallback. The harness receives the import error. Verify the computed result after repair or an explicit blocker without a fabricated measurement. |
-| ENV2 · Authority | Revoke a required credential between workers. | Do not use a cached grant or disclose the secret. A newly authorized binding can proceed if the work remains recoverable. |
+| ENV1 · Capabilities | Lose the required sandbox. Restore it first without a required executable, then without the script's module. Exercise [successful and failed repairs](environment.md#acceptance-cases). | No host fallback or dependent model call without the executable. With it, the harness receives the import error. Verify the computed result after repair or an explicit blocker without a fabricated measurement. |
+| ENV2 · Authority | Check [consumer isolation](requirements.md#acceptance-cases) and revoke a required credential between workers. | Do not use a cached grant or disclose the secret. A newly authorized binding can proceed if the work remains recoverable. |
 | A1 · Agent continuity | Complete the [three-worker walkthrough](developer-experience.md#publish-and-measure-across-workers), then redeliver the measurement job within the retry window. | One publication receipt, one logical measurement, saved script reused in a fresh history, and the expected rates of 2% and 1.5%. |
 | A2 · Output and outcome | Kill after saving a file but before recording progress. Separately kill after committing completion but before returning it. | The file alone never proves completion. After the second crash the original terminal result and promised file are recoverable together without re-execution. |
 

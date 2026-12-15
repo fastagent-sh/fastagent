@@ -5,47 +5,89 @@ status: proposed
 
 # Declarative requirements
 
-> **Proposed authoring contract.** The [released configuration](../packages/fastagent/src/harnesses/define.ts) does not accept this `requirements` field.
+> **Proposed authoring and deployment contract.** The [released SDK](../packages/fastagent/src/harnesses/local-agent.ts) uses `env` for the subprocess base environment and `secrets` for instance inputs. It uses [array-based `needs()`](../docs/secrets.md). Adopting the signatures below requires separate SDK review.
 
-**Declare what FastAgent must guarantee.** A requirement is a minimum capability, never permission to use it. The deployment supplies the resources and sets access policy.
+**Declare configuration where it is consumed. Supply values at deployment.** A requirement never grants access. The same package can run for different accounts without a rebuild.
 
 ## Authoring surface
 
-The [X Growth Agent](reference-agent.md) needs its saved scripts and media after a worker disappears. The author declares that once:
+A coding agent that relies on saved files, Git and token-based GitHub CLI authentication can declare:
 
 ```ts
 export default defineAgent({
-  requirements: { workspace: "durable" },
+  environment: {
+    workspace: "durable",
+    executables: ["git", "gh"],
+    env: {
+      GH_TOKEN: { secret: true, description: "GitHub CLI token" },
+      GH_REPO: { optional: true },
+    },
+  },
 });
 ```
 
-The only proposed field is `workspace?: "durable"`. It requires a workspace where the agent can read, write, and [recover saved work](workspace.md#when-a-write-counts-as-saved). A read-only mount or temporary directory alone cannot satisfy it. Individual tools still have their own access limits.
+All three fields are optional. Omit `environment` when the enabled tools already describe everything the deployment must provide.
 
-Omit `requirements` when the selected tools already describe everything the runtime must provide. Omission neither disables tools nor requires files to be discarded. Callers do not resubmit requirements with messages.
+| Field | Required capability |
+| --- | --- |
+| `workspace?: "durable"` | Read, write and [recover saved files](workspace.md#when-a-write-counts-as-saved). Omission does not require discarding files. |
+| `executables?: readonly string[]` | Resolve each executable name on the [actual shell's search path](environment.md#where-to-check). Names only, not command lines, install instructions or version constraints. |
+| `env?: EnvDeclaration` | Deliver the declared variables to the agent's shell environment. **Any command or child process there may read them**, including agent-generated scripts. |
+
+Neither `executables` nor `env` enables a shell. Reject these requirements if the program has no shell to receive them. `GH_TOKEN` configures `gh`; it does not by itself configure Git authentication or authorize a push. A deployment can provide Git credentials through a helper without exposing a private key to the shell.
+
+## Consumer declarations
+
+Use the same declaration format for a tool or provider. For example, a publisher that needs a key but does not want to share it with shell commands declares it only here:
+
+```ts
+export default needs(
+  {
+    DUANG_API_KEY: { secret: true },
+    DUANG_MAX_COST_USD: { default: "5" },
+    POSTIZ_INTEGRATION_ID: { optional: true },
+  },
+  (env) => createPublisher(env),
+);
+```
+
+`createPublisher` is application code. The factory receives only its declared names. Required and defaulted values are strings; optional values may be absent. The consumer parses and validates business values such as a cost limit.
+
+```ts
+type EnvSpec = { readonly description?: string } & (
+  | { readonly secret?: boolean; readonly optional?: boolean; readonly default?: never }
+  | { readonly secret?: false; readonly optional?: never; readonly default: string }
+);
+
+type EnvDeclaration = Readonly<Record<string, EnvSpec>>;
+```
+
+- Use [environment variable names](../packages/fastagent/src/needs.ts). `{}` requires a value. Treat an unset or empty input as missing. Use a nonempty public default if declared, omit a missing optional input, otherwise refuse activation.
+- Mark sensitive inputs with `secret: true`. Never put secrets in defaults or descriptions. FastAgent must not expose bound values in configuration reports, logs or errors. Consumers are responsible for keeping credentials out of their own outputs.
+- A name identifies one input per instance. List every consumer, require a value if any consumer requires it, and reject conflicting sensitivity or defaults (including a default on only one declaration). Use different names for different values. Do not merge consumer access.
 
 ## What FastAgent can derive
 
-Use the tools actually enabled, including defaults. Do not ask authors to repeat their requirements.
+Use the tools actually enabled, including defaults. Workspace `read` needs read access; `write` and `edit` need read and write access, not necessarily durability. `bash` needs a shell, not permission to install software or access the network. Include tool, provider and MCP input references without asking the agent author to repeat them.
 
-| Source | Required capability |
-| --- | --- |
-| Workspace `read` | Read authorized files. |
-| Workspace `write` or `edit` | Read and change working files. A write alone does not imply durability. |
-| `bash` | Run a shell at the selected location. This does not grant installation, network, or write access. |
-| [`needs()`](../docs/secrets.md), provider or MCP configuration | Supply required credentials only to the declaring consumer. Optional credentials may be absent. |
+## Deployment and delivery
 
-A tool can check its own software prerequisites. FastAgent does not infer packages from prompts, scripts, or shell commands. Agents can [manage dependencies while working](environment.md#agent-managed-dependencies).
+The CLI takes declared inputs from the deployment environment. Local development can load `.env`; explicitly set host variables take precedence. Embedded applications supply the instance's `env` explicitly on [creation and reopening](instance-opening.md#candidate-sdk-syntax). Never mutate or implicitly inherit the host's `process.env` to configure an embedded instance. Messages carry no deployment values.
+
+Give each consumer only the values it declares and the deployment allows. A tool declaration does not supply a shell, model provider or MCP server. Adding a consumer requires deployment authorization even if the value is already bound. Never use the full input map as a child environment or allow a declaration to override host isolation controls. Filtering inputs does not isolate untrusted code running in the host process.
 
 ## Validation and failure
 
-- **Load or build:** validate declarations without provisioning resources, reading secret values, or running credential-dependent factories. Reject unknown fields and unsupported values. Source and package must agree for the same program.
-- **Activate:** validate required configuration, static inputs and resource bindings. Refuse known missing or denied requirements. Identify the consumer, location, unmet requirement and corrective action. Do not silently disable a selected tool. Preserve the [created instance](instance-opening.md#interrupted-creation) and allow authorized status inspection.
-- **Dispatch and recovery:** acquire any deferred resources and verify capabilities [where tools run](environment.md#where-to-check) before dependent work. Enforce current authority separately for each consumer. A writer cannot grant a reader write access. Never store credential values in a definition or recovery record.
+- **Load or build:** reject invalid declarations, unknown fields and conflicts before constructing consumers. Derive package metadata from the same declarations as the source. Include names, descriptions, public defaults, required and secret flags, consumers and environment requirements. Exclude deployment values.
+- **Inspect:** `fastagent info` can list a built package's requirements without executing its JavaScript, reading credentials or allocating resources. Loading source can execute code. A valid package is not evidence that a deployment is ready.
+- **Activate and recover:** check required inputs and [target capabilities](environment.md#where-to-check). Identify the consumer, missing or denied requirement, location and remedy without exposing values. Never store secrets in recovery records. Do not silently disable tools or discard an [already created instance](instance-opening.md#interrupted-creation).
 
 ## Acceptance cases
 
-1. Compare source and package requirements without credentials. Reject an unknown field and an invalid workspace value before constructing tools.
+1. Compare source and package requirements. Inspect the package without credentials with a sentinel that fails on JavaScript import. Verify no import, factory call or deployment value in metadata.
 2. Disable coding tools on an API-only agent with no file dependencies. It needs no workspace. Enable `read`, then `edit`, against a read-only mount. Only the latter configuration requires write access.
 3. Give a writer temporary storage, then require durability. Only the second configuration must fail. Repeat with a compatible retained volume; both succeed.
 4. Share a volume between a restricted reader and an authorized writer. Enforce both policies or refuse the combination. Denying a required writer cannot silently remove it.
-5. Bind two factories with different secret lists. Check scoped inputs, optional absence, and missing required values. No unrelated secret reaches another tool, sandbox, log, or saved declaration.
+5. Bind distinct tool and shell secrets. Inspect factory inputs and a nested shell. Only the shell secret reaches the child. Neither appears in unrelated inputs, runtime diagnostics or recovery records. Deny a new shell binding on upgrade and verify no dispatch.
+6. Check defaults, overrides, optional absence and empty required values. Reject secret defaults, conflicting declarations, invalid names, unknown fields and invalid workspace values before factory execution.
+7. Run two instances of one package with different values in the same process. Reopen one with a replacement value. Check actual consumer inputs, the other instance and the unchanged host environment.

@@ -49,17 +49,20 @@ The author defines how to select topics, when to publish, and what to remember. 
 
 ### Declare capabilities, not infrastructure
 
-The agent needs its scripts and media across workers. Add one [proposed requirement](requirements.md#authoring-surface) to the definition:
+The agent needs its scripts and media across workers, plus Python and FFmpeg wherever the shell runs. Declare the [baseline environment](requirements.md#authoring-surface) once:
 
 ```ts
 export default defineAgent({
-  requirements: { workspace: "durable" },
+  environment: {
+    workspace: "durable",
+    executables: ["python3", "ffmpeg"],
+  },
 });
 ```
 
 The deployment supplies [storage](workspace.md#deployment-choices) and an isolated shell. The demo provides Python and FFmpeg there. The agent can [install additional dependencies](environment.md#agent-managed-dependencies) through authorized tools without changing its definition.
 
-Bind demo tools to local fixtures and live tools to the application's providers.
+The demo uses a local publisher without credentials. In a live package, the [publisher declares its own inputs](requirements.md#consumer-declarations). Inspect the built package with `fastagent info` before deploying it. A key listed for the publisher does not belong in `environment.env` unless every shell command may use it.
 
 ## Embed from source or deploy a package
 
@@ -81,6 +84,18 @@ const agent = await createAgent(growthAgent, { root });
 Use `agent` directly in the [caller below](#publish-and-measure-across-workers). Do not call `openAgent()` as a second startup step. Reuse the handle across requests, then call `await agent.close()` at shutdown. To operate a second account, create another agent from `growthAgent` with its own root.
 
 **Later local startups.** Import `openAgent` instead of `createAgent` and replace the creation line with `const agent = await openAgent(growthAgent, { root });`. The handle changes; its ID and saved work do not. An empty directory at the same path is an error.
+
+**Live configuration.** Supply the publisher's key from the host at each activation. For example, given an existing live instance, its trusted ID and a key for the intended account:
+
+```ts
+const live = await openAgent(liveDefinition, {
+  root: liveRoot,
+  expectedId,
+  env: { DUANG_API_KEY: apiKey },
+});
+```
+
+Use the same `env` option on `createAgent()` for first use. The instance receives values; the [declarations](requirements.md#deployment-and-delivery) determine which consumers need them.
 
 **Production.** Verify the intended identity independently of the data you open. A valid volume for the wrong account must not pass that check. See [production identity checks](instance-opening.md#production-identity-checks) and the [optional provisioning example](instance-opening.md#initialize-without-activating).
 
