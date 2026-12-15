@@ -44,6 +44,10 @@ Before starting or resuming dependent work, establish [instance identity, execut
 
 Authorized inspection of confirmed state must not activate work. Keep [committed history](durability.md#durable-conversation) distinct from model context, including after compaction or fork. Derive reads, waits and streams from the same settlement rules. Bound pending live output per observer; if an established stream falls behind beyond recovery, report `stream_error` and allow [reconnection](agent-api.md#stream-a-reply). Detaching an observer never cancels work.
 
+## Native integrations
+
+[Pi Durable](integrations/pi-durable.md) can commit an input and its public association together and park a native task. [DSH](integrations/dsh.md) can reconstruct the inbox and model history from session events, with explicit persistence barriers where a durable fact is required. Both must honor the same observable boundaries; neither needs to implement a second copy of the Agent API.
+
 ## Conformance cases
 
 These cases refine the [durability matrix](durability.md#claim-to-test-matrix). Run a no-fault control, pause on the named boundary and replace the worker without cleanup on either side of the commit. Use the same retained resources. Compare original receipts, entries, actual model inputs and an independent destination log. Check each claimed harness, backend and binding. Unsupported cases are not passes.
