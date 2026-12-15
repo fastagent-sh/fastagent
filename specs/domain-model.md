@@ -103,7 +103,7 @@ The application decides whether to translate a business event into a message. Ex
 Instance: project-a
 ├── Session A: research-42
 │   ├── Committed conversation entries and tool results
-│   └── Accepted message → execution → saved progress
+│   └── Accepted messages, shared execution progress, and outcomes
 ├── Session B: analysis-42
 │   └── Separate conversation entries and work
 ├── Workspace: saved research, scripts, drafts, and media
@@ -118,7 +118,7 @@ A new session starts with its own history. It can read common files but cannot i
 
 ### Task, message, and execution
 
-A **task** is a unit of work defined by the application. It may span several submissions, come from an external event, or form part of a longer objective. A **message** is an accepted submission with an observable status. An **execution** is the runtime's work to process accepted input, possibly across several worker attempts. Neither task nor execution implies a separate public resource. A tool call is one step within an execution.
+A **task** is a unit of work defined by the application. A **message** tracks one accepted submission. An [**execution**](execution-model.md) is the work an instance advances and recovers together. A queued message may never start, a steering message can join ongoing work, and one execution can span multiple worker attempts. Neither tasks nor executions require a separate public resource.
 
 | Identifier | Scope | What a retry or reconnect must preserve |
 | --- | --- | --- |
@@ -142,7 +142,7 @@ Message status answers **what happened to this submission?** Session status answ
 | `awaiting_approval` | The harness requested approval | Inspect the request and approve or deny the matching interrupt |
 | `input_required` | Execution needs structured input | Submit input matching the request |
 | `completed` | The message finished successfully under its declared contracts | Read the result and any committed artifacts |
-| `incomplete` | Execution reached a limit without a complete answer | Inspect partial output and decide whether to send new work |
+| `incomplete` | Work ended at a limit without a complete answer | Inspect partial output and decide whether to send new work |
 | `failed` | The accepted submission could not finish | Inspect the error and any uncertain effects before retrying |
 | `canceled` | The submission was stopped or withdrawn | Check for effects already performed |
 

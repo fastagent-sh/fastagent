@@ -14,7 +14,7 @@ An agent can exist without a running process. FastAgent borrows identity and act
 | Responsibility | Observable contract |
 | --- | --- |
 | Identity and lifecycle | Create independent agents. Reopen the intended instance or refuse. Releasing compute does not delete work. |
-| Execution coordination | Account for accepted input, route decisions to the right work, and reject conflicting or stale changes to runtime state. |
+| [Execution coordination](execution-model.md) | Account for accepted input, route decisions to the right work, and reject conflicting or stale changes to runtime state. |
 | Persistence and recovery | Distinguish live progress from committed work. Resume safely or explain what prevents recovery. |
 | Resource binding | Verify required capabilities where tools run. Honor configured isolation and report unavailable resources. |
 | Observation and control | Expose status, errors, and the scope and outcome of interventions, including while work is waiting. |
@@ -45,10 +45,11 @@ A commitment is a promise about what another worker can recover. The storage lay
 | Before reporting | What must be recoverable |
 | --- | --- |
 | Submission accepted | Its target, identity, request key if supplied, and sufficient input to continue |
+| Input taken for processing | Which inputs now share a continuation and which are still queued |
 | Step confirmed | The result, progress that depends on it, and any outputs promised as durable at this step |
 | Waiting for input or approval | The pending interrupt and its continuation |
 | Decision accepted | The decision matched to its request, before the harness resumes |
-| Message completed | The answer, outcome, and any durable outputs promised by completion |
+| Work ended | The terminal outcome of each affected message, applicable answer or error, and any promised durable outputs |
 
 A live update is not a commit. Reconnecting clients can recover committed entries after a valid cursor and inspect current activity. An invalid cursor must not silently skip history. Completing a message does not by itself promise a snapshot of every file or a transaction across external systems.
 

@@ -57,7 +57,7 @@ The unit of continuity is an **agent instance**. A new session can reuse a prior
 | Contract | What the runtime must recover | What the deployment must supply |
 | --- | --- | --- |
 | Conversation | Committed messages, tool results, and their order within a session | Persistent state storage for the same instance |
-| Execution | Accepted work, confirmed progress, pending decisions, and known action outcomes | A compatible definition, harness, and access to the required resources |
+| [Execution](execution-model.md) | Accepted inputs, confirmed progress, pending decisions, and known or uncertain action outcomes | A compatible definition, harness, and access to the required resources |
 | Workspace | Files acknowledged as durable where tools actually run, including remote edits | Resources that retain or restore those files across the agreed failures |
 | Environment | The declared capabilities needed to continue, verified where the tools execute | A compatible host, image, or sandbox template and current credentials |
 
@@ -84,7 +84,7 @@ Use the [X Growth Agent demo](reference-agent.md#operating-modes) and the [hando
 | [Instance identity](instance-opening.md#acceptance-cases) | Restart with missing state, then try a different account's valid state under strict verification. | Neither open creates replacement state, reads another account's work, or invokes a tool. |
 | Agent-level durability | Finish publication, retire its worker, then deliver a later measurement request. | A fresh session on the same instance reuses the saved script and the application's receipt. It does not republish. |
 | Conversation | Reopen session A, then start B on the same instance. | A retains committed entries in order. B has no entries from A. |
-| Execution | Replace the worker after the draft is committed. Retry the original request with its original key. | The same submission continues without an implicit approval step. |
+| [Execution](execution-model.md#acceptance-cases) | Replace the worker after the draft is committed. Retry the original request with its original key. | The same submission continues without an implicit approval step. |
 | Optional approval | Repeat with a harness that requests approval before publication. | The same pending interrupt survives handoff. The harness receives the decision without a second submission. |
 | Workspace | Replace a worker after a confirmed save. Repeat with a persistent volume and a temporary sandbox that syncs files. | The replacement reads the expected files. Missing required output blocks dependent work. |
 | [Concurrency](architecture.md#concurrency-boundaries) | Let two tools edit one file. Separately, delay a runtime sync until a new owner saves newer work. | Judge tool edits by the tool's own contract. The stale runtime sync must never overwrite the newer save. |

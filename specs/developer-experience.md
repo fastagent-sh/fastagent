@@ -117,7 +117,7 @@ For this demo, stop worker 1 after the draft and media are confirmed durable but
 
 ### 2. Continue on worker 2
 
-Reopen the same instance with its persistent resources. Reconnect to the service or use the new embedded handle. Look up the saved IDs, not the latest conversation.
+Reopen the same instance with its persistent resources. Reconnect to the service or use the new embedded handle. Look up the saved IDs, not the latest conversation. This is the [same execution](execution-model.md#where-one-execution-ends-and-another-begins). Do not send the research prompt again.
 
 ```ts
 const current = await agent.messages.get(key);
@@ -159,5 +159,5 @@ The harness receives the decision. Follow the message to its outcome; resolving 
 ## Intervene from the host
 
 - **Reconnect:** pass the last committed entry ID to `agent.sessions.events(sessionId, { after })`. Inspect the current snapshot; live token fragments are not a durable log.
-- **Redirect:** use `whenBusy: "steer"` to provide instructions at the next supported step. Ordinary messages queue by default.
-- **Stop:** `agent.sessions.cancel(sessionId)` targets active and queued work in one session. Cancel future scheduler deliveries separately in the application. Neither operation reverses an existing post.
+- **Redirect:** use `whenBusy: "steer"` to provide instructions at the next supported step. Track the [steering message](execution-model.md#admission-and-steering) by its own ID. Acceptance does not mean the instructions have been applied. Ordinary messages queue by default.
+- **Stop:** `agent.sessions.cancel(sessionId)` targets active, waiting, and queued work in one session. Cancel future scheduler deliveries separately in the application. Neither operation reverses an existing post.
