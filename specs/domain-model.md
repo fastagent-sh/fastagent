@@ -150,8 +150,8 @@ An idle session can contain a failed message. A session waiting for approval can
 
 ## Files, software, and authority
 
-- **Workspace:** the [working files of an instance](workspace.md#file-ownership-and-lifetime). A working directory is a tool's view of those files. A [durable workspace](durability.md#durable-workspace) preserves acknowledged work across the failures it covers.
-- **Environment:** the [capabilities available to a tool](environment.md#where-to-check), including command versions. Recreate and verify these capabilities on replacement. Do not rely on a previous process, an interactive installation, or cached credentials.
+- **Workspace:** the [working files of an instance](workspace.md#file-ownership-and-lifetime). A tool's working directory (`cwd`) is a path, not a separate resource. A [durable workspace](durability.md#durable-workspace) preserves acknowledged work across the failures it covers.
+- **Environment:** the [capabilities available to a tool](environment.md#where-to-check). Re-establish required access on replacement. Installing software does not revise the definition or promise that the installation will survive.
 - **Sandbox:** an isolation boundary for executing tools. It can contain a working copy of the workspace. Replacing it must not discard acknowledged durable changes. A sandbox is neither a session nor the source of durable identity.
 - **Harness:** the model and tool loop. It can own its execution format but must honor the runtime's [recovery boundaries](architecture.md#the-commit-boundary).
 - **Approval:** an optional [interrupt requested by the harness](architecture.md#optional-approval-interface). A response resolves that request only. The harness determines how the decision affects execution.

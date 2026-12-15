@@ -59,7 +59,7 @@ The unit of continuity is an **agent instance**. A new session can reuse a prior
 | [Conversation](durability.md#durable-conversation) | Committed entries, tool results, and their order within a session | Persistent state storage for the same instance |
 | [Execution](durability.md#durable-execution) | Accepted inputs, confirmed progress, pending decisions, and known or uncertain action outcomes | A compatible definition, harness, and access to the required resources |
 | [Workspace](durability.md#durable-workspace) | Files acknowledged as durable where tools actually run, including remote edits | Resources that retain or restore those files across the agreed failures |
-| [Environment](durability.md#durable-environment) | The declared capabilities needed to continue, verified where the tools execute | A compatible host, image, or sandbox template and current credentials |
+| [Environment](durability.md#durable-environment) | Required execution capabilities and isolation where tools run | A compatible host, image, or sandbox template and current credentials |
 
 An agent that only calls APIs need not request a filesystem. An agent that requires durable files MUST NOT silently fall back to temporary storage. Recovery covers committed work, not live token fragments, arbitrary software installations, process memory, or every uncommitted edit.
 
@@ -88,7 +88,7 @@ Use the [X Growth Agent demo](reference-agent.md#operating-modes) and the [hando
 | Optional approval | Repeat with a harness that requests approval before publication. | The same pending interrupt survives handoff. The harness receives the decision without a second submission. |
 | Workspace | Replace a worker after a confirmed save. Repeat with a persistent volume and a temporary sandbox that syncs files. | The replacement reads the expected files. Missing required output blocks dependent work. |
 | [Concurrency](architecture.md#concurrency-boundaries) | Let two tools edit one file. Separately, delay a runtime sync until a new owner saves newer work. | Judge tool edits by the tool's own contract. The stale runtime sync must never overwrite the newer save. |
-| Environment | Put the required command on the host but omit it from the sandbox. | The error identifies the missing capability and execution location. No dependent tool runs. |
+| Environment | Replace the sandbox with one that can run the saved script but lacks a module it imports. | The agent receives the error, installs the authorized fixture, and produces the expected result without a host fallback. |
 | Portability | Repeat the scenario embedded and over HTTP with separate, equivalent fixtures. | The same caller observes equivalent decisions, errors, and results. Neither run needs a managed account. |
 | Operability | Disconnect, reconnect, inspect, and cancel a session with queued work. | The client can identify the active and queued messages affected. Another session is unchanged. |
 | Safe recovery | Lose the response to a publish request. | An uncertain write is reconciled or reported, never blindly repeated. |

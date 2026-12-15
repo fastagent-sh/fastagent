@@ -54,13 +54,13 @@ content/42/demo.mp4
 
 The demo promises that all five files above are durable at the last step before publication. Record their digests outside worker 1. Kill it after that step is confirmed but before dispatch. Discard its temporary disk. The publisher log should be empty. In the optional approval variant, [save the review files](workspace.md#when-a-write-counts-as-saved) before exposing the request. The demo records the reviewed digests and compares them with the bytes it sends. If they differ, stop and request a new review. This is application policy.
 
-Worker 2 reopens the instance and continues from confirmed progress. Compare the files to the demo's saved digests and verify the required software. The demo publisher assigns post ID `post-42`. Record the receipt. A compose link or a successful request submission alone is not proof of publication.
+Worker 2 reopens the instance and continues from confirmed progress. Compare the files available to the publisher with the demo's saved digests. The demo publisher assigns post ID `post-42`. Record the receipt. A compose link or a successful request submission alone is not proof of publication.
 
 ### 3. Measure and adapt in a new session
 
 Once publication is confirmed, the application records a follow-up due six hours later in its scheduler. Terminate worker 2. Advance the demo clock and have the scheduler deliver `measure-post-42-6h` to the host. The host starts worker 3 against the same instance and opens session B, `analysis-42`.
 
-B reads the receipt and reuses `scripts/analyze.py`. It has no transcript from A. Verify the interpreter and [any additional script dependencies](environment.md#dependencies-discovered-during-work) on worker 3 before analysis. Compare two synthetic observations with the same measurement window:
+B reads the receipt and reuses `scripts/analyze.py`. It has no transcript from A. Give worker 3 an isolated shell and Python, but omit a module used on worker 1. The scripted agent observes the import error, [installs the module](environment.md#agent-managed-dependencies) from an authorized local fixture, and retries the analysis. Compare two synthetic observations with the same measurement window:
 
 | Post | Impressions | Link clicks | Click-through rate |
 | --- | ---: | ---: | ---: |
@@ -75,7 +75,7 @@ An incoming mention can arrive before the follow-up. The application may queue i
 
 Use the demo for the [claim-to-test matrix](durability.md#claim-to-test-matrix). Compare independent evidence rather than generated prose:
 
-- **Runtime:** verify instance and session identity, committed entries, message outcomes, requested interrupts, access to saved files, and required software. Repeat with embedded and HTTP callers.
+- **Runtime:** verify instance and session identity, committed entries, message outcomes, requested interrupts, access to saved files, and delivery of the shell error and retry result to the harness. Repeat with embedded and HTTP callers.
 - **Application:** compare file digests and inspect the external ledger, publisher receipts, scheduler deliveries, computed rates, and saved next experiment. Reconcile a missing follow-up from confirmed receipts if the host stops between publishing and scheduling. Deliver the same event twice and verify one logical follow-up.
 - **Isolation:** repeat with a second account. Its instance cannot reuse the first account's files, decisions, or credentials.
 

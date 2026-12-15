@@ -71,7 +71,7 @@ The harness defines its **steps** and where it can confirm progress. FastAgent d
 
 Before an action that cannot safely repeat, preserve enough evidence to recognize a possible prior dispatch or refuse to run it under a durable contract.
 
-If a dependency is temporarily unavailable, preserve the last confirmed state and explain the blocker and next safe action. If safe continuation is impossible, record failure with the reason and any uncertain effects when storage permits. A blocked recovery is not a successful completion or an implicit cancellation.
+If a resource required for recovery is temporarily unavailable, preserve the last confirmed state and explain the blocker and next safe action. If safe continuation is impossible, record failure with the reason and any uncertain effects when storage permits. A blocked recovery is not a successful completion or an implicit cancellation. A [missing module in an agent's script](environment.md#agent-managed-dependencies) is a tool error, not by itself a recovery blocker.
 
 ## Completion and control
 

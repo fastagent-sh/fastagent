@@ -7,11 +7,11 @@ status: proposed
 
 > **Proposed contract.** See [Sandboxes](../docs/sandboxes.md) for released staging and persistence hooks. Those hooks alone do not establish [workspace durability](durability.md#durable-workspace).
 
-A **workspace** is the set of working files an agent instance can use across tasks. A working directory is where a tool sees those files. A sandbox limits where the tool can run and what it can access. Changing the path or replacing the sandbox does not change the agent's identity.
+A **workspace** is the set of working files an agent instance can use across tasks. A tool's working directory (`cwd`) defaults to the workspace root. A sandbox limits where the tool can run and what it can access. Changing the path or replacing the sandbox does not change the agent's identity.
 
 ## What a developer declares
 
-An agent that only calls APIs need not request a workspace. A [tool declaration](requirements.md#what-fastagent-can-derive) can already require file access. Declare `workspace: "durable"` when the program also relies on saved files across workers. See [workspace requirements](requirements.md#workspace-requirements) for the proposed minimums. The author need not choose a storage provider, allocate a workspace ID, or call a save API.
+An agent that only calls APIs need not request a workspace. FastAgent derives file access needs from [enabled tools](requirements.md#what-fastagent-can-derive). Declare [`workspace: "durable"`](requirements.md#authoring-surface) when the program also relies on saved files across workers. The author need not choose a storage provider, allocate a workspace ID, or call a save API.
 
 By default the durable declaration covers ordinary working files under the workspace root, excluding protected resources and explicitly temporary areas. It must at least survive [worker process loss](durability.md#scope-of-a-claim) with the backing storage intact. The deployment specifies the paths, supported file features, retention, and any wider failure coverage. FastAgent must communicate these limits to callers and tools and refuse an unmet requirement before dependent work starts.
 
@@ -24,7 +24,7 @@ For example, after `release.md` is reported as saved, a tool in a fresh session 
 | Definition source, packaged instructions, skills | Agent author and selected definition revision | Load the required revision. Do not restore the package over working files. |
 | Runtime state, including history and recovery records | Runtime | Recover through the state store. Do not expose it as a working file or include it in workspace transfers. |
 | Working files, including scripts the agent writes | Instance, subject to application access policy | Reattach or restore covered changes at the tool location. A new session or a fork does not copy or rewind them. |
-| Scratch files, caches, running processes | Execution environment | May disappear. Recreate required capabilities under the [environment contract](durability.md#durable-environment). |
+| Scratch files, caches, running processes | Execution environment | May disappear. [Installed dependencies](environment.md#agent-managed-dependencies) are not guaranteed to work on a replacement, even if their files are saved. |
 | A published post, order, or externally stored artifact | Destination application | Reconcile with the destination. Restoring files cannot undo or prove an external action. |
 
 These are logical boundaries, not a mandated directory layout. A local checkout can contain several of them. A repository being edited as the agent's task is working data; editing it does not switch the running definition. Protected runtime data and deployment secrets must stay out of transfers. Read-only inputs can be staged separately but are never written back as agent outputs.

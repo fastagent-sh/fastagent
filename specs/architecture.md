@@ -33,7 +33,7 @@ An approval or input request instead suspends **existing work**. The runtime pre
 
 1. **Identify the work.** Follow the [opening contract](instance-opening.md#opening-contract). Verify access, identity, and compatibility before exposing user content or resuming work. Never initialize missing state during recovery.
 2. **Establish authority.** Coordinate ownership before changing runtime state. Identity alone does not confer write authority. Changes from a former owner, including outstanding runtime writes, must not supersede a valid handoff.
-3. **Prepare required resources.** Reattach or restore the workspace where tools run. Check [required capabilities](environment.md#where-to-check) and current authority at each execution location. Report unmet requirements before dependent work starts. Never silently weaken isolation.
+3. **Prepare required resources.** Reattach or restore the workspace where tools run. Verify [required execution capabilities](environment.md#where-to-check), isolation, and current authority before dependent work. Return [script errors](environment.md#agent-managed-dependencies) to the harness for the agent to handle.
 4. **Continue from confirmed progress.** Preserve pending interrupts. Identify uncertain effects before repeating dependent work. If continuation is unsafe, report the blocker and next safe action.
 
 Authorized inspection of committed status should remain possible when execution dependencies are unavailable. Inspection alone MUST NOT invoke a model, run a tool, or consume an approval.

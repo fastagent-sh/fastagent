@@ -49,16 +49,15 @@ The author defines how to select topics, when to publish, and what to remember. 
 
 ### Declare capabilities, not infrastructure
 
-The agent writes and reuses Python scripts and edits clips with FFmpeg. Here both commands are required by the agent's own scripts. If only a separate rendering tool needs FFmpeg, [declare it there instead](requirements.md#authoring-surface). Candidate configuration:
+The agent needs its scripts and media across workers. Add one [proposed requirement](requirements.md#authoring-surface) to the definition:
 
 ```ts
-const requirements = {
-  workspace: "durable",
-  commands: { python3: ">=3.12", ffmpeg: ">=7" },
-};
+export default defineAgent({
+  requirements: { workspace: "durable" },
+});
 ```
 
-The deployment supplies [storage for saved work](workspace.md#deployment-choices) and a [compatible execution environment](environment.md#where-to-check). A command installed only on the host cannot satisfy a sandbox requirement. Failures identify the missing command, version requirement, execution location, and remedy.
+The deployment supplies [storage](workspace.md#deployment-choices) and an isolated shell. The demo provides Python and FFmpeg there. The agent can [install additional dependencies](environment.md#agent-managed-dependencies) through authorized tools without changing its definition.
 
 Bind demo tools to local fixtures and live tools to the application's providers.
 
@@ -124,7 +123,7 @@ const session = await agent.sessions.get(current.sessionId);
 console.log(current.status, session.activeTools?.map((tool) => tool.name), session.usage);
 ```
 
-Check that the saved files are available and the required software works. Follow the original message to its outcome. Use the demo publisher's log to confirm publication. An uncertain external write requires [reconciliation](architecture.md#external-actions).
+Check that the publisher can read the saved files. Follow the original message to its outcome. Use the demo publisher's log to confirm publication. An uncertain external write requires [reconciliation](architecture.md#external-actions).
 
 ### 3. Begin new work in session B
 
@@ -137,7 +136,7 @@ const review = await agent.invoke({
 });
 ```
 
-Check `review.status` and follow `review.id` if work is still pending. Use the same key for redelivery of this job within the retry window. Check that B has a different session ID, no transcript from A, and access to the saved script. Compare the computed rates with the fixture. The publisher must still have just one receipt. Completing A did not end the agent's useful life.
+Check `review.status` and follow `review.id` if work is still pending. Use the same key for redelivery of this job within the retry window. Check that B has a different session ID, no transcript from A, and access to the saved script. On a fresh worker, let the agent handle a missing module through the shell. Compare the computed rates with the fixture. The publisher must still have just one receipt. Completing A did not end the agent's useful life.
 
 ## Respond to an optional approval request
 

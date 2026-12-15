@@ -65,13 +65,13 @@ All reads, waits, and streams must agree on committed outcomes for the same mess
 
 ## Durable Environment
 
-**Guarantee.** Recover the requirements for the work and re-establish the declared capabilities where each dependent tool runs. A tool that needs FFmpeg in a sandbox cannot rely on a host check.
+**Guarantee.** Re-establish the [execution capabilities](requirements.md#what-fastagent-can-derive) the agent needs where its tools run. A replacement can provide a fresh environment.
 
-**Prerequisites and ownership.** The definition and selected tools [declare capabilities and version constraints](requirements.md). The deployment supplies a compatible environment, isolation, and current authorized credentials. The runtime verifies the actual binding. A harness or tool must identify its execution location and expose enough evidence for verification.
+**Prerequisites and ownership.** The deployment supplies compute, isolation, and credentials. FastAgent verifies the [actual binding](environment.md#where-to-check). Agents can [manage software dependencies](environment.md#agent-managed-dependencies) through authorized tools.
 
-**Commit and recovery.** Preserve the required definition revision and requirements with the work. Verification establishes readiness for the current binding only. Recheck on replacement or a relevant change before dependent dispatch. Reacquire credentials under current authority; a past check is not a grant. An equivalent new environment can satisfy the contract. [Dependencies discovered during work](environment.md#dependencies-discovered-during-work) need their own reproducible setup or verified retention.
+**Commit and recovery.** Retain the required definition revision and tool requirements with the work. Recheck affected resources and current authority on replacement or a relevant change before dependent dispatch. A recorded installation proves neither current availability nor permission to repeat it.
 
-**Failure and limits.** A missing, incompatible, or unverifiable capability blocks dependent work. Identify the requirement, expected and observed capability where safe, execution location, and corrective action without exposing secrets. Never fall back to a less isolated host. Do not promise the same machine, running processes, caches, undeclared installations, or saved credential values.
+**Failure and limits.** If a required execution capability is missing or unverifiable, block dependent work and identify the requirement, location, and remedy without exposing secrets. Never weaken isolation. A script failing inside a working shell returns a tool error to the harness. Recovery does not promise the same machine, processes, caches, or installed packages.
 
 ## When contracts meet
 
@@ -93,7 +93,7 @@ Use a deterministic model, a controlled tool, and a second process with no acces
 | E4 · Uncertain write | Drop the publisher's receipt after the destination records success. Repeat with no reconciliation support. | Recover the recorded outcome or surface uncertainty. No blind second publication. |
 | W1 · Files | Save, edit, and delete [fixture files](workspace.md#acceptance-cases). Discard temporary disk after acknowledgment. Repeat with a reattached volume and a synchronized sandbox. | Verify contents and deletions where tools run. Delay an old sync until after a newer save; the newer files remain authoritative. |
 | W2 · Partial save | Fail a required save or remove the saved video before restoration. | No false save or dependent success. No publish attempt. A missing confirmed file under a covered failure is a failed recovery. |
-| ENV1 · Capabilities | Replace the sandbox with one missing FFmpeg, one with the wrong version, then one satisfying the declared range. Keep FFmpeg on the host. | The first two attempts report the sandbox mismatch with zero dependent dispatches. Only the verified binding runs the tool. |
+| ENV1 · Capabilities | Lose the required sandbox, then restore an isolated shell without the script's module. Exercise [successful and failed repairs](environment.md#acceptance-cases). | No host fallback. The harness receives the import error. Verify the computed result after repair or an explicit blocker without a fabricated measurement. |
 | ENV2 · Authority | Revoke a required credential between workers. | Do not use a cached grant or disclose the secret. A newly authorized binding can proceed if the work remains recoverable. |
 | A1 · Agent continuity | Complete the [three-worker walkthrough](developer-experience.md#publish-and-measure-across-workers), then redeliver the measurement job within the retry window. | One publication receipt, one logical measurement, saved script reused in a fresh history, and the expected rates of 2% and 1.5%. |
 | A2 · Output and outcome | Kill after saving a file but before recording progress. Separately kill after committing completion but before returning it. | The file alone never proves completion. After the second crash the original terminal result and promised file are recoverable together without re-execution. |
