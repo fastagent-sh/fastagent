@@ -37,7 +37,7 @@ Agent directory ── load from source ───────────► Def
 | Agent definition | An assembled, reusable value describing behavior, capabilities, requirements, and defaults | Loading a new definition |
 | Agent package | A versioned artifact that distributes a definition and its resources | Building another artifact |
 
-In the [proposed API](instance-opening.md#four-operations), `defineAgent()` produces a reusable definition. A configuration file is one input. A source entry point and a package entry point can export the assembled definition directly. Loading, building, and importing MUST NOT create an instance or select a customer's state.
+In the [proposed API](instance-opening.md#four-operations), `defineAgent()` is one way to produce a reusable definition. A [program loader](program-loading.md#what-the-author-supplies) can also assemble one from shared resources or a native program. A source entry point and a package entry point can export the assembled definition directly. Loading, building, and importing MUST NOT create an instance or select a customer's state.
 
 A loaded definition is an immutable snapshot of the assembled program, including its [instructions, skills and tools](runtime-mutability.md#which-program-runs). Loading the same program from source or a package must yield equivalent behavior and requirements. A definition can declare secret names; credentials, mutable working files and per-instance data do not belong in it.
 

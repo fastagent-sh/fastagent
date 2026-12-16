@@ -82,7 +82,7 @@ Give each consumer only the values it declares and the deployment allows. A tool
 ## Validation and failure
 
 - **Load or build:** reject invalid declarations, unknown fields and conflicts before constructing consumers. Derive package metadata from the same declarations as the source. Include deployment variable names, descriptions, public defaults, required and secret flags, consumers and environment requirements. Exclude deployment values.
-- **Inspect:** `fastagent info` can list a built package's requirements without executing its JavaScript, reading credentials or allocating resources. Loading source can execute code. A valid package is not evidence that a deployment is ready.
+- **Inspect:** `fastagent info` can list a [built package's requirements](program-loading.md#source-and-package) without executing its JavaScript, reading credentials or allocating resources. Loading source can execute code. A valid package is not evidence that a deployment is ready.
 - **Activate and recover:** check required inputs and [target capabilities](environment.md#where-to-check). Identify the consumer, missing or denied requirement, location and remedy without exposing values. Never store secrets in recovery records. Apply the [credential boundary](storage.md#credentials-and-recovery) to backups and restores. Do not silently disable tools or discard an [already created instance](instance-opening.md#interrupted-creation).
 
 ## Acceptance cases

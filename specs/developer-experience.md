@@ -66,7 +66,7 @@ The demo uses a local publisher without credentials. In a live package, the [pub
 
 ## Embed from source or deploy a package
 
-Define the program once with `defineAgent()` or import an assembled definition from the agent directory. The proposed source entry point resolves resources relative to that directory. Local development requires no manual build, npm workspace, or registry publication.
+Use `defineAgent()` or import an assembled definition from the agent directory. An existing [native program](program-loading.md#what-the-author-supplies) can keep its extensions or plugins. The host uses the same `createAgent()` and `openAgent()` operations either way. The proposed source entry point resolves resources relative to that directory. Local development requires no manual build, npm workspace, or registry publication.
 
 **Editing and redeploying.** Load a new definition to change instructions, skills and tools together. An embedded host can reactivate one instance without restarting the application. The [updated program](runtime-mutability.md#which-program-runs) can continue the same instance's work. Keep new tools compatible with pending operations and test upgrades with outstanding approvals. Supply new static credentials at activation without rebuilding the package.
 
