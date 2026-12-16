@@ -26,7 +26,9 @@ For an approval before dispatch, use a `ToolTask` gate that can sleep on a signa
 2. Authenticate the responder. Match the owner and question, validate the response and preserve one decision. Use a native signal in the decision commit when possible; otherwise [reconcile the handoff](../harness-contract.md#joining-two-commits). An early or duplicate signal does not establish caller authorization. A closed task alone does not prove which decision won.
 3. Check the decisions [required by this action](../durability.md#observable-outcomes). Independent parallel calls may proceed separately; a sequential call may ask only after the first finishes. No later argument rewrite may silently change an approved operation. A missing gate cannot implicitly approve a pending request.
 
-A Pi decision document and `tx.signal` can commit together. Check the delivery result before accepting a new decision. Compare later responses with the committed decision, even after the task ends. A tool that parks twice can carry progress in its checkpoint and use a distinct signal key for each question. The task ID alone cannot identify the question.
+A tool that parks twice can carry progress in its checkpoint and use a distinct signal key for each question. Match the task and key to the **current question** before signaling. Pi can accept a signal for a key the task is not waiting on. A task ID alone cannot identify the question.
+
+A Pi decision document and `tx.signal` can commit together. A `duplicate` delivery does not distinguish an identical reply from a conflicting one. Terminal tasks need not retain signal values. Preserve enough evidence for [response matching](../harness-contract.md#matching-a-response) through the retry window, including after task completion.
 
 A wake at a sleeping `beforeTool` gate re-enters the call checks. A tool waking from its own park can instead enter `execute` with saved arguments and a checkpoint. Replay after a committed intent can also call `execute` directly when both replay policies allow it. Neither path can rely on a fresh `beforeTool` call.
 

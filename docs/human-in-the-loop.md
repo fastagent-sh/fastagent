@@ -209,7 +209,7 @@ const agent = await openAgent(definition, {
 ### Concurrent team approvals (idempotent first-write-wins)
 
 If two operators click "Approve" (or "Approve" vs "Deny") on the same interrupt simultaneously:
-- Retrying with the **same** `idempotencyKey` replays the settled result cleanly.
+- Use the **same** `idempotencyKey` only to retry the **same response**. The current resolver can return the original message even if you change the decision or input under that key. This does not mean the changed response was accepted.
 - A second caller with a **different** `idempotencyKey` receives `AgentError("conflict")` (HTTP `409`) whose `details.outcome` carries the winning `InterruptOutcome` (`status`, `resolvedBy`, `resolvedAt`, `reason`), so team UIs can immediately render *"Already approved by user:alice"*.
 
 ## Next steps

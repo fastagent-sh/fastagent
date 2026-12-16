@@ -34,6 +34,22 @@ Each fact has one authority. Indexes, caches and public views may be rebuilt fro
 
 Check known requirements before admission or activation. If a required capability disappears, protect existing work and report the blocker. A replacement cannot reclassify an outstanding obligation as optional.
 
+### Interaction capabilities
+
+**The harness owns the interaction. FastAgent exposes the request and delivers the response.** An application chooses how to present it and who may answer. The integration uses the harness's native protocol, or a harness-specific extension, to meet the public contract. The shared runtime never reconstructs a tool's call stack.
+
+Qualify each supported interaction by what happens **after the original worker disappears**:
+
+| Native behavior | What FastAgent can infer |
+| --- | --- |
+| A callback waits for a reply, or a client can reconnect to a live driver | The question is reachable now. Neither establishes a recoverable wait. |
+| A question remains answerable after the tool finishes | A later answer may be new input. It does not authorize an action or resume that tool. |
+| The same work remains blocked and a replacement can apply the answer to it | A candidate for a durable interrupt, subject to the identity, decision and recovery checks below. |
+
+Assess pre-dispatch approval and structured input independently. Supporting a single call does not establish support for concurrent questions, successive questions or arbitrary in-tool suspension. A notification, optional suggestion or model question in a finished answer does not by itself put a message into a waiting status.
+
+Reject a known unmet requirement before activation or admission. If a tool discovers a need for interaction only at runtime, fail the unsupported request explicitly before publishing a wait or performing the dependent action. Never substitute a live-only callback, automatic approval or unrelated follow-up. If a confirmed wait cannot be resumed, keep it and report the blocker. These checks require no public capability registry.
+
 ## Joining two commits
 
 For example, A waits for approval and B is queued. After A settles, a worker delivers B to the harness and disappears before recording the handoff. The replacement must distinguish an undelivered B from an already accepted B, even without a caller key. It must not wait for C to arrive, let C overtake B or send B twice.
@@ -58,9 +74,19 @@ Authority belongs to a fact, not a component. Correlate the same work and operat
 
 **One driver advances the work.** An interrupt changes what that driver may do next. It does not transfer execution to a second scheduler. For example, A waits for a decision while B is queued. Resolving A must neither resubmit A as a follow-up nor require the caller to resubmit B.
 
-- **FastAgent** verifies the responder, matches the question, validates the reply and commits at most one decision. Project the same pending set and outcomes to reads, waits and streams. A decision receipt confirms the decision, not that the tool ran.
+- **FastAgent** enforces the host's access rules, matches the question and validates the reply. Confirm at most one decision using [authoritative evidence](#responsibility-and-authority), which may be entirely native. Project the same pending set and outcomes to reads, waits and streams. A decision receipt confirms the decision, not that the tool ran.
 - **The integration** connects the decision to the correct native operation. It reconciles any interrupted handoff, enforces current dispatch checks and wakes eligible work. Prefer a native wait and inbox. If delivery must be deferred, retain the accepted input once and use the [original delivery identity](#joining-two-commits). Do not maintain another runnable copy after native acceptance.
 - **The harness** drives the next tool or model step. Preserve the original execution, budget and input relationships even if the harness needs another native turn. An internal wake must not become a public message, a model-visible user instruction or a second tool result. A tool result that means “waiting” must never appear as success.
+
+### Matching a response
+
+1. **Observe.** Publish the confirmed question, its owner, safe prompt or summary and allowed response shape. Reuse a native ID if it identifies the same question unambiguously across replacement. Otherwise bind it to the operation and question. A connection request ID or tool call ID alone may be too short-lived or too broad. Seeing the same pending question in a snapshot and an event must not create a second request.
+2. **Respond.** Check access, owner, question, action and payload. Reject invalid replies without consuming the wait. A recognized [retry](session-model.md#retries-and-identity-reuse) must match the original response. Reject conflicting reuse even if the native receiver would treat either payload as a duplicate. Refuse new responses to closed, superseded or canceled requests.
+3. **Reconcile.** If confirmation is lost, distinguish the accepted decision from its delivery and the later tool result. A transport acknowledgment or a vanished prompt proves neither acceptance nor execution. Reconcile a pending delivery [before retrying](#joining-two-commits). Reconnecting a viewer must never answer a question.
+
+### Tool re-entry
+
+The harness or its integration supplies the tool context behind `api.requestInput()`. The shared runtime routes the answer; it does not invoke the tool again. A model asking a question through a dedicated tool is not evidence that arbitrary tools can suspend mid-call.
 
 Distinguish **approval before dispatch** from **input inside a tool**. A tool can have done work before asking a question. Resuming an async function after process loss may require re-entering it from the beginning. Do not promise to restore its stack. The tool must make repeated setup safe or retain its own progress. The integration must not restart a possibly effective operation without [safe re-entry evidence](architecture.md#external-actions).
 
@@ -95,8 +121,8 @@ These cases refine the [durability matrix](durability.md#claim-to-test-matrix). 
 | H3 | Lose delivery confirmation; interrupt recovery again | With and without a caller key, one incorporation and one fixture action for B. |
 | H4 | Fail intent persistence or stop immediately after a write. Repeat on wake, replay and nested calls | No dispatch on failed persistence or revoked access. Never classify a possible effect as not started. |
 | H5 | Stop after confirming a tool result; exercise native repair | Reuse the confirmed result, not a synthetic interruption. No duplicate tool call. |
-| H6 | Stop while establishing a shared wait; repeat with native repair before setup | No early terminal result or dependent action. Recover the wait or report the blocker. Preserve confirmed IDs and owners. Reads, waits and streams agree. A durable wait alone needs no live worker. |
-| H7 | Repeat a decision after commit. Test independent calls, a joint prerequisite, revocation and two successive same-schema questions | Only authorized actions run, once in the fixture. Each answer reaches its own question after replacement. Remaining waits stay visible. |
+| H6 | Disconnect a viewer, then separately replace the worker. Stop while establishing a shared wait; repeat with native repair before setup | No early terminal result or dependent action. Recover the wait or report the blocker. Preserve confirmed IDs and owners. Reads, waits and streams agree. A durable wait alone needs no live worker. |
+| H7 | Retry a decision after commit and after native completion. Change the reply under the same key. Test independent calls, joint prerequisites, revocation and successive same-schema questions | Reject conflicts. Only authorized actions run, once in the fixture. Each answer reaches its own question after replacement. Remaining waits stay visible. |
 | H8 | Lose continuation confirmation. Interrupt recovery again after an inbox claim and before the next model request, with B queued behind A | Continue A once before B. No invented user prompt, lost B, repeated effect or contradictory result for one call. |
 | H9 | Stop immediately after cancellation returns. Deliver a late tool result | No new steps or revival. Preserve evidence of earlier effects. Other sessions remain usable. |
 | H10 | Stop between a final native answer and public settlement. Hold a required save and read each shared receipt | Finish the save and settlement without another model call. No conflicting overwrite or early success. Reads, waits and streams agree. |

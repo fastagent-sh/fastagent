@@ -73,7 +73,7 @@ A tool overwriting a file follows that tool's write semantics. A late runtime up
 
 ## Optional approval interface
 
-The harness decides when to request approval and how to act on the outcome under application policy. FastAgent does not add approval steps. Once requested, the wait survives worker replacement. The runtime verifies caller access, matches the interrupt, records the decision, and delivers it to the harness. [One driver advances the work](harness-contract.md#interrupts-without-a-second-execution-loop); the runtime does not start another execution to deliver a reply. The application owns the [meaning of the decision across upgrades](runtime-mutability.md#which-program-runs). The kernel does not require rule IDs, policy versions or a role model. Approval is not proof that an action succeeded.
+The harness applies application policy, requests approval when needed and controls suspension and continuation. FastAgent exposes [supported requests](harness-contract.md#interaction-capabilities), verifies caller access and delivers the matching response. The confirmed wait and any accepted decision must survive worker replacement. The harness can supply that evidence directly. [One driver advances the work](harness-contract.md#interrupts-without-a-second-execution-loop); the runtime does not start another execution to deliver a reply. The application owns the [meaning of the decision across upgrades](runtime-mutability.md#which-program-runs). The kernel does not require rule IDs, policy versions or a role model. Approval is not proof that an action succeeded.
 
 ## External actions
 

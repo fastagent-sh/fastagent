@@ -52,6 +52,12 @@ After replacement, distinguish three cases before a repairing open:
 
 Keep the [wake separate from ordinary inputs](../harness-contract.md#interrupts-without-a-second-execution-loop). Appending a wake behind B can let B overtake A. Reordering the live inbox is insufficient: after a second crash, identify both B and whether A still needs a request, even if the wake has disappeared. Do not enable this mode until those cases and the original budget are recoverable.
 
+### Questions that outlive a tool
+
+Distinguish an answer delivered to an open `ask_user_question` call from an answer to a **continued** question. Where DSH supports timed questions, its projection can reconstruct answerable questions from the native log. A late answer can enter the inbox as a `user-question-reply` after the original call ended. It does not replace that call's result. A queued reply is not proof of incorporation.
+
+Do not map that path to `messages.resolve` for a suspended operation or use it for approval. Check the [actual interaction capability](../harness-contract.md#interaction-capabilities) before promising a blocking wait. Verify the tool schema, retained question and answer IDs, next model input and whether the original operation can still continue.
+
 ## Native boundaries
 
 Use `nextStep` and `nextTurn` for their respective input modes. Admission to `nextStep` alone does not constrain the eventual turn. Reject unsupported [targeted steering](../execution-model.md#admission-and-steering); never restore a steer as an ordinary follow-up.

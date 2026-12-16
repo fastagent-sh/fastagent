@@ -165,7 +165,7 @@ Disconnecting does not cancel. Reconnect with `messages.get(id)` for status or `
 
 - **Follow up:** `invoke` with an existing session queues by default. `whenBusy: "reject"` refuses a busy session without accepting input.
 - **Redirect:** `messages.steer(id, input)` returns a distinct message on acceptance. The [targeting rule](execution-model.md#admission-and-steering) prevents a late instruction from becoming someone else's follow-up.
-- **Respond:** `messages.resolve(id, decision)` matches the interrupt to its owning message and returns that message after recording the decision. Use `messages.get` to follow subsequent work. A responder label is not proof of authorization.
+- **Respond:** `messages.resolve(id, decision)` targets the owning message and a specific interrupt. A [confirmed response](harness-contract.md#matching-a-response) returns the owning message, which may still be waiting on other questions. It does not promise execution or success. Retry with the same key and unchanged decision. Use `messages.get` to follow subsequent work. A responder label is not proof of authorization.
 - **Stop:** `sessions.cancel(id)` targets the [whole session](session-model.md#admission-and-control). Report affected IDs. A recorded stop is not proof that every external call has stopped. No per-message rollback or implicit cancellation of shared work.
 
 ## Acceptance cases
@@ -177,5 +177,5 @@ Run these with the same caller against embedded and HTTP handles. Use a determin
 3. Lose the first response, retry with the same key through the other observation method, then reopen. The original ID retrieves the result without a second tool effect.
 4. Disconnect mid-stream. Recover committed entries and status. A stream delivery error must not turn into a failed message or expose another message's deltas.
 5. Race a steer against completion and a queued follow-up. Confirm incorporation in the intended work or explicit non-delivery. Never apply it to the follow-up.
-6. Exercise [shared waits](durability.md#claim-to-test-matrix) with two pending approvals. Reject a decision for the wrong owner and an unauthorized lookup by ID. Repeat an accepted decision after replacement without a second dispatch. Mix approval and input requests, resolve the last approval and verify `input_required` with only the remaining inputs. Reject empty waits, success with errors or interrupts, pending answers and nonterminal `done`.
+6. Exercise [shared waits](durability.md#claim-to-test-matrix) with two pending approvals. Reject a decision for the wrong owner and an unauthorized lookup by ID. Repeat an accepted decision after replacement without a second dispatch. Reject a changed answer under the same key. Mix approval and input requests, resolve the last approval and verify `input_required` with only the remaining inputs. Reject empty waits, success with errors or interrupts, pending answers and nonterminal `done`.
 7. Cancel active and queued messages together. Verify affected IDs and unchanged results in another session. Reopen and reject late decisions for canceled work.
