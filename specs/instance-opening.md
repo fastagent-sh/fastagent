@@ -18,7 +18,7 @@ Create when you want a **new agent**. Open when you want **the same agent back**
 | `openAgent()` | Return a local handle to an existing compatible agent. Missing state is an error. |
 | `connectAgent()` | Access an existing service through a remote handle. The service owns activation. |
 
-These are choices, not a sequence. An application can import an assembled definition. A caller using a service needs only `connectAgent()`. Local creation and opening do not add remote Agent API operations.
+These are choices, not a sequence. An application can also [load a source directory with `loadDefinition()`](authoring.md#choose-the-source-explicitly) or import an assembled definition. Both supply the same input to `createAgent()` or `openAgent()`. A caller using a service needs only `connectAgent()`. Local creation and opening do not add remote Agent API operations.
 
 ## Creation contract
 

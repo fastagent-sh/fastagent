@@ -20,7 +20,7 @@ fastagent invoke "Create a release checklist and save it to release.md."
 fastagent invoke --last "Add a rollback plan to the same file."
 ```
 
-- The template explicitly enables the file tools needed for the checklist. A [bare definition](authoring.md#decide-what-goes-where) enables no file or shell tools by default.
+- `fastagent init` writes the file tool selection into the project so the checklist works without a shell. [Omitting the selection](authoring.md#decide-what-goes-where) enables no built-in file or shell tools.
 - Configure a tool-capable model once. Project setup can offer to remember the model identifier, never the credential. An explicit `--model` overrides `FASTAGENT_MODEL`, which overrides the project default.
 - Unattended commands MUST return instead of waiting for input. Missing setup tells the caller what to configure next. Data commands support `--json`; diagnostics go to stderr.
 - The CLI can [provision the project-local instance once](instance-opening.md#defaults-and-limits). `--last` reopens the latest session. If its instance or session is missing, report the problem instead of starting over.

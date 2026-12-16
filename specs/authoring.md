@@ -5,7 +5,7 @@ status: proposed
 
 # Agent authoring
 
-> **Candidate SDK design.** Today [`defineAgent()`](../packages/fastagent/src/harnesses/define.ts) returns configuration, [embedding](../docs/embedding.md) uses a built package, and [coding tools](../docs/tools.md#built-in-coding-tools) are on by default. The signatures and defaults below require separate SDK review.
+> **Target behavior.** Today [`defineAgent()`](../packages/fastagent/src/harnesses/define.ts) returns configuration, [embedding](../docs/embedding.md) uses a built package, and [coding tools](../docs/tools.md#built-in-coding-tools) are on by default. Review exact SDK signatures and migration separately before release.
 
 ## Start in an application
 
@@ -62,7 +62,7 @@ Use the same tool value after moving it to another module. A tool that needs con
 | Agent directory | Load the selected directory. Use `SYSTEM.md` for instructions, `AGENTS.md` for project context, `skills/` for file-backed skills, `prompts/` for templates, `.mcp.json` for servers and `src/tools/` for tool modules. All are optional. |
 | Native component | Select the integration explicitly. Preserve its native registration, hooks and state. Do not require the author to translate them to shared tools. |
 
-For a directory, `fastagent.config.ts` is optional. Its default export supplies configuration, not a second definition. This [walkthrough](developer-experience.md#define-the-x-growth-agent) uses `loadDefinition(directory)` as an illustrative name for the asynchronous directory loader. It returns the same kind of definition as `defineAgent()`. Neither route requires an `index.ts` wrapper.
+`loadDefinition(directory)` asynchronously assembles a definition from the [selected directory](developer-experience.md#embed-from-source-or-deploy-a-package). It can execute trusted source modules. Like `defineAgent()`, it returns a reusable definition without creating or opening an instance. Neither route requires an `index.ts` wrapper. The optional `fastagent.config.ts` supplies directory configuration, not a second definition.
 
 Do not merge an explicit module with a neighboring project by convention. Reject ambiguous entry selection. In a directory, an imported tool can be re-exported as a tool module. Reject duplicate tool, skill or MCP server names within the program, identifying both sources. Detect known conflicts before constructing consumers and check factory results and discovered server tools before exposing them. Deliberate deployment overrides are separate from program assembly.
 
@@ -77,7 +77,7 @@ A build packages the selected entry and its resources. Switching from source to 
 | Storage, workspace binding, sandbox provider, credentials and actual grants | Deployment. A target must satisfy program requirements. Selecting a tool does not grant access to a resource. |
 | What to ask and which session to continue | Caller, through the [Agent API](agent-api.md#first-call). A request does not register tools or reconfigure the program. |
 
-**Built-in file and shell tools are opt-in.** Omit `codingTools` to enable none. Select the needed names, such as `codingTools: ["read"]`. A project template can select tools explicitly. Neither an instruction nor a workspace requirement enables a shell. Loading a skill must not require general filesystem access.
+**Built-in file and shell tools are opt-in.** Omitting `codingTools` enables none, whether the program comes from TypeScript, a directory or an installed package. Select the needed names, such as `codingTools: ["read"]`. The [CLI quickstart](developer-experience.md#first-five-minutes) declares its file tools in the generated project. Running the CLI does not add tools. Neither an instruction nor a workspace requirement enables a shell. Loading a skill must not require general filesystem access.
 
 `tools` adds authored operations. An empty list does not remove explicitly enabled coding tools, MCP tools or native registrations. A session's tool selection restricts what the harness offers; it does not add implementations or replace [dispatch authorization](runtime-mutability.md#which-settings-apply).
 
@@ -86,5 +86,5 @@ A build packages the selected entry and its resources. Switching from source to 
 1. Define a text-only agent inside an application containing unrelated instructions, tools and MCP configuration. Place lookalikes in the workspace. Verify the actual model input, offered tools and required bindings. Verify no unrelated module loads and no built-in file or shell tool is offered.
 2. Add a typed tool and an inline skill. Move the tool to an imported module, then reuse it in a directory and an installed package. Compare the result, skill access and declared inputs. Verify missing required configuration prevents work and two instances receive independent values.
 3. Compile the public examples under strict TypeScript with exact optional properties. Check literal and supported library schemas, optional fields and invalid accesses. With 30 clicks, verify that 2,000 impressions yield 1.5% and zero impressions never reach the calculation. Inspect the tool result separately from the final reply.
-4. Exercise duplicate names from static declarations and factories, conflicting server sources and ambiguous entries. Verify actionable refusals without model execution. Compare an explicitly enabled file tool with the text-only control.
+4. Exercise duplicate names from static declarations and factories, conflicting server sources and ambiguous entries. Verify actionable refusals without model execution. Compare a bare directory with a CLI-generated project. Verify that the checklist works with the declared file tools and no shell. Remove the selection, rebuild and check that neither the CLI nor the embedded host adds those tools.
 5. Use the same host and caller with a compatible native definition. Apply [P8–P12](portability.md#portability-checks) without requiring native tools to be rewritten.
