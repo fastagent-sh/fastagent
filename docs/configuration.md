@@ -72,7 +72,10 @@ Register vLLM, Ollama, LiteLLM, or private OpenAI-compatible endpoints via `defi
 --sandbox > FASTAGENT_SANDBOX > sandbox in fastagent.config.ts > "off"
 ```
 
-Both `pi-durable` and `@fastagent-sh/harness-dsh` enforce `sandbox` identically through `SandboxProvider` while sharing durable credentials, interrupt state, `codemode` stores, and conversation mappings. See [Sandboxes & Isolation](sandboxes.md).
+Both adapters use the [sandbox interface](sandboxes.md). Verify the selected provider and tools on the target host. A harness override changes the execution loop, not the format of existing sessions.
+
+> [!WARNING]
+> Do not switch harnesses on a live instance or reuse its storage to try another harness. The other harness can show empty history while some auxiliary state is shared. Use a new root and a distinct PostgreSQL instance name for comparisons. See [moving an agent between hosts](packaging-and-ci.md#moving-an-agent-between-hosts).
 
 ## `codemode` tool aggregation
 

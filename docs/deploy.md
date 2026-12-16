@@ -32,7 +32,7 @@ npx @fastagent-sh/fastagent deploy check --json   # exits 1 if .env*, .fastagent
 
 ## Track 1: Stateless PostgreSQL containers (Kubernetes / Cloud Run / ECS)
 
-When sessions live in PostgreSQL (`FASTAGENT_DATABASE_URL`) and the agent either disables local coding tools (`codingTools: false`) or offloads them to a [cloud `SandboxProvider`](sandboxes.md#3-cloud-microvm-sandboxes-fastagent-shfastagentsandboxes) (`FASTAGENT_SANDBOX=e2b` / `vercel` / `modal` / `opensandbox` / `cloudflare`), **no persistent `/data` disk volume is needed**:
+PostgreSQL can retain session state without a persistent container disk. You can omit `/data` if the agent needs no local files. With [remote sandboxes](sandboxes.md#3-cloud-microvm-sandboxes-fastagent-shfastagentsandboxes), arrange separate retention or synchronization for files you need after replacement. Verify a saved file from the next worker, not just a recovered session.
 
 ```bash
 fastagent deploy init docker
@@ -49,7 +49,7 @@ docker run -d --name my-agent \
   my-agent:1.0.0
 ```
 
-- **Rolling deploys with zero split-brain:** During a Kubernetes or ECS rolling replacement, the new pod waits up to 35 s while the old pod cooperatively yields its idle PostgreSQL lease (or finishes its in-flight turn before handing off).
+- **Rolling deploys:** Keep the same harness and instance name. The new worker can wait for the current writer to release its lease. Complete the handoff before allowing conflicting writes. See [moving an agent between hosts](packaging-and-ci.md#moving-an-agent-between-hosts).
 - **Local workspace tools need `/data`:** If local `codingTools` (`read`/`write`/`edit`/`bash` with `sandbox: "off" | "workspace" | "read-only"`) are enabled, mount a persistent volume at `/data` even when `FASTAGENT_DATABASE_URL` is set so workspace files persist.
 
 ---

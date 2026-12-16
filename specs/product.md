@@ -33,7 +33,7 @@ FastAgent provides [agent-level durability](#agent-level-durability) across task
 
 Developers can run an agent from source, then distribute it as a standard npm package. An application can embed the agent or connect to a self-hosted HTTP service. Both paths MUST expose the same Agent API behavior for shared operations. No FastAgent account or managed service is required.
 
-Choosing another deployment target does not transfer state. Reopening an instance requires its identity, compatible state, and access to its resources. A [compatible program upgrade](runtime-mutability.md#which-program-runs) can continue pending work without the original package. The harness must still be able to read the saved state.
+[Portability](portability.md) means running the program with its chosen harness on compatible hosts. Supporting another harness is a separate claim. Choosing another deployment target does not transfer state. Reopening an instance requires its identity, compatible state, and access to its resources. A [compatible program upgrade](runtime-mutability.md#which-program-runs) can continue pending work without the original package. The harness must still be able to read the saved state.
 
 ### Under your control
 
@@ -89,7 +89,7 @@ Use the [X Growth Agent demo](reference-agent.md#operating-modes) and the [hando
 | Workspace | Replace a worker after a confirmed save. Repeat with a persistent volume and a temporary sandbox that syncs files. | The replacement reads the expected files. Missing required output blocks dependent work. |
 | [Concurrency](architecture.md#concurrency-boundaries) | Let two tools edit one file. Separately, delay a runtime sync until a new owner saves newer work. | Judge tool edits by the tool's own contract. The stale runtime sync must never overwrite the newer save. |
 | Environment | Replace the sandbox with one that can run the saved script but lacks a module it imports. | The agent receives the error, installs the authorized fixture, and produces the expected result without a host fallback. |
-| Portability | Repeat the scenario embedded and over HTTP with separate, equivalent fixtures. | The same caller observes equivalent decisions, errors, and results. Neither run needs a managed account. |
+| [Portability](portability.md#portability-checks) | Install the same package on another host. Repeat the scenario embedded and over HTTP with equivalent fixtures. | The caller observes equivalent outcomes without a FastAgent account. Verify instance recovery separately from a fresh deployment. |
 | Operability | Disconnect, reconnect, inspect, and cancel a session with queued work. | The client can identify the active and queued messages affected. Another session is unchanged. |
 | Safe recovery | Lose the response to a publish request. | An uncertain write is reconciled or reported, never blindly repeated. |
 

@@ -8,14 +8,7 @@ status: current
 
 [← Docs](README.md) · **English** · [简体中文](zh-CN/architecture.md) · [日本語](ja/architecture.md)
 
-FastAgent is designed around six production requirements for server-grade AI agents:
-
-1. **One contract across every topology** so callers never break when you swap models, sandboxes, harnesses, or hosts.
-2. **Crash-proof, single-writer durability** across deploys, disconnects, and scale-to-zero suspends.
-3. **First-class HITL governance** (`requiresApproval`, `api.requestInput`, `$0`-idle pauses, `verifyApproval` wake re-checks).
-4. **Low-latency multi-tool batching** (`codemode` single-turn read/filter orchestration that cannot bypass HITL gates).
-5. **Defense-in-depth secret & sandbox isolation** across local OS sandboxes, cloud sandboxes, or custom `SandboxProvider` adapters.
-6. **Zero-bloat package boundaries** so browsers and edge workers never pull in Node, cloud, or harness SDKs.
+FastAgent exposes one [Agent API](agent-api.md) to embedded and HTTP callers. The selected harness runs the model and tools. A deployment supplies storage, credentials and the execution environment. These choices affect what a worker can do and which work it can recover. See [moving an agent between hosts](packaging-and-ci.md#moving-an-agent-between-hosts).
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
@@ -45,25 +38,26 @@ Every interaction — in-process `openAgent()`, HTTP/SSE, AWS AgentCore SigV4, C
 
 ## 2. Shared serving layer & pluggable runtime harnesses
 
-All platform capabilities live once in the shared serving layer; harnesses own only the turn execution loop and session event storage:
+The current serving layer supplies shared features. Each harness also has its own execution and storage behavior:
 
 | Capability | Shared serving layer | Harness-specific |
 | --- | --- | --- |
 | Prompts, AAIF `skills/`, `prompts/`, `fastagent.config.ts`, runtime `layers`, `fastagent build` | ✓ | — |
 | `defineTool` (Standard JSON Schema v1), `needs()`, live `updateSecrets()`, `.mcp.json` & MCP clients | ✓ | — |
-| Durable [HITL interrupts](human-in-the-loop.md) (`requiresApproval`, `requestInput`, `verifyApproval`, native `toolResult` resume) | ✓ | — |
-| [`codemode`](configuration.md#codemode-tool-aggregation) (sandboxed single-turn read/filter orchestration with fork-accurate `store`/`load`) | ✓ | — |
+| [Human interaction](human-in-the-loop.md) (`requiresApproval`, `requestInput`, `verifyApproval`) | ✓ | — |
+| [`codemode`](configuration.md#codemode-tool-aggregation) batching and session scratchpad | ✓ | — |
 | Pluggable [`SandboxProvider`](sandboxes.md) (local OS, cloud adapters, or custom implementations) | ✓ | — |
-| Model providers (OpenAI, Anthropic, Gemini, DeepSeek, local OpenAI-compatible gateways), durable `/v1/auth/*` (`AES-256-GCM`), OpenTelemetry tracing | ✓ | — |
+| Model providers, [remote authentication](remotes.md#remote-model-provider-authentication) and OpenTelemetry tracing | ✓ | — |
 | Turn execution loop & isolated session event storage | — | `pi-durable` or `dsh` |
 
-Both built-in harnesses pass the same full Agent API conformance suite.
+The shared Agent API test suite exercises both adapters. It does not establish identical model context, recovery behavior or [history migration](configuration.md#harness-and-sandbox-selection).
 
 ## 3. Single-writer consistency & crash recovery
 
-Every accepted message and HITL interrupt commits to durable storage before acknowledgment so sessions survive crashes, restarts, and scale-to-zero pauses. Today FastAgent ships two built-in storage backends:
-- **Local SQLite (`<root>/.state/`):** Zero-config embedded storage using exclusive single-writer locking with WAL.
-- **Shared PostgreSQL (`FASTAGENT_DATABASE_URL` / `openPostgresDatabase`):** Multi-tenant storage partitioned by instance `name`. Active writers hold time-bounded leases (batched over a shared pool), hand off cleanly when idle during rolling deploys, and block stale workspace flushes or sidecar writes (`interrupts`, `conversations`, `codemode`) immediately if a lease is lost.
+Keep the same harness and complete [instance state](sessions-and-storage.md) when replacing a worker. The database does not store ordinary workspace files.
+
+- **Local SQLite:** exclusive single-writer locking with WAL under `<root>/.state/`.
+- **Shared PostgreSQL:** storage partitioned by instance name with time-bounded writer leases. Use a distinct name per instance. Do not rely on a lease to coordinate different harnesses or external file writes.
 
 ## 4. Defense-in-depth security boundaries
 

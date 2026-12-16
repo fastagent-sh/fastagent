@@ -109,7 +109,7 @@ const agent = connectAgent("http://127.0.0.1:8787", {
 });
 ```
 
-Only the connection changes in the caller below. Both handles implement the [proposed interaction API](agent-api.md#shared-typescript-interface). The service owns the worker lifecycle. Its API key authenticates the client, not the social account. Test both paths against equivalent fixtures; changing transports does not transfer state.
+Only the connection changes in the caller below. Both handles implement the [proposed interaction API](agent-api.md#shared-typescript-interface). The service owns the worker lifecycle. Its API key authenticates the client, not the social account. Test both paths against equivalent fixtures. Use the [portability checks](portability.md#portability-checks) before moving the instance or changing its harness.
 
 ## Publish and measure across workers
 
