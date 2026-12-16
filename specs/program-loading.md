@@ -11,7 +11,7 @@ status: proposed
 
 ## What the author supplies
 
-- **Shared authoring.** Use Markdown, skills, prompt templates, MCP servers and TypeScript tools. A directory loader can assemble the definition. Authors can also use `defineAgent()` directly.
+- **Shared authoring.** [Define an agent in TypeScript or load an agent directory](authoring.md#choose-the-source-explicitly). Use Markdown, skills, prompt templates, MCP servers and TypeScript tools.
 - **Native authoring.** Keep an existing [Pi Durable extension](integrations/pi-durable.md#native-programs) or [DSH plugin](integrations/dsh.md#native-programs). Supply the native code and identify its required harness and deployment inputs. A supported integration can assemble the definition without requiring a FastAgent wrapper around each tool, hook or service.
 
 These choices can coexist. For example, the X Growth Agent can ship a shared research skill and a Pi extension that records measurements in a conversation document. The skill can be used elsewhere. The combined program requires compatible Pi behavior even if another harness accepts the same tool schema.

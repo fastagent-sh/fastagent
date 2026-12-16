@@ -7,7 +7,7 @@ status: proposed
 
 > **Proposed walkthrough.** The [agent creation API](instance-opening.md), source imports, requirement syntax, and the [X Growth Agent scenario](reference-agent.md) describe a target experience. For supported commands and APIs, see the [Quickstart](../docs/quickstart.md) and [Agent API](../docs/agent-api.md).
 
-Start with a file that survives a process exit. Then build an agent that uses the results of one task to make a decision hours later, in another session and on a different worker.
+For an existing application, [start with a single TypeScript definition](authoring.md#start-in-an-application). For the CLI walkthrough, start with a file that survives a process exit. Then build an agent that uses the results of one task to make a decision hours later, in another session and on a different worker.
 
 ## First five minutes
 
@@ -20,6 +20,7 @@ fastagent invoke "Create a release checklist and save it to release.md."
 fastagent invoke --last "Add a rollback plan to the same file."
 ```
 
+- The template explicitly enables the file tools needed for the checklist. A [bare definition](authoring.md#decide-what-goes-where) enables no file or shell tools by default.
 - Configure a tool-capable model once. Project setup can offer to remember the model identifier, never the credential. An explicit `--model` overrides `FASTAGENT_MODEL`, which overrides the project default.
 - Unattended commands MUST return instead of waiting for input. Missing setup tells the caller what to configure next. Data commands support `--json`; diagnostics go to stderr.
 - The CLI can [provision the project-local instance once](instance-opening.md#defaults-and-limits). `--last` reopens the latest session. If its instance or session is missing, report the problem instead of starting over.
@@ -37,7 +38,6 @@ app/
 │   ├── app.ts                    # Authenticate callers and select an instance
 │   └── follow-ups.ts             # Register and deliver measurement jobs
 ├── agents/x-growth-agent/
-│   ├── index.ts                  # Assembled source definition
 │   ├── SYSTEM.md                 # Account goals and editorial constraints
 │   ├── skills/                   # Research, editing, and analysis methods
 │   ├── fastagent.config.ts       # Model and execution requirements
@@ -49,15 +49,18 @@ The author defines how to select topics, when to publish, and what to remember. 
 
 ### Declare capabilities, not infrastructure
 
-The agent needs its scripts and media across workers, plus Python and FFmpeg wherever the shell runs. Declare the [baseline environment](requirements.md#authoring-surface) once:
+The agent needs its scripts and media across workers, plus Python and FFmpeg wherever the shell runs. Select the tools and declare the [baseline environment](requirements.md#authoring-surface) in `fastagent.config.ts`:
 
 ```ts
-export default defineAgent({
+import type { AgentConfig } from "@fastagent-sh/fastagent";
+
+export default {
+  codingTools: ["read", "write", "edit", "bash"],
   environment: {
     workspace: "durable",
     executables: ["python3", "ffmpeg"],
   },
-});
+} satisfies AgentConfig;
 ```
 
 The deployment supplies [storage](workspace.md#deployment-choices) and an isolated shell. The demo provides Python and FFmpeg there. The agent can [install additional dependencies](environment.md#agent-managed-dependencies) through authorized tools without changing its definition.
@@ -66,7 +69,7 @@ The demo uses a local publisher without credentials. In a live package, the [pub
 
 ## Embed from source or deploy a package
 
-Use `defineAgent()` or import an assembled definition from the agent directory. An existing [native program](program-loading.md#what-the-author-supplies) can keep its extensions or plugins. The host uses the same `createAgent()` and `openAgent()` operations either way. The proposed source entry point resolves resources relative to that directory. Local development requires no manual build, npm workspace, or registry publication.
+Use `defineAgent()` or [load the directory](authoring.md#choose-the-source-explicitly) relative to `src/app.ts`. An existing [native program](program-loading.md#what-the-author-supplies) can keep its extensions or plugins. The host uses the same `createAgent()` and `openAgent()` operations either way. Local development requires no manual build, npm workspace, or registry publication.
 
 **Editing and redeploying.** Load a new definition to change instructions, skills and tools together. An embedded host can reactivate one instance without restarting the application. The [updated program](runtime-mutability.md#which-program-runs) can continue the same instance's work. Keep new tools compatible with pending operations and test upgrades with outstanding approvals. Supply new static credentials at activation without rebuilding the package.
 
@@ -74,8 +77,9 @@ Use `defineAgent()` or import an assembled definition from the agent directory. 
 
 ```ts
 import { resolve } from "node:path";
-import { createAgent } from "@fastagent-sh/fastagent";
-import growthAgent from "./agents/x-growth-agent/index.ts";
+import { createAgent, loadDefinition } from "@fastagent-sh/fastagent";
+
+const growthAgent = await loadDefinition(new URL("../agents/x-growth-agent/", import.meta.url));
 
 const root = resolve("./data/project-a");
 const agent = await createAgent(growthAgent, { root });
@@ -99,7 +103,7 @@ Use the same `env` option on `createAgent()` for first use. The host supplies `D
 
 **Production.** Verify the intended identity independently of the data you open. A valid volume for the wrong account must not pass that check. See [production identity checks](instance-opening.md#production-identity-checks) and the [optional provisioning example](instance-opening.md#initialize-without-activating).
 
-**Package and serve.** Run `fastagent build` in the agent directory to version, test, and distribute an npm package. Import that package instead of the source entry point, or run `fastagent start` with service authentication and access to the intended instance. A backend connecting to that service uses:
+**Package and serve.** Run `fastagent build` in the agent directory to version, test, and distribute an npm package. Import that package instead of loading the source directory, or run `fastagent start` with service authentication and access to the intended instance. A backend connecting to that service uses:
 
 ```ts
 import { connectAgent } from "@fastagent-sh/client";

@@ -65,10 +65,12 @@ The operation names and outcomes above are the design baseline. The option names
 
 ### Local development
 
+Assume `growth-agent.ts` exports a [definition](authoring.md#start-in-an-application). The same operations apply to a loaded directory or installed package.
+
 ```ts
 import { resolve } from "node:path";
 import { createAgent, openAgent } from "@fastagent-sh/fastagent";
-import growthAgent from "./agents/x-growth-agent/index.ts";
+import growthAgent from "./growth-agent.ts";
 
 const root = resolve("./data/project-a");
 const agent = await createAgent(growthAgent, { root });

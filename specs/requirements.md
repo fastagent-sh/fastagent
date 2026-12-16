@@ -15,6 +15,7 @@ A coding agent that relies on saved files, Git and token-based GitHub CLI authen
 
 ```ts
 export default defineAgent({
+  codingTools: ["bash"],
   environment: {
     workspace: "durable",
     executables: ["git", "gh"],
@@ -26,7 +27,7 @@ export default defineAgent({
 });
 ```
 
-All three fields are optional. Omit `environment` when the enabled tools already describe everything the deployment must provide.
+All three `environment` fields are optional. [Select coding tools explicitly](authoring.md#decide-what-goes-where). Omit `environment` when the enabled tools already describe everything the deployment must provide.
 
 | Field | Required capability |
 | --- | --- |

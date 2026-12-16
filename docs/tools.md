@@ -35,7 +35,10 @@ export default defineTool({
 
 ## Schema validation (JSON Schema or Zod v4)
 
-`parameters` accepts either a literal JSON Schema (`as const` for full TypeScript inference) or any Standard JSON Schema v1 library (**Zod v4**, Valibot, ArkType, Effect Schema). Invalid model arguments are rejected before `execute()` runs.
+Use a literal JSON Schema (`as const` for TypeScript inference) or a schema with Standard JSON Schema v1 input conversion. When the schema supplies a validator, FastAgent checks the arguments before calling your tool.
+
+- **Runtime:** do not rely on every harness to enforce every literal constraint. For example, check a positive denominator before dividing or use a schema with runtime validation ([#1353](https://github.com/fastagent-sh/fastagent/issues/1353)).
+- **TypeScript:** with `exactOptionalPropertyTypes` enabled, TypeScript 7.0.2 can reject a Zod 4.6.7 schema even when runtime validation works ([#1352](https://github.com/fastagent-sh/fastagent/issues/1352)).
 
 > [!TIP]
 > Need a secret inside a tool? Wrap `defineTool()` in [`needs()`](secrets.md) instead of reading `process.env` directly so credentials stay isolated and can rotate live without restarts.
