@@ -27,7 +27,19 @@ Use the [harness authority rules](harness-contract.md#responsibility-and-authori
 | Promised files | [Workspace storage](workspace.md#when-a-write-counts-as-saved) | The saved bytes and removals under the retention contract. Retain a link to a pending or confirmed save only when needed to reconcile dependent work. |
 | Public outcome | FastAgent's settlement rule over committed facts | Each message's irreversible disposition and applicable answer or error. Derive it when the evidence uniquely determines it and cannot later change that outcome. Otherwise commit the missing disposition or association. |
 
-A current permission, deployment secret or external account binding is not a historical execution fact. Rebind and check [current access](environment.md#where-to-check). Tool-owned data such as a scratchpad needs its own retention rule if future work relies on it. A publisher's receipt or business ledger stays with the destination or application. Do not infer either from the transcript.
+Tool-owned data such as a scratchpad needs its own retention rule if future work relies on it. A publisher's receipt or business ledger stays with the destination or application. Do not infer either from the transcript.
+
+## Credentials and recovery
+
+**Restoring an agent restores its work, not its authorization.** Credentials are deployment inputs. Do not use the instance database, workspace or work backup as a credential store. Retain only the non-secret information needed to identify a dependency or check the intended account. A stored reference must not itself grant access.
+
+- The deployment supplies static secrets to [authorized consumers](requirements.md#deployment-and-delivery). Do not copy them into execution records.
+- A CLI user, host or provider can persist a login separately. Where remote sign-in is supported, bind it to an authorized credential store outside the work recovery set. Keep any required installation identity and rotated tokens with that store. A replacement can use the same grant only through a current binding. The store may itself use SQLite. No new public provider interface is required.
+- On restore, never discover credentials from copied files or silently substitute another account. Verify [current access](environment.md#where-to-check) before dependent work. If access is missing, preserve progress and identify the required binding or login. A valid approval still does not supply access.
+
+Removing a saved login removes that source only. Other explicitly authorized sources can remain available. Distinguish removing the login, disabling login endpoints and revoking access at the provider. Restoring a backup must not undo a logout or token rotation.
+
+The [released remote login](../docs/remotes.md#remote-model-provider-authentication) persists grants in instance storage. Changing that behavior requires separate review of existing logins, refresh, logout and the Auth API.
 
 ## Choosing the commit
 
@@ -76,3 +88,4 @@ Use fresh readers, independent receipts and the [harness fault cases](harness-co
 | S5 | Restore a waiting A and queued B. Omit a required part, mix snapshots, then restore the complete set. | Refuse unsafe recovery. The complete restore preserves both receipts and the original question. An unused optional store remains optional. |
 | S6 | Rebuild indexes after compaction and deletion. Reconnect from a retained cursor and request one page as history grows. | Same ordered entries and attachments, no replayed work or retired ID reuse. Measure cold reads, page reads and writes for one new input. |
 | S7 | Move a copy with a pending save and an uncertain publication. Let the former worker finish late. Repeat with an older backup. | No stale publication or blind repetition. Recover the promised bytes and reconcile the destination receipt, or identify missing evidence and block. |
+| S8 | Back up waiting work. Rotate a fixture grant and restore with the current binding, then repeat without it and after logout. Separately place a stale auth file in the restored work directory. | Same receipt and wait. Only the current authorized grant can be used. No credential in the work backup, no revival of a removed grant and no dependent dispatch without access. |

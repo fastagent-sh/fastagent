@@ -45,7 +45,7 @@ Supply the corresponding provider API key in `.env` (local dev) or `openAgent({ 
 Run `fastagent models [filter]` to list every available `provider/modelId` and check which credentials are currently active.
 
 > [!TIP]
-> Use `fastagent login` locally—or `fastagent login --remote <name>` / `connectAuth()` in production—to sign an instance into OAuth or API-key providers with encrypted durable storage.
+> Use `fastagent login` locally or [sign in remotely](remotes.md#remote-model-provider-authentication) with `fastagent login --remote <name>` or `connectAuth()`. Remote logins persist in instance storage. FastAgent encrypts stored provider credentials only when `FASTAGENT_CREDENTIALS_KEY` is configured. Protect backups accordingly.
 
 ## Custom & private gateways (Ollama, vLLM, LiteLLM)
 

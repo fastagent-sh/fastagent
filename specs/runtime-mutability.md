@@ -46,7 +46,7 @@ Order an update racing with request preparation before or after that boundary. E
 
 Settings are not grants. Check current authority and isolation before dependent actions, even after approval. The host or integration must bind the intended external account. If it cannot do so, block the affected action. A past decision or a cached token alone cannot establish current authority.
 
-A provider can refresh credentials and an MCP client can reconnect without changing the program. The runtime need not offer in-place secret updates, manage external authorization lifecycles, or keep streams connected across worker replacement.
+A provider can [refresh credentials independently of work recovery](storage.md#credentials-and-recovery) and an MCP client can reconnect without changing the program. The runtime need not offer in-place secret updates, manage external authorization lifecycles, or keep streams connected across worker replacement.
 
 ## Acceptance cases
 
