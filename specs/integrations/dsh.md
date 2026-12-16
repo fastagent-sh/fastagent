@@ -15,6 +15,8 @@ Where available, `ctx.sessionData.open(id, { mode: "read" })` can preview recove
 
 A recoverable admission identifies the original input, its order, mode, target and public receipt. If an admission record precedes native delivery, use that same identity in the DSH message source. Do not expose provisional IDs or request keys through memory indexes. On an ambiguous write, check storage before retrying.
 
+For a [keyed first invocation](../storage.md#first-invocation-without-a-session-id), the accepting message can carry an instance-scoped first-request key distinct from ordinary session-scoped matching. Enforce uniqueness within the retry window. Commit public session metadata and the first receipt together before updating in-memory indexes. A prepared native header alone must not appear in the session list or start work.
+
 On recovery, compare each admission with the committed session, not just a cached `running` flag:
 
 | Evidence | Action |

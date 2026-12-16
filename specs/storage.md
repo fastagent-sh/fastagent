@@ -49,6 +49,18 @@ The [released remote login](../docs/remotes.md#remote-model-provider-authenticat
 
 On a lost commit response, read from an authority that can establish the outcome. A stale replica, unavailable index or timed-out read cannot establish absence. Before retrying, exclude a still-pending first write or use a conditional operation that cannot accept both. Recheck stops and ownership. Repeat this rule if recovery itself fails. Apply the [partial commit cases](harness-contract.md#reconciling-partial-commits); if neither reconciliation nor safe retry is possible, preserve the evidence and report the blocker.
 
+### First invocation without a session ID
+
+A caller sends `{ content: "Publish", idempotencyKey: "job1" }` and loses the response. The retry has no session ID. A search for `job1` across sessions is ambiguous: another session may legitimately have used that key. A conversation name or the latest session cannot resolve it either.
+
+Preserve which admission originated from that first request. Within the [retry window](session-model.md#retries-and-identity-reuse), the instance must resolve the scoped key to the original session and message or recognize that the target was retired. The association can be an indexed property of the admission or a native document referencing it. It needs neither a separate conversation database nor a second copy of the message. Rebuilding an index requires the original scope, not just per-session keys.
+
+- **Before acceptance:** native preparation may allocate an ID or write a header. Keep it out of public lookup, listing and latest-session selection. It must not authorize execution. Reuse or reclaim abandoned preparation only after excluding an outstanding commit.
+- **At acceptance:** make the new session, first receipt and any retry association recoverable together. Only one competing request can win. Check retries against the original request, not today's settings or an expanded prompt that may have changed. A lost reply must not make the work depend on a retry.
+- **After deletion:** keep enough evidence to refuse a still-recognized retry without retaining the deleted content. Expiring a retry key neither deletes a session nor permits reuse of a retired session ID.
+
+Explicit `sessions.create` commits a session without input and has its own retry scope. A reusable business name belongs to the application. If a caller-chosen session ID differs from the harness's ID, keep the binding with session creation and honor its retirement.
+
 ## Write ownership
 
 A takeover must order **all conflicting authoritative writes** with the change of owner. This includes an already submitted write, a deletion, native repair, and a delayed runtime file publication. A write committed before takeover must be visible to the replacement. A former owner's write arriving afterwards must not take effect or receive a success acknowledgment. Checking a lease before sending a write or observing loss on the next heartbeat is insufficient.
@@ -81,7 +93,7 @@ Use fresh readers, independent receipts and the [harness fault cases](harness-co
 
 | Case | Fault or change | Required observation |
 | --- | --- | --- |
-| S1 | Lose the first reply to a keyed invocation before the caller knows the session ID. Retry concurrently through Embedded and HTTP, using both `invoke` and `stream`. | One session and receipt for equivalent input. Conflicting reuse fails. An unavailable lookup never creates another session. |
+| S1 | Interrupt [first invocation](#first-invocation-without-a-session-id) before acceptance or lose the reply afterwards. Race keyed retries across Embedded and HTTP, `invoke` and `stream`. Repeat after deletion. | No visible provisional session. One accepted receipt and fixture action for equivalent input. Refuse conflicts and retired targets. An unavailable lookup never creates another session. |
 | S2 | Stop before delivery, after receiver commit and again during reconciliation. Expire the caller key. | The original input advances once, in order, without a new submission. A confirmed stop still wins. |
 | S3 | Delay a queue or decision write, transfer ownership, confirm cancellation, then release the write. Reverse the commit order. | A new reader sees the committed cancellation and its exact scope. No stale wait or queue reappears. |
 | S4 | Open another native namespace against the same target while the first writer is live and after it exits. | No competing activation, empty replacement history or mutation of shared state. |

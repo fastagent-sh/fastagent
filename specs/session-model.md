@@ -64,7 +64,7 @@ An unrelated follow-up queued behind a decision stays `queued`. See [when the ca
 
 ## Retries and identity reuse
 
-An idempotency key identifies a request within its instance, operation, and target. Creating a session, sending input, steering a message, and resolving an interrupt are distinct operations. Both input methods share one key scope. The same key in two independent sessions does not link their work. If the caller omitted the session ID, matching must work before it knows that ID.
+An idempotency key identifies a request within its instance, operation, and target. Creating a session, sending input, steering a message, and resolving an interrupt are distinct operations. Both input methods share one key scope. The same key in two independent sessions does not link their work. If the caller omitted the session ID, retry with it still omitted. [First-invocation lookup](storage.md#first-invocation-without-a-session-id) must work before the caller knows that ID.
 
 The deployment must state how long it can recognize a retry, including the lookup for a first invocation. Within that scope and window:
 
@@ -74,7 +74,7 @@ The deployment must state how long it can recognize a retry, including the looku
 
 Outside that window, reconcile by saved IDs or application records before resubmitting work with external effects. Expiry of a lookup does not cancel a message or delete its history. [External actions](architecture.md#external-actions) still need their own retry contract.
 
-Today, `invoke` can reapply old session settings on a duplicate request and can run a named request again after deletion. Preventing these outcomes is a target, not a released guarantee.
+Today, `invoke` can reapply old session settings on a duplicate request and can run a keyed request again after deletion, even when the original invocation supplied no conversation name. Preventing these outcomes is a target, not a released guarantee.
 
 ## Fork and delete
 
