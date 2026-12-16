@@ -10,7 +10,10 @@ status: current
 
 **Zero-config SQLite locally. Bring Your Own PostgreSQL in production.**
 
-FastAgent stores every conversation turn, tool result, approval interrupt, and `codemode` scratchpad entry outside the compute process—inside your own SQLite file or existing PostgreSQL database, with no second database or vendor lock-in. Sessions survive crashes, deploys, and `$0`-idle container suspends automatically.
+Local SQLite storage can span several databases under `<root>/.state/`. For example, `codemode` saves session values in `codemode.sqlite`. Copying only `agent.sqlite` can lose those values, pending approvals or request mappings. Close all writers cleanly before copying the complete state directory. Committed changes can still be in the write-ahead log (`-wal`); an integrity check on the main file alone cannot show whether it includes them. Protect the directory as sensitive data, back up workspace files separately and do not mix snapshots.
+
+> [!WARNING]
+> Restoring an older backup is different from restarting with current state. Keep clients disconnected until you reconcile later work and external effects. With `pi-durable`, session and message IDs issued after the backup can be reused for different work. Do not replay saved requests or controls against the restored copy based on those IDs alone.
 
 ```ts
 import { openAgent, openPostgresDatabase } from "@fastagent-sh/fastagent";
@@ -76,7 +79,7 @@ FastAgent reuses the existing session mapped to `"ticket:SUP-4821"`, or creates 
 
 ## Forking & context compaction
 
-- **Branching (`forkFrom`):** Call `agent.sessions.create({ forkFrom: { sessionId, entryId } })` to branch a conversation from any historical entry. Entries up to the fork point keep their original IDs, and `codemode` key-value state reconstructs cleanly to that exact point in time.
+- **Branching (`forkFrom`):** Call `agent.sessions.create({ forkFrom: { sessionId, entryId } })` to branch a conversation from any historical entry. For `codemode`, omitting `entryId` copies current scratchpad values. Specifying it rebuilds values from recorded tool results. A crash between a scratchpad write and its result, or a missing scratchpad database, can make these paths disagree even at the same entry.
 - **Compaction (`sessions.compact`):** Compact long conversations with optional `instructions` (`"Preserve all open PR numbers and pending approvals"`) to emit a durable `compaction` entry and reclaim context window space.
 
 ## Clean shutdown

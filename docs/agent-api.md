@@ -39,10 +39,10 @@ Full TypeScript types ship in `@fastagent-sh/client` and `@fastagent-sh/fastagen
 
 ## Reliability guarantees
 
-- **Accepted once, settled once.** Messages are persisted before acknowledgment and reach exactly one terminal state even across crashes or restarts.
-- **Safe retries.** Resending with the same `idempotencyKey` returns the existing message without re-running it.
+- **Track accepted work.** Save the session and message IDs from the receipt. A disconnected client cannot infer whether the request was accepted.
+- **Retries.** Prefer `messages.get` when you know the session and message IDs. Check [retry limits and settings](#first-call-retries) before resending input.
 - **Recoverable after disconnects.** If your network drops mid-response, fetch the outcome with `messages.get` or resume the event stream from the last durable `entry.id`.
-- **Same contract on every harness.** Both `pi-durable` and `@fastagent-sh/harness-dsh` uphold the exact same semantics.
+- **External effects.** A request key does not deduplicate a write at an external service. Reconcile uncertain outcomes with that service.
 
 ## Core objects
 
@@ -69,7 +69,7 @@ session s1
 
 - **Caller-named `conversation`:** Pass `conversation: "daily-digest"` or `"slack:C123:456"`. FastAgent reuses the mapped session, or creates one titled with that name if absent or previously deleted.
 - **Strict `sessionId`:** Target an existing session id directly (refuses `not_found` if missing). Mutually exclusive with `conversation`.
-- **Ephemeral:** Omit both to create a fresh session automatically. With `idempotencyKey`, retries return the same ephemeral session and message instead of creating duplicates.
+- **Automatic session:** Omit both to create a fresh session. An `idempotencyKey` lets you find it again if the response is lost.
 - **Session settings:** Optional `session` (`SessionSettings`) configures a new session or updates an existing one when explicitly passed.
 - **Extended wait:** HTTP `POST /v1/invoke` supports `wait` up to `600` seconds (`LIMITS.invokeWaitSeconds`) or `"stream": true`.
 
@@ -83,6 +83,16 @@ const msg = await agent.invoke(
   { wait: 300 },
 );
 ```
+
+### First-call retries
+
+An `idempotencyKey` can identify a previous message without protecting later session changes. Both `invoke` and `invokeStream` apply any supplied `session` settings **before** checking for a duplicate message. For example, replaying a request with `maxSteps: 3` after raising the limit to 7 can reset it to 3, even when no new message runs.
+
+Keep configuration changes in `sessions.update` and omit `session` from requests you intend to retry. If you know the session ID, use `messages.get({ sessionId, messageId })` or `messages.get({ sessionId, idempotencyKey })` to check the receipt without changing settings.
+
+For an automatic session, FastAgent maps the request key to the generated session ID. The default lookup window is 24 hours from the mapping write. Expiration does not delete the session or its history. Keep `conversations.sqlite` with the rest of the SQLite state, or retain `fastagent_conversations` in PostgreSQL.
+
+If the session was deleted, the mapping was lost or the window expired, resending the same request can create another session and repeat the operation. Check saved receipts and external effects before resubmitting. Reuse the original target, input and key only while the original session and lookup remain available.
 
 ## Working with sessions & messages
 
@@ -108,7 +118,7 @@ Passing an `AbortSignal` (`signal`) stops your client wait or stream without can
 ### Sending options & message lifecycle
 
 - **Content:** Pass a string or a non-empty array of `text` and base64 `image` parts. A message starting with `/<name>` matching `info().commands` expands that prompt template or `/skill:<name>` while recording the original text in the `user` entry.
-- **Idempotency:** Pass `idempotencyKey` (1–256 chars, well-formed UTF-16 without NUL bytes or lone surrogates, unique per session). `connectAgent` generates one automatically when omitted. If a call rejects with `unconfirmed`, retry with the same key.
+- **Idempotency:** Pass `idempotencyKey` (1–256 chars, well-formed UTF-16 without NUL bytes or lone surrogates, unique per session). `connectAgent` generates a new key for each call when omitted. Supply your own key before the first call if you may need to retry.
 - **Caller metadata:** Attach up to 16 string key-value pairs (keys 1–64 chars, values ≤ 512 chars) for your own routing/correlation. Returned on `send`, `get`, and `done`, and never shown to the model.
 - **Busy sessions (`whenBusy`):**
   - `"queue"` (default): wait in line behind current work.
@@ -119,8 +129,8 @@ Passing an `AbortSignal` (`signal`) stops your client wait or stream without can
 | --- | --- | --- | --- |
 | `queued` | No | — | Accepted and waiting its turn |
 | `running` | No | — | Executing now |
-| `awaiting_approval` | No | — | Durably paused awaiting human tool approval (`message.interrupts`); `busy()` is `false` |
-| `input_required` | No | — | Durably paused awaiting structured human input (`message.interrupts`); `busy()` is `false` |
+| `awaiting_approval` | No | — | At least one pending approval; inspect each `interrupt.kind` for additional input requests |
+| `input_required` | No | — | Awaiting structured input; no pending approvals |
 | `completed` | Yes | Final `assistant` entry | Answered normally |
 | `incomplete` | Yes | Partial `assistant` entry (token limit) or absent (`maxSteps`) | Hit model output token limit or `maxSteps` turn-step cap |
 | `failed` | Yes | — | Failed; `message.error` explains why (`missing_model`, `auth_required`, `model_error`, `internal`) |
@@ -169,8 +179,8 @@ CLI-served instances (`fastagent dev` / `start`) and embedded instances opting i
 
 Refused operations reject with `AgentError` (`{ code, message, retryable, details? }`); failed messages carry the same `AgentErrorData` shape in `message.error`.
 
-- **Retryable codes:** `busy` (`409`/`429`/`503`) and `unavailable` (`503`) honor `Retry-After` and are safe to retry with the same `idempotencyKey`.
-- **Uncertain writes:** `unconfirmed` (`500`) should be resent with the exact same `idempotencyKey` to reconcile safely.
+- **Retryable codes:** For `busy` (`409`/`429`/`503`) and `unavailable` (`503`), honor `Retry-After` and the [retry limits](#first-call-retries).
+- **Uncertain writes:** For `unconfirmed` (`500`), check the original receipt. Do not automatically replay an invocation carrying `session` settings.
 - **Forward compatibility:** Ignore unknown event types or entry kinds, treat unknown session statuses as busy, use `hasEnded(message)` to detect terminal states, and branch on `error.retryable`.
 
 > [!TIP]

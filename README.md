@@ -63,9 +63,13 @@ To set a [default model](https://github.com/fastagent-sh/fastagent/blob/main/doc
 
 ## What makes an agent durable?
 
-An **agent instance** can outlive the process that runs it. A new process can reopen the same instance using its stored state and resume a pending task.
+Durable execution lets an interrupted task resume. **Agent-level durability** lets the same agent build on finished work across tasks, sessions, and deployments.
 
-Each **session** has its own conversation history. Sessions in the same instance share a **workspace**, so a new session can read `release.md` without inheriting the conversation that created it. To keep files across deployments, persist the workspace as well as the agent's state.
+An **agent instance** keeps its identity when a new process reopens it with the same storage. Each **session** has its own conversation history, but sessions in the same instance share a **workspace**. In the Quickstart, `--last` continues the original conversation. A new session could instead read `release.md` without inheriting that conversation.
+
+![One agent instance across two processes. Session A creates and updates release.md. Session B reads the saved file with its own history.](https://raw.githubusercontent.com/fastagent-sh/fastagent/main/assets/agent-level-durability.svg)
+
+To keep files across deployments, persist the [workspace](#declare-requirements) as well as the agent's state.
 
 | Capability | What is preserved | What you can do |
 | --- | --- | --- |
@@ -253,7 +257,7 @@ fastagent deploy check --json
 - **[Release checklist](#quickstart)**: Continue a task in a new process and inspect the updated file.
 - **[SaaS copilot](https://github.com/fastagent-sh/fastagent/tree/main/examples/saas-copilot)**: Embed a multi-tenant copilot in Hono with resumable streaming and role-based approvals.
 - **[GitHub repository agent](https://github.com/fastagent-sh/fastagent/tree/main/examples/github-repo-agent)**: Maintain a conversation for each issue or pull request and require maintainer approval before posting.
-- **[X growth agent](https://github.com/fastagent-sh/fastagent/tree/main/examples/x-growth-agent)**: Run scheduled research, draft posts, and request editorial approval before publishing.
+- **[X growth agent](https://github.com/fastagent-sh/fastagent/tree/main/examples/x-growth-agent)**: Use an external schedule to research topics, track past posts, and request editorial approval before publishing.
 
 ## Packages
 

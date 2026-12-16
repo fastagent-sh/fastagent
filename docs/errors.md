@@ -14,16 +14,16 @@ Refused operations reject with an `AgentError` carrying `{ code, message, retrya
 import { AgentError } from "@fastagent-sh/client";
 
 try {
-  await agent.invoke({ conversation: "order:9231", content: "Status?" }, { wait: 60 });
+  await agent.invoke({ conversation: "order:9231", content: "Status?", idempotencyKey: "status:9231:1" }, { wait: 60 });
 } catch (error) {
   if (error instanceof AgentError) {
-    console.error(error.code, error.retryable, error.details);
-    if (error.retryable) {
-      // Safe to retry with the same idempotencyKey
-    }
+    console.error(error.code, error.retryable);
   }
+  throw error;
 }
 ```
+
+`retryable` describes the error, not every side effect of repeating the request. A duplicate `invoke` can reapply old `session` settings. Check the receipt with `messages.get` when possible and follow the [retry limits](agent-api.md#first-call-retries).
 
 ## `AgentError` code reference
 
@@ -38,8 +38,8 @@ try {
 | `missing_tool` | `409` | No | Session allowlist enables a tool not present in the agent build | Align `session.tools` with `agent.info().tools` |
 | `auth_required` | — *(in `message.error`)* | No | Upstream model provider lacks a valid credential or OAuth token expired | Run `fastagent login --remote` or `updateSecrets()` |
 | `model_error` | — *(in `message.error`)* | No | Upstream LLM API returned an error or rate-limit exhaustion | Check provider status, quota, or fallback model |
-| `unconfirmed` | `500` | No* | Write outcome uncertain after crash/timeout | Resend with the **exact same `idempotencyKey`** to reconcile safely |
-| `unavailable` | `503` | Yes | Transient service, storage, or sandbox outage | Back off using `Retry-After` and retry with same `idempotencyKey` |
+| `unconfirmed` | `500` | No | Write outcome uncertain after crash/timeout | Reconcile the original receipt and any external effects before resubmitting |
+| `unavailable` | `503` | Yes | Transient service, storage, or sandbox outage | Honor `Retry-After` and the [retry limits](agent-api.md#first-call-retries) |
 | `internal` | `500` | No | Unexpected internal runtime failure | Capture `trace_id` and inspect server logs |
 
 > [!TIP]

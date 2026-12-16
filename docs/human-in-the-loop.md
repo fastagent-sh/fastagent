@@ -1,6 +1,6 @@
 ---
 title: Human-in-the-Loop (HITL) Governance
-description: "Pause agent turns at $0 compute for HITL approvals and structured input, re-verify permissions with verifyApproval, and resume via CLI or AG-UI."
+description: "Pause for approvals and structured input, recheck permissions with verifyApproval, and resume via CLI or AG-UI."
 status: current
 ---
 
@@ -8,12 +8,12 @@ status: current
 
 [← Docs](README.md) · **English** · [简体中文](zh-CN/human-in-the-loop.md) · [日本語](ja/human-in-the-loop.md)
 
-Production agents move from read-only analysis to real-world actions: issuing refunds, merging pull requests, updating CRM records, or rotating infrastructure. FastAgent builds Human-in-the-Loop (HITL) governance directly into the shared serving layer so **every runtime harness (`pi-durable` and `dsh`) enforces identical approval and structured-input pauses**.
+Use `requiresApproval` to ask before a tool starts. Use `api.requestInput()` to collect structured input inside a tool. Both `pi-durable` and `dsh` expose these requests through the Agent API.
 
 While a turn waits for a human decision:
 - Every pending interrupt is persisted in durable storage (SQLite or PostgreSQL) before acknowledgment.
-- **`agent.busy()` returns `false`**, so scale-to-zero hosts (Fly.io, Railway, Cloud Run, AWS AgentCore) suspend cleanly to **$0 compute** until a human responds hours or days later.
-- On wake, FastAgent re-verifies normalized arguments, approval policy metadata, sibling approvals in parallel rounds, and optional host responder authority (`verifyApproval`) before executing a single line of tool code.
+- A pending decision alone does not keep `agent.busy()` true. The host determines when to suspend compute and how to wake the agent.
+- For approvals, FastAgent rechecks the operation and policy before dispatch. A tool requesting input has already started.
 
 ## 1. Gate mutating tools (`requiresApproval`)
 
@@ -82,7 +82,10 @@ export default defineAgent({
 
 ## 2. Request structured human input (`api.requestInput`)
 
-Inside `defineTool`, call `await api.requestInput({ prompt, schema })` (`requestInput` is non-optional on `ToolExecutionApi`) when a tool needs structured parameters, an OTP, or a target choice from a human operator:
+Inside `defineTool`, use `await api.requestInput({ prompt, schema })` to request a target or other structured parameters.
+
+> [!IMPORTANT]
+> On resolution, the current runtime calls `execute` again from the beginning, even without a restart. Ask before making changes that must not repeat. Combine related fields in one request: successive calls in one tool invocation can ask the second question again instead of returning its answer. Do not collect secrets through a persisted input request.
 
 ```ts
 // src/tools/select-region.ts
@@ -118,40 +121,41 @@ export default defineTool({
 
 ## 3. Combine `codemode` fan-out reads with top-level HITL gates
 
-When [`codemode`](tools.md#single-turn-tool-batching-codemode) is enabled, FastAgent enforces strict read/write separation:
-- Non-interactive read/query tools run inside the sandboxed `codemode` runtime (`Promise.all` fan-out and local JSON filtering in one model turn).
-- Tools with `requiresApproval` or `api.requestInput()` are automatically excluded from `<codemode>` inline declarations and fail closed if called inside a script, instructing the model to invoke mutating tools as top-level tool calls where `awaiting_approval` (`$0` idle) and `verifyApproval` apply.
+Use [`codemode`](tools.md#single-turn-tool-batching-codemode) to batch non-interactive lookups. The runtime does not infer whether an arbitrary tool changes external state. Gate sensitive actions explicitly and enforce authorization in the tool or destination.
+
+Tools declaring `requiresApproval` are excluded from the script's callable declarations. A tool that asks for input dynamically can still appear there. A script cannot collect a response through `api.requestInput()`. Invoke interactive tools directly instead.
 
 ## 4. Resolve interrupts from callers, CLI, or AG-UI 1.0
 
-When a turn pauses, `session.status` and `message.status` become `"awaiting_approval"` or `"input_required"`, and `message.interrupts` (plus `session.interrupts` and live `interrupt_requested` events) lists every `PendingInterrupt`.
+A message with both approval and input requests has status `awaiting_approval`. Inspect each item's `kind` in the current `message.interrupts` snapshot. A live `interrupt_requested` event describes one request, not the whole set.
 
 ### Programmatic (`openAgent` or `@fastagent-sh/client`)
 
-```ts
-const msg = await agent.invoke(
-  { conversation: "refund:ch_991", content: "Refund $75 on charge ch_991" },
-  { wait: 60 },
-);
+Call this handler only after an authorized reviewer approves the specific request. Use a key saved for that decision and derive the reviewer ID from the authenticated host session.
 
-if (msg.status === "awaiting_approval") {
-  for (const interrupt of msg.interrupts ?? []) {
-    const resumed = await agent.messages.resolve(
-      {
-        sessionId: msg.sessionId,
-        interruptId: interrupt.id,
-        resolution: { action: "approve" }, // or { action: "deny", reason: "Duplicate request" }
-        responder: "user:alice",
-        idempotencyKey: `approve-${interrupt.id}`,
-      },
-      { wait: 120 },
-    );
-    console.log(resumed.status, resumed.answer?.text);
-  }
+```ts
+import type { Agent, PendingInterrupt } from "@fastagent-sh/client";
+
+export async function approveReviewed(
+  agent: Agent,
+  request: Extract<PendingInterrupt, { kind: "approval" }>,
+  reviewerId: string,
+  decisionKey: string,
+) {
+  return agent.messages.resolve(
+    {
+      sessionId: request.sessionId,
+      interruptId: request.id,
+      resolution: { action: "approve" },
+      responder: reviewerId,
+      idempotencyKey: decisionKey,
+    },
+    { wait: 120 },
+  );
 }
 ```
 
-For `"input"` interrupts (`msg.status === "input_required"`), pass `resolution: { action: "submit", input: { region: "eu-west-1", canaryPercent: 10 } }`. In parallel multi-tool rounds where several tools pause together, resolving one interrupt while others remain pending returns the still-paused `Message` immediately; resolving the final pending interrupt resumes the turn and streams/waits to completion.
+For `kind: "input"`, collect the requested fields and pass `resolution: { action: "submit", input: { region: "eu-west-1", canaryPercent: 10 } }`. Check the returned message after each decision. It can still have pending requests or change to `input_required` after the last approval.
 
 ### Non-blocking CLI (`fastagent invoke` & `fastagent interrupt`)
 
@@ -174,7 +178,7 @@ fastagent interrupt submit int_01J... --session <sessionId> --data '{"region":"e
 
 ## 5. Enforce responder authority & wake re-verification (`verifyApproval`)
 
-Between the moment an agent requests approval and the moment a human clicks "Approve", permissions or policies may change (an operator loses their role, or a policy rule version bumps). On every `approve` resolution, FastAgent automatically re-checks:
+Between the moment an agent requests approval and the moment a human clicks "Approve", permissions or policies may change (an operator loses their role, or a policy rule version bumps). Before dispatching an approved operation, FastAgent checks:
 
 1. **Normalized argument hash & summary** against the current tool schema and `requiresApproval` policy.
 2. **Policy metadata** (`ruleId`, `ruleVersion`, `requiredRole`).
@@ -206,11 +210,11 @@ const agent = await openAgent(definition, {
 ### Concurrent team approvals (idempotent first-write-wins)
 
 If two operators click "Approve" (or "Approve" vs "Deny") on the same interrupt simultaneously:
-- Retrying with the **same** `idempotencyKey` replays the settled result cleanly.
+- Use the **same** `idempotencyKey` only to retry the **same response**. The current resolver can return the original message even if you change the decision or input under that key. This does not mean the changed response was accepted.
 - A second caller with a **different** `idempotencyKey` receives `AgentError("conflict")` (HTTP `409`) whose `details.outcome` carries the winning `InterruptOutcome` (`status`, `resolvedBy`, `resolvedAt`, `reason`), so team UIs can immediately render *"Already approved by user:alice"*.
 
 ## Next steps
 
 - Wire HITL interrupt & resume directly into frontend UIs in [Frontend & Multi-Agent Protocols](protocols.md).
 - Embed `verifyApproval` alongside your own auth and RBAC in [Embedding](embedding.md).
-- See how scale-to-zero hosts sleep at `$0` during approval waits in [Deploy](deploy.md) and [Benchmarks & Cost Model](benchmarks.md).
+- See deployment and idle-cost considerations in [Deploy](deploy.md) and [Benchmarks & Cost Model](benchmarks.md).

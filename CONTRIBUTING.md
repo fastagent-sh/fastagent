@@ -99,6 +99,12 @@ A PR is mergeable only when:
 
 Add the spec cases a change makes or changes ([test/README.md](test/README.md)). One-off scenario scripts are run and deleted, not committed.
 
+## Specifications and releases
+
+- [`specs/`](specs/product.md) defines target behavior and acceptance criteria. Start with `status: proposed`. Change a specification to `accepted` only after explicit maintainer approval of that contract. Merging a proposal does not approve or release it.
+- `docs/` and runnable README examples describe released behavior. Verify claims against the implementation and [executable tests](test/README.md). An accepted specification alone does not establish support.
+- Keep each rule in one specification and link to it from related contracts. Track implementation gaps and progress in issues.
+
 ## Merge strategy
 
 **Squash merge only** — the repository settings enforce it (rebase merges and merge commits are disabled). One PR lands as exactly one commit on `main`, so `main` reads as a sequence of reviewed changes and history stays linear.
@@ -123,7 +129,7 @@ All changes still go through a PR. Force-pushing to `main` is forbidden. Long-li
 
 - Subject line: `type(scope): summary` (e.g. `fix(config): reject ambiguous config files`).
 - Body: explain the durable *why*, not the editing history. Do not narrate intermediate discussion or "fixed it again" cycles.
-- Do not commit design notes, plans or progress logs (`*_PLAN.md`, `HANDOFF.md`). The code is the only source of truth: a reason that stays true goes into a file's header, and a user-facing change into its guide in `docs/`.
+- Do not commit research notes, plans or progress logs (`*_PLAN.md`, `HANDOFF.md`). Keep change rationale in the PR and enduring behavioral contracts in [specifications](#specifications-and-releases).
 
 ## Dependencies
 
