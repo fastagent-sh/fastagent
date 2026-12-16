@@ -45,6 +45,8 @@ These are choices, not a sequence. An application can import an assembled defini
 
 A refused open must not initialize state, insert a replacement registration, or substitute an empty workspace. Distinguish an [intentionally empty workspace](workspace.md#binding-the-actual-files) from a missing mount before seeding files. Closing a handle releases runtime resources without deleting the agent.
 
+For copied or restored state, verify the [recovery set and writer transfer](storage.md#backup-move-and-restore) before activation. A matching ID alone cannot establish that a backup is complete or current.
+
 ### Production identity checks
 
 Production recovery requires trusted evidence of [which agent to expect](domain-model.md#instance-identity) independent of the state being opened. A host record or trusted deployment mapping can provide that evidence. Verify the match at activation, not just in an earlier lookup. Missing or invalid evidence must never weaken a required check.

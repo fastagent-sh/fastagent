@@ -15,7 +15,7 @@ An agent can exist without a running process. FastAgent borrows identity and act
 | --- | --- |
 | Identity and lifecycle | Create independent agents. Reopen the intended instance or refuse. Releasing compute does not delete work. |
 | [Execution coordination](execution-model.md) | Account for accepted input, route decisions to the right work, and reject conflicting or stale changes to runtime state. |
-| Persistence and recovery | Distinguish live progress from committed work. Resume safely or explain what prevents recovery. |
+| [Persistence and recovery](storage.md) | Distinguish live progress from committed work. Resume safely or explain what prevents recovery. |
 | Resource binding | Verify required capabilities where tools run. Honor configured isolation and report unavailable resources. |
 | Observation and control | Expose status, errors, and the scope and outcome of interventions, including while work is waiting. |
 

@@ -22,7 +22,7 @@ A harness chooses its loop, model routing, context, tool scheduling, retry strat
 | Did an external action succeed? | Evidence the tool or destination recognizes. An intent, approval or missing tool result cannot establish success. |
 | What may callers observe as final? | The [settled disposition](durability.md#observable-outcomes) of each message, after accounting for outstanding decisions, required saves and controls. A native result can suffice when it establishes all of these facts. |
 
-Each fact has one authority. Indexes, caches and public views may be rebuilt from it. If native evidence suffices, do not require a second durable copy. If it does not, retain only the missing facts and their association with the work. This contract prescribes no common session format, event log, checkpoint API or execution store.
+Each fact has one authority. Indexes, caches and public views may be rebuilt from it. If native evidence suffices, do not require a second durable copy. If it does not, retain only the missing facts and their association with the work. See [choosing the commit](storage.md#choosing-the-commit) and [write ownership](storage.md#write-ownership). This contract prescribes no common session format, event log, checkpoint API or execution store.
 
 ## Capability requirements
 

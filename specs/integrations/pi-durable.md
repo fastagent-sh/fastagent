@@ -12,6 +12,7 @@ status: proposed
 Use a Pi conversation for the session's native work. In one `conversation.commit`, check the target and any existing request, call `conversation.admit` and associate the submission with the public receipt. Pi documents can hold additional information such as original input metadata. Treat the ID inside the callback as provisional. A failed commit must not populate a public success cache.
 
 - Compare keyed retries with the original [admission](../execution-model.md#admission-and-steering) before applying new settings, checking capacity or starting work. A request ID match alone does not prove equivalent content.
+- For an automatically created session, preserve the [first-invocation association](../storage.md#choosing-the-commit) at instance scope. Do not require the caller to supply the conversation ID it never received.
 - Derive queue membership from submissions and incorporation from placement and run inputs. Keep follow-ups in the native inbox when it preserves ordering across a wait. Release eligible work after an unanswered run without admitting it twice. Cover failure and abort separately.
 - A busy conversation is not a particular run. Even `whenIdle: "reject"` with `whenBusy: "steer"` can admit input during a final response that Pi places in the next run. Offer targeted steering only if the integration can bind **placement** to the intended work. Otherwise refuse it before admission. A post-placement check is too late.
 
@@ -37,7 +38,7 @@ Reuse prepared requests and confirmed tool results. Pi charges one tool round wh
 
 A submission can settle before `afterRun` work finishes. Do not use native `done` alone to release [dependent work](../architecture.md#the-commit-boundary) or confirm required saves. Unrelated background tasks need not delay settlement.
 
-Use conversation abort and verify the affected submissions and recorded stop before acknowledging cancellation. Project committed entries and submission outcomes through the same settlement rules for reads and watches. Watch deltas are transient. Use native paging and compaction; a compacted context must not replace public history.
+Use conversation abort and verify the affected submissions and recorded stop before acknowledging cancellation. Any supplementary control writes must share the [handoff protection](../storage.md#write-ownership) of the native work. Project committed entries and submission outcomes through the same settlement rules for reads and watches. Watch deltas are transient. Use native paging and compaction; a compacted context must not replace public history.
 
 ## Integration checks
 

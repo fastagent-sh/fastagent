@@ -19,6 +19,8 @@ Identify the instance, compatible definition and harness, retained data, executi
 
 These contracts do not promise uninterrupted service, a recovery deadline, or survival of the loss of every durable copy. A refusal on missing storage is safe failure, not a successful recovery.
 
+The [storage design](storage.md#what-must-survive) identifies which facts must survive together. Verify [backup restoration](storage.md#backup-move-and-restore) separately from process replacement.
+
 ## Durable Conversation
 
 **Guarantee.** An authorized caller can reopen a session and read its retained committed entries in order, with stable IDs and the same content. A fresh session does not inherit the transcript. An explicit [fork](session-model.md#fork-and-delete) copies history, not authority to act.

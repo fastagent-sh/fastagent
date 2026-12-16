@@ -11,7 +11,7 @@ status: proposed
 
 Inspect the retained log and native inbox projection without starting an agent. Follow the [opening sequence](../architecture.md#opening-and-recovering-an-instance) before calling `ctx.agents.resume()`: it acquires a writer and can persist synthetic tool results, step ends and an interrupted turn end **before** `setup`. A rejected setup does not roll those writes back.
 
-Preserve the pre-repair evidence needed to distinguish an actual outcome from a synthetic closure. Install scoped settings, restrictions, listeners and dispatch checks in setup. Do not drive the agent from setup. Reconcile the repaired history before a wake or new request. If setup fails, the next attempt must still find the original inputs and controls.
+Where available, `ctx.sessionData.open(id, { mode: "read" })` can preview recovery without writing. Its view can already include synthetic closures. Compare it with the underlying persisted events when distinguishing an actual outcome from a repair. Preserve that evidence across a failed setup. Install scoped settings, restrictions, listeners and dispatch checks in setup. Do not drive the agent from setup. Reconcile the repaired history before a wake or new request. If setup fails, the next attempt must still find the original inputs and controls.
 
 A recoverable admission identifies the original input, its order, mode, target and public receipt. If an admission record precedes native delivery, use that same identity in the DSH message source. Do not expose provisional IDs or request keys through memory indexes. On an ambiguous write, check storage before retrying.
 
@@ -21,15 +21,17 @@ On recovery, compare each admission with the committed session, not just a cache
 | --- | --- |
 | Accepted but not delivered | Deliver once in admission order, unless already canceled. |
 | Pending in the native inbox | Preserve its identity and target. Arrange a wake when eligible; restoring a pending item alone does not prove the driver will run. |
-| Claimed but no committed user batch | Reconcile the claim with the accepted input. A splice or `agent/pre-step` alone is not incorporation. |
+| Claimed but no committed user batch | Reuse native claim recovery where available. Match returned items to the original admission before redelivery. A splice, `agent/pre-step` or `step/start` alone is not incorporation. |
 | Incorporated with unfinished work | Resume using the confirmed results, remaining limits and outstanding controls. Do not append the user's input again. |
 | Confirmed answer and corresponding completed turn | Finish pending [settlement](../durability.md#observable-outcomes) without a new model call. Exclude interrupted turns, internal stops and unresolved waits. |
 
-An event can describe a different input in the same session. Correlate the entire batch before recovering each receipt. Never clear and repopulate an inbox from a stale snapshot. A recovery wake must not create a new public message or let an ordinary follow-up join earlier work. Retain enough evidence to reconcile a crash during the wake itself.
+An event can describe a different input in the same session. Correlate the entire batch before recovering each receipt. A recovered claim can reappear in `nextTurn` even if it came from `nextStep`. Never treat that placement as authorization to change a steering target. Never clear and repopulate an inbox from a stale snapshot. A recovery wake must not create a new public message or let an ordinary follow-up join earlier work. Retain enough evidence to reconcile a crash during the wake itself.
+
+Do not enable an independent auto-resume driver that sends a continuation before FastAgent reconciles stops, targets, limits and decisions. A new turn is not proof that the original work may continue.
 
 ## Which facts survive
 
-A synchronous `session/event` can precede persistence. Use the configured backend's durability barrier, such as `ctx.sessions.flush(session)`, where a guarantee depends on a pending append. Do not require a separate flush for every event if a confirmed batch already covers it.
+Apply [write ownership](../storage.md#write-ownership) to the native log and supplementary admission and control records alike. A synchronous `session/event` can precede persistence. Use the configured backend's durability barrier, such as `ctx.sessions.flush(session)`, where a guarantee depends on a pending append. Do not require a separate flush for every event if a confirmed batch already covers it.
 
 - **Actions.** Before dispatch of a non-repeatable tool, confirm the corresponding `tool/call` or equivalent intent. On failure, do not dispatch. DSH can distinguish `TOOL_NOT_STARTED` from `TOOL_OUTCOME_UNKNOWN` only if the integration enforces this ordering. Without trustworthy evidence, treat a possible effect as unknown. Reuse committed results.
 - **Decisions.** A live listener cannot preserve an outstanding wait. Before recording a wait, ensure its question, owner, dependents, operation and continuation can survive native repair. A synthetic `TOOL_OUTCOME_UNKNOWN` cannot resolve a recorded wait or override a confirmed result. Conversely, a wait alone cannot prove an earlier effect never ran. Reconcile by call and operation before projecting the next model context or public history; never present contradictory results for one call. If this cannot be done safely, block recovery. Do not advertise durable interrupts until this path is verified.
@@ -48,7 +50,7 @@ Project history from committed session events. Keep the model surface separate. 
 
 Run [H1–H12](../harness-contract.md#conformance-cases). In particular:
 
-- Reject setup with retained inbox input. Restore access and verify one incorporation, with restrictions in force before the first request. Include both input modes and a crash between claim and incorporation.
+- Reject setup with retained inbox input. Restore access and verify one incorporation, with restrictions in force before the first request. Include both input modes, a mixed batch, and crashes on either side of `step/start` before the user batch commits. Compare the raw log, read-only view, restored inbox and actual model input.
 - Persist a wait with an open native call. Restart, reject setup after repair, then restart again. Inspect the durable log before and after each open, the next model input and the public wait. No extra decision, fabricated success or repeated action is allowed.
 - Delay persistence of a dispatch intent. Check the independent destination before releasing the barrier and after an immediate crash in the tool. Verify the recovery guidance as well as the action count.
 - Fail an admission write and retry on the same worker and a replacement. Separately stop between native completion and public settlement. Compare the original answer, durable entries and model request count.
