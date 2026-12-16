@@ -58,6 +58,12 @@ Distinguish an answer delivered to an open `ask_user_question` call from an answ
 
 Do not map that path to `messages.resolve` for a suspended operation or use it for approval. Check the [actual interaction capability](../harness-contract.md#interaction-capabilities) before promising a blocking wait. Verify the tool schema, retained question and answer IDs, next model input and whether the original operation can still continue.
 
+## Programmatic tool calling
+
+Where available, DSH's PTC (programmatic tool calling) registry exposes a program tool such as `run_code` and binds a scoped set of functions. The provider determines the language, execution environment and limits. Verify confinement where the program runs. A Node process with filesystem policy is not interchangeable with a JavaScript interpreter that exposes only selected host functions.
+
+Treat retained variables in the Node provider as [live program state](../storage.md#program-state). They may survive calls for the same owner but not release or replacement. A session log of programs and dispatches does not restore their memory. Offer batching independently of durable values or resumable programs. If the application requires either guarantee, verify a supporting extension or refuse that configuration.
+
 ## Native boundaries
 
 Use `nextStep` and `nextTurn` for their respective input modes. Admission to `nextStep` alone does not constrain the eventual turn. Reject unsupported [targeted steering](../execution-model.md#admission-and-steering); never restore a steer as an ordinary follow-up.

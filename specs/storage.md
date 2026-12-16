@@ -27,9 +27,19 @@ Use the [harness authority rules](harness-contract.md#responsibility-and-authori
 | Promised files | [Workspace storage](workspace.md#when-a-write-counts-as-saved) | The saved bytes and removals under the retention contract. Retain a link to a pending or confirmed save only when needed to reconcile dependent work. |
 | Public outcome | FastAgent's settlement rule over committed facts | Each message's irreversible disposition and applicable answer or error. Derive it when the evidence uniquely determines it and cannot later change that outcome. Otherwise commit the missing disposition or association. |
 
-Tool-owned data such as a scratchpad needs its own retention rule if future work relies on it. A publisher's receipt or business ledger stays with the destination or application. Do not infer either from the transcript.
+A publisher's receipt or business ledger stays with the destination or application. Do not infer either from the transcript.
 
 For an [interrupt](harness-contract.md#interrupts-without-a-second-execution-loop), first ask what would be lost if the worker disappeared. Keep the link from the question to the original call and affected receipts, the decision and any progress needed for safe continuation. Reuse the original admission, inbox, results and budget. No second transcript or full session snapshot is required to record a decision.
+
+### Program state
+
+[Code Mode](harness-contract.md#code-mode) can involve three kinds of state with different lifetimes:
+
+- **Live variables** may disappear with the interpreter. Retaining a process between calls does not make its memory durable.
+- **Execution progress** belongs to the running program. Keep the evidence needed to reconcile nested calls and reuse confirmed results. A [fork](session-model.md#fork-and-delete) never inherits an active program.
+- **Saved values** belong to the scope promised by the feature. For a durable session scratchpad, recover successful changes with their script result. A failed script cannot publish staged values. This rule does not roll back external effects.
+
+When the feature promises historical forks, derive values at the selected entry, including overwrites and removals. An implicit head and the same explicit entry must agree. Prefer a native commit of result and changes. A current snapshot alone cannot establish history; a transcript alone may omit a committed change. Reconcile discrepancies before use or refuse the affected operation. Never run the program to rebuild saved values.
 
 ## Credentials and recovery
 
@@ -103,3 +113,4 @@ Use fresh readers, independent receipts and the [harness fault cases](harness-co
 | S6 | Rebuild indexes after compaction and deletion. Reconnect from a retained cursor and request one page as history grows. | Same ordered entries and attachments, no replayed work or retired ID reuse. Measure cold reads, page reads and writes for one new input. |
 | S7 | Move a copy with a pending save and an uncertain publication. Let the former worker finish late. Repeat with an older backup. | No stale publication or blind repetition. Recover the promised bytes and reconcile the destination receipt, or identify missing evidence and block. |
 | S8 | Back up waiting work. Rotate a fixture grant and restore with the current binding, then repeat without it and after logout. Separately place a stale auth file in the restored work directory. | Same receipt and wait. Only the current authorized grant can be used. No credential in the work backup, no revival of a removed grant and no dependent dispatch without access. |
+| S9 | With a durable scratchpad, interrupt a write around result commit. Reopen, fork before and after the write and compare both head selectors. Repeat after conversion or omission of required state. | Recover the values at each promised cut or refuse unsafe recovery. No silent reset, inherited execution or repeated tool call. A separate session starts empty. |

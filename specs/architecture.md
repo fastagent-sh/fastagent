@@ -27,7 +27,9 @@ The application decides what to do and when. The [harness](harness-contract.md) 
 
 For example, the [X Growth Agent](reference-agent.md) measures a post six hours after publication. The application registers a job, reconciles uncertain registration, and maps each delivery to the authorized account and a stable request key. The scheduler delivers the event. A redelivery uses the same target and key. FastAgent's recovery responsibility starts at acceptance, not when the application planned the job.
 
-An approval or input request instead suspends **existing work**. The runtime preserves the continuation. It does not need a business scheduler to do so.
+An approval or input request suspends **existing work**. The harness owns the continuation. FastAgent [delivers the response](harness-contract.md#matching-a-response).
+
+A harness can also let the model batch lookups and filter results in a program. [Code Mode](harness-contract.md#code-mode) belongs to that harness. The kernel binds resources and enforces the same execution boundaries as for individual tool calls. It does not need a second script runner or tool catalog.
 
 ## Opening and recovering an instance
 

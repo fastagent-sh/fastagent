@@ -34,6 +34,14 @@ Each fact has one authority. Indexes, caches and public views may be rebuilt fro
 
 Check known requirements before admission or activation. If a required capability disappears, protect existing work and report the blocker. A replacement cannot reclassify an outstanding obligation as optional.
 
+### Code Mode
+
+A harness may let the model write a program that calls tools and returns selected results. The harness or its extension owns the language, tool discovery, program execution, nested calls and any replay. FastAgent binds the permitted resources and accounts for the work. Running a program does not grant access to a shell, workspace, credentials or additional tools.
+
+Qualify batching, in-flight recovery and [durable scratchpad values](storage.md#program-state) separately. An application that requires a particular language, isolation boundary or retention guarantee needs a compatible integration. Reject known mismatches before use. Do not silently substitute another execution environment or require every harness to support the same program.
+
+Apply the [dispatch rules](#advancing-work) to each new call, including one reached after replay. Reusing a confirmed result is not a new dispatch. If a nested call needs an [interaction](#interaction-capabilities) the integration cannot preserve, refuse that call before the dependent action. Stopping the program does not undo calls already made.
+
 ### Interaction capabilities
 
 **The harness owns the interaction. FastAgent exposes the request and delivers the response.** An application chooses how to present it and who may answer. The integration uses the harness's native protocol, or a harness-specific extension, to meet the public contract. The shared runtime never reconstructs a tool's call stack.
@@ -120,7 +128,7 @@ These cases refine the [durability matrix](durability.md#claim-to-test-matrix). 
 | H2 | Accept B behind active A; stop before B reaches the harness | Once eligible, B runs without another submission. Later C cannot pass it. Repeat with waiting A if supported. |
 | H3 | Lose delivery confirmation; interrupt recovery again | With and without a caller key, one incorporation and one fixture action for B. |
 | H4 | Fail intent persistence or stop immediately after a write. Repeat on wake, replay and nested calls | No dispatch on failed persistence or revoked access. Never classify a possible effect as not started. |
-| H5 | Stop after confirming a tool result; exercise native repair | Reuse the confirmed result, not a synthetic interruption. No duplicate tool call. |
+| H5 | Stop after confirming a tool result; exercise native repair. For resumable programs, stop between two nested calls and again after the script result commits. | Reuse confirmed results without repeating calls. An incompatible replay cannot start fresh work under the old operation. |
 | H6 | Disconnect a viewer, then separately replace the worker. Stop while establishing a shared wait; repeat with native repair before setup | No early terminal result or dependent action. Recover the wait or report the blocker. Preserve confirmed IDs and owners. Reads, waits and streams agree. A durable wait alone needs no live worker. |
 | H7 | Retry a decision after commit and after native completion. Change the reply under the same key. Test independent calls, joint prerequisites, revocation and successive same-schema questions | Reject conflicts. Only authorized actions run, once in the fixture. Each answer reaches its own question after replacement. Remaining waits stay visible. |
 | H8 | Lose continuation confirmation. Interrupt recovery again after an inbox claim and before the next model request, with B queued behind A | Continue A once before B. No invented user prompt, lost B, repeated effect or contradictory result for one call. |

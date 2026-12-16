@@ -34,6 +34,12 @@ A wake at a sleeping `beforeTool` gate re-enters the call checks. A tool waking 
 
 Enforce the [dispatch checks](../harness-contract.md#advancing-work) at the last point controlling each path, including nested calls. Before re-entry, validate the saved arguments against the current tool and check current authority even when replay is safe. If validation fails, block before the tool body. If the integration cannot enforce a required check, decline that execution mode.
 
+## Code Mode
+
+Use Pi's native `createCodemodeExtension` with an approved sandbox and tool set. Enable only the intended capabilities, including any model helpers. Pi can journal results for replay, reattach nested calls by key and commit the script result with its conversation-scoped `store()` changes. Use the native as-of document for [historical forks](../storage.md#program-state). Do not mirror it in a separate session store.
+
+Check replay compatibility separately from the ability to read saved values. A changed Code Mode version can prevent an unfinished script from continuing while a committed result remains usable. Surface the interruption and preserve prior effects. Never restart the whole script to work around a refused replay. Switching from an existing scratchpad to a new native document requires [verified conversion](../storage.md#backup-move-and-restore) or explicit refusal.
+
 ## Recovery and publication
 
 Open for inspection without scheduling work. Before `resume()` or any operation that can enable scheduling, verify ownership, resources, required extensions and unresolved controls. Reopening can reevaluate sleeping gates. Checking the registry after work starts is insufficient.
