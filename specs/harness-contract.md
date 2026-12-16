@@ -32,7 +32,12 @@ Each fact has one authority. Indexes, caches and public views may be rebuilt fro
 | Conditional | When the program or deployment requires a capability, or the integration accepts its use, honor the entire contract. Examples include tool effects, interrupts, step limits, live settings and durable files. |
 | Optional | Targeted steering and manual compaction may be unavailable. Refuse unsupported operations before they change work. Once supported, their guarantees apply. |
 
-Check known requirements before admission or activation. If a required capability disappears, protect existing work and report the blocker. A replacement cannot reclassify an outstanding obligation as optional.
+Apply these rules to every acceptance case and matrix, per harness, backend and binding:
+
+- Verify required behavior and every supported capability with positive cases. A missing required behavior disqualifies the integration.
+- For an unavailable capability, test explicit refusal. Reject a known unmet program or deployment requirement before activation or admission. Refuse an unsupported optional operation without changing work. Neither refusal passes a positive case.
+- If a case combines capabilities, still test the supported parts. For example, verify queue recovery without steering, then test that unsupported steering is refused.
+- A replacement cannot downgrade an accepted obligation. Preserve the work and report any blocker.
 
 ### Code Mode
 
@@ -40,7 +45,7 @@ A harness may let the model write a program that calls tools and returns selecte
 
 Qualify batching, in-flight recovery and [durable scratchpad values](storage.md#program-state) separately. An application that requires a particular language, isolation boundary or retention guarantee needs a compatible integration. Reject known mismatches before use. Do not silently substitute another execution environment or require every harness to support the same program.
 
-Apply the [dispatch rules](#advancing-work) to each new call, including one reached after replay. Reusing a confirmed result is not a new dispatch. If a nested call needs an [interaction](#interaction-capabilities) the integration cannot preserve, refuse that call before the dependent action. Stopping the program does not undo calls already made.
+Check [callability for the actual caller](runtime-mutability.md#which-settings-apply) and apply the [dispatch rules](#advancing-work) to each new call, including one reached after replay. Reusing a confirmed result is not a new dispatch. If a nested call needs an [interaction](#interaction-capabilities) the integration cannot preserve, refuse that call before the dependent action. Stopping the program does not undo calls already made.
 
 ### Interaction capabilities
 
@@ -56,7 +61,7 @@ Qualify each supported interaction by what happens **after the original worker d
 
 Assess pre-dispatch approval and structured input independently. Supporting a single call does not establish support for concurrent questions, successive questions or arbitrary in-tool suspension. A notification, optional suggestion or model question in a finished answer does not by itself put a message into a waiting status.
 
-Reject a known unmet requirement before activation or admission. If a tool discovers a need for interaction only at runtime, fail the unsupported request explicitly before publishing a wait or performing the dependent action. Never substitute a live-only callback, automatic approval or unrelated follow-up. If a confirmed wait cannot be resumed, keep it and report the blocker. These checks require no public capability registry.
+If a tool discovers a need for interaction only at runtime, fail the unsupported request explicitly before publishing a wait or performing the dependent action. Never substitute a live-only callback, automatic approval or unrelated follow-up. If a confirmed wait cannot be resumed, keep it and report the blocker. These checks require no public capability registry.
 
 ## Joining two commits
 
@@ -120,7 +125,7 @@ Authorized inspection of confirmed state must not activate work. Keep [committed
 
 ## Conformance cases
 
-These cases refine the [durability matrix](durability.md#claim-to-test-matrix). Run a no-fault control and replace the worker without cleanup on either side of the relevant commit. Compare receipts, entries, actual model inputs and an independent destination log. Report the supported scope per harness, backend and binding. Test explicit refusal for unsupported operations; never count it as passing a positive case. An atomic commit with no intermediate failure window must show all-or-nothing behavior.
+These cases refine the [durability matrix](durability.md#claim-to-test-matrix). Run a no-fault control and replace the worker without cleanup on either side of the relevant commit. Compare receipts, entries, actual model inputs and an independent destination log. Report results by [capability](#capability-requirements). An atomic commit with no intermediate failure window must show all-or-nothing behavior.
 
 | Case | Boundary | Pass condition |
 | --- | --- | --- |

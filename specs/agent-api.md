@@ -35,13 +35,15 @@ This is the complete proposed interaction surface of an embedded or remote handl
 import type {
   AgentInfo, CompactOptions, CreateSessionOptions, EntriesOptions, Entry,
   InterruptId, InterruptResolution, ListOptions, Message as Snapshot, MessageId,
-  Page, PendingInterrupt, SendRequest, Session, SessionChanges,
+  Page, PendingInterrupt as InterruptData, SendRequest, Session as SessionData, SessionChanges,
   SessionEvent as EventData, SessionId, Usage,
 } from "@fastagent-sh/client";
 
 type Common = Omit<Snapshot, "status" | "answer" | "error" | "interrupts">;
-type Approval = Extract<PendingInterrupt, { kind: "approval" }>;
-type InputRequest = Extract<PendingInterrupt, { kind: "input" }>;
+type Approval = Extract<InterruptData, { kind: "approval" }>;
+type InputData = Extract<InterruptData, { kind: "input" }>;
+type InputRequest = InputData & { readonly inputSchema: NonNullable<InputData["inputSchema"]> };
+type PendingInterrupt = Approval | InputRequest;
 type Terminal = Common & { readonly interrupts?: never } & (
   | { readonly status: "completed" | "incomplete"; readonly answer?: NonNullable<Snapshot["answer"]>; readonly error?: never }
   | { readonly status: "canceled"; readonly answer?: never; readonly error?: never }
@@ -53,10 +55,18 @@ type Pending = Common & { readonly answer?: never; readonly error?: never } & (
   | { readonly status: "awaiting_approval"; readonly interrupts: readonly [Approval, ...PendingInterrupt[]] }
 );
 type Message = Terminal | Pending;
-type SessionEvent = Exclude<EventData, { type: "done" }> | { type: "done"; message: Terminal };
+type Session = Omit<SessionData, "interrupts"> & { readonly interrupts?: readonly PendingInterrupt[] };
+type SessionEvent =
+  | Exclude<EventData, { type: "done" | "state" | "interrupt_requested" }>
+  | { readonly type: "state"; readonly session: Session }
+  | { readonly type: "interrupt_requested"; readonly interrupt: PendingInterrupt }
+  | { readonly type: "done"; readonly message: Terminal };
 type MessageStreamEvent = SessionEvent | { type: "message"; message: Message };
 
-type Input = Pick<SendRequest, "content" | "idempotencyKey" | "metadata">;
+type Part = Exclude<SendRequest["content"], string>[number];
+type Input = Pick<SendRequest, "idempotencyKey" | "metadata"> & {
+  readonly content: string | readonly [Part, ...Part[]];
+};
 type Request = Input & (
   | { readonly sessionId?: never; readonly whenBusy?: never }
   | { readonly sessionId: SessionId; readonly whenBusy?: "queue" | "reject" }
@@ -68,7 +78,8 @@ type Decision = InterruptResolution & {
   readonly idempotencyKey?: string;
   readonly responder?: string;
 };
-type CreateSession = CreateSessionOptions & {
+type CreateSession = Omit<CreateSessionOptions, "forkFrom"> & {
+  readonly forkFrom?: { readonly sessionId: SessionId; readonly entryId?: string };
   readonly id?: string;
   readonly idempotencyKey?: string;
 };
@@ -101,8 +112,9 @@ export interface Agent {
 }
 ```
 
-- **Input:** `content` accepts text or a nonempty array of text/image parts. Reject invalid fields before admission, including obsolete selectors. Silently ignoring a selector could start the wrong conversation.
-- **Identity:** a message ID is unique within the instance, never reassigned, and sufficient for lookup. The key-based overload looks up ordinary input sent to an explicit session. Use the message ID for steering receipts.
+- **Input:** `content` accepts text or a nonempty array of text/image parts. A tuple rules out empty array literals; branded IDs distinguish references such as a fork source. Both bindings must still validate external data before admission, including array length, IDs and unknown fields. Ignoring an obsolete selector could start the wrong conversation.
+- **Structured input:** expose the same JSON Schema for the response object in message and session snapshots and events. Check that the schema is usable before publishing the request and validate submitted values against it. TypeScript alone cannot establish either fact.
+- **Identity:** a message ID is unique within the instance, never reassigned [even after restore](storage.md#references-after-restore), and sufficient for lookup. The key-based overload looks up ordinary input sent to an explicit session. Use the message ID for steering receipts.
 - **Access:** the SDK should let hosts parse saved strings without casts (candidate: `MessageId.parse(savedId)`, likewise for session and interrupt IDs). Reject malformed or empty IDs. Parsing does not prove ownership. Verify authorization for every operation, including retries.
 - **Outcomes:** both bindings must validate the [status invariants](durability.md#observable-outcomes) before exposing a snapshot or event. If approvals and input requests coexist, put an approval first and include the entire blocking set. This ordering conveys no dispatch priority. Reject contradictory fields, unknown statuses and nonterminal `done` events.
 - **Settings:** use `sessions.create` for initial settings and `sessions.update` for [live changes](session-model.md#when-settings-change) to active and future work. Retrying input must not mutate configuration. See [session creation and conflicts](session-model.md#choosing-a-session).
@@ -170,12 +182,12 @@ Disconnecting does not cancel. Reconnect with `messages.get(id)` for status or `
 
 ## Acceptance cases
 
-Run these with the same caller against embedded and HTTP handles. Use a deterministic harness and an independent tool log.
+Apply the [capability rules](harness-contract.md#capability-requirements) with the same caller against embedded and HTTP handles. Use a deterministic harness and an independent tool log.
 
 1. Complete the [first call](#first-call), including a successful tool-only answer. Continue the returned session and verify the updated file. An unknown explicit session ID must fail without creating a session.
 2. Hold progress past the wait limit. Read the same nonterminal message, then release the work. Aborting a wait must not cancel it. An interrupt returns without waiting for a decision. Queue B before and after A parks. Default invocation and streaming return B queued without exposing A. Verify a bounded wait expires queued or observes B after A resumes. No new submission is needed.
 3. Lose the first response, retry with the same key through the other observation method, then reopen. The original ID retrieves the result without a second tool effect.
 4. Disconnect mid-stream. Recover committed entries and status. A stream delivery error must not turn into a failed message or expose another message's deltas.
 5. Race a steer against completion and a queued follow-up. Confirm incorporation in the intended work or explicit non-delivery. Never apply it to the follow-up.
-6. Exercise [shared waits](durability.md#claim-to-test-matrix) with two pending approvals. Reject a decision for the wrong owner and an unauthorized lookup by ID. Repeat an accepted decision after replacement without a second dispatch. Reject a changed answer under the same key. Mix approval and input requests, resolve the last approval and verify `input_required` with only the remaining inputs. Reject empty waits, success with errors or interrupts, pending answers and nonterminal `done`.
+6. Exercise [shared waits](durability.md#claim-to-test-matrix) with two pending approvals. Reject a decision for the wrong owner and an unauthorized lookup by ID. Repeat an accepted decision after replacement without a second dispatch. Reject a changed answer under the same key. Mix approval and input requests, resolve the last approval and verify `input_required` with only the remaining inputs. Reject a missing input schema, empty waits, success with errors or interrupts, pending answers and nonterminal `done`.
 7. Cancel active and queued messages together. Verify affected IDs and unchanged results in another session. Reopen and reject late decisions for canceled work.

@@ -113,7 +113,11 @@ A backup represents a specific committed state. Verify its origin and coverage a
 
 Inspect before repair. Reject incompatible formats and incomplete or mixed state before advancing affected work. If it cannot be isolated, refuse activation. Preserve the source during conversion and verify identities, controls and references before switching writers. A compatible program update need not convert storage.
 
-A copy carries the same ID, not proof of freshness or authority. The deployment must select the authoritative copy and exclude the old writer. Restoring an older backup is not transparent worker replacement: identify the possible loss interval and reconcile later acknowledgments and external actions before resuming affected work. If freshness cannot be established, require operator intervention. Do not merge diverged copies automatically.
+A copy carries the same instance ID, not proof of freshness or authority. The deployment must select the authoritative copy and exclude the old writer. Restoring an older backup is not transparent worker replacement: identify the possible loss interval and reconcile later acknowledgments and external actions before resuming affected work. If freshness cannot be established, require operator intervention. Do not merge diverged copies automatically.
+
+### References after restore
+
+Restoring an older snapshot must never make an issued ID or cursor refer to different work. This includes references issued **after** the restore point and [retired session IDs](session-model.md#fork-and-delete) whose retirement the snapshot predates. Preserve the original association or reject the reference. Do not treat a missing retry record as proof of new input during the possible loss interval. If the deployment cannot prevent reuse or misdelivery, refuse activation under that identity.
 
 ## Recovery checks
 
@@ -131,3 +135,4 @@ Use fresh readers, independent receipts and the [harness fault cases](harness-co
 | S8 | Back up waiting work. Rotate a fixture grant and restore with the current binding, then repeat without it and after logout. Separately place a stale auth file in the restored work directory. | Same receipt and wait. Only the current authorized grant can be used. No credential in the work backup, no revival of a removed grant and no dependent dispatch without access. |
 | S9 | With a durable scratchpad, interrupt a write around result commit. Reopen, fork before and after the write and compare both head selectors. Repeat after conversion or omission of required state. | Recover the values at each promised cut or refuse unsafe recovery. No silent reset, inherited execution or repeated tool call. A separate session starts empty. |
 | S10 | Race local creators. Hold a native transaction open, submit an unrelated write and roll back the first. Take a supported snapshot during work and contend for ownership. | One published identity. No false success or unintended rollback of the unrelated write. Writer exclusion survives backup. A fresh reader of the snapshot recovers the commitments at its cut. |
+| S11 | Take a snapshot, then create a session, submit work and save the IDs outside the worker. Restore the earlier snapshot and attempt new work. Repeat with a session deleted after the snapshot. | Old reads, retries, decisions and cancellation cannot target new work or revive retired sessions. Verify the actual target and tool log. Refuse unsafe activation. |

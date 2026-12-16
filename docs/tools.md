@@ -82,7 +82,7 @@ Inside `codemode`, the model runs one async JavaScript snippet with zero Node.js
 - **Session scratchpad:** `store(key, value)` stages a JSON value for a successful script. `load(key)` reads it in the same session. See [storage and fork limitations](sessions-and-storage.md) before relying on it across restarts or forks.
 
 > [!WARNING]
-> Tools with `requiresApproval` or `api.requestInput()`, recursive `tools.codemode()`, and tools outside `session.tools` fail closed inside QuickJS. State-mutating actions always run as top-level tool calls behind [Human-in-the-Loop (HITL)](human-in-the-loop.md) approval gates.
+> Tool discovery does not classify a tool as read-only. Call [approval and input tools](human-in-the-loop.md#3-combine-codemode-fan-out-reads-with-top-level-hitl-gates) directly. Declare approval requirements explicitly and enforce access at the operation itself.
 
 ## Next steps
 

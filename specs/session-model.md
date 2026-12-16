@@ -80,11 +80,11 @@ Today, `invoke` can reapply old session settings on a duplicate request and can 
 
 A **fork** creates a new session from a selected prefix of committed history. The source can continue independently. Inherited entries describe past events; they are not new submissions. The fork has no source queue, active execution, pending decisions, or authority to repeat an action. It starts with its own usage. Forking does not snapshot or rewind the shared workspace.
 
-**Deletion** retires the session ID. Reject attempts to recreate it, including after request keys expire: a delayed cancel must never hit a different session. A backend that cannot enforce this must refuse caller-chosen IDs. Before acknowledging deletion, stop outstanding work or refuse if it cannot be stopped safely. Late decisions and worker writes cannot revive it. Deletion does not delete the agent, shared files, or an independent fork. It does not promise physical erasure of backups or reversal of external writes.
+**Deletion** retires the session ID. Reject attempts to recreate it, including after request keys expire: a delayed cancel must never hit a different session. A backend that cannot enforce this must refuse caller-chosen IDs. Before acknowledging deletion, stop outstanding work or refuse if it cannot be stopped safely. Late decisions and worker writes cannot revive it. Retirement also applies [after restoring a backup](storage.md#references-after-restore). Deletion does not delete the agent, shared files, or an independent fork. It does not promise physical erasure of backups or reversal of external writes.
 
 ## Acceptance cases
 
-Use equivalent embedded and HTTP callers. Inspect IDs, entries, settings, and an independent tool log.
+Apply the [capability rules](harness-contract.md#capability-requirements) with equivalent embedded and HTTP callers. Inspect IDs, entries, settings, and an independent tool log.
 
 1. Send two independent jobs without session IDs. Verify distinct sessions. Retry the first with its original key after reopening. Recover the original submission without another tool call.
 2. Race two creates with the same requested ID and distinct keys. Verify one creation and one conflict. Rename the title and reopen. Verify the original ID and isolation from another instance using the same ID.

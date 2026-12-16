@@ -9,7 +9,7 @@ status: proposed
 
 ## Storage access
 
-Validate the [instance binding](../storage.md#default-local-database) before opening a native store that may run migrations. Give Pi exclusive use of its SQLite writer while it owns the connection. Use Pi documents and native commits for work associations. A separate SQL call on that connection is not part of Pi's commit protocol. Coordinate snapshots with the owner at a transaction boundary.
+Validate the [instance binding](../storage.md#default-local-database) before opening a native store that may run migrations. Give Pi exclusive use of its SQLite writer while it owns the connection. Use Pi documents and native commits for work associations. A separate SQL call on that connection is not part of Pi's commit protocol. Coordinate snapshots with the owner at a transaction boundary. An incarnation prefix and a counter restored from the same snapshot cannot alone prevent [reference reuse](../storage.md#references-after-restore).
 
 ## Admission and placement
 
@@ -40,7 +40,7 @@ Enforce the [dispatch checks](../harness-contract.md#advancing-work) at the last
 
 ## Code Mode
 
-Use Pi's native `createCodemodeExtension` with an approved sandbox and tool set. Enable only the intended capabilities, including any model helpers. Pi can journal results for replay, reattach nested calls by key and commit the script result with its conversation-scoped `store()` changes. Use the native as-of document for [historical forks](../storage.md#program-state). Do not mirror it in a separate session store.
+Use Pi's native `createCodemodeExtension` with an approved sandbox and tool set. Enable only the intended capabilities, including any model helpers. Distinguish tools offered to the model from those callable by scripts when [checking the caller](../runtime-mutability.md#which-settings-apply). Pi can journal results for replay, reattach nested calls by key and commit the script result with its conversation-scoped `store()` changes. Use the native as-of document for [historical forks](../storage.md#program-state). Do not mirror it in a separate session store.
 
 Check replay compatibility separately from the ability to read saved values. A changed Code Mode version can prevent an unfinished script from continuing while a committed result remains usable. Surface the interruption and preserve prior effects. Never restart the whole script to work around a refused replay. Switching from an existing scratchpad to a new native document requires [verified conversion](../storage.md#backup-move-and-restore) or explicit refusal.
 
@@ -58,7 +58,7 @@ Use conversation abort and verify the affected submissions and recorded stop bef
 
 ## Integration checks
 
-Run [H1–H12](../harness-contract.md#conformance-cases). In particular:
+Apply [H1–H12](../harness-contract.md#conformance-cases) by [capability](../harness-contract.md#capability-requirements). In particular:
 
 - Throw after provisional admission. Then commit, lose the response and retry after replacement. Only the committed case retains both receipt and submission.
 - Hold the final model response and attempt a targeted steer. Verify refusal or correct incorporation or cancellation, with no entry in the next run.

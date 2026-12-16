@@ -12,6 +12,9 @@ status: current
 
 Local SQLite storage can span several databases under `<root>/.state/`. For example, `codemode` saves session values in `codemode.sqlite`. Copying only `agent.sqlite` can lose those values, pending approvals or request mappings. Close all writers cleanly before copying the complete state directory. Committed changes can still be in the write-ahead log (`-wal`); an integrity check on the main file alone cannot show whether it includes them. Protect the directory as sensitive data, back up workspace files separately and do not mix snapshots.
 
+> [!WARNING]
+> Restoring an older backup is different from restarting with current state. Keep clients disconnected until you reconcile later work and external effects. With `pi-durable`, session and message IDs issued after the backup can be reused for different work. Do not replay saved requests or controls against the restored copy based on those IDs alone.
+
 ```ts
 import { openAgent, openPostgresDatabase } from "@fastagent-sh/fastagent";
 import supportAgent from "@acme/support-agent";

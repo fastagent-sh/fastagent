@@ -40,7 +40,9 @@ A successful `sessions.update` commits one change to the session. Reads and reco
 
 Order an update racing with request preparation before or after that boundary. Each request sees a complete selection. Queuing input does not freeze settings. Reopening restores the latest committed settings without reconfiguring an already prepared request or silently substituting a different model for an unavailable selection.
 
-**Tool selection is not authorization.** Before accepting a new tool call for dispatch or approval, check that the tool was offered for the request and is still selected. If removed, return a tool error without dispatch. Changing selection does not cancel a dispatched call or erase a pending interrupt. A previously requested action can proceed after approval only under current authority.
+**Check the actual caller.** A direct model call must name a tool offered to that model request. A nested call must be allowed by the harness for the calling tool or program, even if the model cannot call the target directly. Neither visibility nor callability grants authorization.
+
+Before accepting a new call for dispatch or approval, verify the tool is still enabled for that caller. If removed, return a tool error without dispatch. Changing selection does not cancel a dispatched call or erase a pending interrupt. Recheck [current authority](#what-stays-current) before dispatch, including after approval.
 
 ## What stays current
 
@@ -50,11 +52,11 @@ A provider can [refresh credentials independently of work recovery](storage.md#c
 
 ## Acceptance cases
 
-Use a scripted model, controlled pauses and an independent tool log. Repeat with each harness, loading from source and from a built package.
+Use a scripted model, controlled pauses and an independent tool log. Repeat for each [supported capability](harness-contract.md#capability-requirements), loading from source and from a built package.
 
 1. **Coherent program.** Share a definition between two instances. Edit instructions, a skill and tool code while one is busy. Both keep the original program. Activate only one with the new definition in the same process; only that instance sees all three changes.
 2. **Live settings.** Hold A in a tool, queue B and update model, thinking level, instructions and tools together. Inspect actual requests: A's next call and B see the new selection. Race preparation with the update in both orders and retry the prepared request. No mixed selection or repeated work.
 3. **Upgrade while queued.** Admit B on version 1. Start a worker on version 2 without access to the old package. B runs under version 2 with its original ID, queue position and committed session overrides. No resubmission is needed.
 4. **Approval across replacement.** Deploy a compatible tool change while approval is pending. Repeat after the decision commits but before dispatch. Recover the same interrupt or decision and verify one authorized action by the new implementation. Repeat with incompatible saved arguments: report the mismatch and record zero dispatches. Apply the same [dispatch checks](harness-contract.md#advancing-work) to nested calls, tool wake and safe replay. Inspect tool-body entries before any external effects.
 5. **Current authority.** Replace a worker with a new credential for the same account. Verify subsequent access uses the new binding. Repeat with access revoked or the wrong account bound: no dependent action, no fallback to old credentials, and no lost progress.
-6. **Tool selection.** Remove a tool while the model is generating a call to it. Verify an error and zero dispatches. Repeat after dispatch and after parking for approval. The former finishes normally; the latter retains its interrupt. Revoke access before approval and verify zero dispatches even if approved.
+6. **Tool selection.** Remove a tool while the model is generating a call to it. Verify an error and zero dispatches. Repeat after dispatch and after parking for approval. The former finishes normally; the latter retains its interrupt. Revoke access before approval and verify zero dispatches even if approved. For nested calls, offer only the program tool to the model. Verify an authorized program can call its bound lookup, a direct model call to that lookup fails, and disabling the binding prevents a new nested call.

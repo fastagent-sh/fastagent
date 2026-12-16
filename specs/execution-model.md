@@ -89,7 +89,7 @@ The [wait limit](agent-api.md#submit-wait-and-reconnect), a disconnected stream,
 
 ## Acceptance cases
 
-Run through embedded and HTTP callers with a controllable harness. Compare message IDs, committed entries, outcomes, and an independent tool log. Do not infer execution boundaries from the number of model calls.
+Apply the [capability rules](harness-contract.md#capability-requirements) through embedded and HTTP callers with a controllable harness. Compare message IDs, committed entries, outcomes, and an independent tool log. Do not infer execution boundaries from the number of model calls.
 
 1. Lose the first acceptance response before the caller knows the session ID. Retry with the same key. Observe one session and one submission. Separately verify that refusal records no work.
 2. Hold M1 in a tool, queue M2, then steer with M3. Incorporate M3 and replace the worker. M1 and M3 retain distinct receipts and share the answer. M2 runs afterward. Repeat with M1 reaching its limit before incorporation: M3 must be visibly canceled without reaching M2.

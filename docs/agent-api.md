@@ -40,7 +40,7 @@ Full TypeScript types ship in `@fastagent-sh/client` and `@fastagent-sh/fastagen
 ## Reliability guarantees
 
 - **Track accepted work.** Save the session and message IDs from the receipt. A disconnected client cannot infer whether the request was accepted.
-- **Retries.** Reuse the original request, target and key while the session and its lookup are retained. See [first-call limits](#first-call-retries).
+- **Retries.** Prefer `messages.get` when you know the session and message IDs. Check [retry limits and settings](#first-call-retries) before resending input.
 - **Recoverable after disconnects.** If your network drops mid-response, fetch the outcome with `messages.get` or resume the event stream from the last durable `entry.id`.
 - **External effects.** A request key does not deduplicate a write at an external service. Reconcile uncertain outcomes with that service.
 
@@ -86,9 +86,13 @@ const msg = await agent.invoke(
 
 ### First-call retries
 
+An `idempotencyKey` can identify a previous message without protecting later session changes. Both `invoke` and `invokeStream` apply any supplied `session` settings **before** checking for a duplicate message. For example, replaying a request with `maxSteps: 3` after raising the limit to 7 can reset it to 3, even when no new message runs.
+
+Keep configuration changes in `sessions.update` and omit `session` from requests you intend to retry. If you know the session ID, use `messages.get({ sessionId, messageId })` or `messages.get({ sessionId, idempotencyKey })` to check the receipt without changing settings.
+
 For an automatic session, FastAgent maps the request key to the generated session ID. The default lookup window is 24 hours from the mapping write. Expiration does not delete the session or its history. Keep `conversations.sqlite` with the rest of the SQLite state, or retain `fastagent_conversations` in PostgreSQL.
 
-If the session was deleted, the mapping was lost or the window expired, resending the same request can create another session and repeat the operation. Check saved receipts and external effects before resubmitting. When you have the original IDs, prefer `messages.get` over resending input.
+If the session was deleted, the mapping was lost or the window expired, resending the same request can create another session and repeat the operation. Check saved receipts and external effects before resubmitting. Reuse the original target, input and key only while the original session and lookup remain available.
 
 ## Working with sessions & messages
 
@@ -125,8 +129,8 @@ Passing an `AbortSignal` (`signal`) stops your client wait or stream without can
 | --- | --- | --- | --- |
 | `queued` | No | — | Accepted and waiting its turn |
 | `running` | No | — | Executing now |
-| `awaiting_approval` | No | — | Durably paused awaiting human tool approval (`message.interrupts`); `busy()` is `false` |
-| `input_required` | No | — | Durably paused awaiting structured human input (`message.interrupts`); `busy()` is `false` |
+| `awaiting_approval` | No | — | At least one pending approval; inspect each `interrupt.kind` for additional input requests |
+| `input_required` | No | — | Awaiting structured input; no pending approvals |
 | `completed` | Yes | Final `assistant` entry | Answered normally |
 | `incomplete` | Yes | Partial `assistant` entry (token limit) or absent (`maxSteps`) | Hit model output token limit or `maxSteps` turn-step cap |
 | `failed` | Yes | — | Failed; `message.error` explains why (`missing_model`, `auth_required`, `model_error`, `internal`) |
@@ -176,7 +180,7 @@ CLI-served instances (`fastagent dev` / `start`) and embedded instances opting i
 Refused operations reject with `AgentError` (`{ code, message, retryable, details? }`); failed messages carry the same `AgentErrorData` shape in `message.error`.
 
 - **Retryable codes:** For `busy` (`409`/`429`/`503`) and `unavailable` (`503`), honor `Retry-After` and the [retry limits](#first-call-retries).
-- **Uncertain writes:** For `unconfirmed` (`500`), check the original receipt or retry the identical request with its original key within those limits.
+- **Uncertain writes:** For `unconfirmed` (`500`), check the original receipt. Do not automatically replay an invocation carrying `session` settings.
 - **Forward compatibility:** Ignore unknown event types or entry kinds, treat unknown session statuses as busy, use `hasEnded(message)` to detect terminal states, and branch on `error.retryable`.
 
 > [!TIP]

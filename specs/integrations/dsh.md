@@ -76,7 +76,7 @@ Project history from committed session events. Keep the model surface separate. 
 
 ## Integration checks
 
-Run [H1–H12](../harness-contract.md#conformance-cases). In particular:
+Apply [H1–H12](../harness-contract.md#conformance-cases) by [capability](../harness-contract.md#capability-requirements). In particular:
 
 - Reject setup with retained inbox input. Restore access and verify one incorporation, with restrictions in force before the first request. Include both input modes, a mixed batch, and crashes on either side of `step/start` before the user batch commits. Compare the raw log, read-only view, restored inbox and actual model input.
 - Persist a wait with an open native call. Restart, reject setup after repair, then restart again. Inspect the durable log before and after each open, the next model input and the public wait. No extra decision, fabricated success or repeated action is allowed.
