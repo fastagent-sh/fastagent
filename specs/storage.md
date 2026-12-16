@@ -29,6 +29,8 @@ Use the [harness authority rules](harness-contract.md#responsibility-and-authori
 
 Tool-owned data such as a scratchpad needs its own retention rule if future work relies on it. A publisher's receipt or business ledger stays with the destination or application. Do not infer either from the transcript.
 
+For an [interrupt](harness-contract.md#interrupts-without-a-second-execution-loop), first ask what would be lost if the worker disappeared. Keep the link from the question to the original call and affected receipts, the decision and any progress needed for safe continuation. Reuse the original admission, inbox, results and budget. No second transcript or full session snapshot is required to record a decision.
+
 ## Credentials and recovery
 
 **Restoring an agent restores its work, not its authorization.** Credentials are deployment inputs. Do not use the instance database, workspace or work backup as a credential store. Retain only the non-secret information needed to identify a dependency or check the intended account. A stored reference must not itself grant access.

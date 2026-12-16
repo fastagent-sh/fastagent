@@ -54,6 +54,18 @@ Authority belongs to a fact, not a component. Correlate the same work and operat
 | Dispatch possible, result unknown | Apply the [external action rules](architecture.md#external-actions). |
 | Public outcome committed, native work remains | Never reopen the message. Check whether the remaining work is independently authorized before continuing it. |
 
+## Interrupts without a second execution loop
+
+**One driver advances the work.** An interrupt changes what that driver may do next. It does not transfer execution to a second scheduler. For example, A waits for a decision while B is queued. Resolving A must neither resubmit A as a follow-up nor require the caller to resubmit B.
+
+- **FastAgent** verifies the responder, matches the question, validates the reply and commits at most one decision. Project the same pending set and outcomes to reads, waits and streams. A decision receipt confirms the decision, not that the tool ran.
+- **The integration** connects the decision to the correct native operation. It reconciles any interrupted handoff, enforces current dispatch checks and wakes eligible work. Prefer a native wait and inbox. If delivery must be deferred, retain the accepted input once and use the [original delivery identity](#joining-two-commits). Do not maintain another runnable copy after native acceptance.
+- **The harness** drives the next tool or model step. Preserve the original execution, budget and input relationships even if the harness needs another native turn. An internal wake must not become a public message, a model-visible user instruction or a second tool result. A tool result that means “waiting” must never appear as success.
+
+Distinguish **approval before dispatch** from **input inside a tool**. A tool can have done work before asking a question. Resuming an async function after process loss may require re-entering it from the beginning. Do not promise to restore its stack. The tool must make repeated setup safe or retain its own progress. The integration must not restart a possibly effective operation without [safe re-entry evidence](architecture.md#external-actions).
+
+Match each response to its specific question within the call. A later question can have the same schema. Preserve earlier answers or equivalent progress across another wait. If a changed question cannot be matched safely, stop rather than applying the next reply to the first compatible prompt. Refuse unsupported modes before relying on them; preserve any wait already confirmed.
+
 ## Advancing work
 
 - **Admission and control.** Follow the [admission and steering rules](execution-model.md#admission-and-steering). Preserve queue order and the target of each steer. Refuse unsupported targeting before acceptance. A failed predecessor must not strand eligible follow-ups. Acknowledge [session cancellation](session-model.md#admission-and-control) only once a replacement will honor it; draining a running tool can take longer.
@@ -83,9 +95,9 @@ These cases refine the [durability matrix](durability.md#claim-to-test-matrix). 
 | H3 | Lose delivery confirmation; interrupt recovery again | With and without a caller key, one incorporation and one fixture action for B. |
 | H4 | Fail intent persistence or stop immediately after a write. Repeat on wake, replay and nested calls | No dispatch on failed persistence or revoked access. Never classify a possible effect as not started. |
 | H5 | Stop after confirming a tool result; exercise native repair | Reuse the confirmed result, not a synthetic interruption. No duplicate tool call. |
-| H6 | Stop while establishing a shared wait; repeat with native repair before setup | No early terminal result or dependent action. Re-establish the wait or report the blocker. After acknowledgment preserve IDs and owners. |
-| H7 | Repeat a decision after commit. Test independent calls, a joint prerequisite and revocation | No duplicate fixture action. Only authorized calls with all prerequisites may run. Remaining waits stay visible. |
-| H8 | Lose delivery confirmation after the receiver accepts a continuation | Continue the same work once. Never supply both a known result and an interruption for the same call. |
+| H6 | Stop while establishing a shared wait; repeat with native repair before setup | No early terminal result or dependent action. Recover the wait or report the blocker. Preserve confirmed IDs and owners. Reads, waits and streams agree. A durable wait alone needs no live worker. |
+| H7 | Repeat a decision after commit. Test independent calls, a joint prerequisite, revocation and two successive same-schema questions | Only authorized actions run, once in the fixture. Each answer reaches its own question after replacement. Remaining waits stay visible. |
+| H8 | Lose continuation confirmation. Interrupt recovery again after an inbox claim and before the next model request, with B queued behind A | Continue A once before B. No invented user prompt, lost B, repeated effect or contradictory result for one call. |
 | H9 | Stop immediately after cancellation returns. Deliver a late tool result | No new steps or revival. Preserve evidence of earlier effects. Other sessions remain usable. |
 | H10 | Stop between a final native answer and public settlement. Hold a required save and read each shared receipt | Finish the save and settlement without another model call. No conflicting overwrite or early success. Reads, waits and streams agree. |
 | H11 | Queue B and steer A with S. Stop before incorporation and separately race A's final response | Incorporate S into A or cancel an accepted S without an entry if A ends first. Never deliver S to B. |

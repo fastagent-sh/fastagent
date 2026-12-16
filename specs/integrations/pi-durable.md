@@ -26,6 +26,8 @@ For an approval before dispatch, use a `ToolTask` gate that can sleep on a signa
 2. Authenticate the responder. Match the owner and question, validate the response and preserve one decision. Use a native signal in the decision commit when possible; otherwise [reconcile the handoff](../harness-contract.md#joining-two-commits). An early or duplicate signal does not establish caller authorization. A closed task alone does not prove which decision won.
 3. Check the decisions [required by this action](../durability.md#observable-outcomes). Independent parallel calls may proceed separately; a sequential call may ask only after the first finishes. No later argument rewrite may silently change an approved operation. A missing gate cannot implicitly approve a pending request.
 
+A Pi decision document and `tx.signal` can commit together. Check the delivery result before accepting a new decision. Compare later responses with the committed decision, even after the task ends. A tool that parks twice can carry progress in its checkpoint and use a distinct signal key for each question. The task ID alone cannot identify the question.
+
 A wake at a sleeping `beforeTool` gate re-enters the call checks. A tool waking from its own park can instead enter `execute` with saved arguments and a checkpoint. Replay after a committed intent can also call `execute` directly when both replay policies allow it. Neither path can rely on a fresh `beforeTool` call.
 
 Enforce the [dispatch checks](../harness-contract.md#advancing-work) at the last point controlling each path, including nested calls. Before re-entry, validate the saved arguments against the current tool and check current authority even when replay is safe. If validation fails, block before the tool body. If the integration cannot enforce a required check, decline that execution mode.
@@ -33,6 +35,8 @@ Enforce the [dispatch checks](../harness-contract.md#advancing-work) at the last
 ## Recovery and publication
 
 Open for inspection without scheduling work. Before `resume()` or any operation that can enable scheduling, verify ownership, resources, required extensions and unresolved controls. Reopening can reevaluate sleeping gates. Checking the registry after work starts is insufficient.
+
+Derive the public wait from the confirmed question and its task and run associations. On reopen a stored sleeping gate can already appear pending for reevaluation. A placed submission alone would look running. Keep the human wait visible until its disposition is known. Do not count a parked task or its queued followers as active compute just because their submissions are unsettled.
 
 Reuse prepared requests and confirmed tool results. Pi charges one tool round when the batch enters the run, before its calls execute. Parallel calls share that charge. A text-only final answer adds no tool round. Check the [remaining allowance](../execution-model.md#step-budget) before another round of generation, including after a limit change or run replacement. A parked call resumes within its charged round.
 

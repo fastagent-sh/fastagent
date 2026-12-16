@@ -40,6 +40,18 @@ Apply [write ownership](../storage.md#write-ownership) to the native log and sup
 - **Cancellation.** A driver abort stops live activity. Confirm a stop covering active, waiting and queued inputs before returning their IDs. Consult it before releasing the inbox on restart. Neither a late turn end nor a new worker can override it.
 - **Publication.** Use confirmed native results to repair incomplete public views. If the answer was saved but its message update failed, reconcile the remaining obligations instead of calling `followup()` to regenerate it. A model delta or an in-memory projection cannot prove persistence.
 
+## Resuming a decision
+
+A live approval listener can hold the tool inside the original turn. The native `approval/asked` and `approval/decided` events can record a question and its answer. Neither restores the waiting listener. A `tool/call` may precede the question itself. Do not infer that the approved action ran, or that it is safe to run, from this order.
+
+After replacement, distinguish three cases before a repairing open:
+
+- **No decision:** preserve the wait. Do not release the inbox or let a synthetic result answer the question.
+- **Decision but no confirmed result:** reconcile dispatch. Use a supported native execution path only if it retains the required agent scope, validation, isolation and authority. An unscoped replay is not a substitute. If continuation is unsafe, report the blocker.
+- **Confirmed result:** preserve one result for the original call through repair. A new turn may be needed to continue the model. A log closer or an idle agent is not evidence that this request happened.
+
+Keep the [wake separate from ordinary inputs](../harness-contract.md#interrupts-without-a-second-execution-loop). Appending a wake behind B can let B overtake A. Reordering the live inbox is insufficient: after a second crash, identify both B and whether A still needs a request, even if the wake has disappeared. Do not enable this mode until those cases and the original budget are recoverable.
+
 ## Native boundaries
 
 Use `nextStep` and `nextTurn` for their respective input modes. Admission to `nextStep` alone does not constrain the eventual turn. Reject unsupported [targeted steering](../execution-model.md#admission-and-steering); never restore a steer as an ordinary follow-up.
