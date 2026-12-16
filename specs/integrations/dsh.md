@@ -9,6 +9,8 @@ status: proposed
 
 ## Activation and input
 
+Verify the [instance binding](../storage.md#default-local-database) and native schema version before creating tables or writing a format marker. A missing or unknown marker in a populated store does not authorize initialization. Keep any additional admission writes inside the store's own transaction.
+
 Inspect the retained log and native inbox projection without starting an agent. Follow the [opening sequence](../architecture.md#opening-and-recovering-an-instance) before calling `ctx.agents.resume()`: it acquires a writer and can persist synthetic tool results, step ends and an interrupted turn end **before** `setup`. A rejected setup does not roll those writes back.
 
 Where available, `ctx.sessionData.open(id, { mode: "read" })` can preview recovery without writing. Its view can already include synthetic closures. Compare it with the underlying persisted events when distinguishing an actual outcome from a repair. Preserve that evidence across a failed setup. Install scoped settings, restrictions, listeners and dispatch checks in setup. Do not drive the agent from setup. Reconcile the repaired history before a wake or new request. If setup fails, the next attempt must still find the original inputs and controls.

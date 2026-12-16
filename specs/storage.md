@@ -11,6 +11,18 @@ status: proposed
 
 For example, A is waiting for approval and B is queued. A backup that contains a tool result but lacks the question and B's receipt cannot establish that A finished or that B was never accepted. A replacement needs both facts. It does not need two transcripts, two queues or a copy of every message in an approval record.
 
+## Default local database
+
+**One agent instance, one local work database by default.** Keep the instance identity, native harness state and any missing runtime facts in `agent.sqlite`. SQLite's write-ahead log (WAL) and shared-memory files belong to that database. Workspace files and referenced content can live separately. [Credentials](#credentials-and-recovery) stay outside the work backup.
+
+- **FastAgent** defines what must be verifiable before activation: the intended instance, compatible harness and storage format, and authority to write. These checks must work before the first session exists.
+- **The storage integration** controls access to the database, including creation, locking, opening, conversion, backup and close. Check the binding and required native state before any operation that could initialize or repair them. Use existing metadata when sufficient. Do not infer compatibility from the file name or let a new native namespace claim a populated database.
+- **The harness** owns its schema, transactions and recovery semantics. Use its supported commit paths for related facts. The kernel need not understand native tables or expose a database handle.
+
+With an exclusive SQLite writer, route operations through the owner's serialized access path. A second connection can be locked out. A raw write on the owner's connection can accidentally join an unrelated transaction and roll back after reporting success. Only an explicit part of that transaction may share its outcome. Do not serialize model or tool execution just to serialize database access.
+
+This default is not a portable file format. A different backend or harness can use another layout with a defined [recovery set](#backup-move-and-restore). PostgreSQL can share a database across instances. Scope identity, uniqueness and [write ownership](#write-ownership) to the instance across all participating schemas. The backends share behavioral checks, not SQL or a migration sequence.
+
 ## What must survive
 
 Use the [harness authority rules](harness-contract.md#responsibility-and-authority) per fact. The following are obligations, not tables. The owner of a fact may use native storage. A reference suffices only while the referenced evidence remains accessible and unambiguous.
@@ -95,6 +107,10 @@ Locate unfinished work without loading every completed conversation. Page commit
 
 Define the recovery set for each deployment: authoritative instance and native state, required control records, referenced content and promised files. Distinguish an unused optional resource from one that held confirmed work. Use a consistent backup or stop writers and finish required saves before copying. Include database recovery data required by the backup method. Separate snapshots are usable together only when their relationship can be verified or reconciled.
 
+For live SQLite backups, use a supported snapshot operation coordinated with the owner. Otherwise close cleanly before copying the complete recovery set. Never copy a live main file in isolation. It can pass integrity checks and carry the right instance ID while committed inputs exist only in the WAL. On systems with process-scoped file locks, even opening and closing the live file outside SQLite in the owner process can invalidate writer exclusion.
+
+A backup represents a specific committed state. Verify its origin and coverage against evidence independent of the copy when selecting a restore point. A database cannot prove by itself that a later commit is missing. Do not present an unverified copy as current.
+
 Inspect before repair. Reject incompatible formats and incomplete or mixed state before advancing affected work. If it cannot be isolated, refuse activation. Preserve the source during conversion and verify identities, controls and references before switching writers. A compatible program update need not convert storage.
 
 A copy carries the same ID, not proof of freshness or authority. The deployment must select the authoritative copy and exclude the old writer. Restoring an older backup is not transparent worker replacement: identify the possible loss interval and reconcile later acknowledgments and external actions before resuming affected work. If freshness cannot be established, require operator intervention. Do not merge diverged copies automatically.
@@ -108,9 +124,10 @@ Use fresh readers, independent receipts and the [harness fault cases](harness-co
 | S1 | Interrupt [first invocation](#first-invocation-without-a-session-id) before acceptance or lose the reply afterwards. Race keyed retries across Embedded and HTTP, `invoke` and `stream`. Repeat after deletion. | No visible provisional session. One accepted receipt and fixture action for equivalent input. Refuse conflicts and retired targets. An unavailable lookup never creates another session. |
 | S2 | Stop before delivery, after receiver commit and again during reconciliation. Expire the caller key. | The original input advances once, in order, without a new submission. A confirmed stop still wins. |
 | S3 | Delay a queue or decision write, transfer ownership, confirm cancellation, then release the write. Reverse the commit order. | A new reader sees the committed cancellation and its exact scope. No stale wait or queue reappears. |
-| S4 | Open another native namespace against the same target while the first writer is live and after it exits. | No competing activation, empty replacement history or mutation of shared state. |
-| S5 | Restore a waiting A and queued B. Omit a required part, mix snapshots, then restore the complete set. | Refuse unsafe recovery. The complete restore preserves both receipts and the original question. An unused optional store remains optional. |
+| S4 | Open another native namespace against the same target while the first writer is live and after it exits. Try a newer schema marker and interrupt conversion before and after commit. | No competing activation, empty replacement history or overwritten version. Only a verified complete state becomes eligible for use. |
+| S5 | Restore a waiting A and queued B. Omit a required part, mix snapshots, then restore the complete set. | Refuse unsafe recovery. The complete restore preserves both receipts and the original question. An unused optional store remains optional. A valid but older copy cannot establish that all acknowledged work is present. |
 | S6 | Rebuild indexes after compaction and deletion. Reconnect from a retained cursor and request one page as history grows. | Same ordered entries and attachments, no replayed work or retired ID reuse. Measure cold reads, page reads and writes for one new input. |
 | S7 | Move a copy with a pending save and an uncertain publication. Let the former worker finish late. Repeat with an older backup. | No stale publication or blind repetition. Recover the promised bytes and reconcile the destination receipt, or identify missing evidence and block. |
 | S8 | Back up waiting work. Rotate a fixture grant and restore with the current binding, then repeat without it and after logout. Separately place a stale auth file in the restored work directory. | Same receipt and wait. Only the current authorized grant can be used. No credential in the work backup, no revival of a removed grant and no dependent dispatch without access. |
 | S9 | With a durable scratchpad, interrupt a write around result commit. Reopen, fork before and after the write and compare both head selectors. Repeat after conversion or omission of required state. | Recover the values at each promised cut or refuse unsafe recovery. No silent reset, inherited execution or repeated tool call. A separate session starts empty. |
+| S10 | Race local creators. Hold a native transaction open, submit an unrelated write and roll back the first. Take a supported snapshot during work and contend for ownership. | One published identity. No false success or unintended rollback of the unrelated write. Writer exclusion survives backup. A fresh reader of the snapshot recovers the commitments at its cut. |

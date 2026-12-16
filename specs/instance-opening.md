@@ -43,7 +43,7 @@ These are choices, not a sequence. An application can import an assembled defini
 | A continuation is incompatible with the deployed program or harness | If the instance is readable, isolate [affected work](runtime-mutability.md#which-program-runs) and report what must be repaired. Preserve the queue, interrupts and decisions. If isolation cannot be enforced, refuse activation. |
 | Compatible state and valid authority | Follow the [recovery sequence](architecture.md#opening-and-recovering-an-instance), then return a handle to the original agent. |
 
-A refused open must not initialize state, insert a replacement registration, or substitute an empty workspace. Distinguish an [intentionally empty workspace](workspace.md#binding-the-actual-files) from a missing mount before seeding files. Closing a handle releases runtime resources without deleting the agent.
+Use the [storage integration](storage.md#default-local-database) to distinguish creation from opening. Check existing format markers before bootstrap or migration can replace them. An interrupted creation or conversion must not make a partial database look ready. A refused open must not initialize state, insert a replacement registration, or substitute an empty workspace. Distinguish an [intentionally empty workspace](workspace.md#binding-the-actual-files) from a missing mount before seeding files. Closing a handle releases runtime resources without deleting the agent.
 
 For copied or restored state, verify the [recovery set and writer transfer](storage.md#backup-move-and-restore) before activation. A matching ID alone cannot establish that a backup is complete or current.
 

@@ -10,7 +10,7 @@ status: current
 
 **Zero-config SQLite locally. Bring Your Own PostgreSQL in production.**
 
-Local SQLite storage can span several databases under `<root>/.state/`. For example, `codemode` saves session values in `codemode.sqlite`. Copying only `agent.sqlite` can lose those values, pending approvals or request mappings. Stop writers before copying the complete state directory, protect it as sensitive data and back up workspace files separately. Do not mix files from different snapshots.
+Local SQLite storage can span several databases under `<root>/.state/`. For example, `codemode` saves session values in `codemode.sqlite`. Copying only `agent.sqlite` can lose those values, pending approvals or request mappings. Close all writers cleanly before copying the complete state directory. Committed changes can still be in the write-ahead log (`-wal`); an integrity check on the main file alone cannot show whether it includes them. Protect the directory as sensitive data, back up workspace files separately and do not mix snapshots.
 
 ```ts
 import { openAgent, openPostgresDatabase } from "@fastagent-sh/fastagent";

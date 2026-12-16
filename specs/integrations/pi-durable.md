@@ -7,6 +7,10 @@ status: proposed
 
 > **Proposed design.** Pi Durable runs the loop and owns the native continuation. FastAgent uses Pi commits for facts that can be recorded together. This does not change the [released adapter](../../packages/fastagent/src/harnesses/pi-durable/agent.ts).
 
+## Storage access
+
+Validate the [instance binding](../storage.md#default-local-database) before opening a native store that may run migrations. Give Pi exclusive use of its SQLite writer while it owns the connection. Use Pi documents and native commits for work associations. A separate SQL call on that connection is not part of Pi's commit protocol. Coordinate snapshots with the owner at a transaction boundary.
+
 ## Admission and placement
 
 Use a Pi conversation for the session's native work. In one `conversation.commit`, check the target and any existing request, call `conversation.admit` and associate the submission with the public receipt. Pi documents can hold additional information such as original input metadata. Treat the ID inside the callback as provisional. A failed commit must not populate a public success cache.
