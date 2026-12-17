@@ -117,22 +117,22 @@
   },
   "dependencies": {
     "@clack/prompts": "^1.6.0",
-    "@earendil-works/chord": "1.8.0",
-    "@earendil-works/pi-ai": "1.8.0",
-    "@earendil-works/pi-codemode": "1.8.0",
-    "@earendil-works/pi-durable": "1.8.0",
-    "@earendil-works/pi-telemetry": "1.8.0",
-    "@effect/platform-node": "^4.1.7",
+    "@earendil-works/chord": "1.10.0",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@earendil-works/pi-codemode": "1.10.0",
+    "@earendil-works/pi-durable": "1.10.0",
+    "@earendil-works/pi-telemetry": "1.10.0",
+    "@effect/platform-node": "^4.2.1",
     "@fastagent-sh/client": "^0.43.2",
-    "@modelcontextprotocol/client": "2.4.0",
-    "chokidar": "^6.0.0",
+    "@modelcontextprotocol/client": "2.5.0",
+    "chokidar": "^6.0.1",
     "commander": "^15.0.0",
     "effect": "^4.1.7",
     "ignore": "^7.0.17",
     "pg": "^8.23.1",
     "pg-connection-string": "^2.14.1",
     "proper-lockfile": "^4.1.2",
-    "undici": "^8.14.0",
+    "undici": "^8.14.1",
     "yaml": "^2.9.1"
   },
   "peerDependencies": {
@@ -160,7 +160,7 @@
     }
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "typescript": "^7.0.2"
   }
 }
