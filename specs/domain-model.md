@@ -55,7 +55,7 @@ One X Growth Agent definition
     └── Access from its own authorized callers
 ```
 
-In the [embedding example](developer-experience.md#embed-from-source-or-deploy-a-package), `growthAgent` is the shared program. The first `createAgent()` returns a local handle to A. Tomorrow, `openAgent()` returns a new handle to **the same A**. Creating B at a different address starts independent work. Neither opening a new session in A nor connecting to A over HTTP creates B.
+In the [embedding example](developer-experience.md#embed-from-source-or-deploy-a-package), `growthAgent` is the shared program. The first `createAgent()` returns a local handle to A. Tomorrow, `startAgent()` returns a new handle to **the same A**. Creating B at a different address starts independent work. Neither opening a new session in A nor connecting to A over HTTP creates B.
 
 A **worker** is a replaceable process that can run one or more instances. Each instance binds its own configuration at activation. A **service** exposes the Agent API over a network. Neither owns the instance's identity. Closing a local handle releases runtime resources; losing a worker, disconnecting a client, or replacing a service does not delete the instance.
 
@@ -69,7 +69,7 @@ The host authorizes access. One account can have separate test and production ag
 
 ### Creation and reopening
 
-[Creation and opening](instance-opening.md) both return a usable local handle by default. Creation establishes a new identity. Opening requires existing state and never creates a replacement. Production hosts must be able to [verify identity independently](instance-opening.md#production-identity-checks).
+[Creation and startup](instance-opening.md) both return a usable local handle by default. Creation establishes a new identity. Startup requires existing state and never creates a replacement. Production hosts must be able to [verify identity independently](instance-opening.md#production-identity-checks).
 
 ### Program upgrades
 

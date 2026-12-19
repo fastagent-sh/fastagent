@@ -15,7 +15,7 @@ A coding agent that relies on saved files, Git and token-based GitHub CLI authen
 
 ```ts
 export default defineAgent({
-  codingTools: ["bash"],
+  tools: ["bash"],
   environment: {
     workspace: "durable",
     executables: ["git", "gh"],
@@ -27,7 +27,7 @@ export default defineAgent({
 });
 ```
 
-All three `environment` fields are optional. [Select coding tools explicitly](authoring.md#decide-what-goes-where). Omit `environment` when the enabled tools already describe everything the deployment must provide.
+All three `environment` fields are optional. [Select built-in tools explicitly](authoring.md#select-tools). Omit `environment` when the enabled tools already describe everything the deployment must provide.
 
 | Field | Required capability |
 | --- | --- |
@@ -89,7 +89,7 @@ Give each consumer only the values it declares and the deployment allows. A tool
 ## Acceptance cases
 
 1. Compare source and package requirements. Inspect the package without credentials with a sentinel that fails on JavaScript import. Verify no import, factory call or deployment value in metadata.
-2. Disable coding tools on an API-only agent with no file dependencies. It needs no workspace. Enable `read`, then `edit`, against a read-only mount. Only the latter configuration requires write access.
+2. Use an API-only agent with no file dependencies or built-in file or shell tools. It needs no workspace. Enable `read`, then `edit`, against a read-only mount. Only the latter configuration requires write access.
 3. Give a writer temporary storage, then require durability. Only the second configuration must fail. Repeat with a compatible retained volume; both succeed.
 4. Share a volume between a restricted reader and an authorized writer. Enforce both policies or refuse the combination. Denying a required writer cannot silently remove it.
 5. Bind distinct tool and shell secrets. Inspect factory inputs and a nested shell. Only the shell secret reaches the child. Neither appears in unrelated inputs, runtime diagnostics or recovery records. Deny a new shell binding on upgrade and verify no dispatch.

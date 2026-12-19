@@ -20,7 +20,7 @@ fastagent invoke "Create a release checklist and save it to release.md."
 fastagent invoke --last "Add a rollback plan to the same file."
 ```
 
-- `fastagent init` writes the file tool selection into the project so the checklist works without a shell. [Omitting the selection](authoring.md#decide-what-goes-where) enables no built-in file or shell tools.
+- `fastagent init` writes the file tool selection into the project so the checklist works without a shell. [Omitting the selection](authoring.md#select-tools) enables no built-in file or shell tools.
 - Configure a tool-capable model once. Project setup can offer to remember the model identifier, never the credential. An explicit `--model` overrides `FASTAGENT_MODEL`, which overrides the project default.
 - Unattended commands MUST return instead of waiting for input. Missing setup tells the caller what to configure next. Data commands support `--json`; diagnostics go to stderr.
 - The CLI can [provision the project-local instance once](instance-opening.md#defaults-and-limits). `--last` reopens the latest session. If its instance or session is missing, report the problem instead of starting over.
@@ -55,7 +55,7 @@ The agent needs its scripts and media across workers, plus Python and FFmpeg whe
 import type { AgentConfig } from "@fastagent-sh/fastagent";
 
 export default {
-  codingTools: ["read", "write", "edit", "bash"],
+  tools: ["read", "write", "edit", "bash"],
   environment: {
     workspace: "durable",
     executables: ["python3", "ffmpeg"],
@@ -69,7 +69,7 @@ The demo uses a local publisher without credentials. In a live package, the [pub
 
 ## Embed from source or deploy a package
 
-Use `defineAgent()` or [load the directory](authoring.md#choose-the-source-explicitly) relative to `src/app.ts`. An existing [native program](program-loading.md#what-the-author-supplies) can keep its extensions or plugins. The host uses the same `createAgent()` and `openAgent()` operations either way. Local development requires no manual build, npm workspace, or registry publication.
+Use `defineAgent()` or [load the directory](authoring.md#choose-the-source-explicitly) relative to `src/app.ts`. An existing [native program](program-loading.md#what-the-author-supplies) can keep its extensions or plugins. The host uses the same `createAgent()` and `startAgent()` functions either way. Local development requires no manual build, npm workspace, or registry publication.
 
 **Editing and redeploying.** Load a new definition to change instructions, skills and tools together. An embedded host can reactivate one instance without restarting the application. The [updated program](runtime-mutability.md#which-program-runs) can continue the same instance's work. Keep new tools compatible with pending operations and test upgrades with outstanding approvals. Supply new static credentials at activation without rebuilding the package.
 
@@ -85,14 +85,16 @@ const root = resolve("./data/project-a");
 const agent = await createAgent(growthAgent, { root });
 ```
 
-Use `agent` directly in the [caller below](#publish-and-measure-across-workers). Do not call `openAgent()` as a second startup step. Reuse the handle across requests, then call `await agent.close()` at shutdown. To operate a second account, create another agent from `growthAgent` with its own root.
+Use `agent` directly in the [caller below](#publish-and-measure-across-workers). Creation starts the instance by default; do not call `startAgent()` again. Reuse the handle across requests, then call `await agent.close()` at shutdown. To operate a second account, create another agent from `growthAgent` with its own root.
 
-**Later local startups.** Import `openAgent` instead of `createAgent` and replace the creation line with `const agent = await openAgent(growthAgent, { root });`. The handle changes; its ID and saved work do not. An empty directory at the same path is an error.
+**Later local startups.** Use `await startAgent(growthAgent, { root })` in the worker startup path. It returns a new handle to the same instance and can resume accepted work. An empty directory at the same path is an error.
 
 **Live configuration.** Supply the publisher's key from the host at each activation. For example, given an existing live instance, its trusted ID and a key for the intended account:
 
 ```ts
-const live = await openAgent(liveDefinition, {
+import { startAgent } from "@fastagent-sh/fastagent";
+
+const live = await startAgent(liveDefinition, {
   root: liveRoot,
   expectedId,
   env: { DUANG_API_KEY: apiKey },
