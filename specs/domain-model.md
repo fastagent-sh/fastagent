@@ -37,7 +37,7 @@ Agent directory ── load from source ───────────► Def
 | Agent definition | An assembled, reusable value describing behavior, capabilities, requirements, and defaults | Loading a new definition |
 | Agent package | A versioned artifact that distributes a definition and its resources | Building another artifact |
 
-In the [proposed API](instance-opening.md#four-operations), `defineAgent()` produces a reusable definition. A configuration file is one input. A source entry point and a package entry point can export the assembled definition directly. Loading, building, and importing MUST NOT create an instance or select a customer's state.
+In the [proposed API](instance-opening.md#four-operations), `defineAgent()` is one way to produce a reusable definition. A [program loader](program-loading.md#what-the-author-supplies) can also assemble one from shared resources or a native program. A source entry point and a package entry point can export the assembled definition directly. Loading, building, and importing MUST NOT create an instance or select a customer's state.
 
 A loaded definition is an immutable snapshot of the assembled program, including its [instructions, skills and tools](runtime-mutability.md#which-program-runs). Loading the same program from source or a package must yield equivalent behavior and requirements. A definition can declare secret names; credentials, mutable working files and per-instance data do not belong in it.
 
@@ -55,7 +55,7 @@ One X Growth Agent definition
     └── Access from its own authorized callers
 ```
 
-In the [embedding example](developer-experience.md#embed-from-source-or-deploy-a-package), `growthAgent` is the shared program. The first `createAgent()` returns a local handle to A. Tomorrow, `openAgent()` returns a new handle to **the same A**. Creating B at a different address starts independent work. Neither opening a new session in A nor connecting to A over HTTP creates B.
+In the [embedding example](developer-experience.md#embed-from-source-or-deploy-a-package), `growthAgent` is the shared program. The first `createAgent()` returns a local handle to A. Tomorrow, `startAgent()` returns a new handle to **the same A**. Creating B at a different address starts independent work. Neither opening a new session in A nor connecting to A over HTTP creates B.
 
 A **worker** is a replaceable process that can run one or more instances. Each instance binds its own configuration at activation. A **service** exposes the Agent API over a network. Neither owns the instance's identity. Closing a local handle releases runtime resources; losing a worker, disconnecting a client, or replacing a service does not delete the instance.
 
@@ -69,7 +69,7 @@ The host authorizes access. One account can have separate test and production ag
 
 ### Creation and reopening
 
-[Creation and opening](instance-opening.md) both return a usable local handle by default. Creation establishes a new identity. Opening requires existing state and never creates a replacement. Production hosts must be able to [verify identity independently](instance-opening.md#production-identity-checks).
+[Creation and startup](instance-opening.md) both return a usable local handle by default. Creation establishes a new identity. Startup requires existing state and never creates a replacement. Production hosts must be able to [verify identity independently](instance-opening.md#production-identity-checks).
 
 ### Program upgrades
 

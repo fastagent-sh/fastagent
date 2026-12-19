@@ -7,6 +7,12 @@ status: proposed
 
 > **Proposed design.** DSH owns its loop, native session and event history. FastAgent coordinates admission, delivery and public outcomes with that history. The [released adapter](../../packages/harness-dsh/src/agent.ts) is not evidence that the recovery cases below pass.
 
+## Native programs
+
+Load [native plugins](../program-loading.md#what-the-author-supplies) in their intended Cordis scopes on creation and recovery. A plugin can still be pending after `await ctx.plugin(...)` if a required service is missing. Verify activation before dependent work and dispose the owning scope on failure or shutdown.
+
+Derive discovery and selection from the native registry, including the effects of scoped registrations and step conditions. A global tool restriction need not hide an agent-local tool. Check the actual [caller and scope](../runtime-mutability.md#which-settings-apply); refuse a control that cannot be enforced. A list of bridged tools alone cannot establish what a plugin can invoke.
+
 ## Activation and input
 
 Verify the [instance binding](../storage.md#default-local-database) and native schema version before creating tables or writing a format marker. A missing or unknown marker in a populated store does not authorize initialization. Keep any additional admission writes inside the store's own transaction.
