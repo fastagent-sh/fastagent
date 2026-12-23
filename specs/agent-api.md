@@ -151,7 +151,7 @@ Save the request key before sending and the message ID once known. Switching bet
 | Explicit refusal before admission (`AgentError`, excluding `unconfirmed`) | No new input was accepted. Correct the request. |
 | Acceptance uncertain (`unconfirmed` or lost reply) | Retry the identical request with its original key inside the [retry window](session-model.md#retries-and-identity-reuse). Without a key or receipt, reconcile before resending. |
 | Caller aborts or observation fails | Stop observing, not the work. Preserve any known message ID and key in the receipt or error details. Look up the ID if known; otherwise treat acceptance as uncertain. |
-| Accepted message reports `failed` | Inspect its error and any uncertain effects. A retry with the same key retrieves the failure; it does not restart work. |
+| Accepted message reports `failed` | Inspect its error and any interrupted calls. A retry with the same key retrieves the failure; it does not restart work. |
 
 ## Stream a reply
 
@@ -186,7 +186,7 @@ Apply the [capability rules](harness-contract.md#capability-requirements) with t
 
 1. Complete the [first call](#first-call), including a successful tool-only answer. Continue the returned session and verify the updated file. An unknown explicit session ID must fail without creating a session.
 2. Hold progress past the wait limit. Read the same nonterminal message, then release the work. Aborting a wait must not cancel it. An interrupt returns without waiting for a decision. Queue B before and after A parks. Default invocation and streaming return B queued without exposing A. Verify a bounded wait expires queued or observes B after A resumes. No new submission is needed.
-3. Lose the first response, retry with the same key through the other observation method, then reopen. The original ID retrieves the result without a second tool effect.
+3. Lose the first response, retry with the same key through the other observation method, then reopen. The original ID retrieves the result without a duplicate tool dispatch.
 4. Disconnect mid-stream. Recover committed entries and status. A stream delivery error must not turn into a failed message or expose another message's deltas.
 5. Race a steer against completion and a queued follow-up. Confirm incorporation in the intended work or explicit non-delivery. Never apply it to the follow-up.
 6. Exercise [shared waits](durability.md#claim-to-test-matrix) with two pending approvals. Reject a decision for the wrong owner and an unauthorized lookup by ID. Repeat an accepted decision after replacement without a second dispatch. Reject a changed answer under the same key. Mix approval and input requests, resolve the last approval and verify `input_required` with only the remaining inputs. Reject a missing input schema, empty waits, success with errors or interrupts, pending answers and nonterminal `done`.

@@ -83,4 +83,4 @@ Use the demo for the [claim-to-test matrix](durability.md#claim-to-test-matrix).
 
 Replace the feed with an inventory webhook, the post with a proposed catalog update, and the metrics follow-up with a stock check. Shopify remains authoritative for stock and orders. The application owns reorder thresholds, merchant permissions, and event mapping.
 
-For a refund whose response is lost, the application checks the provider's transaction record before retrying. If the outcome cannot be determined, the runtime must surface the uncertain result rather than replaying the tool blindly. The same [external action contract](architecture.md#external-actions) must work without adding post, order, campaign, or refund types to the runtime.
+For a lost refund response, the application matches the merchant and refund operation against the provider's records and decides whether to retry or ask for help. The [runtime contract](architecture.md#external-actions) covers the tool call and its recorded result or interruption. It requires no knowledge of merchants, orders or refunds.

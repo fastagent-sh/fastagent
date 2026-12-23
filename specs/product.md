@@ -21,7 +21,7 @@ Read the [developer experience](developer-experience.md) for the end-to-end exam
 | --- | --- | --- |
 | Application developer | Add an agent to an existing backend | Import a local definition, reuse application authentication, and keep each customer's work separate. |
 | Service developer | Run an agent for callers in different languages | Ship a versioned package, serve it over HTTP, and let clients reconnect without resubmitting work. |
-| Operator | Keep agents working across restarts and deployments | Inspect a blocked task, replace the worker, and verify what happened before allowing another external action. |
+| Operator | Keep agents working across restarts and deployments | Identify a blocker, replace the worker and check what execution resumed. |
 
 ## Product principles
 
@@ -57,7 +57,7 @@ The unit of continuity is an **agent instance**. A new session can reuse a prior
 | Contract | What the runtime must recover | What the deployment must supply |
 | --- | --- | --- |
 | [Conversation](durability.md#durable-conversation) | Committed entries, tool results, and their order within a session | Persistent state storage for the same instance |
-| [Execution](durability.md#durable-execution) | Accepted inputs, confirmed progress, pending decisions, and known or uncertain action outcomes | A compatible definition, harness, and access to the required resources |
+| [Execution](durability.md#durable-execution) | Accepted inputs, confirmed progress, pending decisions, and confirmed tool results or interruptions | A compatible definition, harness, and access to the required resources |
 | [Workspace](durability.md#durable-workspace) | Files acknowledged as durable where tools actually run, including remote edits | Resources that retain or restore those files across the agreed failures |
 | [Environment](durability.md#durable-environment) | Required execution capabilities and isolation where tools run | A compatible host, image, or sandbox template and current credentials |
 
@@ -67,7 +67,7 @@ An agent that only calls APIs need not request a filesystem. An agent that requi
 
 | Owner | Responsibility |
 | --- | --- |
-| Agent author | Define objectives, instructions, skills, tools, requirements, and how to identify or reconcile external writes. |
+| Agent author | Define objectives, instructions, skills, tools and requirements. Choose how the agent handles interrupted calls and verifies business outcomes. |
 | Harness or framework | Choose the model loop, planning, and context management. Apply application policy to decide when to request approval and how to handle the response. |
 | Host application | Own business state, memory strategy, triggers, and scheduling rules. Authenticate callers, route inputs to authorized instances, and define business policies. |
 | FastAgent runtime | Coordinate execution and recovery, enforce configured access boundaries, and expose durable interrupts through the Agent API. |
@@ -91,6 +91,6 @@ Use the [X Growth Agent demo](reference-agent.md#operating-modes) and the [hando
 | Environment | Replace the sandbox with one that can run the saved script but lacks a module it imports. | The agent receives the error, installs the authorized fixture, and produces the expected result without a host fallback. |
 | [Portability](portability.md#portability-checks) | Install the same package on another host. Repeat the scenario embedded and over HTTP with equivalent fixtures. | The caller observes equivalent outcomes without a FastAgent account. Verify instance recovery separately from a fresh deployment. |
 | Operability | Disconnect, reconnect, inspect, and cancel a session with queued work. | The client can identify the active and queued messages affected. Another session is unchanged. |
-| Safe recovery | Lose the response to a publish request. | An uncertain write is reconciled or reported, never blindly repeated. |
+| Safe recovery | Interrupt a tool after dispatch but before its result is confirmed. | Identify the interrupted call. Do not assume it never ran or automatically repeat it without [safe re-entry](architecture.md#external-actions). |
 
 A successful clean restart is not evidence of crash recovery. Use the [claim-to-test matrix](durability.md#claim-to-test-matrix) to check recovery at each boundary, including the independent publisher log.

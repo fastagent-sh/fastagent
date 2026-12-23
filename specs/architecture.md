@@ -79,9 +79,12 @@ The harness applies application policy, requests approval when needed and contro
 
 ## External actions
 
-The application or tool defines what an external operation means, how to recognize a retry, and how to obtain evidence of its outcome. For example, the publisher can associate an operation key with a provider receipt. A message idempotency key alone cannot prevent duplicate external writes.
+**FastAgent preserves execution facts. The agent, its tools and the application own business outcomes.** A single tool call can make several writes or none. A confirmed tool result can contain an error or a receipt. FastAgent preserves it without interpreting the transaction. Business keys, reconciliation, compensation and decisions about further work belong to the program.
 
-The runtime and harness preserve known outcomes for the work they coordinate. If dispatch may have occurred but success is unknown, they MUST NOT blindly repeat the action. Continue only with evidence of the outcome or a safe retry supported by the tool and current authorization. Otherwise expose the uncertainty for reconciliation. Arbitrary side effects inside tool code are not automatically observable or reversible.
+- **Recover the same call.** Honor [committed stops and waits](harness-contract.md#reconciling-partial-commits). Reuse a confirmed result. For an interrupted call that may have started, a missing result does not prove non-dispatch. Re-enter only when the tool and harness support safe replay or continuation from a checkpoint, subject to [current dispatch checks](harness-contract.md#advancing-work). Otherwise report the interruption to the agent if the harness can continue safely, or stop the affected work. Never fabricate a result.
+- **Start a new call.** The agent can choose another action under application policy. Apply the normal dispatch checks. Identical arguments neither identify a retry nor authorize execution. Recovery must not disguise redelivery as a new call.
+
+This boundary does not relax the runtime's own [commit obligations](#the-commit-boundary), including delivery of accepted inputs and decisions, writer handoff and promised workspace saves.
 
 ## Failure boundaries
 

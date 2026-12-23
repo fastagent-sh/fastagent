@@ -149,7 +149,7 @@ const session = await agent.sessions.get(current.sessionId);
 console.log(current.status, session.activeTools?.map((tool) => tool.name), session.usage);
 ```
 
-Check that the publisher can read the saved files. Follow the original message to its outcome. Use the demo publisher's log to confirm publication. An uncertain external write requires [reconciliation](architecture.md#external-actions).
+Check that the publisher can read the saved files. Follow the original message to its outcome. The demo application checks the publisher's log to confirm publication. [FastAgent preserves the tool result](architecture.md#external-actions); it does not verify the post.
 
 ### 3. Begin new work in session B
 

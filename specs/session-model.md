@@ -72,7 +72,7 @@ The deployment must state how long it can recognize a retry, including the looku
 - Retrying a request for a deleted session must not create or enter a replacement. Refuse if the original is no longer available.
 - A lookup failure is not evidence of first use or deletion. Never replace inaccessible state. Check authorization again on retries.
 
-Outside that window, reconcile by saved IDs or application records before resubmitting work with external effects. Expiry of a lookup does not cancel a message or delete its history. [External actions](architecture.md#external-actions) still need their own retry contract.
+Outside that window, reconcile by saved IDs or application records before resubmitting work with external effects. Expiry of a lookup does not cancel a message or delete its history. The [application](architecture.md#external-actions) decides whether a new submission is appropriate.
 
 Today, `invoke` can reapply old session settings on a duplicate request and can run a keyed request again after deletion, even when the original invocation supplied no conversation name. Preventing these outcomes is a target, not a released guarantee.
 

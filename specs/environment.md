@@ -25,7 +25,7 @@ Within current permissions and remaining execution limits, the agent can inspect
 
 An installation changes the current environment, not the agent definition. The deployment may retain installed software or provide a fresh environment. The [workspace contract](workspace.md#when-a-write-counts-as-saved) still covers promised files. A saved lockfile can help the agent rebuild, but no dependency manifest is required.
 
-FastAgent does not track packages or replay setup commands from history or files on reopen. A new installation needs current authorization. If a previous action may have taken effect, follow the [external action contract](architecture.md#external-actions) before repeating it.
+FastAgent does not track packages or replay setup commands from history or files on reopen. A new installation needs current authorization. The agent decides how to repair its dependencies. Recovery of the [original shell call](architecture.md#external-actions) must not silently rerun an interrupted installation.
 
 ## Acceptance cases
 

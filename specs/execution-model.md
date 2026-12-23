@@ -72,14 +72,14 @@ On replacement, use the [instance recovery checks](architecture.md#opening-and-r
 | Work started | Recover the inputs taken, [committed settings](runtime-mutability.md#which-settings-apply), any prepared request's selection, recorded results and consumed steps. Restart alone cannot change the remaining budget. |
 | Waiting for input or approval | Restore all outstanding requests, their owners, and the messages still waiting on them. No live worker is required. A decision only resolves its matching request. |
 | Decision accepted but not yet acted on | Deliver its recorded outcome to the continuation without asking again or advancing twice. Check current authority before dispatch. |
-| External action possibly dispatched | Follow the [external action contract](architecture.md#external-actions) before retrying or relying on success. Loss of a receipt does not prove non-delivery. |
+| Interrupted tool call with possible dispatch but no confirmed result | Follow the [same-call recovery rules](architecture.md#external-actions). |
 | Terminal outcome committed | Return each affected message's own recorded outcome. Never restart the execution, even if the original caller missed the response. |
 
 The harness defines its **steps** and where it can confirm progress. FastAgent does not prescribe one step per model or tool call. Unconfirmed computation may run again and produce different output. Recovery must reuse confirmed results, not regenerate them from the transcript.
 
-Before an action that cannot safely repeat, preserve enough evidence to recognize a possible prior dispatch or refuse to run it under a durable contract.
+Before a tool call can start, make a possible dispatch recognizable after a crash unless safe replay is established. Refuse the execution mode if this cannot be enforced.
 
-If a resource required for recovery is temporarily unavailable, preserve the last confirmed state and explain the blocker and next safe action. If safe continuation is impossible, record failure with the reason and any uncertain effects when storage permits. A blocked recovery is not a successful completion or an implicit cancellation. A [missing module in an agent's script](environment.md#agent-managed-dependencies) is a tool error, not by itself a recovery blocker.
+If a resource required for recovery is temporarily unavailable, preserve the last confirmed state and explain the blocker and next safe action. If safe continuation is impossible, record failure with the reason and any interrupted calls when storage permits. A blocked recovery is not a successful completion or an implicit cancellation. A [missing module in an agent's script](environment.md#agent-managed-dependencies) is a tool error, not by itself a recovery blocker.
 
 ## Completion and control
 
@@ -95,7 +95,7 @@ Apply the [capability rules](harness-contract.md#capability-requirements) throug
 2. Hold M1 in a tool, queue M2, then steer with M3. Incorporate M3 and replace the worker. M1 and M3 retain distinct receipts and share the answer. M2 runs afterward. Repeat with M1 reaching its limit before incorporation: M3 must be visibly canceled without reaching M2.
 3. Stop once before an interrupt is resolved and once after the decision commits. Recover the same wait or continue from the recorded decision respectively. A duplicate decision cannot dispatch the tool twice.
 4. Replace the worker after a confirmed step with one step left. Verify the result is reused and the remaining limit is unchanged. An incompatible harness must refuse recovery without consuming work.
-5. Lose the response to an external write. Verify the independent destination log and the reported uncertainty. A missing receipt alone must never cause another write.
+5. Compare [recovery of an interrupted call](durability.md#claim-to-test-matrix) with a distinct, authorized call using identical arguments. Verify dispatch counts by call identity, not by argument equality.
 6. Race cancellation with completion in both commit orders. Reopen the instance. Only the winning outcome remains, other sessions are unaffected, and a late response cannot revive canceled work.
 7. Finish publication, then deliver the measurement job twice. Verify one publication and one logical measurement. Repeat in the original session to show that new work does not require a new session.
 8. Use a fixture counting one logical model step with its tool batch. Set `maxSteps: 2` and script three tool rounds followed by an answer. Pause for approval on round two. Compare uninterrupted, approved and reopened-then-approved paths: two requests, two tool actions, no third request, same message ends `incomplete`. Repeat with the limit raised to four while waiting: two more steps remain, enough to finish. In a separate trial, lower it below the count and verify no further step starts.
