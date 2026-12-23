@@ -33,7 +33,7 @@ Full TypeScript types ship in `@fastagent-sh/client` and `@fastagent-sh/fastagen
 | Use case | Recommended call | Why |
 | --- | --- | --- |
 | **Webhooks, cron jobs, scale-to-zero hosts, or stateless backends** | `agent.invoke` / `invokeStream` (`POST /v1/invoke`) | One request creates or reuses a caller-named `conversation`, waits up to 600 s (or streams), and deduplicates retries via `Idempotency-Key`. |
-| **Chat UIs with live token & tool progress** | `sessions.create` + `messages.stream` (or `sessions.events`) | Streams text/thinking deltas, tool start/progress, retries, and durable entries; reconnects cleanly after drops using `after`. |
+| **Chat UIs with live token & tool progress** | `sessions.create` + `messages.stream` or `sessions.events` | Submit with `messages.stream`. To reconnect, look up the message and resume session history with `sessions.events`. |
 | **Async / background job orchestration** | `messages.send` (without `wait`) + `messages.get(..., { wait })` | Returns immediately once persisted; poll or long-poll by `messageId` or `idempotencyKey` until `hasEnded(message)`. |
 | **Signing a deployed instance into a model provider** | `connectAuth` (`/v1/auth/*`) or `fastagent login --remote` | Drives interactive OAuth or API-key login and persists credentials in the instance's durable storage. |
 
@@ -41,7 +41,7 @@ Full TypeScript types ship in `@fastagent-sh/client` and `@fastagent-sh/fastagen
 
 - **Track accepted work.** Save the session and message IDs from the receipt. A disconnected client cannot infer whether the request was accepted.
 - **Retries.** Prefer `messages.get` when you know the session and message IDs. Check [retry limits and settings](#first-call-retries) before resending input.
-- **Recoverable after disconnects.** If your network drops mid-response, fetch the outcome with `messages.get` or resume the event stream from the last durable `entry.id`.
+- **After a disconnect.** Keep the session and message IDs. [Look up the request or reconnect to session events](#streaming-and-reconnection) without sending another message.
 - **External effects.** A request key does not deduplicate a write at an external service. Reconcile uncertain outcomes with that service.
 
 ## Core objects
@@ -104,12 +104,12 @@ If the session was deleted, the mapping was lost or the window expired, resendin
 | `sessions.update` | Update title or settings for future turns; pass `null` to clear a setting back to default |
 | `sessions.delete` | Abort active work and delete the session permanently |
 | `sessions.entries` | Paginate history (newest page first, then `prev` / `next`) |
-| `sessions.events` | Stream replay + live snapshot + real-time events ([Streaming & reconnection](#streaming-reconnection)) |
+| `sessions.events` | Stream replay + live snapshot + real-time events ([Streaming and reconnection](#streaming-and-reconnection)) |
 | `sessions.cancel` | Stop active and queued work; resolves with `{ stopped: string[] }` once recorded |
 | `sessions.compact` | Compact older context (`instructions?`); emits a `compaction` entry |
 | `sessions.attachment` | Download binary bytes and `mimeType` for an image `ref` in an entry |
 | `messages.send` | Admit a message; returns immediately or waits up to `wait` seconds (or until it pauses on an interrupt) |
-| `messages.stream` | Admit a message and stream its events through `done` |
+| `messages.stream` | Admit a message, emit its receipt, then follow it until `done`, interruption or detachment |
 | `messages.get` | Look up a message by `{ sessionId, messageId }` or `{ sessionId, idempotencyKey }`, with optional `wait` |
 | `messages.resolve` | Approve, deny, or submit structured input for a paused `PendingInterrupt` (with optional `responder` identity and `idempotencyKey`). On `approve`, re-verifies argument hashes, policy metadata, sibling approvals, and optional host `verifyApproval` before executing. |
 
@@ -136,13 +136,13 @@ Passing an `AbortSignal` (`signal`) stops your client wait or stream without can
 | `failed` | Yes | — | Failed; `message.error` explains why (`missing_model`, `auth_required`, `model_error`, `internal`) |
 | `canceled` | Yes | — | Stopped by `sessions.cancel` or withdrawn from queue |
 
-## Streaming & reconnection
+## Streaming and reconnection
 
-`sessions.events(sessionId, { after, signal })` guarantees resumable ordered delivery (no missed events on reconnect):
+Use `messages.get({ sessionId, messageId })` for one request, including queued work. `messages.stream` submits input. Calling it again without the original key can start new work. Use `sessions.events(sessionId, { after, signal })` to watch an existing session:
 
 1. **Replay:** Durable `entry` events after `after` (or all entries with `after: "start"`, none when omitted).
 2. **Snapshot:** One `state` event with the current `Session` (including in-flight `reply`, `activeTools`, `queuedMessages`, and `compacting`).
-3. **Live:** Real-time events starting right after the snapshot. A message's `done` always arrives before the next message's `user` entry.
+3. **Live:** Updates for this session. A `done` event identifies one message, not the end of the session. Only history entries are replayed.
 
 | Event | Carries |
 | --- | --- |
@@ -156,11 +156,14 @@ Passing an `AbortSignal` (`signal`) stops your client wait or stream without can
 | `retrying` | Backoff notice (`attempt`, `maxAttempts`, `delayMs`, `reason`) |
 | `compaction_started`, `compaction_failed` | Compaction trigger (`manual` / `threshold` / `overflow`) or failure `error` |
 | `done` | Terminal `Message` |
-| `stream_error` | Stream interrupted (`error`); the underlying message keeps running |
+| `stream_error` | Observation interrupted (`error`); check the original message for its outcome |
 
-To reconnect after a drop, reopen `sessions.events` with `after` set to the last `entry.id` you received (HTTP also supports `Last-Event-ID`). Because deltas are live-only, render `state.session.reply` when attaching mid-turn and append subsequent `delta` chunks.
+Save the last `entry.id` you applied together with the instance and session. Pass it as `after` on reconnect. For HTTP, `Last-Event-ID` takes precedence over `after`. Merge entries by ID within the session. If the cursor is rejected, check the target and reload available history rather than silently skipping to live updates.
 
-`messages.stream` emits an initial `message` receipt followed by that message's events through `done`.
+Live deltas, interrupt notifications and `done` are not replayed. Replace your draft with `state.session.reply` if present, otherwise clear it. Refresh the message for its current pending decisions or answer. An approval or cancellation can change status without adding an entry. Closing the viewer does not cancel the message.
+
+> [!NOTE]
+> After multiple approvals in one tool round, replay can repeat a tool result at the cursor or show a different timestamp for the same ID. Compare with `sessions.entries` and use the entry ID, not the timestamp, to merge the timeline.
 
 ## Remote provider auth (`/v1/auth/*`)
 

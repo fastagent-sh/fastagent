@@ -27,7 +27,7 @@ The [storage design](storage.md#what-must-survive) identifies which facts must s
 
 **Prerequisites and ownership.** The deployment retains session data, including any referenced content promised as readable. The runtime and harness preserve the committed history and enforce session access. The harness decides which entries enter the next model request.
 
-**Commit and recovery.** Publish a durable entry only after it is recoverable. An accepted but queued message need not have an entry yet. Reconnect after a retained cursor in the selected session: return the subsequent committed entries in order, then continue live without a gap. Reconnecting again from an older cursor can repeat entries; consumers can deduplicate by entry ID. Reading or replaying history must not dispatch tools.
+**Commit and recovery.** Publish a durable entry only after it is recoverable. An accepted but queued message need not have an entry yet. A public entry keeps its identity, position, timestamp and data across live delivery, [cursor replay](agent-api.md#follow-a-session) and history reads. Resume strictly after the retained entry in that session. Reconnecting from an older cursor can repeat previously observed entries; consumers can deduplicate by ID within the session. Reading or replaying history must not dispatch tools.
 
 **Failure and limits.** Reject an unknown, expired, or inapplicable cursor rather than skipping history. Report missing promised content rather than fabricating an empty result. Live text fragments, in-flight tool progress, the exact next model context, and application memory are outside this guarantee. Compaction cannot silently remove retained history or pending decisions.
 

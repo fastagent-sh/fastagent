@@ -46,6 +46,20 @@ For an original receipt, report the last confirmed disposition, progress and any
 
 Inspection must not import author modules, construct tools, refresh provider grants, run setup or repair, consume decisions or dispatch work. Storage access and caller authentication still apply. Keep [package inspection](program-loading.md#source-and-package), execution readiness checks and content export separate from a status read.
 
+## Reconnect without sending work
+
+**Do I need the result of one request or the history of a session?** Keep the message receipt for the first and the last applied entry ID for the second. Neither requires the original connection.
+
+| What the caller needs | How to recover it |
+| --- | --- |
+| One request | Read `messages.get(id)`. A queued input can be canceled without ever producing a user entry. If the receipt was lost, follow the [uncertain admission rules](agent-api.md#submit-wait-and-reconnect). |
+| A session timeline | Resume [session events](agent-api.md#follow-a-session) from the last entry applied to this instance and session. Save the cursor with the entry, never ahead of it. If an update might be replayed, merge by entry ID. |
+| Current activity or a decision | Refresh the session snapshot and the affected message. Replace any partial reply with the current draft, or clear it if absent. Use the committed answer when available. A changed pending set need not add a history entry. |
+
+For example, a reviewer can miss one of two approvals while disconnected. The history cursor may still be current even though only one question remains. Use the current pending set, not a count of notifications. After worker replacement, unconfirmed text can change; appending the new answer to the old draft can display a reply the agent never gave.
+
+Keep observations independent. Ignore late updates from a connection the caller has replaced. A lost stream means the view may be stale, not that the work failed. Recheck the original target and access before reconnecting. If a cursor is refused, explain the gap and reload authorized retained history if available. Never silently skip to live data.
+
 ## Choose a safe next action
 
 Identify the affected work, the last confirmed progress and any known obstacle to execution. Suggest only actions supported by that evidence and the caller's authority. If the cause is unknown, say what to check next. Respect [diagnostic privacy](architecture.md#shutdown-and-diagnostics) and do not reveal protected predecessor details to explain a queue.
@@ -70,3 +84,7 @@ Compare embedded and authenticated HTTP observations with independent worker, mo
 | O5 · Stopped instance | Stop with A waiting, B queued, C mid-request and D settled. Remove the program and execution credentials. | Find the same receipts, pending request and queue. Distinguish C from D without claiming a live worker. No imports, provider refresh, repair or dispatch. Verify later activation separately. |
 | O6 · Missing evidence | Remove required wait records, use an unsupported version, then try missing, wrong and unauthorized targets. | No initialization, migration, unauthorized disclosure or false absence. Compare with a verified empty instance. |
 | O7 · Concurrent read | Resolve A while reading its pending set. Repeat with a busy writer and with an older snapshot. | No contradictory result for one observation, forced handoff or stale authorization. Distinguish contention and historical evidence from current state. |
+| O8 · Lost stream | Drop two viewers during a reply, replace the worker and produce a different answer. | Recover the original receipt and committed entries without new input. Show only the committed answer, without a stale draft prefix. Do not require replay of live fragments. |
+| O9 · Cursor boundary | Compare history pages, live entries and replay after every entry in a multi-tool approval round. Commit more work during replay. | Same public IDs, order, timestamps and data. Exclude the cursor itself. No gap or duplicate at the transition to live delivery. |
+| O10 · Missed controls | Disconnect before a partial decision and separately before canceling queued input. | Recover the remaining questions and stopped messages even if no entry was added. Do not answer again or rely on replaying `done`. |
+| O11 · Independent viewers | Pause one consumer, detach a second and keep a third current. Exercise a burst and sustained lag. | Bound retained data. Signal any lost continuity to the affected consumer. Verify the other viewer, tool log and final outcome, then reconnect from the applied cursor. |

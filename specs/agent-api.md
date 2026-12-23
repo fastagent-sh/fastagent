@@ -173,6 +173,16 @@ The first event after admission identifies the message. Follow only authorized a
 
 Disconnecting does not cancel. Reconnect with `messages.get(id)` for status or `sessions.events(sessionId, { after })` for [committed session history](durability.md#durable-conversation). Never resubmit just to observe.
 
+## Follow a session
+
+`sessions.events` observes an authorized session, not a particular message. It does not submit input. Reading one receipt does not grant access to the whole session. Authorize every attachment, including retries. A session can continue after one message's `done`.
+
+1. **Replay entries.** Omit `after` for no backlog, use `"start"` for all retained entries, or pass the last applied public entry ID for the strictly later entries. The cursor belongs to the selected instance and session. Reject an unavailable cursor before opening the stream. An HTTP `Last-Event-ID` takes precedence over `after`; only entry events set the SSE ID.
+2. **Send current state.** Follow replay with a `state` snapshot at the transition to live observation. Include the outstanding waits and queue within scope. A session snapshot does not replace a message lookup.
+3. **Continue live.** Deliver subsequent committed entries in history order without a gap or overlap at the transition. Live deltas, progress, decision notifications and `done` are not a replay log. A commit during replay must appear on one side of the transition, or the observer must learn that continuity was lost.
+
+A refusal rejects the first read. On a delivery failure after attachment, report `stream_error` and end that observation. A broken connection can prevent the final frame reaching the client; treat unexpected EOF as interrupted delivery. An explicit abort or iterator return releases only that subscription. See [reconnecting a view](operability.md#reconnect-without-sending-work).
+
 ## Control the right work
 
 - **Follow up:** `invoke` with an existing session queues by default. `whenBusy: "reject"` refuses a busy session without accepting input.

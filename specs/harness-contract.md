@@ -117,7 +117,11 @@ Match each response to its specific question within the call. A later question c
 
 Follow the [recovery sequence](architecture.md#opening-and-recovering-an-instance) before allowing a native driver to mutate state or start work. Distinguish [caller, program and instance portability](portability.md#choosing-a-harness). Reusing the Agent API across harnesses does not imply migration of history or unfinished execution. An unreadable continuation or an empty foreign namespace is not a new instance.
 
-Authorized inspection of confirmed state must not activate work. Keep [committed history](durability.md#durable-conversation) distinct from model context, including after compaction or fork. Derive reads, waits and streams from the same settlement rules. Bound pending live output per observer; if an established stream falls behind beyond recovery, report `stream_error` and allow [reconnection](agent-api.md#stream-a-reply). Detaching an observer never cancels work.
+Authorized inspection of confirmed state must not activate work. Keep [committed history](durability.md#durable-conversation) distinct from model context, including after compaction or fork. Derive reads, waits and streams from the same settlement rules. Apply the [session cursor](agent-api.md#follow-a-session) to public entries, even when one native event projects several results. A private placeholder or wake must not become a second public result.
+
+Use native observation and retained history where possible. A consistent snapshot with a watch, or a subscription with a verified history boundary, can bridge replay and live delivery. Do not require a second durable event log.
+
+Bound buffering per observer, including during replay. Coalesce replaceable progress or state updates only when the resulting view remains correct. Never silently drop committed entries, splice text across attempts or retain an unbounded set of seen IDs. If a viewer falls too far behind, end its stream with `stream_error` and allow [reconnection](operability.md#reconnect-without-sending-work). Release its subscriptions and buffers without canceling work or waiting for that viewer to drain.
 
 ## Native integrations
 
