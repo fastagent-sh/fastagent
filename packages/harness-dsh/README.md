@@ -24,11 +24,10 @@ export default defineAgent({
 });
 ```
 
-Or override per CLI command or `openAgent()` call:
+To try DSH without changing the project default, use a fresh test root and a unique instance name. A local `invoke` can forward to the service already running at the selected root, even with `--harness dsh`. The flag does not change that service's harness.
 
 ```bash
-fastagent dev --harness dsh --sandbox read-only
-fastagent invoke "summarize this repo" --harness dsh
+fastagent invoke "Say hello." --harness dsh --root .fastagent/dsh-test --name dsh-test
 ```
 
 ```ts
@@ -36,12 +35,18 @@ import { baseEnv, openAgent } from "@fastagent-sh/fastagent";
 import myAgent from "./dist/index.js";
 
 const agent = await openAgent(myAgent, {
-  root: "/var/lib/myapp/agent",
+  root: "/var/lib/myapp/dsh-embedded-test",
+  name: "dsh-embedded-test",
   secrets: { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY },
   env: baseEnv(process.env),
   harness: "dsh",
   sandbox: "workspace",
 });
+try {
+  console.log((await agent.info()).agent.name);
+} finally {
+  await agent.close();
+}
 ```
 
 ## Compatibility and storage

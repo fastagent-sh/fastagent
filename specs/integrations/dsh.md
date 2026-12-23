@@ -9,7 +9,7 @@ status: proposed
 
 ## Native programs
 
-Load [native plugins](../program-loading.md#what-the-author-supplies) in their intended Cordis scopes on creation and recovery. A plugin can still be pending after `await ctx.plugin(...)` if a required service is missing. Verify activation before dependent work and dispose the owning scope on failure or shutdown.
+Install [native plugins](../program-loading.md#what-the-author-supplies) in their intended Cordis scopes during instance activation, including recovery. [Initialization alone](../instance-opening.md#creation-contract) must not start plugins or require execution credentials. Creating or resuming a native DSH session is a separate operation. A plugin can still be pending after `await ctx.plugin(...)` if a required service is missing. Verify activation before dependent work and dispose the owning scope on failure or shutdown.
 
 Derive discovery and selection from the native registry, including the effects of scoped registrations and step conditions. A global tool restriction need not hide an agent-local tool. Check the actual [caller and scope](../runtime-mutability.md#which-settings-apply); refuse a control that cannot be enforced. A list of bridged tools alone cannot establish what a plugin can invoke.
 

@@ -103,9 +103,12 @@ const live = await startAgent(liveDefinition, {
 
 Use the same `env` option on `createAgent()` for first use. The host supplies `DUANG_API_KEY`; the [publisher factory](requirements.md#consumer-declarations) receives it as `apiKey`. Renaming the factory option does not change deployment configuration.
 
-**Production.** Verify the intended identity independently of the data you open. A valid volume for the wrong account must not pass that check. See [production identity checks](instance-opening.md#production-identity-checks) and the [optional provisioning example](instance-opening.md#initialize-without-activating).
+**Package and serve.** Run `fastagent build` in the agent directory. An embedded host can import the package instead of loading source. For a self-hosted service, deploy the build with service authentication:
 
-**Package and serve.** Run `fastagent build` in the agent directory to version, test, and distribute an npm package. Import that package instead of loading the source directory, or run `fastagent start` with service authentication and access to the intended instance. A backend connecting to that service uses:
+1. **First deployment only:** an authorized [provisioning job](instance-opening.md#initialize-without-activating) calls `createAgent(definition, { root, activate: false })` on the intended storage. Save the returned ID in the deployment record outside that storage. If the job loses the receipt, [reconcile creation](instance-opening.md#interrupted-creation) before proceeding.
+2. **First start and every restart:** supply the selected build, the same storage, the trusted identity from that record and current execution inputs. Run `fastagent start`. [Verify the identity](instance-opening.md#production-identity-checks) before recovery. A missing record, empty mount or wrong instance stops startup. Never rerun provisioning to repair a failed start.
+
+For later releases, deploy a compatible build and repeat only step 2. A backend connecting to that service uses:
 
 ```ts
 import { connectAgent } from "@fastagent-sh/client";

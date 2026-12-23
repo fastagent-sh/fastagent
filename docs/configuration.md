@@ -72,10 +72,10 @@ Register vLLM, Ollama, LiteLLM, or private OpenAI-compatible endpoints via `defi
 --sandbox > FASTAGENT_SANDBOX > sandbox in fastagent.config.ts > "off"
 ```
 
-Both adapters use the [sandbox interface](sandboxes.md). Verify the selected provider and tools on the target host. A harness override changes the execution loop, not the format of existing sessions.
+This precedence applies when starting a local worker. `fastagent invoke` can forward to a service already running at the selected root. `--harness` does not reconfigure it. Both adapters use the [sandbox interface](sandboxes.md). Verify the selected provider and tools on the target host.
 
 > [!WARNING]
-> Do not switch harnesses on a live instance or reuse its storage to try another harness. The other harness can show empty history while some auxiliary state is shared. Use a new root and a distinct PostgreSQL instance name for comparisons. See [moving an agent between hosts](packaging-and-ci.md#moving-an-agent-between-hosts).
+> Changing harnesses does not convert sessions. Reusing storage can show empty history while sharing auxiliary state. For comparisons, use a fresh root and a unique PostgreSQL instance name, for example `fastagent invoke "Say hello." --harness dsh --root .fastagent/dsh-test --name dsh-test`. See [moving an agent between hosts](packaging-and-ci.md#moving-an-agent-between-hosts).
 
 ## `codemode` tool aggregation
 
@@ -106,7 +106,7 @@ auth   --key > FASTAGENT_API_KEY       (comma-separated keys rotate without down
 ## Storage: SQLite vs PostgreSQL
 
 - **Local SQLite (default):** Stored under `<root>/.state/` in exclusive single-writer WAL mode.
-- **Shared PostgreSQL:** Set `FASTAGENT_DATABASE_URL` + `FASTAGENT_NAME` (or pass `openPostgresDatabase()` to `openAgent()`) for stateless containers and high-density multi-tenant pools (~0.3 MB memory per tenant).
+- **Shared PostgreSQL:** Set `FASTAGENT_DATABASE_URL` + `FASTAGENT_NAME` (or pass `openPostgresDatabase()` to `openAgent()`) to share a database across instances. [Retain workspace files separately](deploy.md#track-1-stateless-postgresql-containers-kubernetes-cloud-run-ecs).
 
 See [Sessions, Memory & Storage](sessions-and-storage.md) for pooling, forking, compaction, and graceful shutdown.
 

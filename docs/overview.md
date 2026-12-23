@@ -52,10 +52,10 @@ The caller uses a common interface. Before [changing hosts](packaging-and-ci.md#
 
 | Scenario | Recommended setup | Why it fits |
 | --- | --- | --- |
-| **B2B SaaS copilot** (embedded in your app) | `openAgent()` + shared durable state + `codingTools: false` + [`ui-stream` / `AG-UI 1.0`](protocols.md) | Reuses your auth and database pool across many active tenants with zero extra services |
+| **B2B SaaS copilot** (embedded in your app) | `openAgent()` + shared durable state + `codingTools: false` + [`ui-stream` / `AG-UI 1.0`](protocols.md) | Reuses your application authentication and database pool |
 | **Background work** (webhooks, cron, reviews) | External scheduler + `POST /v1/invoke` + [approvals](human-in-the-loop.md) | The host decides when to run the worker and how to wake it |
 | **Multi-tenant coding agent** | Separate instances and isolated tool environments | Retain or synchronize workspace files separately from session storage |
-| **Regulated enterprise workload** (HIPAA / SOC 2 / FedRAMP) | `@fastagent-sh/fastagent/agentcore` + `@fastagent-sh/client/agentcore` (SigV4) + shared durable state | Per-session AWS isolation behind IAM SigV4 with zero agent or caller rewrites |
+| **Regulated enterprise workload** (HIPAA / SOC 2 / FedRAMP) | `@fastagent-sh/fastagent/agentcore` + `@fastagent-sh/client/agentcore` (SigV4) + shared durable state | Per-session AWS isolation and signed requests through the AgentCore client |
 
 ## Clean ecosystem boundaries
 
@@ -74,9 +74,9 @@ FastAgent is a focused runtime layer rather than a frontend SDK or closed cloud:
 
 | Category | Typical strength | When FastAgent is the better fit (or pairs with it) |
 | --- | --- | --- |
-| **Vercel AI SDK (`ai` / `useChat`)** | First-class React chat hooks and streaming primitives | **Pair them:** keep `@ai-sdk/react` `useChat()` on the frontend and expose FastAgent via `@fastagent-sh/client/ui-stream` to add durable sessions, single-writer consistency, `$0`-idle HITL pauses, `codemode`, and isolated sandboxes. |
+| **Vercel AI SDK (`ai` / `useChat`)** | First-class React chat hooks and streaming primitives | **Pair them:** keep `@ai-sdk/react` `useChat()` on the frontend and expose FastAgent via `@fastagent-sh/client/ui-stream` to add durable sessions, single-writer consistency, approval and input requests, `codemode`, and isolated sandboxes. |
 | **Graph / workflow frameworks (LangGraph, etc.)** | Explicit custom DAG control flow and step-level routing | Choose FastAgent when you want plain Markdown (`SYSTEM.md`, `skills/`) + typed `defineTool()` modules compiled as SemVer npm packages without maintaining state-graph DSLs or external checkpointer glue. |
-| **Hosted vendor agent clouds** | Managed quick demos tied to one model or cloud | Choose FastAgent when you need self-hosting, existing VPC/database integration, freedom across OpenAI / Anthropic / Gemini / DeepSeek / local vLLM & Ollama, or zero-rewrite portability across clouds. |
+| **Hosted vendor agent clouds** | Managed quick demos tied to one model or cloud | Choose FastAgent when you need self-hosting, existing VPC/database integration, freedom across OpenAI / Anthropic / Gemini / DeepSeek / local vLLM & Ollama, or [deployment on compatible hosts](packaging-and-ci.md#moving-an-agent-between-hosts). |
 | **Local CLI coding agents** | Interactive developer terminal sessions | Choose FastAgent for headless production services: multi-caller HTTP/SSE APIs, webhook `Idempotency-Key` deduplication, RBAC `verifyApproval`, and multi-tenant shared backends. |
 
 ## Next steps

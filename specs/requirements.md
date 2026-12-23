@@ -76,7 +76,7 @@ Use the tools actually enabled, including defaults. Workspace `read` needs read 
 
 ## Deployment and delivery
 
-The CLI takes declared inputs from the deployment environment. Local development can load `.env`; explicitly set host variables take precedence. Embedded applications supply the instance's `env` explicitly on [creation and reopening](instance-opening.md#candidate-sdk-syntax). Never mutate or implicitly inherit the host's `process.env` to configure an embedded instance. Messages carry no deployment values.
+The CLI takes declared inputs from the deployment environment. Local development can load `.env`; explicitly set host variables take precedence. Embedded applications supply the instance's `env` explicitly at activation, including when creation starts a worker. [Initialization alone](instance-opening.md#initialize-without-activating) requires no execution inputs. Never mutate or implicitly inherit the host's `process.env` to configure an embedded instance. Messages carry no deployment values.
 
 Give each consumer only the values it declares and the deployment allows. A tool declaration does not supply a shell, model provider or MCP server. Adding a consumer requires deployment authorization even if the value is already bound. Never use the full input map as a child environment or allow a declaration to override host isolation controls. Filtering inputs does not isolate untrusted code running in the host process.
 

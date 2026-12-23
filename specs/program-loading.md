@@ -30,7 +30,9 @@ An ordinary npm package can distribute the program. The package or host identifi
 
 A local source definition needs no build artifact. To ship an agent package, generate inspection data from the same declarations at build time. Do not ask authors to repeat requirements already supplied by a tool or plugin. If the metadata is missing, invalid or unsupported, refuse inspection and packaged activation. Never fall back to importing code to complete an inspection.
 
-Check the package actually deployed, including conditional exports and [deployment overrides](portability.md#choosing-a-harness). Before delivering values or enabling execution, verify that the loaded definition agrees with the package metadata for that target. This check does not require a separate CLI invocation. Reject stale or conflicting declarations. An earlier check of a package with the same name and version is insufficient.
+When FastAgent loads a package, validate the static metadata before importing its entry. An embedded host can instead import the definition directly. In that case the module has already run; accepting the definition is not static inspection.
+
+For both paths, check the deployed package, including conditional exports and [deployment overrides](portability.md#choosing-a-harness). Verify that the loaded definition matches the metadata for that target **before** delivering instance inputs, repairing state or advancing work. Refuse missing or conflicting evidence. A check of another installation with the same name and version is insufficient. No separate CLI invocation is required.
 
 Matching declarations do not establish code integrity or make an import safe. The host decides which code to trust and where to isolate it. Installation, build and import can execute arbitrary code; static inspection does not sandbox them.
 

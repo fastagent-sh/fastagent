@@ -39,13 +39,13 @@ dist/
 
 ### Built-in safety & hygiene checks
 
-Every build enforces strict artifact boundaries before anything is written to `dist/`:
+Review the generated package before publishing. The builder applies these checks and packaging rules:
 
 - **Zero-ceremony or full TypeScript verification:** Bare open-standard directories (`AGENTS.md`, `skills/`, `.mcp.json`) compile directly into an ESM `dist/` package even without `package.json`; when `fastagent.config.ts` or `src/tools/` exists, `tsc` type-checks and compiles every module (pass `--no-check` only when you already ran `tsc --noEmit`).
 - **No out-of-tree imports:** Refuses source imports from outside the agent directory that `dist/` cannot carry.
-- **No machine state or secrets:** Never copies `.env*`, `.fastagent/`, `.state/`, `node_modules/`, `.git/`, or anything from `~/.pi/agent`.
+- **Excluded paths:** The builder skips `.env*`, `.fastagent/`, `.state/`, `node_modules/`, `.git/`, or anything from `~/.pi/agent`.
 - **Skill & MCP hygiene checks:** Validates `skills/<name>/SKILL.md` frontmatter against the AAIF `Agent Skills` specification, verifies relative stdio MCP commands exist inside `dist/`, and warns if `.mcp.json` / `mcpServers` contains literal credentials instead of `${VAR}` references.
-- **Shared runtime via `peerDependencies`:** `dist/package.json` moves `@fastagent-sh/fastagent`, `@fastagent-sh/harness-*`, and `@earendil-works/*` packages into `peerDependencies`. Install compatible versions in the host and check the resolved dependency tree.
+- **Runtime dependencies:** With a source `package.json`, the builder reads `dependencies`. It moves `@fastagent-sh/fastagent`, `@fastagent-sh/harness-*` and `@earendil-works/*` from that field into `dist/package.json` as peers. Entries listed only in source `peerDependencies` or `devDependencies` are not carried over. Without a source manifest, the builder adds a FastAgent peer.
 
 ## 2. Distribute & version as an npm package
 
@@ -59,10 +59,10 @@ fastagent build
 npm publish ./dist --access restricted
 ```
 
-Then install and pin it in your host backend like any other library:
+In the host, install compatible versions of FastAgent, the selected adapter (if separate) and any other required peers. Check `dist/package.json` and `npm ls`, then test the packed artifact in a clean application without the source checkout:
 
 ```bash
-npm install @acme/saas-copilot@1.4.2
+npm install @fastagent-sh/fastagent @acme/saas-copilot@1.4.2
 ```
 
 ```ts
@@ -103,17 +103,17 @@ Decide whether you want a fresh deployment or a continuation. Install the agent 
 | --- | --- |
 | Run the program on Node.js or Bun | Test the installed package without the source checkout. Install dependencies for the destination OS and architecture. Check the [runtime requirements](architecture.md) and any external commands your tools use. |
 | Use HTTP instead of embedding | Serve the intended instance, configure client authentication and use [`connectAgent`](agent-api.md). If only the caller changes, no state transfer is needed. |
-| Continue work on another worker | Keep the original harness. Stop the old writer, retain the [complete state](sessions-and-storage.md) and workspace, and supply current credentials. Verify a known receipt and read a saved file before sending new work. |
+| Continue work on another worker | Keep the original harness. [Check stored logins](sessions-and-storage.md#provider-logins-during-a-move) before transfer or startup. Stop the old writer and retain the complete work state and workspace. Verify a known receipt and read a saved file before submitting new work. |
 | Try a different harness | Use a separate root and, for PostgreSQL, a different instance name. Test the program's tools and limits there. Changing [`--harness`](configuration.md#harness-and-sandbox-selection) does not migrate sessions. |
 
 ## 3. Gate releases in CI/CD
 
-Every FastAgent CLI command is designed for both coding agents and unattended CI pipelines:
+Local `info`, `build` and `deploy check` load project modules and can run author code. `info` can also invoke `needs()` factories. Run these checks only on trusted code in an isolated job with minimal permissions and test credentials.
 
 - Never blocks waiting for interactive terminal input (pass `--no-input` or rely on non-TTY detection; missing arguments exit `2` with an actionable message).
-- Data commands emit structured JSON with `--json` and return deterministic exit codes (`0` pass, `1` fatal error or leak detected, `2` invalid usage or missing input).
+- Data commands emit structured JSON with `--json` and return deterministic exit codes (`0` command succeeded, `1` fatal error or leak detected, `2` invalid usage or missing input).
 
-Example GitHub Actions workflow gating build, tests, and container secret checks:
+Example GitHub Actions workflow for project and container build checks:
 
 ```yaml
 name: Verify & Ship Agent
@@ -134,9 +134,9 @@ jobs:
       - run: npm exec -- fastagent deploy check --json
 ```
 
-- `fastagent info --json` validates the agent definition and reports models, tools, MCP servers, and declared `needs()` secrets read-only.
-- `fastagent build --json` runs TypeScript checks and emits the immutable `dist/` artifact, printing `{ dist, name, version, warnings }`.
-- `fastagent deploy check --json` checks the build context and project configuration. It does not verify every runtime override. For example, it can pass while `FASTAGENT_HARNESS=dsh` selects an uninstalled adapter. Run `fastagent info --json` with the intended selection in the project and exercise the installed package with an isolated test instance.
+- `fastagent info --json` reports local configuration. Exit `0` can still mean a non-null `modelError`, a nonempty `unsetSecrets` list or `tools: null`. For a configured test target, check the selected harness and model, these fields and the expected tools. A source-only job can leave deployment inputs unset.
+- `fastagent build --json` checks TypeScript when applicable and writes `dist/`. A successful build does not verify host dependencies.
+- `fastagent deploy check --json` checks the build context and project configuration. It does not verify every runtime override. For example, it can pass while `FASTAGENT_HARNESS=dsh` selects an uninstalled adapter. Run `fastagent info --json` with the intended selection, then smoke-test the installed package on an isolated instance with the target bindings. Check actual tool results.
 
 ## 4. Test tools & evaluate prompts in CI
 

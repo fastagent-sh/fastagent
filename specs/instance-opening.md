@@ -24,7 +24,7 @@ The host calls top-level `createAgent()` or `startAgent()` with a definition it 
 
 1. Verify that the host is authorized to create an instance for the selected program and that the target is unused. A store that cannot be read is not an empty store. An instance with no messages is still an existing instance.
 2. FastAgent generates the identity and commits it with the initial state. Concurrent creators for the same target must not establish competing instances. A losing call cannot overwrite or silently adopt the winner.
-3. Return a ready handle to that exact instance by default. A host may request initialization alone and receive the identity without activating a worker or binding execution credentials. Creation itself must not invoke a model, dispatch a tool, or start a service.
+3. Return a ready handle to that exact instance by default. A host may request initialization alone and receive the identity without starting a worker, invoking tool factories, starting native plugins or requiring execution credentials. Creation itself must not invoke a model, dispatch a tool, or start a service.
 
 ### Interrupted creation
 
@@ -116,7 +116,7 @@ Exercise local and shared backends where applicable. Inspect durable state and e
 
 1. Create two independent agents from one definition. Both handles are immediately usable, with different identities and no work submitted by creation itself.
 2. Close and reopen an unused agent. Its identity is unchanged. A second create fails. An empty replacement volume or unknown database key cannot be opened.
-3. Initialize without activation. Verify the identity and absence of execution. Start the instance, interrupt accepted work and replace the worker. Verify that startup can resume it without a new submission. Constructing a remote client must not start a local worker.
+3. Initialize without activation while execution credentials and plugin services are unavailable. Verify the identity receipt, no factory or plugin startup and no dispatch. Supply the prerequisites, start the instance, interrupt accepted work and replace the worker. Verify that startup can resume it without a new submission. Constructing a remote client must not start a local worker.
 4. Point A at B's valid state. Strict opening cannot expose B's work. Repeat with missing and invalid verification evidence.
 5. Race two creators for one target. Only one creation commits. The loser does not acquire a handle.
 6. Interrupt creation before commit, fail activation after commit, and lose the response. Verify each [recovery path](#interrupted-creation) without duplicate initialization.
