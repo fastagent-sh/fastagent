@@ -129,7 +129,7 @@ An idempotency key for a message does not deduplicate writes in an external syst
 
 ## Observable state
 
-Message status answers **what happened to this submission?** Session status answers **what is the session doing now?** Worker availability is a third, independent fact.
+Message status answers **what happened to this submission?** Session status answers **what is the session doing now?** [Worker availability and external effects](operability.md#read-the-evidence-at-the-right-scope) are independent of both.
 
 | Message status | Meaning | What the caller can do |
 | --- | --- | --- |

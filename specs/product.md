@@ -37,7 +37,7 @@ Developers can run an agent from source, then distribute it as a standard npm pa
 
 ### Under your control
 
-Developers can observe progress, diagnose a failure, and intervene while work is running. The runtime MUST distinguish work waiting for a person from a failed operation or an unavailable worker. It must report the scope and result of an intervention. Closing a client connection does not cancel work. Canceling work does not undo an external write.
+[Operability](operability.md) means developers can observe progress, diagnose a failure and intervene while work is running. The runtime MUST distinguish work waiting for a person from a failed operation or an unavailable worker. It must report the scope and result of an intervention. Closing a client connection does not cancel work. Canceling work does not undo an external write.
 
 ## Architecture principles
 
