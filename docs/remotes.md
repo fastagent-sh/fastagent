@@ -40,10 +40,12 @@ fastagent invoke --remote prod --conversation daily-brief "/daily-brief"
 fastagent interrupt list --remote prod
 fastagent interrupt approve int_01J... --session ses_... --remote prod
 
-# List sessions or export a credential-free SessionSnapshot JSON fixture
+# List sessions or export a SessionSnapshot JSON fixture
 fastagent session list --remote prod
 fastagent session export ses_... --remote prod -o snapshot.json
 ```
+
+Treat exports as sensitive. Review the [inspection and export limits](sessions-and-storage.md#inspecting-existing-work) before sharing a snapshot.
 
 ### Remote model-provider authentication
 

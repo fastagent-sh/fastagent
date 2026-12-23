@@ -32,7 +32,7 @@ fastagent <command> --help     # authoritative flags and examples generated from
 | --- | --- |
 | `invoke [message]` | Send one message (positional, `-`, or piped `stdin`), stream the answer to `stdout`, and exit (`--last`, `--session`, `--conversation`, `--url`, `--remote`, `--json`) |
 | `interrupt list\|approve\|deny\|submit` | List pending HITL approvals or input requests and approve, deny, or submit JSON input (`--session`, `--data <json\|->`, `--reason`, `--wait`, `--json`) |
-| `session list\|export` | List sessions or export a credential-free `SessionSnapshot` JSON fixture locally or from `--url` / `--remote` (`-o <file>`, `--json`) |
+| `session list\|export` | List sessions or export a `SessionSnapshot` JSON fixture locally or from `--url` / `--remote` (`-o <file>`, `--json`). See [inspection limits](sessions-and-storage.md#inspecting-existing-work). |
 | `login [provider]` | Sign in to a model provider locally, globally (`-g`), or on a remote deployment (`--url` / `--remote`). With `--check`, report readiness (`ready`, `not_ready`, `invalid`) |
 | `logout [provider]` | Remove a stored provider credential locally, globally (`-g`), or on a remote deployment (`--url` / `--remote`) |
 | `remote list\|add\|remove\|default` | Manage saved remote endpoints in `~/.config/fastagent/remotes.json` ([Remotes & clients](remotes.md)) |
@@ -87,6 +87,8 @@ Global options (`-C <dir>`, `-v`/`--version`) come before the command name; comm
 - **Version forwarding:** Inside an agent directory, a globally installed `fastagent` delegates automatically to that agent's installed version. Without a global install, use `npm run dev`/`build`/`start` or `npx @fastagent-sh/fastagent <command>` (never `npx fastagent`, which is another package).
 - **Sharing a running `dev` server:** `fastagent invoke` can forward to the local service at the selected root. To [compare harnesses](configuration.md#harness-and-sandbox-selection), use a separate instance. `--harness` does not change a running service.
 - **Explicit directory targeting:** Commands run in the current directory (or `-C <dir>`). Running inside a subdirectory of an agent refuses cleanly and names the agent root rather than guessing.
+
+- **Inspecting work:** `session list`, `session export` and `interrupt list` can open local storage if they do not use a running service. [Check the target first](sessions-and-storage.md#inspecting-existing-work). These commands are not read-only database viewers.
 
 ## Scripting & coding-agent guarantees
 

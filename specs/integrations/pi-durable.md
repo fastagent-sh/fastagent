@@ -17,6 +17,8 @@ Use the effective registry for discovery and session tool selection. Verify [cal
 
 Validate the [instance binding](../storage.md#default-local-database) before opening a native store that may run migrations. Give Pi exclusive use of its SQLite writer while it owns the connection. Use Pi documents and native commits for work associations. A separate SQL call on that connection is not part of Pi's commit protocol. Coordinate snapshots with the owner at a transaction boundary. An incarnation prefix and a counter restored from the same snapshot cannot alone prevent [reference reuse](../storage.md#references-after-restore).
 
+For [non-activating inspection](../operability.md#inspect-work-without-activating-it), holding scheduling is insufficient. Pi's `Harness.open(..., { readOnly: true }, ...)` suppresses task recovery, but the storage opener can still run migrations. Verify both boundaries. Read an existing identity without minting one. Combine native submissions with any required wait and queue records before reporting public status.
+
 ## Admission and placement
 
 Use a Pi conversation for the session's native work. In one `conversation.commit`, check the target and any existing request, call `conversation.admit` and associate the submission with the public receipt. Pi documents can hold additional information such as original input metadata. Treat the ID inside the callback as provisional. A failed commit must not populate a public success cache.

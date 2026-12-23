@@ -34,6 +34,18 @@ Use the same facts as execution and settlement. Do not maintain a second status 
 
 Distinguish **confirmed work**, **live observations** and **what is unknown**. If a current read fails, identify any earlier observation as last known, including its scope and available reference. Never present a cached wait as permission to act. If no trustworthy observation is available, report that limitation. Do not infer an empty queue, completion or a lost worker. Separate reads need not form an atomic snapshot; refresh conflicting observations before recommending action.
 
+## Inspect work without activating it
+
+**Can I see what happened if the program cannot start?** Given authorized access to the intended instance, readable retained state and a compatible reader, the host must be able to inspect confirmed work without loading the agent program. A missing model key, plugin or execution sandbox must not hide an otherwise readable receipt.
+
+- **Running instance.** Use existing [message and session reads](agent-api.md#submit-wait-and-reconnect) through the authorized owner. Work may advance independently. A read must not wake a suspended execution. A route that starts a worker on demand is not a non-activating inspection path.
+- **Stopped instance or refused activation.** A trusted host can read a consistent [storage view](storage.md#reading-and-retaining-state) using the integration that understands the retained format. No definition, provider login or live registry is required. If direct access conflicts with a writer, use the owner, an identified snapshot or report contention. Never take over to inspect.
+- **Unavailable evidence.** Authorize the read and [verify the target](instance-opening.md#production-identity-checks) before disclosure. Refuse an ambiguous or unauthorized target without revealing its contents. Missing storage, an unsupported format or an incomplete view cannot establish an empty history. A failed remote read does not authorize local fallback.
+
+For an original receipt, report the last confirmed disposition, progress and any outstanding control or queue dependency within the caller's scope. Use the [same settlement rules](durability.md#observable-outcomes) as the worker. A native turn can end while the public message waits for approval. No local activity does not mean all work finished. Report a previous observation or snapshot as such. If only part of the evidence is verifiable, return only independently established facts and identify the gap, or refuse the read.
+
+Inspection must not import author modules, construct tools, refresh provider grants, run setup or repair, consume decisions or dispatch work. Storage access and caller authentication still apply. Keep [package inspection](program-loading.md#source-and-package), execution readiness checks and content export separate from a status read.
+
 ## Choose a safe next action
 
 Identify the affected work, the last confirmed progress and any known obstacle to execution. Suggest only actions supported by that evidence and the caller's authority. If the cause is unknown, say what to check next. Respect [diagnostic privacy](architecture.md#shutdown-and-diagnostics) and do not reveal protected predecessor details to explain a queue.
@@ -55,3 +67,6 @@ Compare embedded and authenticated HTTP observations with independent worker, mo
 | O2 · Availability | Disconnect access while the worker remains available. Separately kill a worker during a model request. | The caller cannot deduce worker loss from either connection failure. Compare with host evidence. Recover the original accepted message without submitting it again. |
 | O3 · Blocked recovery | With A waiting and B queued, remove a required binding on replacement. Restore it, then activate. | Identify the failed check without exposing its value. No dispatch or decision consumption on refusal. Recover both receipts and the outstanding decision. |
 | O4 · Cancellation after dispatch | Hold a tool reply and cancel. Vary what the fixture did internally without changing the observations available to the runtime. | Verify the stopped IDs against the original receipts after replacement. Retain evidence of possible dispatch. Never infer rollback, redispatch the call or revive the message on a late reply. |
+| O5 · Stopped instance | Stop with A waiting, B queued, C mid-request and D settled. Remove the program and execution credentials. | Find the same receipts, pending request and queue. Distinguish C from D without claiming a live worker. No imports, provider refresh, repair or dispatch. Verify later activation separately. |
+| O6 · Missing evidence | Remove required wait records, use an unsupported version, then try missing, wrong and unauthorized targets. | No initialization, migration, unauthorized disclosure or false absence. Compare with a verified empty instance. |
+| O7 · Concurrent read | Resolve A while reading its pending set. Repeat with a busy writer and with an older snapshot. | No contradictory result for one observation, forced handoff or stale authorization. Distinguish contention and historical evidence from current state. |

@@ -40,7 +40,7 @@ Keep loaded definitions immutable. The [runtime mutability contract](runtime-mut
 3. **Reconcile native recovery.** Opening for execution can itself write repair records. [Reconcile those records](harness-contract.md#reconciling-partial-commits) with the original evidence before releasing work. Failed initialization does not imply rollback. If opening can also dispatch actions, satisfy the next step's checks first.
 4. **Resume eligible work.** Bind current configuration, restore required files and verify [execution capabilities](environment.md#where-to-check), isolation and access before dependent work. Apply outstanding controls before scheduling. If continuation is unsafe, report the blocker and next safe action.
 
-Authorized inspection of committed status should remain possible when execution dependencies are unavailable. Inspection alone MUST NOT invoke a model, run a tool, or consume an approval.
+[Inspection without activation](operability.md#inspect-work-without-activating-it) ends before authorizing recovery. It must work without execution dependencies when the retained state is readable.
 
 ## The commit boundary
 

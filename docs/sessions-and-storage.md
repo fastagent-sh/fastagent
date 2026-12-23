@@ -28,6 +28,15 @@ const agent = await openAgent(supportAgent, {
 });
 ```
 
+## Inspecting existing work
+
+For a running service, use the [Agent API](agent-api.md) or explicitly target the [remote](remotes.md) with `fastagent session list --remote prod` or `fastagent interrupt list --remote prod`. Check whether your host starts a worker on incoming requests. Local `fastagent info` reports project configuration, not saved work.
+
+- **Local commands can run project code.** Without a matching running service, session and interrupt reads can load source and call factories even when required values are missing. Local `session export` also loads source before using a discovered local service.
+- **Opening storage can write.** The CLI holds unfinished turns, but opening Pi storage can reset interrupted tasks to pending. PostgreSQL inspection can acquire a writer lease or initialize a new instance name. Check the target and harness first. For forensic work, preserve the complete original state and examine an isolated copy.
+- **Check the evidence.** A missing local database can produce an empty list. A stopped DSH session can appear idle with unfinished messages. Missing auxiliary databases can hide approvals or queued work. Do not resubmit based on the list alone.
+- **Exports are sensitive.** Export combines agent information, a session and paged entries. It can check provider authentication and is not an atomic backup. Redaction cannot guarantee removal of all sensitive content. Review before sharing.
+
 ## Provider logins during a move
 
 The current release can persist [provider logins](remotes.md#remote-model-provider-authentication) in `.state/credentials.sqlite` or PostgreSQL `fastagent_credentials`. A stored login can take precedence over a new provider environment variable. Treat backups as sensitive, especially when no `FASTAGENT_CREDENTIALS_KEY` was configured.

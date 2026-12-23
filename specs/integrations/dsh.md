@@ -41,6 +41,8 @@ Do not enable an independent auto-resume driver that sends a continuation before
 
 ## Which facts survive
 
+For [non-activating inspection](../operability.md#inspect-work-without-activating-it), read the stored messages, events and required controls without constructing an agent or bootstrapping the store. An empty in-memory active set after restart cannot establish that a session has no unfinished work. Preserve the distinction between a recorded outcome and a synthetic closure.
+
 Apply [write ownership](../storage.md#write-ownership) to the native log and supplementary admission and control records alike. A synchronous `session/event` can precede persistence. Use the configured backend's durability barrier, such as `ctx.sessions.flush(session)`, where a guarantee depends on a pending append. Do not require a separate flush for every event if a confirmed batch already covers it.
 
 - **Actions.** Before dispatch of a non-repeatable tool, confirm the corresponding `tool/call` or equivalent intent. On failure, do not dispatch. DSH can distinguish `TOOL_NOT_STARTED` from `TOOL_OUTCOME_UNKNOWN` only if the integration enforces this ordering. Never infer non-dispatch from an incomplete log. Reuse committed results.
