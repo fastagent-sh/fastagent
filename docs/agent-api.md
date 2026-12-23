@@ -180,11 +180,11 @@ CLI-served instances (`fastagent dev` / `start`) and embedded instances opting i
 
 ## Error handling
 
-Refused operations reject with `AgentError` (`{ code, message, retryable, details? }`); failed messages carry the same `AgentErrorData` shape in `message.error`.
+A rejected request, `message.error` and `stream_error` describe different failures. An HTTP `200` can carry a `failed` message. An `AgentError` from the client does not always mean a write was refused. See [choosing what to retry](errors.md#choosing-what-to-retry).
 
-- **Retryable codes:** For `busy` (`409`/`429`/`503`) and `unavailable` (`503`), honor `Retry-After` and the [retry limits](#first-call-retries).
-- **Uncertain writes:** For `unconfirmed` (`500`), check the original receipt. Do not automatically replay an invocation carrying `session` settings.
-- **Forward compatibility:** Ignore unknown event types or entry kinds, treat unknown session statuses as busy, use `hasEnded(message)` to detect terminal states, and branch on `error.retryable`.
+- **Known receipt:** use `messages.get` with the original session and message IDs. A `failed` message is terminal even when `message.error.retryable` is true.
+- **Lost reply:** check the [retry limits](#first-call-retries) before resending input. Do not automatically repeat `sessions.create`, `sessions.update` or `sessions.cancel` after a transport failure.
+- **Forward compatibility:** ignore unknown event types or entry kinds, treat unknown session statuses as busy and use `hasEnded(message)` for terminal states. An unknown error code is not permission to resend a write.
 
 > [!TIP]
 > See [Error Codes](errors.md) for the complete 12-code `AgentError` & `SandboxError` reference table with HTTP statuses and recovery actions.

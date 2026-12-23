@@ -144,13 +144,13 @@ const current = await agent.messages.get(messageId, { waitMs: 5_000 });
 console.log(current.status, current.sessionId);
 ```
 
-Save the request key before sending and the message ID once known. Switching between `invoke` and `stream` or changing the wait does not change the input.
+Save the request key before sending and the message ID once known. Switching between `invoke` and `stream` or changing the wait does not change the input. Use the [operation and confirmed progress](operability.md#diagnose-a-failure), not an error code or retry hint alone, to select the next action. This contract does not select new error fields.
 
 | Observation | Safe next step |
 | --- | --- |
-| Explicit refusal before admission (`AgentError`, excluding `unconfirmed`) | No new input was accepted. Correct the request. |
-| Acceptance uncertain (`unconfirmed` or lost reply) | Retry the identical request with its original key inside the [retry window](session-model.md#retries-and-identity-reuse). Without a key or receipt, reconcile before resending. |
-| Caller aborts or observation fails | Stop observing, not the work. Preserve any known message ID and key in the receipt or error details. Look up the ID if known; otherwise treat acceptance as uncertain. |
+| Confirmed refusal before admission | This attempt admitted no new input. Correct the request or address the reported blocker. |
+| Acceptance uncertain (no confirmed receipt) | If the original intent still applies, retry the identical request with its original key inside the [retry window](session-model.md#retries-and-identity-reuse). Without a reliable match, reconcile before resending. |
+| Caller aborts or observation fails | Keep any known receipt and key. Look up the original message if identified, even when the error is `unconfirmed`. Otherwise treat a submission that could have reached the worker as uncertain. |
 | Accepted message reports `failed` | Inspect its error and any interrupted calls. A retry with the same key retrieves the failure; it does not restart work. |
 
 ## Stream a reply

@@ -90,7 +90,9 @@ This boundary does not relax the runtime's own [commit obligations](#the-commit-
 
 Use the [claim-to-test matrix](durability.md#claim-to-test-matrix) to inject failures on either side of a commit. A keyed retry within the [retry window](session-model.md#retries-and-identity-reuse) must return the original input's outcome or current state, not run it again. Refuse conflicting reuse or a retired target.
 
-A refused call rejects with `AgentError`. Terminal failures of accepted messages report `failed` and an error. An established stream reports delivery failure with `stream_error`. If storage is unavailable, report the last confirmed state and any uncertainty instead of inventing a durable outcome.
+A refused call rejects with `AgentError`. A rejection alone does not prove refusal. Preserve the distinction between a write known not to have committed, a write with unknown outcome and a confirmed write followed by failed observation. Retain available authorized references for [diagnosis and recovery](operability.md#diagnose-a-failure). An unavailable store cannot establish absence.
+
+Terminal failures of accepted messages report `failed` and an error. An established stream reports delivery failure with `stream_error`. Neither condition changes a prior commitment.
 
 ## Shutdown and diagnostics
 

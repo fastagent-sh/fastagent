@@ -60,6 +60,24 @@ For example, a reviewer can miss one of two approvals while disconnected. The hi
 
 Keep observations independent. Ignore late updates from a connection the caller has replaced. A lost stream means the view may be stale, not that the work failed. Recheck the original target and access before reconnecting. If a cursor is refused, explain the gap and reload authorized retained history if available. Never silently skip to live data.
 
+## Diagnose a failure
+
+**Which operation failed, and what was already confirmed?** Identify the affected request or control, the last confirmed step and the evidence for the failure. Distinguish an observed cause from a hypothesis. An operator must be able to make this distinction without parsing provider prose or enabling tracing.
+
+| Where progress stopped | What to establish | Who can act |
+| --- | --- | --- |
+| Startup or recovery | Which prerequisite or compatibility check failed? Was the instance [already created](instance-opening.md#interrupted-creation)? | The host repairs the binding or deployment before attempting activation on the same instance. |
+| Submission | Was this attempt explicitly refused, accepted, or left unconfirmed? | The caller follows the [admission rules](agent-api.md#submit-wait-and-reconnect). A refusal of a later attempt says nothing about a previous lost reply. |
+| Observation | Which receipt or applied cursor is still valid? | The viewer [reconnects](#reconnect-without-sending-work). A failed lookup does not settle the message. |
+| Execution | Did the harness retry a model request, record a tool error, reach a limit or settle the message as failed? | The harness owns attempts within the [remaining budget](execution-model.md#step-budget). A program may handle a tool error and still answer. A recognized retry retrieves a terminal outcome without restarting work. |
+| Control | Did the intended decision, update or stop commit, and what was its scope? | The authorized caller checks that target. A lost acknowledgment does not establish that the control failed. |
+
+**Retry the right operation.** A transient cause, a safe repeat and a useful next action are separate questions. Neither `retryable` nor an HTTP status establishes what committed. `Retry-After` describes timing only. An unknown error does not authorize a write.
+
+- Address the cause of a failed read, then read the original target again. If a receipt is known, prefer lookup over resending input.
+- Repeat a write automatically only if it is known not to have taken effect or the operation recognizes the same request within its [retry scope](session-model.md#retries-and-identity-reuse). Preserve the original intent, target and key, and check current access. Otherwise report the uncertainty and what can be inspected.
+- Never repeat a session-wide cancellation to find out whether it worked. If A stopped and B arrived later, a second [cancel](session-model.md#admission-and-control) can stop B. Likewise, reapplying an old setting can overwrite a newer choice. A fresh control requires a fresh decision.
+
 ## Choose a safe next action
 
 Identify the affected work, the last confirmed progress and any known obstacle to execution. Suggest only actions supported by that evidence and the caller's authority. If the cause is unknown, say what to check next. Respect [diagnostic privacy](architecture.md#shutdown-and-diagnostics) and do not reveal protected predecessor details to explain a queue.
@@ -88,3 +106,7 @@ Compare embedded and authenticated HTTP observations with independent worker, mo
 | O9 · Cursor boundary | Compare history pages, live entries and replay after every entry in a multi-tool approval round. Commit more work during replay. | Same public IDs, order, timestamps and data. Exclude the cursor itself. No gap or duplicate at the transition to live delivery. |
 | O10 · Missed controls | Disconnect before a partial decision and separately before canceling queued input. | Recover the remaining questions and stopped messages even if no entry was added. Do not answer again or rely on replaying `done`. |
 | O11 · Independent viewers | Pause one consumer, detach a second and keep a third current. Exercise a burst and sustained lag. | Bound retained data. Signal any lost continuity to the affected consumer. Verify the other viewer, tool log and final outcome, then reconnect from the applied cursor. |
+| O12 · Lost acknowledgment | Lose a submission before delivery, after commit and while waiting with a known receipt. Repeat across replacement. | Distinguish confirmed acceptance from uncertainty. Recover by lookup or the original key without a second admission or dispatch. |
+| O13 · Lost control response | Lose a cancel response for A, admit B and reconnect. Also lose a settings update response before a newer update. | Inspection preserves B and the newer settings. No implicit repeat of either control. |
+| O14 · Error scope | Contrast a tool error followed by an answer with a terminal model failure after internal retries. Look up each receipt and repeat the keyed input. | Retain the tool error and the actual message outcomes. No new attempts on a terminal retry, even for a transient cause. |
+| O15 · Refusal or delay | Refuse input behind a human wait and separately at queue capacity. Interrupt observation of accepted work. | Identify the blocking condition within scope. No input on refusal, no loss of accepted work, and no automatic approval or change of queue policy. |
