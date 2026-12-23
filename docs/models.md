@@ -74,7 +74,7 @@ For local Ollama development with no API key, omit `needs()` and point `baseUrl`
 
 ## Pluggable runtime harnesses
 
-FastAgent defaults to its durable Pi runtime (`harness: "pi-durable"`). To run on DeepSeek's native harness instead, install `@fastagent-sh/harness-dsh` and pass `--harness dsh` or `harness: "dsh"`. Both harnesses share identical Agent API, HITL, sandbox, and `codemode` behavior.
+FastAgent defaults to its durable Pi runtime (`harness: "pi-durable"`). To run on DeepSeek's native harness instead, install `@fastagent-sh/harness-dsh` and pass `--harness dsh` or `harness: "dsh"`. Use a [separate test instance](configuration.md#harness-and-sandbox-selection) to evaluate another harness. The same Agent API does not make histories, model context or execution limits interchangeable.
 
 ## Next steps
 

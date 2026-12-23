@@ -7,6 +7,12 @@ status: proposed
 
 > **Proposed design.** Pi Durable runs the loop and owns the native continuation. FastAgent uses Pi commits for facts that can be recorded together. This does not change the [released adapter](../../packages/fastagent/src/harnesses/pi-durable/agent.ts).
 
+## Native programs
+
+Install [native extensions](../program-loading.md#what-the-author-supplies) in the registry used by the instance before work can resume. Preserve prompt sections, hooks, document access and tool tasks. Installing another extension with the same name can replace the first; check the effective registrations rather than counting successful installs. A hook required for dispatch must still apply after replacement.
+
+Use the effective registry for discovery and session tool selection. Verify [caller-specific permissions](../runtime-mutability.md#which-settings-apply) separately. A tool that uses `api.commit` depends on native execution even if its arguments match a shared tool schema.
+
 ## Storage access
 
 Validate the [instance binding](../storage.md#default-local-database) before opening a native store that may run migrations. Give Pi exclusive use of its SQLite writer while it owns the connection. Use Pi documents and native commits for work associations. A separate SQL call on that connection is not part of Pi's commit protocol. Coordinate snapshots with the owner at a transaction boundary. An incarnation prefix and a counter restored from the same snapshot cannot alone prevent [reference reuse](../storage.md#references-after-restore).

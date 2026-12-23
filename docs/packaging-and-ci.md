@@ -8,7 +8,7 @@ status: current
 
 [← Docs](README.md) · **English** · [简体中文](zh-CN/packaging-and-ci.md) · [日本語](ja/packaging-and-ci.md)
 
-A FastAgent project authors instructions, skills, and MCP servers in AAIF open standards (`AGENTS.md`, `skills/<name>/SKILL.md`, `.mcp.json`) and in-process TypeScript tools with Standard JSON Schema v1 (`defineTool`). `fastagent build` packages that open-standard source directory into a self-contained, immutable Node.js SemVer ESM package under `dist/` so you can version, test, publish, embed, and roll back agents through the same engineering workflow as any other TypeScript library.
+A FastAgent project authors instructions, skills, and MCP servers in AAIF open standards (`AGENTS.md`, `skills/<name>/SKILL.md`, `.mcp.json`) and in-process TypeScript tools with Standard JSON Schema v1 (`defineTool`). `fastagent build` packages that open-standard source directory into a versioned ESM package under `dist/` so you can version, test, publish, embed, and roll back agents through the same engineering workflow as any other TypeScript library.
 
 ## 1. What `fastagent build` produces
 
@@ -19,7 +19,7 @@ fastagent build           # type-checks with tsc and emits dist/
 fastagent build --json    # machine-readable output for CI and coding agents
 ```
 
-`fastagent build` stages output into `.fastagent/build` and swaps `dist/` atomically only after every check succeeds — a failed build never corrupts the last working `dist/`.
+`fastagent build` stages output in `.fastagent/build` before replacing `dist/`. Keep the last released package available for rollback.
 
 ```text
 dist/
@@ -39,13 +39,13 @@ dist/
 
 ### Built-in safety & hygiene checks
 
-Every build enforces strict artifact boundaries before anything is written to `dist/`:
+Review the generated package before publishing. The builder applies these checks and packaging rules:
 
 - **Zero-ceremony or full TypeScript verification:** Bare open-standard directories (`AGENTS.md`, `skills/`, `.mcp.json`) compile directly into an ESM `dist/` package even without `package.json`; when `fastagent.config.ts` or `src/tools/` exists, `tsc` type-checks and compiles every module (pass `--no-check` only when you already ran `tsc --noEmit`).
 - **No out-of-tree imports:** Refuses source imports from outside the agent directory that `dist/` cannot carry.
-- **No machine state or secrets:** Never copies `.env*`, `.fastagent/`, `.state/`, `node_modules/`, `.git/`, or anything from `~/.pi/agent`.
+- **Excluded paths:** The builder skips `.env*`, `.fastagent/`, `.state/`, `node_modules/`, `.git/`, or anything from `~/.pi/agent`.
 - **Skill & MCP hygiene checks:** Validates `skills/<name>/SKILL.md` frontmatter against the AAIF `Agent Skills` specification, verifies relative stdio MCP commands exist inside `dist/`, and warns if `.mcp.json` / `mcpServers` contains literal credentials instead of `${VAR}` references.
-- **Shared runtime via `peerDependencies`:** `dist/package.json` moves `@fastagent-sh/fastagent`, `@fastagent-sh/harness-*`, and `@earendil-works/*` packages into `peerDependencies`. When a host application embeds several agents at once, Node installs one shared runtime instead of duplicating it per agent.
+- **Runtime dependencies:** With a source `package.json`, the builder reads `dependencies`. It moves `@fastagent-sh/fastagent`, `@fastagent-sh/harness-*` and `@earendil-works/*` from that field into `dist/package.json` as peers. Entries listed only in source `peerDependencies` or `devDependencies` are not carried over. Without a source manifest, the builder adds a FastAgent peer.
 
 ## 2. Distribute & version as an npm package
 
@@ -59,10 +59,10 @@ fastagent build
 npm publish ./dist --access restricted
 ```
 
-Then install and pin it in your host backend like any other library:
+In the host, install compatible versions of FastAgent, the selected adapter (if separate) and any other required peers. Check `dist/package.json` and `npm ls`, then test the packed artifact in a clean application without the source checkout:
 
 ```bash
-npm install @acme/saas-copilot@1.4.2
+npm install @fastagent-sh/fastagent @acme/saas-copilot@1.4.2
 ```
 
 ```ts
@@ -76,7 +76,7 @@ const agent = await openAgent(copilot, {
 });
 ```
 
-Upgrading an agent — or rolling back a prompt or tool regression — is a single SemVer version change in `package.json`. In long-lived backend hosts, call `await agent.close()` and reopen the new build.
+Changing the package version changes the program, not its stored work. Close the old handle and load the new build. Check compatibility with saved data and pending operations before an upgrade or rollback.
 
 ### Option B: Consume directly in a monorepo workspace
 
@@ -95,14 +95,25 @@ Keep the agent in `packages/saas-copilot/`, build it in your workspace pipeline 
 
 or import `./dist/index.js` directly from your host app (as in [`examples/saas-copilot/server.ts`](../examples/saas-copilot/server.ts)).
 
+### Moving an agent between hosts
+
+Decide whether you want a fresh deployment or a continuation. Install the agent package and its runtime dependencies on the destination in both cases. A package does not include a running instance.
+
+| Goal | What to do |
+| --- | --- |
+| Run the program on Node.js or Bun | Test the installed package without the source checkout. Install dependencies for the destination OS and architecture. Check the [runtime requirements](architecture.md) and any external commands your tools use. |
+| Use HTTP instead of embedding | Serve the intended instance, configure client authentication and use [`connectAgent`](agent-api.md). If only the caller changes, no state transfer is needed. |
+| Continue work on another worker | Keep the original harness. [Check stored logins](sessions-and-storage.md#provider-logins-during-a-move) before transfer or startup. Stop the old writer and retain the complete work state and workspace. Verify a known receipt and read a saved file before submitting new work. |
+| Try a different harness | Use a separate root and, for PostgreSQL, a different instance name. Test the program's tools and limits there. Changing [`--harness`](configuration.md#harness-and-sandbox-selection) does not migrate sessions. |
+
 ## 3. Gate releases in CI/CD
 
-Every FastAgent CLI command is designed for both coding agents and unattended CI pipelines:
+Local `info`, `build` and `deploy check` load project modules and can run author code. `info` can also invoke `needs()` factories. Run these checks only on trusted code in an isolated job with minimal permissions and test credentials.
 
 - Never blocks waiting for interactive terminal input (pass `--no-input` or rely on non-TTY detection; missing arguments exit `2` with an actionable message).
-- Data commands emit structured JSON with `--json` and return deterministic exit codes (`0` pass, `1` fatal error or leak detected, `2` invalid usage or missing input).
+- Data commands emit structured JSON with `--json` and return deterministic exit codes (`0` command succeeded, `1` fatal error or leak detected, `2` invalid usage or missing input).
 
-Example GitHub Actions workflow gating build, tests, and container secret checks:
+Example GitHub Actions workflow for project and container build checks:
 
 ```yaml
 name: Verify & Ship Agent
@@ -123,9 +134,9 @@ jobs:
       - run: npm exec -- fastagent deploy check --json
 ```
 
-- `fastagent info --json` validates the agent definition and reports models, tools, MCP servers, and declared `needs()` secrets read-only.
-- `fastagent build --json` runs TypeScript checks and emits the immutable `dist/` artifact, printing `{ dist, name, version, warnings }`.
-- `fastagent deploy check --json` inspects the Docker build context and exits `1` if `.env*`, `.fastagent/`, or `.state/` would leak into the container image.
+- `fastagent info --json` reports local configuration. Exit `0` can still mean a non-null `modelError`, a nonempty `unsetSecrets` list or `tools: null`. For a configured test target, check the selected harness and model, these fields and the expected tools. A source-only job can leave deployment inputs unset.
+- `fastagent build --json` checks TypeScript when applicable and writes `dist/`. A successful build does not verify host dependencies.
+- `fastagent deploy check --json` checks the build context and project configuration. It does not verify every runtime override. For example, it can pass while `FASTAGENT_HARNESS=dsh` selects an uninstalled adapter. Run `fastagent info --json` with the intended selection, then smoke-test the installed package on an isolated instance with the target bindings. Check actual tool results.
 
 ## 4. Test tools & evaluate prompts in CI
 
@@ -133,7 +144,7 @@ Follow a three-layer test pyramid instead of mocking the LLM (mocking the model 
 
 | Layer | What it verifies | Tool & cadence |
 | --- | --- | --- |
-| **1. Static gates** | TypeScript types, tool/MCP declarations, harness compatibility, secret leaks | `fastagent info --json`, `fastagent build --json`, `fastagent deploy check --json` on every commit |
+| **1. Project checks** | TypeScript types, tool/MCP declarations, harness selection and build context | `fastagent info --json`, `fastagent build --json`, `fastagent deploy check --json` on every commit |
 | **2. Tool unit tests** | Schema validation/transforms, business logic, `needs()` secrets, `sessionIdOf()` | Vitest calling `defineTool` directly in-process (zero network, zero harness boot) on every commit |
 | **3. Behavioral evals** | Real prompt, skill, and tool-selection quality against a live model | Promptfoo calling `fastagent invoke --no-input` on PRs or scheduled nightly runs |
 

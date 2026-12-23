@@ -23,7 +23,7 @@ fastagent <command> --help     # authoritative flags and examples generated from
 | `dev` | Serve the agent locally with live reload (`--no-watch` disables file watching) |
 | `build` | Type-check and compile the agent into `dist/` (`--no-check`, `--json`) |
 | `start` | Serve the compiled `dist/` build in production posture; refuses missing or stale builds |
-| `info` | Inspect resolved harness, sandbox (`sandbox` mode + `sandboxProvider` backend in `--json`), `codemode`, model, tools, MCP servers, commands, secrets, and storage read-only locally or from `--remote` / `--url` (`--json`) |
+| `info` | Report the resolved local configuration (`--json`) or query a service with `--remote` / `--url`. Local inspection can execute project code. Check [`modelError` and `unsetSecrets`](packaging-and-ci.md#3-gate-releases-in-cicd) in the local report. |
 | `models [search]` | List available `provider/modelId` specs (`-g` built-ins only; `--json`) |
 
 ### Invoke, authenticate & manage remotes
@@ -42,7 +42,7 @@ fastagent <command> --help     # authoritative flags and examples generated from
 | Command | What it does |
 | --- | --- |
 | `deploy init <target>` | Write container and platform files (`docker`, `compose`, `fly`, or `railway`; `--force`) ([Deploy](deploy.md)) |
-| `deploy check` | Read-only CI gate verifying the definition loads and the build context leaks no local secrets or state (`--json`) |
+| `deploy check` | Load the project and check for local secrets and state in the container build context (`--json`). This can execute project code. |
 
 ## Options
 
@@ -85,7 +85,7 @@ Global options (`-C <dir>`, `-v`/`--version`) come before the command name; comm
 ## How CLI resolution works
 
 - **Version forwarding:** Inside an agent directory, a globally installed `fastagent` delegates automatically to that agent's installed version. Without a global install, use `npm run dev`/`build`/`start` or `npx @fastagent-sh/fastagent <command>` (never `npx fastagent`, which is another package).
-- **Sharing a running `dev` server:** When `fastagent dev` is running locally, `fastagent invoke` talks to it over its Agent API automatically so both share sessions without lock contention.
+- **Sharing a running `dev` server:** `fastagent invoke` can forward to the local service at the selected root. To [compare harnesses](configuration.md#harness-and-sandbox-selection), use a separate instance. `--harness` does not change a running service.
 - **Explicit directory targeting:** Commands run in the current directory (or `-C <dir>`). Running inside a subdirectory of an agent refuses cleanly and names the agent root rather than guessing.
 
 ## Scripting & coding-agent guarantees

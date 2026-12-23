@@ -1,13 +1,13 @@
 ---
-title: Define, create, open, and connect to an agent
+title: Define, create, start, and connect to an agent
 status: proposed
 ---
 
-# Define, create, open, and connect to an agent
+# Define, create, start, and connect to an agent
 
-> **Target behavior, not the released SDK.** Today `defineAgent()` types a configuration object. See [Embedding](../docs/embedding.md) for current usage. Changes to SDK signatures require separate review.
+> **Target behavior, not the released SDK.** Today `defineAgent()` types a configuration object and [embedding](../docs/embedding.md) uses `openAgent()`, which can initialize missing state. The proposed `startAgent()` requires an existing instance. SDK signatures and migration require separate review.
 
-Create when you want a **new agent**. Open when you want **the same agent back**. Neither operation submits a new task. Opening can resume previously accepted work.
+Create a **new instance**, start **an existing instance on this host**, or connect to **a service that runs it**. Starting can resume accepted work before the caller sends a message or checks status. Do not use startup for inspection.
 
 ## Four operations
 
@@ -15,24 +15,26 @@ Create when you want a **new agent**. Open when you want **the same agent back**
 | --- | --- |
 | `defineAgent()` | Describe a reusable program without creating an instance or allocating live resources. |
 | `createAgent()` | Establish a new identity and return a ready local handle by default. |
-| `openAgent()` | Return a local handle to an existing compatible agent. Missing state is an error. |
+| `startAgent()` | Activate the intended existing instance and return a local handle. Never create replacement state. |
 | `connectAgent()` | Access an existing service through a remote handle. The service owns activation. |
 
-These are choices, not a sequence. An application can import an assembled definition. A caller using a service needs only `connectAgent()`. Local creation and opening do not add remote Agent API operations.
+The host calls top-level `createAgent()` or `startAgent()` with a definition it constructs, [loads from a directory](authoring.md#choose-the-source-explicitly) or imports from a package. The definition can contain executable tools and factories, but it has no lifecycle methods. The host selects the runtime. A service client needs only `connectAgent()` and no access to storage. Creation and startup are not remote Agent API operations.
 
 ## Creation contract
 
-1. Verify authorization and that the target is unused. A store that cannot be read is not an empty store. An instance with no messages is still an existing instance.
+1. Verify that the host is authorized to create an instance for the selected program and that the target is unused. A store that cannot be read is not an empty store. An instance with no messages is still an existing instance.
 2. FastAgent generates the identity and commits it with the initial state. Concurrent creators for the same target must not establish competing instances. A losing call cannot overwrite or silently adopt the winner.
-3. Return a ready handle to that exact instance by default. A host may request initialization alone, without activating a worker. Creation itself must not invoke a model, dispatch a tool, or start a service.
+3. Return a ready handle to that exact instance by default. A host may request initialization alone and receive the identity without starting a worker, invoking tool factories, starting native plugins or requiring execution credentials. Creation itself must not invoke a model, dispatch a tool, or start a service.
 
 ### Interrupted creation
 
 - **Before commit:** never activate partial state. Confirm absence on the intended store before retrying. Report incomplete or unrecognized state for repair.
-- **After commit, activation fails:** preserve the instance. Tell the authorized creator that creation succeeded, identify the instance and failed activation step, and direct them to reopen after repair.
+- **After commit, activation fails:** preserve the instance. Tell the authorized creator that creation succeeded, identify the instance and failed activation step, and direct them to start that instance after repair.
 - **Response lost:** reconcile against trusted evidence of the original creation. If identity is uncertain, stop automatic onboarding and require operator intervention. Finding data at a location is not proof of ownership.
 
 ## Opening contract
+
+Before `startAgent()` can release work, verify the intended instance and the program selected by the deployment. A directory locates data; its path does not establish identity. A package name alone cannot establish [upgrade compatibility](runtime-mutability.md#which-program-runs).
 
 | Condition | Required behavior |
 | --- | --- |
@@ -56,7 +58,7 @@ Local development may rely on a dedicated location alone. This detects missing s
 ## Defaults and limits
 
 - **Quickstart:** a freshly initialized project's own development target may allow one-time creation. Never infer first use from missing state. Repeating `init` must not reset an agent.
-- **Restarts:** `fastagent start`, `--last`, explicit storage targets, and subsequent CLI invocations require existing state. Never call `createAgent()` in a generic `openAgent()` error handler.
+- **Restarts:** `fastagent start`, `--last`, explicit storage targets, and subsequent CLI invocations require existing state. Never fall back to `createAgent()` when `startAgent()` fails.
 - **Replacement:** reuse of a retired location creates a new identity. A compatible [program upgrade](domain-model.md#program-upgrades) retains the original identity.
 
 ## Candidate SDK syntax
@@ -65,10 +67,12 @@ The operation names and outcomes above are the design baseline. The option names
 
 ### Local development
 
+Assume `growth-agent.ts` exports a [definition](authoring.md#start-in-an-application). The same operations apply to a loaded directory or installed package.
+
 ```ts
 import { resolve } from "node:path";
-import { createAgent, openAgent } from "@fastagent-sh/fastagent";
-import growthAgent from "./agents/x-growth-agent/index.ts";
+import { createAgent, startAgent } from "@fastagent-sh/fastagent";
+import growthAgent from "./growth-agent.ts";
 
 const root = resolve("./data/project-a");
 const agent = await createAgent(growthAgent, { root });
@@ -79,11 +83,11 @@ try {
   await agent.close();
 }
 
-const reopened = await openAgent(growthAgent, { root });
+const restarted = await startAgent(growthAgent, { root });
 try {
-  console.log(reopened.id === originalId); // true
+  console.log(restarted.id === originalId); // true
 } finally {
-  await reopened.close();
+  await restarted.close();
 }
 ```
 
@@ -103,7 +107,7 @@ A worker could load the expected ID from that record. A deployment can also supp
 ```ts
 const expectedId = await projects.getAgentId(projectId);
 if (!expectedId) throw new Error("Missing agent identity for this project");
-const agent = await openAgent(growthAgent, { root, expectedId });
+const agent = await startAgent(growthAgent, { root, expectedId });
 ```
 
 ## Acceptance cases
@@ -112,7 +116,7 @@ Exercise local and shared backends where applicable. Inspect durable state and e
 
 1. Create two independent agents from one definition. Both handles are immediately usable, with different identities and no work submitted by creation itself.
 2. Close and reopen an unused agent. Its identity is unchanged. A second create fails. An empty replacement volume or unknown database key cannot be opened.
-3. Initialize without activation. Verify the identity, absence of active execution, and successful strict startup.
+3. Initialize without activation while execution credentials and plugin services are unavailable. Verify the identity receipt, no factory or plugin startup and no dispatch. Supply the prerequisites, start the instance, interrupt accepted work and replace the worker. Verify that startup can resume it without a new submission. Constructing a remote client must not start a local worker.
 4. Point A at B's valid state. Strict opening cannot expose B's work. Repeat with missing and invalid verification evidence.
 5. Race two creators for one target. Only one creation commits. The loser does not acquire a handle.
 6. Interrupt creation before commit, fail activation after commit, and lose the response. Verify each [recovery path](#interrupted-creation) without duplicate initialization.

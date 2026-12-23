@@ -8,38 +8,38 @@ status: current
 
 [← Docs](README.md) · **English** · [简体中文](zh-CN/deploy.md) · [日本語](ja/deploy.md)
 
-Ship the same compiled FastAgent artifact across standard container orchestrators, scale-to-zero PaaS hosts, or regulated AWS runtimes — behind the identical [Agent API](agent-api.md) and zero-leak CI gates.
+Deploy a compiled agent with its harness and [Agent API](agent-api.md). Choose where session state and workspace files will live before starting a worker.
 
 ## Pick your deployment track
 
 | Track | Best for | State & filesystem |
 | --- | --- | --- |
-| **[Track 1: Stateless PostgreSQL containers](#track-1-stateless-postgresql-containers-kubernetes-cloud-run-ecs)** | Kubernetes, Cloud Run, AWS ECS/Fargate, multi-agent fleets | `FASTAGENT_DATABASE_URL` + `FASTAGENT_NAME`; **no `/data` volume required** when `codingTools: false` or using a [cloud sandbox](sandboxes.md) |
-| **[Track 2: Scale-to-zero single-instance containers](#track-2-scale-to-zero-containers-flyio-railway-docker-compose)** | Background ops, PR review, AI SRE, self-hosted VPS | Fly.io (`suspend`), Railway (App Sleeping), Docker, or Compose (`/data` volume or PostgreSQL) woken via `POST /v1/invoke` |
+| **[Track 1: Stateless PostgreSQL containers](#track-1-stateless-postgresql-containers-kubernetes-cloud-run-ecs)** | Kubernetes, Cloud Run, AWS ECS/Fargate, multi-agent fleets | `FASTAGENT_DATABASE_URL` + `FASTAGENT_NAME`; omit `/data` only with no required local files and either `codingTools: false` or a [remote sandbox](sandboxes.md) |
+| **[Track 2: Scale-to-zero single-instance containers](#track-2-scale-to-zero-containers-flyio-railway-docker-compose)** | Background ops, PR review, AI SRE, self-hosted VPS | Fly.io (`suspend`), Railway (App Sleeping), Docker or Compose. Automatic wake-up requires host support. |
 | **[Track 3: Amazon Bedrock AgentCore MicroVMs](#track-3-amazon-bedrock-agentcore-microvms)** | Regulated enterprise workloads (HIPAA, SOC 2, FedRAMP, IAM SigV4) | `@fastagent-sh/fastagent/agentcore` per-session MicroVMs + PostgreSQL + `@fastagent-sh/client/agentcore` |
 
 ## Pre-deploy CI gate (`fastagent deploy check`)
 
-Before building or pushing any image, gate CI with deterministic read-only checks:
+Run these commands on trusted projects in isolated CI with minimal permissions. They can execute project code. [Check the local `info` report](packaging-and-ci.md#3-gate-releases-in-cicd), including `modelError` and `unsetSecrets`, even on exit `0`. Test the installed program separately on the target.
 
 ```bash
 npx @fastagent-sh/fastagent info --json
 npx @fastagent-sh/fastagent build --json
-npx @fastagent-sh/fastagent deploy check --json   # exits 1 if .env*, .fastagent/, or .state/ could enter Docker build context
+npx @fastagent-sh/fastagent deploy check --json   # check project and container build context
 ```
 
 ---
 
-## Track 1: Stateless PostgreSQL containers (Kubernetes / Cloud Run / ECS)
+## Track 1: Stateless PostgreSQL containers (Kubernetes, Cloud Run, ECS)
 
-When sessions live in PostgreSQL (`FASTAGENT_DATABASE_URL`) and the agent either disables local coding tools (`codingTools: false`) or offloads them to a [cloud `SandboxProvider`](sandboxes.md#3-cloud-microvm-sandboxes-fastagent-shfastagentsandboxes) (`FASTAGENT_SANDBOX=e2b` / `vercel` / `modal` / `opensandbox` / `cloudflare`), **no persistent `/data` disk volume is needed**:
+PostgreSQL retains session state, not workspace files. For this example, set `codingTools: false` in `fastagent.config.ts` or configure a [remote sandbox](sandboxes.md#3-cloud-microvm-sandboxes-fastagent-shfastagentsandboxes) before building. Persist required application and sandbox files separately. Verify a saved file from the next worker, not just a recovered session.
 
 ```bash
 fastagent deploy init docker
 fastagent deploy check
 docker build --pull -t my-agent:1.0.0 .
 
-# Run completely statelessly against PostgreSQL (zero volume mounts!)
+# No /data mount: local coding tools must be disabled and no local files need to survive.
 docker run -d --name my-agent \
   -e FASTAGENT_DATABASE_URL="postgres://user:pass@pg.internal:5432/agents?sslmode=require" \
   -e FASTAGENT_NAME="billing-agent-prod" \
@@ -49,14 +49,14 @@ docker run -d --name my-agent \
   my-agent:1.0.0
 ```
 
-- **Rolling deploys with zero split-brain:** During a Kubernetes or ECS rolling replacement, the new pod waits up to 35 s while the old pod cooperatively yields its idle PostgreSQL lease (or finishes its in-flight turn before handing off).
+- **Rolling deploys:** Keep the same harness and instance name. The new worker can wait for the current writer to release its lease. Complete the handoff before allowing conflicting writes. See [moving an agent between hosts](packaging-and-ci.md#moving-an-agent-between-hosts).
 - **Local workspace tools need `/data`:** If local `codingTools` (`read`/`write`/`edit`/`bash` with `sandbox: "off" | "workspace" | "read-only"`) are enabled, mount a persistent volume at `/data` even when `FASTAGENT_DATABASE_URL` is set so workspace files persist.
 
 ---
 
-## Track 2: Scale-to-zero containers (Fly.io / Railway / Docker / Compose)
+## Track 2: Scale-to-zero containers (Fly.io, Railway, Docker, Compose)
 
-`fastagent deploy init <target>` scaffolds clean, editable deployment files once (`Dockerfile`, `.dockerignore`, plus `fly.toml` or `compose.yml`) for Node 24 or Bun (auto-detected from `packageManager` and lockfiles). Generated images pre-warm the runtime at build time, so scale-to-zero containers wake in ~100 ms with under 60 MB of baseline memory and no extra tuning.
+`fastagent deploy init <target>` scaffolds clean, editable deployment files once (`Dockerfile`, `.dockerignore`, plus `fly.toml` or `compose.yml`) for Node 24 or Bun (auto-detected from `packageManager` and lockfiles). Measure wake-up time and memory on your host. The [local benchmarks](benchmarks.md#reference-environment) do not include platform scheduling or machine startup.
 
 ### Fly.io (`auto_stop_machines = "suspend"`)
 
@@ -68,12 +68,12 @@ fly secrets set FASTAGENT_API_KEY="$(openssl rand -hex 32)" ANTHROPIC_API_KEY="$
 fly deploy --ha=false
 ```
 
-`fly.toml` configures **1 machine** (`--ha=false`), a `/data` volume, `GET /health` readiness checks, and `min_machines_running = 0` with `suspend`. While a turn pauses on a [HITL interrupt](human-in-the-loop.md) (`awaiting_approval` / `input_required`), the HTTP response settles and Fly suspends the machine at **$0 compute** until `messages.resolve` resumes it.
+The generated `fly.toml` uses a `/data` volume, `GET /health`, `min_machines_running = 0` and `suspend`. When an [approval or input request](human-in-the-loop.md) ends the HTTP response, the machine can become idle. Fly controls suspension, wake-up and billing. Test `messages.resolve` after the machine wakes.
 
 ### Railway & Docker Compose
 
 ```bash
-# Railway (1 replica, attach /data volume or set FASTAGENT_DATABASE_URL, enable App Sleeping)
+# Railway: attach /data unless you meet the PostgreSQL conditions in Track 1.
 fastagent deploy init railway
 
 # Single-server VPS with persistent /data volume
@@ -97,7 +97,7 @@ curl -s https://my-agent.fly.dev/v1/invoke \
 
 ## Track 3: Amazon Bedrock AgentCore MicroVMs
 
-Deploy compiled FastAgent artifacts into per-session **Amazon Bedrock AgentCore** MicroVMs for regulated AWS environments (HIPAA, SOC 2, FedRAMP, VPC PrivateLink, IAM SigV4) with zero AWS SDK bloat in `@fastagent-sh/fastagent` or `@fastagent-sh/client`.
+Use `@fastagent-sh/fastagent/agentcore` and `@fastagent-sh/client/agentcore` for per-session Amazon Bedrock AgentCore MicroVMs and IAM SigV4 authentication.
 
 ### 1. MicroVM server entrypoint (`@fastagent-sh/fastagent/agentcore`)
 
@@ -159,7 +159,7 @@ fastagent invoke --remote prod "status check"
 fastagent login openai-codex --remote prod
 ```
 
-Rotate `FASTAGENT_API_KEY` with zero downtime by setting `FASTAGENT_API_KEY=new_key,old_key`, updating callers, and removing `old_key`.
+To rotate `FASTAGENT_API_KEY`, deploy with `FASTAGENT_API_KEY=new_key,old_key`, switch callers to the new key, verify access and then remove the old key.
 
 ## Next steps
 

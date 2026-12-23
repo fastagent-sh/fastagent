@@ -10,7 +10,7 @@ status: current
 
 **Zero-config SQLite locally. Bring Your Own PostgreSQL in production.**
 
-Local SQLite storage can span several databases under `<root>/.state/`. For example, `codemode` saves session values in `codemode.sqlite`. Copying only `agent.sqlite` can lose those values, pending approvals or request mappings. Close all writers cleanly before copying the complete state directory. Committed changes can still be in the write-ahead log (`-wal`); an integrity check on the main file alone cannot show whether it includes them. Protect the directory as sensitive data, back up workspace files separately and do not mix snapshots.
+Local SQLite storage can span several databases under `<root>/.state/`. For example, `codemode` saves session values in `codemode.sqlite`. Copying only `agent.sqlite` can lose those values, pending approvals or request mappings. Before copying state, [review stored logins](#provider-logins-during-a-move) and close all writers cleanly. Keep the work databases together. Committed changes can still be in the write-ahead log (`-wal`); an integrity check on the main file alone cannot show whether it includes them. Protect the directory as sensitive data, back up workspace files separately and do not mix snapshots.
 
 > [!WARNING]
 > Restoring an older backup is different from restarting with current state. Keep clients disconnected until you reconcile later work and external effects. With `pi-durable`, session and message IDs issued after the backup can be reused for different work. Do not replay saved requests or controls against the restored copy based on those IDs alone.
@@ -28,19 +28,25 @@ const agent = await openAgent(supportAgent, {
 });
 ```
 
+## Provider logins during a move
+
+The current release can persist [provider logins](remotes.md#remote-model-provider-authentication) in `.state/credentials.sqlite` or PostgreSQL `fastagent_credentials`. A stored login can take precedence over a new provider environment variable. Treat backups as sensitive, especially when no `FASTAGENT_CREDENTIALS_KEY` was configured.
+
+Before transferring data or starting a replacement, verify the intended provider account, stored logins, fallback credentials and encryption key. Startup can resume work immediately. If a login must not move, remove it through the authorized service before taking the snapshot or sharing the database. Verify the remaining credential sources. Logout does not revoke a grant at the provider.
+
 ## SQLite vs. PostgreSQL
 
 | Storage | When to use | Configuration |
 | --- | --- | --- |
 | **SQLite WAL** *(default)* | Local development, CI tests, single-replica VPS, or Fly.io with `/data` volume | Automatic under `<root>/.state/` (`EXCLUSIVE` single-writer lock) |
-| **Shared PostgreSQL** | Stateless containers (Kubernetes / Cloud Run / ECS), multi-tenant SaaS embedding, zero local disk | Set `FASTAGENT_DATABASE_URL` + `FASTAGENT_NAME`, or pass `openPostgresDatabase()` |
+| **Shared PostgreSQL** | Shared session storage for containers and multi-tenant applications. [Persist workspace files separately](deploy.md#track-1-stateless-postgresql-containers-kubernetes-cloud-run-ecs). | Set `FASTAGENT_DATABASE_URL` + `FASTAGENT_NAME`, or pass `openPostgresDatabase()` |
 
 > [!NOTE]
-> Multi-tenant hosts can multiplex hundreds of active tenant instances (~0.3 MB memory per tenant) over a single `openPostgresDatabase()` pool. Active instances batch lease renewals in one query and hand off ownership cleanly during rolling deploys without dropping in-flight turns.
+> Multiple instances can share an `openPostgresDatabase()` pool. Size the pool for your workload and test writer handoff with in-flight work. See [benchmark conditions](benchmarks.md#reference-environment).
 
 ## Bring Your Own PostgreSQL (Neon, Supabase, AWS RDS)
 
-FastAgent connects over a standard `pg` pool (`FASTAGENT_DATABASE_URL`), so it works out of the box with **Neon**, **Supabase**, **AWS RDS / Aurora**, **Google Cloud SQL**, **Railway Postgres**, or self-hosted PostgreSQL—sharing your existing application database with zero extra state service to operate:
+FastAgent uses a standard `pg` pool. Configure `FASTAGENT_DATABASE_URL` for your PostgreSQL service and verify connectivity, permissions and TLS settings from the deployed worker:
 
 ```bash
 # Works with any standard PostgreSQL connection string (Neon, Supabase, RDS, Railway, self-hosted)

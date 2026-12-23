@@ -1,6 +1,6 @@
 # @fastagent-sh/harness-dsh
 
-Run any [FastAgent](https://github.com/fastagent-sh/fastagent) on [DeepSeek Harness (`@deepseek-ai/dsh`)](https://github.com/deepseek-ai/deepseek-harness) with 100% Agent API conformance parity, shared `SandboxProvider` isolation (local OS, cloud sandboxes, or custom providers), durable HITL interrupts, and `codemode` — with zero changes to your prompts, skills, tools, or callers.
+Use [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) as the execution loop for a [FastAgent](https://github.com/fastagent-sh/fastagent) application. Embedded and HTTP callers use the FastAgent Agent API.
 
 ## Install
 
@@ -24,11 +24,10 @@ export default defineAgent({
 });
 ```
 
-Or override per CLI command or `openAgent()` call:
+To try DSH without changing the project default, use a fresh test root and a unique instance name. A local `invoke` can forward to the service already running at the selected root, even with `--harness dsh`. The flag does not change that service's harness.
 
 ```bash
-fastagent dev --harness dsh --sandbox read-only
-fastagent invoke "summarize this repo" --harness dsh
+fastagent invoke "Say hello." --harness dsh --root .fastagent/dsh-test --name dsh-test
 ```
 
 ```ts
@@ -36,18 +35,24 @@ import { baseEnv, openAgent } from "@fastagent-sh/fastagent";
 import myAgent from "./dist/index.js";
 
 const agent = await openAgent(myAgent, {
-  root: "/var/lib/myapp/agent",
+  root: "/var/lib/myapp/dsh-embedded-test",
+  name: "dsh-embedded-test",
   secrets: { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY },
   env: baseEnv(process.env),
   harness: "dsh",
   sandbox: "workspace",
 });
+try {
+  console.log((await agent.info()).agent.name);
+} finally {
+  await agent.close();
+}
 ```
 
-## Full contract & storage parity
+## Compatibility and storage
 
-- **Same Agent API:** Streaming, `steer` / `queue` / `reject`, idempotency, cancellation, historical rewind `forkFrom`, compaction, attachments, usage, runtime `layers`, durable HITL interrupts & `verifyApproval`, `codemode` (including durable `store()` / `load()`), OpenTelemetry traces, and crash recovery pass the full Agent API conformance suite.
-- **Same durable storage:** Shares your SQLite or PostgreSQL storage in an isolated namespace without touching `pi-durable` sessions, while sharing durable credentials, interrupt records, and conversation mappings.
-- **100% portable assets:** `SYSTEM.md`, `AGENTS.md`, `skills/`, `prompts/`, `.mcp.json`, `src/tools/`, and `mcpServers` run identically across `pi-durable` and `dsh`.
+Test the agent on a fresh instance before adopting DSH. You can reuse the FastAgent package format, skills, prompt templates and TypeScript tool interface. Check tools, model behavior, step limits and recovery with your actual workload.
 
-Pins `@deepseek-ai/dsh@0.2.2-rc.5` while upstream matures toward 1.0. See [Configuration](https://github.com/fastagent-sh/fastagent/blob/main/docs/configuration.md) and [Sandboxes & Isolation](https://github.com/fastagent-sh/fastagent/blob/main/docs/sandboxes.md).
+Selecting DSH does not convert Pi Durable history or pending work. Use a separate SQLite root and a distinct PostgreSQL instance name. The two harnesses keep different native histories but can share auxiliary state if pointed at the same location.
+
+This adapter pins DSH packages at `0.2.2-rc.5`. See [Configuration](https://github.com/fastagent-sh/fastagent/blob/main/docs/configuration.md) and [Moving an agent between hosts](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md#moving-an-agent-between-hosts).

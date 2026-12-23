@@ -10,14 +10,14 @@ status: current
 
 **Ship durable, production-grade AI agents in TypeScript.**
 
-Built-in Human-in-the-Loop (HITL), isolated sandboxes, agent skills & MCP, and resumable streams. Embed it in your app, self-host over HTTP for any stack, or scale to zero on any cloud.
+Embed a TypeScript agent in your app or serve it over HTTP. Choose where to run tools and store work. Suspension, wake-up and billing depend on the host.
 
 FastAgent is **server-grade agent infrastructure** built for production backend applications and cloud services. Instead of locking you into one model and host or requiring hand-wired state-graph DSLs (`StateGraph` boilerplate + external queues), FastAgent turns an open-standard directory (`SYSTEM.md`, `AGENTS.md`, `skills/`, `.mcp.json`, typed TypeScript tools) into a durable production service behind one contract, the [Agent API](agent-api.md), across **OpenAI, Anthropic, Gemini, DeepSeek, and local models**.
 
 ## Two immediate paths to production
 
-1. **Agent directory to durable production service in 5 minutes (Zero DSL).** Plain Markdown instructions, AAIF `Agent Skills`, `.mcp.json`, and typed TypeScript tools (`defineTool`) compile via `fastagent build` into a versioned npm package with deterministic `--json` CI gates (`fastagent deploy check`), crash-recoverable sessions, idempotent `POST /v1/invoke` webhooks, `$0`-idle [HITL pauses](human-in-the-loop.md), safe single-turn [`codemode`](configuration.md#codemode-tool-aggregation) tool batching, and [isolated local or cloud sandboxes](sandboxes.md).
-2. **Zero-invasion embedding in existing Node/Bun backends (`openAgent()`).** Drop a compiled agent directly into Next.js, Hono, Express, or Fastify. Keep your existing authentication, VPC, and shared database connection pool (such as PostgreSQL) with rolling-deploy handoff — no Python sidecar, no second session store, and no single-cloud lock-in.
+1. **Self-host a service.** [Build an agent package](packaging-and-ci.md), configure the model and tools, and serve it over the [Agent API](agent-api.md).
+2. **Embed in a backend.** Import the package in a Node.js or Bun app and call [`openAgent()`](embedding.md). Keep your existing application authentication and resource bindings.
 
 ## How an agent is structured
 
@@ -37,25 +37,25 @@ my-agent/
 └── .fastagent/           # git-ignored local runtime instances (dev/, start/)
 ```
 
-## Four decoupled layers (swap any layer independently)
+## Four runtime layers
 
-FastAgent separates protocol, execution loop, sandboxing, and state/hosting so you can swap any layer without rewriting your agent or caller code:
+The caller uses a common interface. Before [changing hosts](packaging-and-ci.md#moving-an-agent-between-hosts), check which resources and behavior the program depends on:
 
 | Layer | Design contract | Built-in options today |
 | --- | --- | --- |
 | **1. Wire Contract** | One schema-backed HTTP/SSE and in-process contract with idempotent sends, resumable SSE streams (`?after=`), and durable HITL interrupts | [Agent API](agent-api.md) (`@fastagent-sh/client`) + edge-ready protocol adapters ([`useChat`, `AG-UI 1.0`, `A2A 1.0`](protocols.md)) |
-| **2. Runtime Harness** | Pluggable execution loop with 100% Agent API, HITL, `codemode`, and sandbox parity | `pi-durable` *(default)* or `@fastagent-sh/harness-dsh` (`--harness dsh`) |
-| **3. Execution Sandbox** | Unified `SandboxProvider` boundary that confines tool execution and keeps runtime secrets out of sandboxes | `"off"`, `codingTools: false`, local OS (`workspace` / `read-only`), [cloud sandboxes](sandboxes.md) (`e2b`, `vercel`, `modal`, `opensandbox`, `cloudflare`), or custom `SandboxProvider` |
+| **2. Runtime Harness** | Model loop, tool execution and native history | `pi-durable` (default) or [DSH](configuration.md#harness-and-sandbox-selection) |
+| **3. Execution Sandbox** | Execution location and access controls for built-in coding tools | Host execution, local OS sandbox or a [sandbox provider](sandboxes.md) |
 | **4. State & Hosting** | Externalized durable state with single-writer consistency, live secret rotation (`updateSecrets()`), context [`layers`](configuration.md#runtime-context-layers), and privacy-safe OpenTelemetry tracing | Local SQLite or shared PostgreSQL; embedded `openAgent()`, stateless containers, Fly.io / Railway scale-to-zero, or [AWS Bedrock AgentCore](deploy.md#track-3-amazon-bedrock-agentcore-microvms) |
 
 ## Pick your deployment pattern
 
 | Scenario | Recommended setup | Why it fits |
 | --- | --- | --- |
-| **B2B SaaS copilot** (embedded in your app) | `openAgent()` + shared durable state + `codingTools: false` + [`ui-stream` / `AG-UI 1.0`](protocols.md) | Reuses your auth and database pool across many active tenants with zero extra services |
-| **Background ops / GTM / research agent** (webhooks, cron, HITL) | Scale-to-zero or stateless container + `POST /v1/invoke` + `codemode: true` + `requiresApproval` | Sleeps at `$0` compute between triggers and while awaiting HITL input; batches multi-hop reads in one turn |
-| **Multi-tenant cloud coding / shell agent** | Stateless `openAgent()` + shared durable state + cloud `SandboxProvider` (`e2b` / `vercel` / `modal` / etc.) | Offloads `read`/`write`/`edit`/`bash` to isolated per-tenant sandboxes with zero local disk or host secret exposure |
-| **Regulated enterprise workload** (HIPAA / SOC 2 / FedRAMP) | `@fastagent-sh/fastagent/agentcore` + `@fastagent-sh/client/agentcore` (SigV4) + shared durable state | Per-session AWS isolation behind IAM SigV4 with zero agent or caller rewrites |
+| **B2B SaaS copilot** (embedded in your app) | `openAgent()` + shared durable state + `codingTools: false` + [`ui-stream` / `AG-UI 1.0`](protocols.md) | Reuses your application authentication and database pool |
+| **Background work** (webhooks, cron, reviews) | External scheduler + `POST /v1/invoke` + [approvals](human-in-the-loop.md) | The host decides when to run the worker and how to wake it |
+| **Multi-tenant coding agent** | Separate instances and isolated tool environments | Retain or synchronize workspace files separately from session storage |
+| **Regulated enterprise workload** (HIPAA / SOC 2 / FedRAMP) | `@fastagent-sh/fastagent/agentcore` + `@fastagent-sh/client/agentcore` (SigV4) + shared durable state | Per-session AWS isolation and signed requests through the AgentCore client |
 
 ## Clean ecosystem boundaries
 
@@ -74,14 +74,14 @@ FastAgent is a focused runtime layer rather than a frontend SDK or closed cloud:
 
 | Category | Typical strength | When FastAgent is the better fit (or pairs with it) |
 | --- | --- | --- |
-| **Vercel AI SDK (`ai` / `useChat`)** | First-class React chat hooks and streaming primitives | **Pair them:** keep `@ai-sdk/react` `useChat()` on the frontend and expose FastAgent via `@fastagent-sh/client/ui-stream` to add durable sessions, single-writer consistency, `$0`-idle HITL pauses, `codemode`, and isolated sandboxes. |
+| **Vercel AI SDK (`ai` / `useChat`)** | First-class React chat hooks and streaming primitives | **Pair them:** keep `@ai-sdk/react` `useChat()` on the frontend and expose FastAgent via `@fastagent-sh/client/ui-stream` to add durable sessions, single-writer consistency, approval and input requests, `codemode`, and isolated sandboxes. |
 | **Graph / workflow frameworks (LangGraph, etc.)** | Explicit custom DAG control flow and step-level routing | Choose FastAgent when you want plain Markdown (`SYSTEM.md`, `skills/`) + typed `defineTool()` modules compiled as SemVer npm packages without maintaining state-graph DSLs or external checkpointer glue. |
-| **Hosted vendor agent clouds** | Managed quick demos tied to one model or cloud | Choose FastAgent when you need self-hosting, existing VPC/database integration, freedom across OpenAI / Anthropic / Gemini / DeepSeek / local vLLM & Ollama, or zero-rewrite portability across clouds. |
+| **Hosted vendor agent clouds** | Managed quick demos tied to one model or cloud | Choose FastAgent when you need self-hosting, existing VPC/database integration, freedom across OpenAI / Anthropic / Gemini / DeepSeek / local vLLM & Ollama, or [deployment on compatible hosts](packaging-and-ci.md#moving-an-agent-between-hosts). |
 | **Local CLI coding agents** | Interactive developer terminal sessions | Choose FastAgent for headless production services: multi-caller HTTP/SSE APIs, webhook `Idempotency-Key` deduplication, RBAC `verifyApproval`, and multi-tenant shared backends. |
 
 ## Next steps
 
 - Build and test your first HITL-gated agent in 5 minutes: [Quickstart](quickstart.md)
 - Hand your coding agent the full build workflow: [Agent development guide](ai-start.md)
-- Add `$0`-idle HITL pauses and `verifyApproval` rules: [HITL governance](human-in-the-loop.md)
+- Handle approvals and structured input: [HITL governance](human-in-the-loop.md)
 - Embed in Node/Bun backends or deploy to containers / AgentCore: [Embedding](embedding.md) · [Deploy](deploy.md)

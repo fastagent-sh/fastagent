@@ -15,6 +15,7 @@ A coding agent that relies on saved files, Git and token-based GitHub CLI authen
 
 ```ts
 export default defineAgent({
+  tools: ["bash"],
   environment: {
     workspace: "durable",
     executables: ["git", "gh"],
@@ -26,7 +27,7 @@ export default defineAgent({
 });
 ```
 
-All three fields are optional. Omit `environment` when the enabled tools already describe everything the deployment must provide.
+All three `environment` fields are optional. [Select built-in tools explicitly](authoring.md#select-tools). Omit `environment` when the enabled tools already describe everything the deployment must provide.
 
 | Field | Required capability |
 | --- | --- |
@@ -75,20 +76,20 @@ Use the tools actually enabled, including defaults. Workspace `read` needs read 
 
 ## Deployment and delivery
 
-The CLI takes declared inputs from the deployment environment. Local development can load `.env`; explicitly set host variables take precedence. Embedded applications supply the instance's `env` explicitly on [creation and reopening](instance-opening.md#candidate-sdk-syntax). Never mutate or implicitly inherit the host's `process.env` to configure an embedded instance. Messages carry no deployment values.
+The CLI takes declared inputs from the deployment environment. Local development can load `.env`; explicitly set host variables take precedence. Embedded applications supply the instance's `env` explicitly at activation, including when creation starts a worker. [Initialization alone](instance-opening.md#initialize-without-activating) requires no execution inputs. Never mutate or implicitly inherit the host's `process.env` to configure an embedded instance. Messages carry no deployment values.
 
 Give each consumer only the values it declares and the deployment allows. A tool declaration does not supply a shell, model provider or MCP server. Adding a consumer requires deployment authorization even if the value is already bound. Never use the full input map as a child environment or allow a declaration to override host isolation controls. Filtering inputs does not isolate untrusted code running in the host process.
 
 ## Validation and failure
 
 - **Load or build:** reject invalid declarations, unknown fields and conflicts before constructing consumers. Derive package metadata from the same declarations as the source. Include deployment variable names, descriptions, public defaults, required and secret flags, consumers and environment requirements. Exclude deployment values.
-- **Inspect:** `fastagent info` can list a built package's requirements without executing its JavaScript, reading credentials or allocating resources. Loading source can execute code. A valid package is not evidence that a deployment is ready.
+- **Inspect:** `fastagent info` can list a [built package's requirements](program-loading.md#source-and-package) without executing its JavaScript, reading credentials or allocating resources. Loading source can execute code. A valid package is not evidence that a deployment is ready.
 - **Activate and recover:** check required inputs and [target capabilities](environment.md#where-to-check). Identify the consumer, missing or denied requirement, location and remedy without exposing values. Never store secrets in recovery records. Apply the [credential boundary](storage.md#credentials-and-recovery) to backups and restores. Do not silently disable tools or discard an [already created instance](instance-opening.md#interrupted-creation).
 
 ## Acceptance cases
 
 1. Compare source and package requirements. Inspect the package without credentials with a sentinel that fails on JavaScript import. Verify no import, factory call or deployment value in metadata.
-2. Disable coding tools on an API-only agent with no file dependencies. It needs no workspace. Enable `read`, then `edit`, against a read-only mount. Only the latter configuration requires write access.
+2. Use an API-only agent with no file dependencies or built-in file or shell tools. It needs no workspace. Enable `read`, then `edit`, against a read-only mount. Only the latter configuration requires write access.
 3. Give a writer temporary storage, then require durability. Only the second configuration must fail. Repeat with a compatible retained volume; both succeed.
 4. Share a volume between a restricted reader and an authorized writer. Enforce both policies or refuse the combination. Denying a required writer cannot silently remove it.
 5. Bind distinct tool and shell secrets. Inspect factory inputs and a nested shell. Only the shell secret reaches the child. Neither appears in unrelated inputs, runtime diagnostics or recovery records. Deny a new shell binding on upgrade and verify no dispatch.
