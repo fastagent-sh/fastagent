@@ -80,5 +80,5 @@ Look up the exact symptom or error message below. When filing an issue, include 
 ## Next steps
 
 - Look up every structured `AgentError` & `SandboxError` code in [Error Codes](errors.md).
-- Inspect logs and W3C `traceparent` traces in [Observability & OpenTelemetry](observability.md).
+- Check service health, logs and optional traces in [Observability & OpenTelemetry](observability.md).
 - Review secret isolation and live rotation in [Secrets & Context Layers](secrets.md).

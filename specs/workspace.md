@@ -25,7 +25,7 @@ For example, after `release.md` is reported as saved, a tool in a fresh session 
 | Runtime state, including history and recovery records | Runtime | Recover through the state store. Do not expose it as a working file or include it in workspace transfers. |
 | Working files, including scripts the agent writes | Instance, subject to application access policy | Reattach or restore covered changes at the tool location. A new session or a fork does not copy or rewind them. |
 | Scratch files, caches, running processes | Execution environment | May disappear. [Installed dependencies](environment.md#agent-managed-dependencies) are not guaranteed to work on a replacement, even if their files are saved. |
-| A published post, order, or externally stored artifact | Destination application | Reconcile with the destination. Restoring files cannot undo or prove an external action. |
+| A published post, order, or externally stored artifact | Destination application | The application checks the destination. Restoring files cannot undo or prove an external action. |
 
 These are logical boundaries, not a mandated directory layout. A local checkout can contain several of them. A repository being edited as the agent's task is working data; editing it does not switch the running definition. Protected runtime data and deployment secrets must stay out of transfers. Read-only inputs can be staged separately but are never written back as agent outputs.
 

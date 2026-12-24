@@ -17,6 +17,8 @@ Use the effective registry for discovery and session tool selection. Verify [cal
 
 Validate the [instance binding](../storage.md#default-local-database) before opening a native store that may run migrations. Give Pi exclusive use of its SQLite writer while it owns the connection. Use Pi documents and native commits for work associations. A separate SQL call on that connection is not part of Pi's commit protocol. Coordinate snapshots with the owner at a transaction boundary. An incarnation prefix and a counter restored from the same snapshot cannot alone prevent [reference reuse](../storage.md#references-after-restore).
 
+For [non-activating inspection](../operability.md#inspect-work-without-activating-it), holding scheduling is insufficient. Pi's `Harness.open(..., { readOnly: true }, ...)` suppresses task recovery, but the storage opener can still run migrations. Verify both boundaries. Read an existing identity without minting one. Combine native submissions with any required wait and queue records before reporting public status.
+
 ## Admission and placement
 
 Use a Pi conversation for the session's native work. In one `conversation.commit`, check the target and any existing request, call `conversation.admit` and associate the submission with the public receipt. Pi documents can hold additional information such as original input metadata. Treat the ID inside the callback as provisional. A failed commit must not populate a public success cache.
@@ -48,7 +50,7 @@ Enforce the [dispatch checks](../harness-contract.md#advancing-work) at the last
 
 Use Pi's native `createCodemodeExtension` with an approved sandbox and tool set. Enable only the intended capabilities, including any model helpers. Distinguish tools offered to the model from those callable by scripts when [checking the caller](../runtime-mutability.md#which-settings-apply). Pi can journal results for replay, reattach nested calls by key and commit the script result with its conversation-scoped `store()` changes. Use the native as-of document for [historical forks](../storage.md#program-state). Do not mirror it in a separate session store.
 
-Check replay compatibility separately from the ability to read saved values. A changed Code Mode version can prevent an unfinished script from continuing while a committed result remains usable. Surface the interruption and preserve prior effects. Never restart the whole script to work around a refused replay. Switching from an existing scratchpad to a new native document requires [verified conversion](../storage.md#backup-move-and-restore) or explicit refusal.
+Check replay compatibility separately from the ability to read saved values. A changed Code Mode version can prevent an unfinished script from continuing while a committed result remains usable. Surface the interruption and retain earlier dispatch evidence and confirmed results. Never restart the whole script to work around a refused replay. Switching from an existing scratchpad to a new native document requires [verified conversion](../storage.md#backup-move-and-restore) or explicit refusal.
 
 ## Recovery and publication
 
@@ -60,7 +62,7 @@ Reuse prepared requests and confirmed tool results. Pi charges one tool round wh
 
 A submission can settle before `afterRun` work finishes. Do not use native `done` alone to release [dependent work](../architecture.md#the-commit-boundary) or confirm required saves. Unrelated background tasks need not delay settlement.
 
-Use conversation abort and verify the affected submissions and recorded stop before acknowledging cancellation. Any supplementary control writes must share the [handoff protection](../storage.md#write-ownership) of the native work. Project committed entries and submission outcomes through the same settlement rules for reads and watches. Watch deltas are transient. Use native paging and compaction; a compacted context must not replace public history.
+For a session stop, use conversation abort and verify the affected submissions and recorded stop before acknowledgment. For [narrower controls](../operability.md#intervene-in-the-intended-work), `Submission.abort()` can withdraw queued input; `already_placed` cannot authorize aborting the run. Aborting a task alone can leave a steer in the inbox for the next run. Any supplementary control writes must share the [handoff protection](../storage.md#write-ownership) of the native work. Project committed entries and submission outcomes through the same settlement rules for reads and watches. Watch deltas are transient. Use native paging and compaction; a compacted context must not replace public history.
 
 ## Integration checks
 

@@ -33,7 +33,7 @@ Full TypeScript types ship in `@fastagent-sh/client` and `@fastagent-sh/fastagen
 | Use case | Recommended call | Why |
 | --- | --- | --- |
 | **Webhooks, cron jobs, scale-to-zero hosts, or stateless backends** | `agent.invoke` / `invokeStream` (`POST /v1/invoke`) | One request creates or reuses a caller-named `conversation`, waits up to 600 s (or streams), and deduplicates retries via `Idempotency-Key`. |
-| **Chat UIs with live token & tool progress** | `sessions.create` + `messages.stream` (or `sessions.events`) | Streams text/thinking deltas, tool start/progress, retries, and durable entries; reconnects cleanly after drops using `after`. |
+| **Chat UIs with live token & tool progress** | `sessions.create` + `messages.stream` or `sessions.events` | Submit with `messages.stream`. To reconnect, look up the message and resume session history with `sessions.events`. |
 | **Async / background job orchestration** | `messages.send` (without `wait`) + `messages.get(..., { wait })` | Returns immediately once persisted; poll or long-poll by `messageId` or `idempotencyKey` until `hasEnded(message)`. |
 | **Signing a deployed instance into a model provider** | `connectAuth` (`/v1/auth/*`) or `fastagent login --remote` | Drives interactive OAuth or API-key login and persists credentials in the instance's durable storage. |
 
@@ -41,15 +41,15 @@ Full TypeScript types ship in `@fastagent-sh/client` and `@fastagent-sh/fastagen
 
 - **Track accepted work.** Save the session and message IDs from the receipt. A disconnected client cannot infer whether the request was accepted.
 - **Retries.** Prefer `messages.get` when you know the session and message IDs. Check [retry limits and settings](#first-call-retries) before resending input.
-- **Recoverable after disconnects.** If your network drops mid-response, fetch the outcome with `messages.get` or resume the event stream from the last durable `entry.id`.
+- **After a disconnect.** Keep the session and message IDs. [Look up the request or reconnect to session events](#streaming-and-reconnection) without sending another message.
 - **External effects.** A request key does not deduplicate a write at an external service. Reconcile uncertain outcomes with that service.
 
 ## Core objects
 
 | Object | What it represents |
 | --- | --- |
-| **Agent** | One running instance (one trust domain). `info()` lists available models, tools, commands, starters, and sanitized runtime context `layers` provenance (`LayerInfo[]`); `usage()` reports cumulative spend. |
-| **Session** | A durable conversation with history entries, `status` (`idle` / `running` / `awaiting_approval` / `input_required`), `title`, timestamps, settings (`model`, `thinkingLevel`, `instructions`, `tools`, `maxSteps`), active `contextUsage`, cumulative `usage`, and live activity (`reply`, `activeTools`, `interrupts`, `queuedMessages`, `compacting`). |
+| **Agent** | One running instance (one trust domain). `info()` lists available models, tools, commands, starters, and sanitized runtime context `layers` provenance (`LayerInfo[]`); `usage()` reports [recorded usage](observability.md#read-usage-and-context). |
+| **Session** | A durable conversation with history entries, `status` (`idle` / `running` / `awaiting_approval` / `input_required`), `title`, timestamps, settings (`model`, `thinkingLevel`, `instructions`, `tools`, `maxSteps`), optional `contextUsage`, cumulative `usage`, and live activity (`reply`, `activeTools`, `interrupts`, `queuedMessages`, `compacting`). |
 | **Message** | One submission into a session, tracking its `status`, `entryId`, `interrupts`, `answer`, `error`, `idempotencyKey`, and caller `metadata`. |
 | **Entry** | One immutable history record: `user`, `assistant`, `tool_result`, or `compaction`. Forked sessions share entries (with original ids) up to the fork point. |
 
@@ -69,7 +69,7 @@ session s1
 
 - **Caller-named `conversation`:** Pass `conversation: "daily-digest"` or `"slack:C123:456"`. FastAgent reuses the mapped session, or creates one titled with that name if absent or previously deleted.
 - **Strict `sessionId`:** Target an existing session id directly (refuses `not_found` if missing). Mutually exclusive with `conversation`.
-- **Automatic session:** Omit both to create a fresh session. An `idempotencyKey` lets you find it again if the response is lost.
+- **Automatic session:** Omit both to create a fresh session. Save an `idempotencyKey` before sending if you may need to [retry](#first-call-retries).
 - **Session settings:** Optional `session` (`SessionSettings`) configures a new session or updates an existing one when explicitly passed.
 - **Extended wait:** HTTP `POST /v1/invoke` supports `wait` up to `600` seconds (`LIMITS.invokeWaitSeconds`) or `"stream": true`.
 
@@ -90,6 +90,8 @@ An `idempotencyKey` can identify a previous message without protecting later ses
 
 Keep configuration changes in `sessions.update` and omit `session` from requests you intend to retry. If you know the session ID, use `messages.get({ sessionId, messageId })` or `messages.get({ sessionId, idempotencyKey })` to check the receipt without changing settings.
 
+**Checking is different from retrying.** If you lose the first reply for an automatic session, `messages.get` needs the session ID as well as the request key. Repeating `invoke` can start work if the first request never arrived. If you no longer want the work started, do not resend. Without reliable evidence, acceptance remains unknown.
+
 For an automatic session, FastAgent maps the request key to the generated session ID. The default lookup window is 24 hours from the mapping write. Expiration does not delete the session or its history. Keep `conversations.sqlite` with the rest of the SQLite state, or retain `fastagent_conversations` in PostgreSQL.
 
 If the session was deleted, the mapping was lost or the window expired, resending the same request can create another session and repeat the operation. Check saved receipts and external effects before resubmitting. Reuse the original target, input and key only while the original session and lookup remain available.
@@ -98,22 +100,24 @@ If the session was deleted, the mapping was lost or the window expired, resendin
 
 | Operation | Purpose |
 | --- | --- |
-| `info()`, `usage()` | Inspect capabilities (models, tools, commands, starters) and cumulative model/tool usage |
+| `info()`, `usage()` | Inspect capabilities (models, tools, commands, starters) and recorded model/tool usage |
 | `sessions.create({ title?, model?, thinkingLevel?, instructions?, tools?, maxSteps?, forkFrom? })` | Create a session, or fork an existing session up to `forkFrom.entryId` |
 | `sessions.get`, `sessions.list` | Fetch one session, or list sessions ordered by most recent activity (`limit`, `after`) |
 | `sessions.update` | Update title or settings for future turns; pass `null` to clear a setting back to default |
 | `sessions.delete` | Abort active work and delete the session permanently |
 | `sessions.entries` | Paginate history (newest page first, then `prev` / `next`) |
-| `sessions.events` | Stream replay + live snapshot + real-time events ([Streaming & reconnection](#streaming-reconnection)) |
-| `sessions.cancel` | Stop active and queued work; resolves with `{ stopped: string[] }` once recorded |
+| `sessions.events` | Stream replay + live snapshot + real-time events ([Streaming and reconnection](#streaming-and-reconnection)) |
+| `sessions.cancel` | Request a stop for active, waiting and queued work in the session; returns `{ stopped: string[] }` |
 | `sessions.compact` | Compact older context (`instructions?`); emits a `compaction` entry |
 | `sessions.attachment` | Download binary bytes and `mimeType` for an image `ref` in an entry |
 | `messages.send` | Admit a message; returns immediately or waits up to `wait` seconds (or until it pauses on an interrupt) |
-| `messages.stream` | Admit a message and stream its events through `done` |
+| `messages.stream` | Admit a message, emit its receipt and follow it through a human wait until `done`, stream failure or detachment |
 | `messages.get` | Look up a message by `{ sessionId, messageId }` or `{ sessionId, idempotencyKey }`, with optional `wait` |
 | `messages.resolve` | Approve, deny, or submit structured input for a paused `PendingInterrupt` (with optional `responder` identity and `idempotencyKey`). On `approve`, re-verifies argument hashes, policy metadata, sibling approvals, and optional host `verifyApproval` before executing. |
 
-Passing an `AbortSignal` (`signal`) stops your client wait or stream without canceling the agent's work—only `sessions.cancel` stops execution. `wait` is an upper bound in seconds, so always check `message.status` (or `hasEnded(message)`) when it returns.
+Passing an `AbortSignal` (`signal`) stops your client wait or stream without canceling the agent's work—use `sessions.cancel` only to stop the whole session. `wait` is an upper bound in seconds, so always check `message.status` (or `hasEnded(message)`) when it returns.
+
+A delayed cancel can stop a later message, even on the first attempt. The returned IDs do not mean every tool has exited or that a dispatched action was undone. Check the original messages with `messages.get`. With DSH, [a worker crash immediately after the response](https://github.com/fastagent-sh/fastagent/issues/1329) can allow active work to resume. Do not repeat the cancel to check its result.
 
 ### Sending options & message lifecycle
 
@@ -122,7 +126,7 @@ Passing an `AbortSignal` (`signal`) stops your client wait or stream without can
 - **Caller metadata:** Attach up to 16 string key-value pairs (keys 1–64 chars, values ≤ 512 chars) for your own routing/correlation. Returned on `send`, `get`, and `done`, and never shown to the model.
 - **Busy sessions (`whenBusy`):**
   - `"queue"` (default): wait in line behind current work.
-  - `"steer"`: inject into the running turn at its next step.
+  - `"steer"`: request input at the next step of the running turn. This targets a session, not a message ID. If the turn changes before delivery, a different turn can receive it.
   - `"reject"`: refuse with `AgentError("busy")` (`details.reason: "running"`).
 
 | Status | Terminal? | `answer` | Meaning |
@@ -136,13 +140,17 @@ Passing an `AbortSignal` (`signal`) stops your client wait or stream without can
 | `failed` | Yes | — | Failed; `message.error` explains why (`missing_model`, `auth_required`, `model_error`, `internal`) |
 | `canceled` | Yes | — | Stopped by `sessions.cancel` or withdrawn from queue |
 
-## Streaming & reconnection
+## Streaming and reconnection
 
-`sessions.events(sessionId, { after, signal })` guarantees resumable ordered delivery (no missed events on reconnect):
+Use `messages.get({ sessionId, messageId })` for one request, including queued work. `messages.stream` submits input. Calling it again without the original key can start new work.
+
+**Handle approvals while reading the stream.** An `interrupt_requested` event does not end `messages.stream`. Waiting for the loop to exit before showing the approval can leave both sides waiting. Handle the request in the loop or detach and read the message's current interrupts. The same stream can continue after a decision.
+
+Use `sessions.events(sessionId, { after, signal })` to watch an existing session:
 
 1. **Replay:** Durable `entry` events after `after` (or all entries with `after: "start"`, none when omitted).
 2. **Snapshot:** One `state` event with the current `Session` (including in-flight `reply`, `activeTools`, `queuedMessages`, and `compacting`).
-3. **Live:** Real-time events starting right after the snapshot. A message's `done` always arrives before the next message's `user` entry.
+3. **Live:** Updates for this session. A `done` event identifies one message, not the end of the session. Only history entries are replayed.
 
 | Event | Carries |
 | --- | --- |
@@ -156,11 +164,16 @@ Passing an `AbortSignal` (`signal`) stops your client wait or stream without can
 | `retrying` | Backoff notice (`attempt`, `maxAttempts`, `delayMs`, `reason`) |
 | `compaction_started`, `compaction_failed` | Compaction trigger (`manual` / `threshold` / `overflow`) or failure `error` |
 | `done` | Terminal `Message` |
-| `stream_error` | Stream interrupted (`error`); the underlying message keeps running |
+| `stream_error` | Observation interrupted (`error`); check the original message for its outcome |
 
-To reconnect after a drop, reopen `sessions.events` with `after` set to the last `entry.id` you received (HTTP also supports `Last-Event-ID`). Because deltas are live-only, render `state.session.reply` when attaching mid-turn and append subsequent `delta` chunks.
+Save the last `entry.id` you successfully applied with the instance and session. Pass it as `after` on reconnect. Merge entries by ID within the session. If the cursor is rejected, check the target and reload available history rather than silently skipping to live updates.
 
-`messages.stream` emits an initial `message` receipt followed by that message's events through `done`.
+For HTTP, `Last-Event-ID` overrides `after`. An SSE client can receive E2 before your application saves it. If only E1 was applied, reconnect with `after=E1` and no header or the same ID in the header. Disable automatic reconnect if it would send E2 and skip that entry.
+
+Live deltas, interrupt notifications and `done` are not replayed. Replace your draft with `state.session.reply` if present, otherwise clear it. Refresh the message for its current pending decisions or answer. An approval or cancellation can change status without adding an entry. Closing the viewer does not cancel the message.
+
+> [!NOTE]
+> After multiple approvals in one tool round, replay can repeat a tool result at the cursor or show a different timestamp for the same ID. Compare with `sessions.entries` and use the entry ID, not the timestamp, to merge the timeline.
 
 ## Remote provider auth (`/v1/auth/*`)
 
@@ -177,11 +190,11 @@ CLI-served instances (`fastagent dev` / `start`) and embedded instances opting i
 
 ## Error handling
 
-Refused operations reject with `AgentError` (`{ code, message, retryable, details? }`); failed messages carry the same `AgentErrorData` shape in `message.error`.
+A rejected request, `message.error` and `stream_error` describe different failures. An HTTP `200` can carry a `failed` message. An `AgentError` from the client does not always mean a write was refused. See [choosing what to retry](errors.md#choosing-what-to-retry).
 
-- **Retryable codes:** For `busy` (`409`/`429`/`503`) and `unavailable` (`503`), honor `Retry-After` and the [retry limits](#first-call-retries).
-- **Uncertain writes:** For `unconfirmed` (`500`), check the original receipt. Do not automatically replay an invocation carrying `session` settings.
-- **Forward compatibility:** Ignore unknown event types or entry kinds, treat unknown session statuses as busy, use `hasEnded(message)` to detect terminal states, and branch on `error.retryable`.
+- **Known receipt:** use `messages.get` with the original session and message IDs. A `failed` message is terminal even when `message.error.retryable` is true.
+- **Lost reply:** check the [retry limits](#first-call-retries) before resending input. Do not automatically repeat `sessions.create`, `sessions.update` or `sessions.cancel` after a transport failure.
+- **Forward compatibility:** ignore unknown event types or entry kinds, treat unknown session statuses as busy and use `hasEnded(message)` for terminal states. An unknown error code is not permission to resend a write.
 
 > [!TIP]
 > See [Error Codes](errors.md) for the complete 12-code `AgentError` & `SandboxError` reference table with HTTP statuses and recovery actions.
@@ -192,7 +205,7 @@ All API routes live under `/v1` and require `Authorization: Bearer <key>` (confi
 
 | Method & path | Operation |
 | --- | --- |
-| `GET /health` | Public readiness probe (`200 { "status": "ok" }` while ready, `503 { "status": "unavailable" }` once shutting down; no auth) |
+| `GET /health` | Public [service check](observability.md#check-service-availability) (`200 { "status": "ok" }` while ready, `503 { "status": "unavailable" }` during shutdown if reachable). A 200 does not imply `/v1` is enabled. |
 | `GET /v1/agent`, `GET /v1/usage`, `GET /v1/openapi.json` | `info`, `usage`, OpenAPI 3.1 schema |
 | `POST /v1/sessions`, `GET /v1/sessions?limit&after` | `sessions.create` (`201`), `sessions.list` |
 | `GET`, `PATCH`, `DELETE /v1/sessions/{sessionId}` | `sessions.get`, `sessions.update`, `sessions.delete` (`204`) |

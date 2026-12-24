@@ -112,7 +112,7 @@ See [Sessions, Memory & Storage](sessions-and-storage.md) for pooling, forking, 
 
 ## Logging & OpenTelemetry traces
 
-Set `FASTAGENT_LOG_LEVEL` (`debug` | `info` | `warn` | `error`) and `OTEL_EXPORTER_OTLP_ENDPOINT` to export privacy-safe OTLP/HTTP GenAI traces with W3C `traceparent` correlation—never exporting prompt text, replies, tool arguments, or secrets. See [Observability & OpenTelemetry](observability.md).
+`FASTAGENT_LOG_LEVEL` (`debug` | `info` | `warn` | `error`) sets log verbosity. For optional OTLP/HTTP JSON traces, set `OTEL_EXPORTER_OTLP_ENDPOINT` to the collector base URL or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` to the full traces URL. See [Observability & OpenTelemetry](observability.md).
 
 ## Next steps
 

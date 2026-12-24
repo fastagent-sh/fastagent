@@ -105,7 +105,7 @@ Instance: project-a
 ├── Session B: analysis-42
 │   └── Separate conversation entries and work
 ├── Workspace: saved research, scripts, drafts, and media
-└── Recovery records: committed settings, progress, consumed steps, decisions, and effect receipts
+└── Recovery records: committed settings, progress, consumed steps, decisions and tool dispatch evidence
 ```
 
 ### Conversation and session
@@ -123,13 +123,12 @@ A **task** is a unit of work defined by the application. A **message** tracks on
 | Request idempotency key | Instance and invocation target, including initial session creation | Within the [retry window](session-model.md#retries-and-identity-reuse), find the original submission or refuse if retired; reject conflicting reuse |
 | Message ID | Instance | [Direct access](agent-api.md#submit-wait-and-reconnect) to one accepted input and its outcome, even when several inputs share an answer |
 | Interrupt ID | Session and owning message | One request for input or a decision about a specific action |
-| Effect key | External destination and logical operation | Correlation across attempts, independent of the worker or HTTP connection |
 
-An idempotency key for a message does not deduplicate writes in an external system. An effect key is useful only if the destination can recognize or reconcile the operation. No identifier grants access by itself.
+A request key protects admission, not writes inside a tool. The [application or tool](architecture.md#external-actions) can use its own business identifiers. No identifier grants access by itself.
 
 ## Observable state
 
-Message status answers **what happened to this submission?** Session status answers **what is the session doing now?** Worker availability is a third, independent fact.
+Message status answers **what happened to this submission?** Session status answers **what is the session doing now?** Neither establishes [worker availability or live progress](operability.md#read-the-evidence-at-the-right-scope).
 
 | Message status | Meaning | What the caller can do |
 | --- | --- | --- |
@@ -139,8 +138,8 @@ Message status answers **what happened to this submission?** Session status answ
 | `input_required` | Execution needs structured input | Submit input matching the request |
 | `completed` | The message finished successfully under its declared contracts | Read the result and any committed artifacts |
 | `incomplete` | Work ended at a limit without a complete answer | Inspect partial output and decide whether to send new work |
-| `failed` | The accepted submission could not finish | Inspect the error and any uncertain effects before retrying |
-| `canceled` | The submission was stopped or withdrawn | Check for effects already performed |
+| `failed` | The accepted submission could not finish | Inspect the error and last confirmed step |
+| `canceled` | The submission was stopped or withdrawn | Check which work stopped and which calls may already have started |
 
 The last four states are terminal for that message. Apply the [outcome contract](durability.md#observable-outcomes) when several messages share work or several interrupts are pending. A denial is a decision about a tool call, not necessarily a failed message. A client timeout, lost connection, or change of worker is not a cancellation. Recovery continues the accepted submission; it does not create a second user message.
 
