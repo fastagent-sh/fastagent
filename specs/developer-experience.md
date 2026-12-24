@@ -135,7 +135,7 @@ const reply = await agent.invoke(request, { waitMs: 0 });
 const messageId = reply.id;
 ```
 
-Omitting `sessionId` starts a fresh history. Save `messageId` on acceptance. If the response is lost, retry the same request with its original key within the [retry window](session-model.md#retries-and-identity-reuse).
+Omitting `sessionId` starts a fresh history. Save `messageId` on acceptance. If the response is lost, [retry with the original key](agent-api.md#submit-wait-and-reconnect) only within the retry window and only if the job should still run. A retry can start work.
 
 For this demo, stop worker 1 after the draft and media are confirmed durable but before the publish request. Discard only the worker's temporary disk.
 
@@ -180,6 +180,6 @@ The harness receives the decision. Inspect the [remaining interrupts](durability
 
 ## Intervene from the host
 
-- **Reconnect:** pass the last committed entry ID to `agent.sessions.events(sessionId, { after })`. Inspect the current snapshot; live token fragments are not a durable log.
+- **Reconnect:** pass the last entry ID your consumer successfully applied to `agent.sessions.events(sessionId, { after })`. Inspect the current snapshot; live token fragments are not a durable log.
 - **Redirect:** while research is running, use `agent.messages.steer(messageId, { content: "Include the benchmark results." })`. Track the [steering message](execution-model.md#admission-and-steering) by its own ID. If the target has finished, submit a follow-up explicitly instead.
 - **Stop:** `agent.sessions.cancel(sessionId)` targets active, waiting, and queued work in one session. Cancel future scheduler deliveries separately in the application. Neither operation reverses an existing post.

@@ -69,7 +69,7 @@ session s1
 
 - **Caller-named `conversation`:** Pass `conversation: "daily-digest"` or `"slack:C123:456"`. FastAgent reuses the mapped session, or creates one titled with that name if absent or previously deleted.
 - **Strict `sessionId`:** Target an existing session id directly (refuses `not_found` if missing). Mutually exclusive with `conversation`.
-- **Automatic session:** Omit both to create a fresh session. An `idempotencyKey` lets you find it again if the response is lost.
+- **Automatic session:** Omit both to create a fresh session. Save an `idempotencyKey` before sending if you may need to [retry](#first-call-retries).
 - **Session settings:** Optional `session` (`SessionSettings`) configures a new session or updates an existing one when explicitly passed.
 - **Extended wait:** HTTP `POST /v1/invoke` supports `wait` up to `600` seconds (`LIMITS.invokeWaitSeconds`) or `"stream": true`.
 
@@ -90,6 +90,8 @@ An `idempotencyKey` can identify a previous message without protecting later ses
 
 Keep configuration changes in `sessions.update` and omit `session` from requests you intend to retry. If you know the session ID, use `messages.get({ sessionId, messageId })` or `messages.get({ sessionId, idempotencyKey })` to check the receipt without changing settings.
 
+**Checking is different from retrying.** If you lose the first reply for an automatic session, `messages.get` needs the session ID as well as the request key. Repeating `invoke` can start work if the first request never arrived. If you no longer want the work started, do not resend. Without reliable evidence, acceptance remains unknown.
+
 For an automatic session, FastAgent maps the request key to the generated session ID. The default lookup window is 24 hours from the mapping write. Expiration does not delete the session or its history. Keep `conversations.sqlite` with the rest of the SQLite state, or retain `fastagent_conversations` in PostgreSQL.
 
 If the session was deleted, the mapping was lost or the window expired, resending the same request can create another session and repeat the operation. Check saved receipts and external effects before resubmitting. Reuse the original target, input and key only while the original session and lookup remain available.
@@ -109,7 +111,7 @@ If the session was deleted, the mapping was lost or the window expired, resendin
 | `sessions.compact` | Compact older context (`instructions?`); emits a `compaction` entry |
 | `sessions.attachment` | Download binary bytes and `mimeType` for an image `ref` in an entry |
 | `messages.send` | Admit a message; returns immediately or waits up to `wait` seconds (or until it pauses on an interrupt) |
-| `messages.stream` | Admit a message, emit its receipt, then follow it until `done`, interruption or detachment |
+| `messages.stream` | Admit a message, emit its receipt and follow it through a human wait until `done`, stream failure or detachment |
 | `messages.get` | Look up a message by `{ sessionId, messageId }` or `{ sessionId, idempotencyKey }`, with optional `wait` |
 | `messages.resolve` | Approve, deny, or submit structured input for a paused `PendingInterrupt` (with optional `responder` identity and `idempotencyKey`). On `approve`, re-verifies argument hashes, policy metadata, sibling approvals, and optional host `verifyApproval` before executing. |
 
@@ -140,7 +142,11 @@ A delayed cancel can stop a later message, even on the first attempt. The return
 
 ## Streaming and reconnection
 
-Use `messages.get({ sessionId, messageId })` for one request, including queued work. `messages.stream` submits input. Calling it again without the original key can start new work. Use `sessions.events(sessionId, { after, signal })` to watch an existing session:
+Use `messages.get({ sessionId, messageId })` for one request, including queued work. `messages.stream` submits input. Calling it again without the original key can start new work.
+
+**Handle approvals while reading the stream.** An `interrupt_requested` event does not end `messages.stream`. Waiting for the loop to exit before showing the approval can leave both sides waiting. Handle the request in the loop or detach and read the message's current interrupts. The same stream can continue after a decision.
+
+Use `sessions.events(sessionId, { after, signal })` to watch an existing session:
 
 1. **Replay:** Durable `entry` events after `after` (or all entries with `after: "start"`, none when omitted).
 2. **Snapshot:** One `state` event with the current `Session` (including in-flight `reply`, `activeTools`, `queuedMessages`, and `compacting`).
@@ -160,7 +166,9 @@ Use `messages.get({ sessionId, messageId })` for one request, including queued w
 | `done` | Terminal `Message` |
 | `stream_error` | Observation interrupted (`error`); check the original message for its outcome |
 
-Save the last `entry.id` you applied together with the instance and session. Pass it as `after` on reconnect. For HTTP, `Last-Event-ID` takes precedence over `after`. Merge entries by ID within the session. If the cursor is rejected, check the target and reload available history rather than silently skipping to live updates.
+Save the last `entry.id` you successfully applied with the instance and session. Pass it as `after` on reconnect. Merge entries by ID within the session. If the cursor is rejected, check the target and reload available history rather than silently skipping to live updates.
+
+For HTTP, `Last-Event-ID` overrides `after`. An SSE client can receive E2 before your application saves it. If only E1 was applied, reconnect with `after=E1` and no header or the same ID in the header. Disable automatic reconnect if it would send E2 and skip that entry.
 
 Live deltas, interrupt notifications and `done` are not replayed. Replace your draft with `state.session.reply` if present, otherwise clear it. Refresh the message for its current pending decisions or answer. An approval or cancellation can change status without adding an entry. Closing the viewer does not cancel the message.
 

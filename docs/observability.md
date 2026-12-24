@@ -12,7 +12,7 @@ Start with the **session ID and message ID** returned by the [Agent API](agent-a
 
 ## Check service availability
 
-`GET /health` and `HEAD /health` are public. A 200 means the service responded and reports ready. Without an API key the service can still return 200 while the Agent API is not mounted. To check access, use an authenticated read such as `GET /v1/usage`. Neither check tests a model call or guarantees that a particular message can proceed.
+`GET /health` and `HEAD /health` are public. A 200 means the service responded and reports ready. Without an API key the service can still return 200 while the Agent API is not mounted. Use an authenticated read for a targeted access check. Avoid polling `GET /v1/usage` as a health probe: aggregating usage can scan every session. Neither check tests a model call or guarantees that a particular message can proceed.
 
 When embedding, `agent.busy()` can be false while a message awaits approval and another is queued. It can become true because a different session is running. Check the original message before deciding whether to intervene.
 

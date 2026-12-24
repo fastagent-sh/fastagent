@@ -31,7 +31,7 @@ try {
 | Observation | Next step |
 | --- | --- |
 | Read failed or a stream broke | Address the cause, then repeat the read or [reconnect](agent-api.md#streaming-and-reconnection). Keep the original target. |
-| No reply to a submission | Check `error.details` for known IDs and the request key. Look up the message when possible, even for `unconfirmed`. Check the [retry limits](agent-api.md#first-call-retries) before resending the same input with the original target and key. |
+| No reply to a submission | Check `error.details` for known IDs and the request key. Look up the message when possible, even for `unconfirmed`. If you only want to check acceptance, do not resend. Otherwise check the [retry limits](agent-api.md#first-call-retries) before repeating the original input, target and key. |
 | No reply to an interrupt response | Check the owning message and pending requests. A decision key is not a message lookup key. If retrying the decision, keep the same interrupt, response and decision key. Never apply it to a new question. |
 | Session change lost its reply | `connectAgent` can report `unavailable` with `retryable: true` even after the server applied the change. Inspect current state first. Repeating creation can create another session, an update can overwrite newer settings, and a second cancellation can stop later work. |
 | Message ended as `failed` | Inspect the error. Retrying with a retained key returns the original failure, not a new model attempt. Decide separately whether to submit new work. |

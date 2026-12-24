@@ -78,7 +78,7 @@ On replacement, use the [instance recovery checks](architecture.md#opening-and-r
 
 The harness defines its **steps** and where it can confirm progress. FastAgent does not prescribe one step per model or tool call. Unconfirmed computation may run again and produce different output. Recovery must reuse confirmed results, not regenerate them from the transcript.
 
-Before a tool call can start, make a possible dispatch recognizable after a crash unless safe replay is established. Refuse the execution mode if this cannot be enforced.
+Before starting a tool, ensure recovery can identify the call and tell that it may have been dispatched. An existing native step or batch record is sufficient if it identifies the affected calls. Safe replay permits [re-entry under current authority](architecture.md#external-actions); it does not prove the previous attempt never ran. Refuse an execution mode that cannot preserve this evidence.
 
 If a resource required for recovery is temporarily unavailable, preserve the last confirmed state and explain the blocker and next safe action. If safe continuation is impossible, record failure with the reason and any interrupted calls when storage permits. A blocked recovery is not a successful completion or an implicit cancellation. A [missing module in an agent's script](environment.md#agent-managed-dependencies) is a tool error, not by itself a recovery blocker.
 

@@ -29,7 +29,7 @@ Use `agent.invoke()` with `content` for text and multimodal input. It returns a 
 
 ## Shared TypeScript interface
 
-This is the complete proposed interaction surface of an embedded or remote handle. The type imports reuse [existing data shapes](../packages/client/src/agent-api.ts) and refine known message outcomes. They do not describe the released method signatures. Reusing `PendingInterrupt` does not require a [versioned approval policy](architecture.md#optional-approval-interface). [Creating, opening, serving, and closing](instance-opening.md#four-operations) are separate host responsibilities.
+This is the proposed interaction surface of an embedded or remote handle. The type imports reuse [existing data shapes](../packages/client/src/agent-api.ts) and refine known message outcomes. They do not describe the released method signatures. Reusing `PendingInterrupt` does not require a [versioned approval policy](architecture.md#optional-approval-interface). [Creating, opening, serving, and closing](instance-opening.md#four-operations) are separate host responsibilities.
 
 ```ts
 import type {
@@ -150,7 +150,8 @@ Save the request key before sending and the message ID once known. Switching bet
 | Observation | Safe next step |
 | --- | --- |
 | Confirmed refusal before admission | This attempt admitted no new input. Correct the request or address the reported blocker. |
-| Acceptance uncertain (no confirmed receipt) | If the original intent still applies, retry the identical request with its original key inside the [retry window](session-model.md#retries-and-identity-reuse). Without a reliable match, reconcile before resending. |
+| Check whether a request was accepted | Use an authorized read. If the caller omitted `sessionId` and lost the first receipt, the key alone is insufficient for `messages.get`. Without authoritative evidence, report acceptance as unknown. Do not submit input to check. |
+| Still want the work accepted | Within the [retry window](session-model.md#retries-and-identity-reuse), repeat the identical request with its original target and key. This can admit work for the first time. Without a reliable match, reconcile before resending. |
 | Caller aborts or observation fails | Keep any known receipt and key. Look up the original message if identified, even when the error is `unconfirmed`. Otherwise treat a submission that could have reached the worker as uncertain. |
 | Accepted message reports `failed` | Inspect its error and any interrupted calls. A retry with the same key retrieves the failure; it does not restart work. |
 
@@ -166,7 +167,9 @@ for await (const event of agent.stream({ content: "Summarize the release notes."
 }
 ```
 
-The first event after admission identifies the message. Follow only authorized activity for this input, including a shared answer. Never expose another caller's unrelated inputs or metadata. End observation with one of:
+The first event after admission identifies the message. Follow only authorized activity for this input, including a shared answer. Sharing event types with `sessions.events` does not grant session access. Omit unrelated entries, drafts, queue details, usage and metadata. If a required [waiting snapshot](durability.md#observable-outcomes) cannot be shared in full, refuse the read or end an established stream with `stream_error` without disclosing protected details.
+
+The [released message stream](../docs/agent-api.md#streaming-and-reconnection) can stay open across a decision. This proposal changes that behavior: `stream` ends observation with one of:
 
 - `done` with the terminal outcome, including on a retry of settled work. Live deltas need not replay.
 - A `message` snapshot with the full pending set, or a `queued` snapshot when a predecessor blocks this input [as above](#submit-wait-and-reconnect). Neither settles the message. An ordinary queue acknowledgment or a single `interrupt_requested` event is insufficient.
@@ -178,7 +181,7 @@ Disconnecting does not cancel. Reconnect with `messages.get(id)` for status or `
 
 `sessions.events` observes an authorized session, not a particular message. It does not submit input. Reading one receipt does not grant access to the whole session. Authorize every attachment, including retries. A session can continue after one message's `done`.
 
-1. **Replay entries.** Omit `after` for no backlog, use `"start"` for all retained entries, or pass the last applied public entry ID for the strictly later entries. The cursor belongs to the selected instance and session. Reject an unavailable cursor before opening the stream. An HTTP `Last-Event-ID` takes precedence over `after`; only entry events set the SSE ID.
+1. **Replay entries.** Omit `after` for no backlog, use `"start"` for all retained entries, or pass the last applied public entry ID for the strictly later entries. The cursor belongs to the selected instance and session. Reject an unavailable cursor before opening the stream. Only entry events set the SSE ID. HTTP `Last-Event-ID` takes precedence over `after`. The client may have received an entry it has not yet applied. When reconnecting from a saved cursor, omit the header or set it to that same cursor.
 2. **Send current state.** Follow replay with a `state` snapshot at the transition to live observation. Include the outstanding waits and queue within scope. A session snapshot does not replace a message lookup.
 3. **Continue live.** Deliver subsequent committed entries in history order without a gap or overlap at the transition. Live deltas, progress, decision notifications and `done` are not a replay log. A commit during replay must appear on one side of the transition, or the observer must learn that continuity was lost.
 
