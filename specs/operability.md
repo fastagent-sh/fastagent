@@ -87,7 +87,28 @@ Identify the affected work, the last confirmed progress and any known obstacle t
 - **Activation refused.** A missing required binding can prevent recovery while A still needs review. Report the failed prerequisite separately, retain the original receipts and [repair the binding before startup](execution-model.md#recovery-contract). A tool reporting an application error during execution is a different condition.
 - **Tool interrupted.** Identify the call and whether a result was confirmed, even after cancellation. Distinguish a recorded tool error from a missing result. The [program decides](architecture.md#external-actions) what that means for its business task.
 
-After an intervention, verify what changed on the original target. Distinguish sending a request from a committed decision or cancellation and from the final message outcome. If acknowledgment is lost, check the original control before issuing another one. [Old references after restore](storage.md#references-after-restore) must never control unrelated work.
+## Intervene in the intended work
+
+**What else will this stop?** A is answering, S is a correction to A, and B is a separate follow-up in the same session. Even the *first* request to stop A can arrive after B starts. A recent read or a retry key cannot prevent that race.
+
+| Intent | Scope |
+| --- | --- |
+| Stop watching | End this wait or subscription. The worker can continue. |
+| Redirect A | [Steer A](execution-model.md#admission-and-steering) while it is active. Never deliver S to B if A ends first. |
+| Deny a tool call | Resolve the specific approval. A can still answer, and B keeps its place. |
+| Withdraw B before use | Remove only the still-queued input. If already incorporated, refuse to withdraw it. |
+| Stop the answer to A | Stop the work processing A, including incorporated S. Cancel any pending steer bound to that work. Leave B eligible to run. |
+| Stop all work in this session | [Cancel the session](session-model.md#admission-and-control), including B if still outstanding when the stop commits. |
+
+The last three intents are distinct. Only the session-wide stop is required. If an integration offers narrower controls, use the original message ID and check its relationship to the work **when applying the control**. Require authority over the full affected scope. Refuse a stale or unsupported target without acting on its successor. Do not offer “Stop this reply” by reading A and then canceling its session.
+
+A receipt identifies the affected work. Verify the [outcome](execution-model.md#completion-and-control) on the original messages. After a lost reply, inspect what is known; a later cancellation status alone need not identify which operator acted. [Old references after restore](storage.md#references-after-restore) must never control unrelated work.
+
+## Replace a worker without canceling work
+
+Closing a listener ends access through that service. It need not stop a worker used by the host. For worker shutdown, stop admission on that worker. The host may allow a bounded time for work to finish. Expiry can interrupt an attempt; it does not cancel accepted input. A human wait need not resolve for shutdown to finish.
+
+To keep work offline, the host must also prevent reactivation. Restarting with a [compatible program](runtime-mutability.md#which-program-runs) can advance eligible work before the first read. It cannot supply a missing decision, undo a stop or reset a limit. Neither a durable pause switch nor a public resume operation is required.
 
 ## Operational checks
 
@@ -110,3 +131,7 @@ Compare embedded and authenticated HTTP observations with independent worker, mo
 | O13 · Lost control response | Lose a cancel response for A, admit B and reconnect. Also lose a settings update response before a newer update. | Inspection preserves B and the newer settings. No implicit repeat of either control. |
 | O14 · Error scope | Contrast a tool error followed by an answer with a terminal model failure after internal retries. Look up each receipt and repeat the keyed input. | Retain the tool error and the actual message outcomes. No new attempts on a terminal retry, even for a transient cause. |
 | O15 · Refusal or delay | Refuse input behind a human wait and separately at queue capacity. Interrupt observation of accepted work. | Identify the blocking condition within scope. No input on refusal, no loss of accepted work, and no automatic approval or change of queue policy. |
+| O16 · Target changes | Delay the first control for A until B starts. Race withdrawal of B with incorporation. Repeat without authority over the affected work. | Narrow controls affect only their original targets or are refused. No escalation from withdrawal to stopping shared work. Contrast an explicit session stop that includes B. |
+| O17 · Shared answer | With B queued, stop before and after S joins A. Kill immediately after acknowledgment. | Check the exact IDs and new model inputs after replacement. No revival or stray S. Only a session-wide stop includes B. |
+| O18 · Competing decisions | Race approval with denial and separately with cancellation. Hold a dispatched tool past the stop. | One decision at most. Check its receipt, actual dispatch and final disposition separately. A late result cannot advance stopped work. |
+| O19 · Worker handoff | Close only the listener, then compare draining, deadline expiry and abrupt loss with a request in flight, a follow-up and an independent wait. | Check admission, both receipts, model attempts and the original pending question. Recover without resubmission or an implicit decision. |

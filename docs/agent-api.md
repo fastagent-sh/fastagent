@@ -105,7 +105,7 @@ If the session was deleted, the mapping was lost or the window expired, resendin
 | `sessions.delete` | Abort active work and delete the session permanently |
 | `sessions.entries` | Paginate history (newest page first, then `prev` / `next`) |
 | `sessions.events` | Stream replay + live snapshot + real-time events ([Streaming and reconnection](#streaming-and-reconnection)) |
-| `sessions.cancel` | Stop active and queued work; resolves with `{ stopped: string[] }` once recorded |
+| `sessions.cancel` | Request a stop for active, waiting and queued work in the session; returns `{ stopped: string[] }` |
 | `sessions.compact` | Compact older context (`instructions?`); emits a `compaction` entry |
 | `sessions.attachment` | Download binary bytes and `mimeType` for an image `ref` in an entry |
 | `messages.send` | Admit a message; returns immediately or waits up to `wait` seconds (or until it pauses on an interrupt) |
@@ -113,7 +113,9 @@ If the session was deleted, the mapping was lost or the window expired, resendin
 | `messages.get` | Look up a message by `{ sessionId, messageId }` or `{ sessionId, idempotencyKey }`, with optional `wait` |
 | `messages.resolve` | Approve, deny, or submit structured input for a paused `PendingInterrupt` (with optional `responder` identity and `idempotencyKey`). On `approve`, re-verifies argument hashes, policy metadata, sibling approvals, and optional host `verifyApproval` before executing. |
 
-Passing an `AbortSignal` (`signal`) stops your client wait or stream without canceling the agent's work—only `sessions.cancel` stops execution. `wait` is an upper bound in seconds, so always check `message.status` (or `hasEnded(message)`) when it returns.
+Passing an `AbortSignal` (`signal`) stops your client wait or stream without canceling the agent's work—use `sessions.cancel` only to stop the whole session. `wait` is an upper bound in seconds, so always check `message.status` (or `hasEnded(message)`) when it returns.
+
+A delayed cancel can stop a later message, even on the first attempt. The returned IDs do not mean every tool has exited or that a dispatched action was undone. Check the original messages with `messages.get`. With DSH, [a worker crash immediately after the response](https://github.com/fastagent-sh/fastagent/issues/1329) can allow active work to resume. Do not repeat the cancel to check its result.
 
 ### Sending options & message lifecycle
 
@@ -122,7 +124,7 @@ Passing an `AbortSignal` (`signal`) stops your client wait or stream without can
 - **Caller metadata:** Attach up to 16 string key-value pairs (keys 1–64 chars, values ≤ 512 chars) for your own routing/correlation. Returned on `send`, `get`, and `done`, and never shown to the model.
 - **Busy sessions (`whenBusy`):**
   - `"queue"` (default): wait in line behind current work.
-  - `"steer"`: inject into the running turn at its next step.
+  - `"steer"`: request input at the next step of the running turn. This targets a session, not a message ID. If the turn changes before delivery, a different turn can receive it.
   - `"reject"`: refuse with `AgentError("busy")` (`details.reason: "running"`).
 
 | Status | Terminal? | `answer` | Meaning |

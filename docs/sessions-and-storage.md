@@ -99,7 +99,9 @@ FastAgent reuses the existing session mapped to `"ticket:SUP-4821"`, or creates 
 
 ## Clean shutdown
 
-Always call `await agent.close()` (and `await db.close()` when embedding) on `SIGTERM` so active turns drain and single-writer locks release immediately for incoming replicas.
+When embedding, stop sending new work, call `await agent.close()` on shutdown, then close any database pool you own. Closing just the HTTP service returned by `agent.serve()` leaves the local agent running.
+
+On `SIGTERM`, `fastagent start` allows up to 10 seconds for active work to settle, with a 15-second limit for the whole shutdown. Work can advance during that window, including a queued follow-up. Closing a worker does not cancel the session. Reopening can repeat an interrupted model request. Check the original message before sending new input.
 
 ## Next steps
 

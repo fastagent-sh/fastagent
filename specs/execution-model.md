@@ -71,7 +71,8 @@ On replacement, use the [instance recovery checks](architecture.md#opening-and-r
 | Input accepted but not taken | Preserve its identity, place and disposition. Do not ask the caller to resubmit. |
 | Work started | Recover the inputs taken, [committed settings](runtime-mutability.md#which-settings-apply), any prepared request's selection, recorded results and consumed steps. Restart alone cannot change the remaining budget. |
 | Waiting for input or approval | Restore all outstanding requests, their owners, and the messages still waiting on them. No live worker is required. A decision only resolves its matching request. |
-| Decision accepted but not yet acted on | Deliver its recorded outcome to the continuation without asking again or advancing twice. Check current authority before dispatch. |
+| Decision accepted but not yet acted on | Preserve the decision. Continue only if the work remains eligible, without asking again or advancing twice. Check current authority before dispatch. |
+| Cancellation committed but cleanup or settlement unfinished | Honor the stop before any further dispatch. Finish accounting for affected inputs without resuming them. |
 | Interrupted tool call with possible dispatch but no confirmed result | Follow the [same-call recovery rules](architecture.md#external-actions). |
 | Terminal outcome committed | Return each affected message's own recorded outcome. Never restart the execution, even if the original caller missed the response. |
 
@@ -85,7 +86,9 @@ If a resource required for recovery is temporarily unavailable, preserve the las
 
 Use the existing [message statuses](domain-model.md#observable-state). Apply the [shared-work settlement rule](durability.md#observable-outcomes) before publishing any terminal result. Reaching a limit can end work as `incomplete`; a follow-up is new work. A denied approval can still lead to a useful answer. Ending an execution says nothing about whether the application's longer objective is complete.
 
-The [wait limit](agent-api.md#submit-wait-and-reconnect), a disconnected stream, and a client abort affect observation only. [Session cancellation](session-model.md#admission-and-control) targets active, waiting, and queued work in the selected session. Report what was stopped. Once cancellation commits, late results and decisions cannot restart that work. If completion committed first, cancellation cannot rewrite it. Neither outcome retracts a request already sent to an external system.
+The [wait limit](agent-api.md#submit-wait-and-reconnect), a disconnected stream, and a client abort affect observation only. Order a [stop](session-model.md#admission-and-control) against incorporation, decisions, dispatch and settlement. Exclude work that settled first. Acknowledge only after the stop survives worker loss, even if cleanup is still running.
+
+If cancellation wins, reject new decisions and prevent further dispatch for that work. An earlier approval remains recorded but cannot authorize a continuation after the stop. Preserve evidence of calls already dispatched. Late results cannot revive the work. A stop neither retracts those calls nor proves their code has exited.
 
 ## Acceptance cases
 

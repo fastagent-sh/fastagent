@@ -62,7 +62,7 @@ Reuse prepared requests and confirmed tool results. Pi charges one tool round wh
 
 A submission can settle before `afterRun` work finishes. Do not use native `done` alone to release [dependent work](../architecture.md#the-commit-boundary) or confirm required saves. Unrelated background tasks need not delay settlement.
 
-Use conversation abort and verify the affected submissions and recorded stop before acknowledging cancellation. Any supplementary control writes must share the [handoff protection](../storage.md#write-ownership) of the native work. Project committed entries and submission outcomes through the same settlement rules for reads and watches. Watch deltas are transient. Use native paging and compaction; a compacted context must not replace public history.
+For a session stop, use conversation abort and verify the affected submissions and recorded stop before acknowledgment. For [narrower controls](../operability.md#intervene-in-the-intended-work), `Submission.abort()` can withdraw queued input; `already_placed` cannot authorize aborting the run. Aborting a task alone can leave a steer in the inbox for the next run. Any supplementary control writes must share the [handoff protection](../storage.md#write-ownership) of the native work. Project committed entries and submission outcomes through the same settlement rules for reads and watches. Watch deltas are transient. Use native paging and compaction; a compacted context must not replace public history.
 
 ## Integration checks
 

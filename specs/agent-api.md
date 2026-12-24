@@ -188,7 +188,7 @@ A refusal rejects the first read. On a delivery failure after attachment, report
 - **Follow up:** `invoke` with an existing session queues by default. `whenBusy: "reject"` refuses a busy session without accepting input.
 - **Redirect:** `messages.steer(id, input)` returns a distinct message on acceptance. The [targeting rule](execution-model.md#admission-and-steering) prevents a late instruction from becoming someone else's follow-up.
 - **Respond:** `messages.resolve(id, decision)` targets the owning message and a specific interrupt. A [confirmed response](harness-contract.md#matching-a-response) returns the owning message, which may still be waiting on other questions. It does not promise execution or success. Retry with the same key and unchanged decision. Use `messages.get` to follow subsequent work. A responder label is not proof of authorization.
-- **Stop:** `sessions.cancel(id)` targets the [whole session](session-model.md#admission-and-control). Report affected IDs. A recorded stop is not proof that every external call has stopped. No per-message rollback or implicit cancellation of shared work.
+- **Stop the session:** `sessions.cancel(id)` returns the IDs covered by the [committed stop](session-model.md#admission-and-control). It can include work admitted since the caller last looked. Do not use it for [withdrawal or stopping just one answer](operability.md#intervene-in-the-intended-work). This candidate API exposes neither narrower operation.
 
 ## Acceptance cases
 
