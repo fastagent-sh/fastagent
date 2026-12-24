@@ -1,6 +1,6 @@
 ---
 title: Observability & OpenTelemetry
-description: "Export privacy-safe OpenTelemetry GenAI traces with W3C traceparent correlation, structured logs, and cumulative token/USD usage metrics."
+description: "Check service availability, interpret recorded usage and export optional OTLP/HTTP traces."
 status: current
 ---
 
@@ -8,38 +8,15 @@ status: current
 
 [← Docs](README.md) · **English** · [简体中文](zh-CN/observability.md) · [日本語](ja/observability.md)
 
-FastAgent ships built-in, **privacy-safe** OpenTelemetry tracing, structured logging, and cumulative spend tracking across every runtime harness—with zero prompt or secret leakage to telemetry backends.
+Start with the **session ID and message ID** returned by the [Agent API](agent-api.md). Use `messages.get` to check the request and `sessions.get` for current activity, pending decisions and usage. A trace can help explain latency or errors. Missing spans do not tell you whether the agent accepted or executed a request.
 
-## Enable OpenTelemetry (OTLP/HTTP)
+## Check service availability
 
-Set `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) to export standard OTLP/HTTP JSON spans to Honeycomb, Datadog, Grafana Tempo, Jaeger, or any OpenTelemetry collector:
+`GET /health` and `HEAD /health` are public. A 200 means the service responded and reports ready. Without an API key the service can still return 200 while the Agent API is not mounted. To check access, use an authenticated read such as `GET /v1/usage`. Neither check tests a model call or guarantees that a particular message can proceed.
 
-```bash
-export OTEL_EXPORTER_OTLP_ENDPOINT="https://otel.example.com/v1/traces"
-export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $OTEL_TOKEN"
-export FASTAGENT_LOG_LEVEL="info"
-npx @fastagent-sh/fastagent start ./dist
-```
+When embedding, `agent.busy()` can be false while a message awaits approval and another is queued. It can become true because a different session is running. Check the original message before deciding whether to intervene.
 
-> [!NOTE]
-> FastAgent's OTLP instrumentation is **privacy-safe by default**: spans export latency, status, `gen_ai.*` token/cost attributes, and W3C `traceparent` IDs—**never** raw prompt text, model replies, tool arguments, secrets, or `codemode` script source.
-
-## End-to-end W3C `traceparent` correlation
-
-Forward your incoming request's W3C `traceparent` header into `POST /v1/invoke` or `openAgent()` calls. FastAgent propagates the `trace_id` across tool executions, MCP requests, and even multi-hour `$0`-idle HITL pauses so the resumed turn links cleanly to the original trace.
-
-```bash
-curl -X POST https://agent.example.com/v1/invoke \
-  -H "Authorization: Bearer $FASTAGENT_API_KEY" \
-  -H "traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" \
-  -H "Idempotency-Key: inc:PD-8821" \
-  -H "Content-Type: application/json" \
-  -d '{"conversation":"inc:PD-8821","content":"Diagnose checkout 502 spike"}'
-```
-
-## Cumulative token & spend accounting
-
-Query `agent.usage()` (or `GET /v1/usage`) for instance-level totals, and inspect `session.usage` / `session.contextUsage` for per-conversation token usage and active context fill:
+## Read usage and context
 
 ```ts
 const totals = await agent.usage();
@@ -47,12 +24,30 @@ const session = await agent.sessions.get(sessionId);
 console.log(totals, session.usage, session.contextUsage);
 ```
 
-## Structured logging
+- **Instance:** `agent.usage()` (`GET /v1/usage`) reports recorded usage by model and tool. Pi Durable includes usage from deleted sessions. DSH sums the remaining sessions, so its total can decrease.
+- **Session:** `session.usage` counts the session's own work. A fork inherits history but starts with empty usage. Two inputs can share one answer. Do not add a session total once per message or add it to the instance total.
+- **Context:** `session.contextUsage`, when present, estimates context size from a recent model response. A fork can inherit it. Compaction can clear it. After switching models, wait for a new response before comparing tokens with the new window. It is not an exact count of the next prompt.
 
-Control log verbosity with `FASTAGENT_LOG_LEVEL` (`debug` | `info` | `warn` | `error`). Operational logs include session IDs, message IDs, status transitions, and error codes while redacting secrets and user content.
+Treat costs as estimates, not invoices. Some providers omit pricing. A missing cost or `$0.0000` in `fastagent session list` does not establish that a call was free. An interrupted request may have no usage report. Pi Durable can count reported usage on failed attempts that DSH omits. DSH can also retain the session cost after reopening without retaining the cost on individual assistant entries.
 
-## Next steps
+## Enable OpenTelemetry (OTLP/HTTP)
 
-- Diagnose common runtime errors in [Error Codes](errors.md) and [Troubleshooting](troubleshooting.md).
-- Correlate webhook retries safely in [Agent API](agent-api.md).
-- Review security boundaries in [Technical Architecture](architecture.md).
+Tracing is off by default. For a built agent, configure a trusted collector and start the service:
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT="https://otel.example.com"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20$OTEL_TOKEN"
+fastagent start
+```
+
+The exporter appends `/v1/traces` to the base endpoint. To supply the exact URL instead, set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`; it takes precedence. Only `http/json` is supported. Invalid protocol settings can prevent startup. Set `OTEL_SDK_DISABLED=true` to disable export. When embedding, pass these settings in `openAgent`'s `secrets` option.
+
+The exporter batches spans and can drop them if the collector refuses a batch, falls behind or the worker exits. Model request spans can include `gen_ai.usage.input_tokens`, which already includes cache reads and writes. Do not add those attributes again. For example, 100 uncached input tokens, 40 cache reads and 20 cache writes give 160 input tokens.
+
+## Correlate requests and protect diagnostics
+
+Keep a mapping from your application request to the instance, session and message IDs. One message can involve several traces, especially across tools or human decisions. Do not rely on an incoming W3C `traceparent` becoming the agent's trace ID or continuing through a restart.
+
+`FASTAGENT_LOG_LEVEL` (`debug`, `info`, `warn`, `error`) controls FastAgent's leveled text logs on stderr. It does not configure span export. Treat logs and traces as sensitive. Review identifiers, resource attributes and error details before enabling export. Limit access and retention, and keep credentials out of URLs and diagnostic labels.
+
+See [Error Codes](errors.md) for failed requests and [Troubleshooting](troubleshooting.md) for deployment checks.

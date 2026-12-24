@@ -98,4 +98,4 @@ Terminal failures of accepted messages report `failed` and an error. An establis
 
 On clean shutdown, stop admitting work and leave confirmed progress recoverable. On loss of authority, stop new dispatch for the affected work and prevent stale writes from taking effect. Recovery must not depend on a shutdown callback.
 
-Correlate diagnostics with the affected work, show the last confirmed step, and identify the [next safe action](operability.md#choose-a-safe-next-action). Keep secrets, raw prompts, tool arguments, and file contents out of default diagnostics. Telemetry is not required to reconstruct committed work.
+Correlate diagnostics with the affected work, show the last confirmed step, and identify the [next safe action](operability.md#choose-a-safe-next-action). Keep secrets, raw prompts, tool arguments, and file contents out of default diagnostics. [Telemetry](operability.md#diagnose-without-depending-on-telemetry) is not required to reconstruct committed work.

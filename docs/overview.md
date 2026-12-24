@@ -46,7 +46,7 @@ The caller uses a common interface. Before [changing hosts](packaging-and-ci.md#
 | **1. Wire Contract** | One schema-backed HTTP/SSE and in-process contract with idempotent sends, [session entry replay](agent-api.md#streaming-and-reconnection) (`?after=`), and durable HITL interrupts | [Agent API](agent-api.md) (`@fastagent-sh/client`) + edge-ready protocol adapters ([`useChat`, `AG-UI 1.0`, `A2A 1.0`](protocols.md)) |
 | **2. Runtime Harness** | Model loop, tool execution and native history | `pi-durable` (default) or [DSH](configuration.md#harness-and-sandbox-selection) |
 | **3. Execution Sandbox** | Execution location and access controls for built-in coding tools | Host execution, local OS sandbox or a [sandbox provider](sandboxes.md) |
-| **4. State & Hosting** | Externalized durable state with single-writer consistency, live secret rotation (`updateSecrets()`), context [`layers`](configuration.md#runtime-context-layers), and privacy-safe OpenTelemetry tracing | Local SQLite or shared PostgreSQL; embedded `openAgent()`, stateless containers, Fly.io / Railway scale-to-zero, or [AWS Bedrock AgentCore](deploy.md#track-3-amazon-bedrock-agentcore-microvms) |
+| **4. State & Hosting** | Externalized durable state with single-writer consistency, live secret rotation (`updateSecrets()`), context [`layers`](configuration.md#runtime-context-layers), and optional OpenTelemetry tracing | Local SQLite or shared PostgreSQL; embedded `openAgent()`, stateless containers, Fly.io / Railway scale-to-zero, or [AWS Bedrock AgentCore](deploy.md#track-3-amazon-bedrock-agentcore-microvms) |
 
 ## Pick your deployment pattern
 

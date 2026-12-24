@@ -19,7 +19,7 @@ FastAgent exposes one [Agent API](agent-api.md) to embedded and HTTP callers. Th
 ┌──────────────────────────────────────▼───────────────────────────────────────┐
 │ Shared Serving Layer (@fastagent-sh/fastagent)                               │
 │  Build & Layers · needs() & Live updateSecrets() · Durable Auth · MCP        │
-│  HITL Coordinator (verifyApproval) · codemode · Privacy-safe OpenTelemetry   │
+│  HITL Coordinator (verifyApproval) · codemode · Optional OpenTelemetry       │
 │  Pluggable SandboxProvider (off | Local OS | Cloud Sandboxes | Custom)       │
 └────────────────────┬────────────────────────────────────┬────────────────────┘
                      │ (lazy)                             │ (optional, lazy)
@@ -64,7 +64,7 @@ Keep the same harness and complete [instance state](sessions-and-storage.md) whe
 1. **Artifact vs. environment:** `dist/` and container images never include `~/.pi/agent`, `.env*`, `.fastagent/`, or `.state/` (`fastagent deploy check`).
 2. **Explicit secrets & sanitized subprocesses:** `bash`, skill scripts, `stdio` MCP servers, and remote cloud sandboxes never inherit host `process.env`; cloud `SandboxProvider` adapters refuse to start (`SandboxError("unavailable")`) rather than falling back to host credentials when secrets are omitted under `openAgent({ secrets })`.
 3. **HITL & session-scope enforcement inside `codemode`:** Sandboxed `codemode` scripts (currently powered by QuickJS-WASM with zero host I/O) strictly refuse `requiresApproval` tools, `api.requestInput()`, recursive `codemode`, and tools outside `session.tools`.
-4. **Privacy-safe observability:** OpenTelemetry spans (`fastagent.*`, `gen_ai.*`) export latency, tokens, cost, and `traceparent` links without recording prompt text, replies, tool arguments, or script source.
+4. **[Observability](observability.md):** Optional OTLP traces show model requests and harness activity. Use message receipts to check outcomes when traces are missing or split across workers.
 
 ## 5. Four lockstep npm packages
 

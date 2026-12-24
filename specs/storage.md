@@ -105,6 +105,8 @@ Do not acquire or renew writer authority, request handoff, create missing state,
 
 A projection is disposable only if rebuilding it preserves every promised answer, order and decision without executing work. Resolve a message ID within the instance without requiring a session ID. If a lookup also enforces uniqueness, restore that constraint **before** accepting conflicting input. Keep internal delivery evidence until all possible redeliveries are resolved, even after the [caller retry window](session-model.md#retries-and-identity-reuse). Retiring a session ID can outlive its contents.
 
+Preserve [recorded usage](operability.md#interpret-usage-and-context) at its promised scope. An aggregate can outlive a deleted session without keeping its content. Rebuilding a projection must not charge the same report again.
+
 Locate unfinished work without loading every completed conversation. Page committed history from a stable position without projecting the entire transcript for each page. Bound live buffers separately. A rebuild may scan retained data; a normal cold open or one-page read should not require that rebuild. Report records read and rewritten as well as latency. Do not trade away a required commit to reduce round trips.
 
 ## Backup, move and restore

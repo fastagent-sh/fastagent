@@ -110,6 +110,38 @@ Closing a listener ends access through that service. It need not stop a worker u
 
 To keep work offline, the host must also prevent reactivation. Restarting with a [compatible program](runtime-mutability.md#which-program-runs) can advance eligible work before the first read. It cannot supply a missing decision, undo a stop or reset a limit. Neither a durable pause switch nor a public resume operation is required.
 
+## Check service health
+
+A probe answers a question about **one serving path now**. Keep public probes cheap and free of work details. They must not activate an instance, repair storage, refresh credentials or run test prompts.
+
+- **Liveness:** can the process respond? The host decides whether to restart it.
+- **Readiness:** is this worker accepting traffic for the advertised service? Withdraw readiness when admission stops. A listener can respond without serving the Agent API.
+- **Availability to this caller:** can the caller reach the intended instance and perform the requested operation? A successful read proves neither write access nor capacity for another request.
+
+For example, a reviewer can read A while B cannot start. A worker can be busy with C without advancing either. Check [activity and confirmed progress](#read-the-evidence-at-the-right-scope) on the original work. Only [recovery checks](architecture.md#opening-and-recovering-an-instance) can establish whether a replacement can continue it. A failed probe alone never grants write authority.
+
+## Interpret usage and context
+
+**Count a reported use once, where it occurred.** A model attempt, an accepted message and a [budgeted step](execution-model.md#step-budget) are different units. A failed attempt and a successful retry can each report usage within one step. Two messages sharing the answer do not double either report. Looking up a receipt, replaying an entry or reusing a confirmed result adds nothing.
+
+| View | What it measures |
+| --- | --- |
+| Session usage | Reports from this session's own work, including reported retries and compaction calls. A [fork](session-model.md#fork-and-delete) starts at zero even when it inherits context. |
+| Instance usage | Cumulative recorded usage across the instance. Session deletion does not refund it. A narrower retention window or incomplete coverage must be apparent to the reader. |
+| Context usage | An estimate for a particular model context, not cumulative consumption or a guarantee that the next request fits. Invalidate stale estimates after compaction. Do not pair an old count with a new model window as a fresh measurement. |
+
+Use native reports and aggregates; no separate usage ledger is required. Preserve confirmed figures across worker replacement, including any usage published on retained entries. Count distinct reports on failed or canceled work when available. A lost response can leave provider consumption unknown. Do not invent a charge from a dispatch, infer zero from missing data or repeat work to fill a gap.
+
+Distinguish model and tool reports. State units and which totals already include cache or nested use. A tool invocation alone reports no cost. If some prices are unavailable, identify the known subtotal or omit the estimate. Provider billing, infrastructure costs and business charge allocation remain outside the runtime.
+
+## Diagnose without depending on telemetry
+
+An authorized operator should be able to follow a request across workers using its instance, session and message references. Use the relevant interrupt or call reference to narrow a failure. Keep attempts distinguishable when reporting retries. A trace can span several messages or cover only part of one. Trace context grants no authority and cannot identify a retry.
+
+Use [safe diagnostics](architecture.md#shutdown-and-diagnostics). Prefer operation, duration, outcome and error category to payloads or arbitrary error text. Keep per-request identifiers out of metric labels. Restrict correlation data to the authorized audience.
+
+Export is optional. Validate explicit configuration locally. Never require collector availability for readiness, admission, execution, settlement or recovery. Bound buffering and shutdown waits. Report known drops locally without relying on the failed exporter. Missing spans must not trigger retries of the work.
+
 ## Operational checks
 
 Compare embedded and authenticated HTTP observations with independent worker, model and tool records. Exercise only supported controls and verify refusal separately.
@@ -135,3 +167,7 @@ Compare embedded and authenticated HTTP observations with independent worker, mo
 | O17 · Shared answer | With B queued, stop before and after S joins A. Kill immediately after acknowledgment. | Check the exact IDs and new model inputs after replacement. No revival or stray S. Only a session-wide stop includes B. |
 | O18 · Competing decisions | Race approval with denial and separately with cancellation. Hold a dispatched tool past the stop. | One decision at most. Check its receipt, actual dispatch and final disposition separately. A late result cannot advance stopped work. |
 | O19 · Worker handoff | Close only the listener, then compare draining, deadline expiry and abrupt loss with a request in flight, a follow-up and an independent wait. | Check admission, both receipts, model attempts and the original pending question. Recover without resubmission or an implicit decision. |
+| O20 · Service scope | Probe a listener without the API, then with and without caller access, while waiting, busy and shutting down. | Distinguish response, admission and caller access. No work or protected detail from probes. |
+| O21 · Attempt usage | Compare independent reports for a failed attempt, retry, shared answer, canceled call and lost response. Replace the worker and replay receipts. | Count each confirmed report once. No inferred charge for the missing response or extra step charge for a retry. |
+| O22 · Usage scope | Fork, switch models, compact, reopen and delete the source. Mix priced and unpriced calls. | Verify retained entries, session and instance totals separately. No duplicated history, stale context ratio, implicit refund or false zero price. |
+| O23 · Missing telemetry | Compare export disabled, blocked, refused and interrupted across a pending decision and worker loss. | Follow the original messages without traces. Check bounded buffering, local loss signals and unchanged work. Check diagnostic fields with synthetic sensitive values on success and failure. |

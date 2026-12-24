@@ -48,8 +48,8 @@ Full TypeScript types ship in `@fastagent-sh/client` and `@fastagent-sh/fastagen
 
 | Object | What it represents |
 | --- | --- |
-| **Agent** | One running instance (one trust domain). `info()` lists available models, tools, commands, starters, and sanitized runtime context `layers` provenance (`LayerInfo[]`); `usage()` reports cumulative spend. |
-| **Session** | A durable conversation with history entries, `status` (`idle` / `running` / `awaiting_approval` / `input_required`), `title`, timestamps, settings (`model`, `thinkingLevel`, `instructions`, `tools`, `maxSteps`), active `contextUsage`, cumulative `usage`, and live activity (`reply`, `activeTools`, `interrupts`, `queuedMessages`, `compacting`). |
+| **Agent** | One running instance (one trust domain). `info()` lists available models, tools, commands, starters, and sanitized runtime context `layers` provenance (`LayerInfo[]`); `usage()` reports [recorded usage](observability.md#read-usage-and-context). |
+| **Session** | A durable conversation with history entries, `status` (`idle` / `running` / `awaiting_approval` / `input_required`), `title`, timestamps, settings (`model`, `thinkingLevel`, `instructions`, `tools`, `maxSteps`), optional `contextUsage`, cumulative `usage`, and live activity (`reply`, `activeTools`, `interrupts`, `queuedMessages`, `compacting`). |
 | **Message** | One submission into a session, tracking its `status`, `entryId`, `interrupts`, `answer`, `error`, `idempotencyKey`, and caller `metadata`. |
 | **Entry** | One immutable history record: `user`, `assistant`, `tool_result`, or `compaction`. Forked sessions share entries (with original ids) up to the fork point. |
 
@@ -98,7 +98,7 @@ If the session was deleted, the mapping was lost or the window expired, resendin
 
 | Operation | Purpose |
 | --- | --- |
-| `info()`, `usage()` | Inspect capabilities (models, tools, commands, starters) and cumulative model/tool usage |
+| `info()`, `usage()` | Inspect capabilities (models, tools, commands, starters) and recorded model/tool usage |
 | `sessions.create({ title?, model?, thinkingLevel?, instructions?, tools?, maxSteps?, forkFrom? })` | Create a session, or fork an existing session up to `forkFrom.entryId` |
 | `sessions.get`, `sessions.list` | Fetch one session, or list sessions ordered by most recent activity (`limit`, `after`) |
 | `sessions.update` | Update title or settings for future turns; pass `null` to clear a setting back to default |
@@ -197,7 +197,7 @@ All API routes live under `/v1` and require `Authorization: Bearer <key>` (confi
 
 | Method & path | Operation |
 | --- | --- |
-| `GET /health` | Public readiness probe (`200 { "status": "ok" }` while ready, `503 { "status": "unavailable" }` once shutting down; no auth) |
+| `GET /health` | Public [service check](observability.md#check-service-availability) (`200 { "status": "ok" }` while ready, `503 { "status": "unavailable" }` during shutdown if reachable). A 200 does not imply `/v1` is enabled. |
 | `GET /v1/agent`, `GET /v1/usage`, `GET /v1/openapi.json` | `info`, `usage`, OpenAPI 3.1 schema |
 | `POST /v1/sessions`, `GET /v1/sessions?limit&after` | `sessions.create` (`201`), `sessions.list` |
 | `GET`, `PATCH`, `DELETE /v1/sessions/{sessionId}` | `sessions.get`, `sessions.update`, `sessions.delete` (`204`) |

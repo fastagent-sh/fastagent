@@ -163,6 +163,6 @@ To rotate `FASTAGENT_API_KEY`, deploy with `FASTAGENT_API_KEY=new_key,old_key`, 
 
 ## Next steps
 
-- Export privacy-safe OTLP traces and monitor spend in [Observability & OpenTelemetry](observability.md).
+- Configure OTLP traces and interpret usage in [Observability & OpenTelemetry](observability.md).
 - Operate live deployments and rotate provider credentials in [Remotes & Clients](remotes.md).
 - Troubleshoot `/data` mounts and container errors in [Troubleshooting](troubleshooting.md).
