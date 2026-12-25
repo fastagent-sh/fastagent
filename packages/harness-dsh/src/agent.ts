@@ -17,6 +17,7 @@ import {
   SessionSeq,
   buildForkSeed,
 } from "@deepseek-ai/dsh-session";
+import * as SessionCheckpointPolicy from "@deepseek-ai/dsh-session-checkpoint-policy";
 import PersistedSessionDataService from "@deepseek-ai/dsh-session-data-persisted";
 import SessionStore from "@deepseek-ai/dsh-session-store";
 import { SessionProjectionRegistry } from "@deepseek-ai/dsh-session-projection";
@@ -85,6 +86,7 @@ import {
   persistMessage,
   persistSessionMeta,
   pushStateSnapshot,
+  storageFailure,
   readSessionRawEvents,
   requireSession,
 } from "./session-state.ts";
@@ -180,8 +182,8 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
   try {
     await ctx.plugin(SessionStore);
     await ctx.plugin(
-      createDshPersistencePlugin(store, (sessionId, error) =>
-        failSessionWatchersAndWaiters(state.liveSessions, sessionId, error),
+      createDshPersistencePlugin(store, (sessionId, error, lost) =>
+        failSessionWatchersAndWaiters(state.liveSessions, sessionId, error, lost),
       ),
     );
     await ctx.plugin(PersistedSessionDataService);
@@ -195,6 +197,11 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     if (!ctx.get("sessionPersistence") || !ctx.get("agentLoop")) {
       throw agentError("unavailable", "DSH session persistence and agent loop must be active.");
     }
+
+    const policy = await ctx.plugin(SessionCheckpointPolicy);
+    // Cordis exposes FiberState as a type-only const enum; awaiting a pending plugin does not activate it.
+    const active = 2;
+    if (policy.state !== active) throw agentError("unavailable", "The DSH checkpoint policy is inactive.");
 
     if (options.systemPrompt !== undefined) {
       const prompt = options.systemPrompt;
@@ -661,9 +668,13 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
               yield { type: "entry", entry };
             }
             yield { type: "state", session: snapshot };
+            if (live.writerLost) {
+              yield { type: "stream_error", error: storageFailure };
+              return;
+            }
 
             for await (const item of iterable) {
-              if (item.seq <= watermark) continue;
+              if (item.event.type !== "stream_error" && item.seq <= watermark) continue;
               if (item.event.type === "entry" && replayedIds.has(item.event.entry.id)) continue;
               yield item.event;
             }
@@ -734,8 +745,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
       for (const live of state.liveSessions.values()) {
         if (
           live.dshAgent?.status === "running" ||
-          live.activeTurnMessageIds.length > 0 ||
-          live.queuedMessages.length > 0 ||
+          (!live.writerLost && (live.activeTurnMessageIds.length > 0 || live.queuedMessages.length > 0)) ||
           live.pendingSettlement !== undefined
         ) {
           return true;

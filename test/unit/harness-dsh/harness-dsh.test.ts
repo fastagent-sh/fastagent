@@ -62,6 +62,45 @@ async function nativeFixture() {
 }
 
 describe("DSH native lifecycle", () => {
+  it.each(["model", "tool", "closed", "append"])("blocks dispatch if storage fails at %s", async (fault) => {
+    const { agent, sessionId, writer, execute, faux, call, answer } = await nativeFixture();
+    const append = writer.append.bind(writer);
+    const flush = writer.flush.bind(writer);
+    let reached = false;
+    let status: string | undefined;
+    const broken = () => new Error("fixture private storage fault");
+    writer.append = async (events) => {
+      const tool = events.some((e) => e.type === "tool/call");
+      if (tool && fault === "append") throw broken();
+      await append(events);
+      if (tool && fault === "closed") await writer.close();
+    };
+    writer.flush = async () => {
+      const target = fault === "model" ? "request/context" : "tool/call";
+      if (!writer.closed && !reached && (await writer.read()).events.at(-1)?.type === target) {
+        reached = true;
+        status = (await agent.sessions.get(sessionId)).activeTools?.[0]?.status;
+        throw broken();
+      }
+      await flush();
+    };
+    faux.setResponses([answer([call("mark", {})], { stopReason: "toolUse" }), answer("done")]);
+    try {
+      await expect(agent.messages.send({ sessionId, content: "A" }, { wait: 2 })).rejects.toMatchObject({
+        code: "unconfirmed",
+        message: expect.not.stringContaining("fixture private"),
+      });
+      await vi.waitFor(() => expect(agent.busy()).toBe(false));
+      if (fault === "model") expect(faux.state.callCount).toBe(0);
+      if (fault === "tool" || fault === "model") expect(reached).toBe(true);
+      if (fault === "tool") expect(status).toBe("pending");
+      expect(execute).not.toHaveBeenCalled();
+      if (fault === "closed" || fault === "append")
+        await expect(agent.messages.send({ sessionId, content: "B" })).rejects.toMatchObject({ code: "unavailable" });
+    } finally {
+      await agent.close();
+    }
+  });
   it("does not dispatch a stopped claim restored before setup", async () => {
     const { agent, sessionId, storage, writer, open, faux, answer } = await nativeFixture();
     const replacement = new MemoryDshEventStore();

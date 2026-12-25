@@ -22,6 +22,7 @@ import {
   getStoredMessage,
   persistMessage,
   persistSessionMeta,
+  storageFailure,
   requireSession,
 } from "./session-state.ts";
 import type { AgentCommand } from "@fastagent-sh/fastagent/harness";
@@ -41,6 +42,7 @@ export async function waitForMessage(
     return toPublicMessage(current);
   }
   if (signal?.aborted) throw signal.reason;
+  if (live.writerLost) throw agentError("unconfirmed", storageFailure.message, { sessionId: live.meta.id, messageId });
 
   return new Promise<Message>((resolve, reject) => {
     let waiterSet = live.waiters.get(messageId);
@@ -113,6 +115,10 @@ export async function admitMessage(
       }
     }
 
+    if (live.writerLost)
+      throw agentError("unavailable", "Session writer lost. Reopen before sending new work.", {
+        sessionId: live.meta.id,
+      });
     const effectiveModel = live.meta.model ?? state.options.model;
     if (effectiveModel === undefined) {
       throw agentError(
