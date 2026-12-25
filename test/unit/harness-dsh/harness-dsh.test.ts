@@ -49,10 +49,7 @@ describe("DSH stop durability", () => {
       },
     });
     const faux = fauxProvider({ provider: "stop", models: [{ id: "m" }] });
-    faux.setResponses([
-      fauxAssistantMessage([fauxToolCall("hold", {})], { stopReason: "toolUse" }),
-      fauxAssistantMessage("C"),
-    ]);
+    const prior = () => faux.appendResponses([fauxAssistantMessage("prior")]);
     const models = createModels();
     models.setProvider(faux.provider);
     const open = () =>
@@ -68,12 +65,136 @@ describe("DSH stop durability", () => {
     const agent = await open();
     const { id: sessionId } = await agent.sessions.create();
     const start = async () => {
+      faux.appendResponses([
+        fauxAssistantMessage([fauxToolCall("hold", {})], { stopReason: "toolUse" }),
+        fauxAssistantMessage("C"),
+      ]);
       const a = await agent.messages.send({ sessionId, content: "A" });
       await entered.promise;
       return { sessionId, messageId: a.id };
     };
-    return { store, agent, sessionId, start, open, aborted: aborted.promise, release: () => release.resolve("late") };
+    return {
+      store,
+      agent,
+      sessionId,
+      start,
+      prior,
+      open,
+      aborted: aborted.promise,
+      release: () => release.resolve("late"),
+    };
   }
+
+  it("drains an in-flight stop before handing the session to another worker", async () => {
+    const { store, agent, sessionId, start, open, release } = await heldTurn();
+    const writing = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    const save = store.putMessages.bind(store);
+    store.putMessages = async (rows) => {
+      writing.resolve();
+      await gate.promise;
+      await save(rows);
+    };
+    const a = await start();
+    const stopping = agent.sessions.cancel(sessionId);
+    try {
+      await writing.promise;
+      release();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(agent.busy()).toBe(true);
+      const closing = [agent.close(), agent.close()];
+      await expect(agent.sessions.cancel(sessionId)).rejects.toMatchObject({ code: "unavailable" });
+      await expect(agent.messages.send({ sessionId, content: "C" })).rejects.toMatchObject({ code: "unavailable" });
+      const first = await Promise.race([
+        Promise.race(closing).then(() => "closed"),
+        new Promise<string>((r) => setImmediate(() => r("pending"))),
+      ]);
+      expect(first).toBe("pending");
+      gate.resolve();
+      await Promise.all(closing);
+      expect(await stopping).toEqual({ stopped: [a.messageId] });
+      const replacement = await open();
+      try {
+        expect((await replacement.messages.get(a)).status).toBe("canceled");
+      } finally {
+        await replacement.close();
+      }
+    } finally {
+      gate.resolve();
+      release();
+      await agent.close();
+    }
+  });
+
+  it("does not mask an earlier failed completion with a later stop", async () => {
+    const { store, agent, sessionId, prior, start, release, aborted } = await heldTurn();
+    const writing = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    const save = store.putMessage.bind(store);
+    store.putMessage = async (row) => {
+      if (row.answer?.text === "prior") {
+        writing.resolve();
+        await gate.promise;
+        throw new Error("terminal write failed");
+      }
+      await save(row);
+    };
+    try {
+      prior();
+      const first = await agent.messages.send({ sessionId, content: "prior" });
+      await writing.promise;
+      const second = await start();
+      const stop = agent.sessions.cancel(sessionId);
+      await aborted;
+      gate.resolve();
+      await expect(stop).rejects.toMatchObject({ code: "unconfirmed" });
+      release();
+      expect((await agent.messages.get(second, { wait: 5 })).status).toBe("canceled");
+      await expect(agent.sessions.cancel(sessionId)).rejects.toMatchObject({ code: "unconfirmed" });
+      expect(agent.busy()).toBe(true);
+      await expect(agent.messages.get({ sessionId, messageId: first.id })).rejects.toMatchObject({
+        code: "unconfirmed",
+      });
+      await expect(agent.messages.send({ sessionId, content: "C" })).rejects.toMatchObject({ code: "conflict" });
+    } finally {
+      gate.resolve();
+      release();
+      await agent.close();
+    }
+  });
+
+  it("rechecks all affected IDs on read after a lost stop reply and read outage", async () => {
+    const { store, agent, sessionId, start, release } = await heldTurn();
+    try {
+      const a = await start();
+      const b = await agent.messages.send({ sessionId, content: "B", idempotencyKey: "queued" });
+      const save = store.putMessages.bind(store);
+      const read = store.getMessage.bind(store);
+      store.putMessages = async (rows) => {
+        await save(rows);
+        throw new Error("reply lost");
+      };
+      store.getMessage = async () => {
+        throw new Error("temporary read failure");
+      };
+      await expect(agent.sessions.cancel(sessionId)).rejects.toMatchObject({ code: "unconfirmed" });
+      release();
+      await expect(agent.messages.get(a)).rejects.toMatchObject({ code: "unconfirmed" });
+      store.getMessage = async (session, id) => (id === b.id ? undefined : read(session, id));
+      await expect(agent.messages.get(a)).rejects.toMatchObject({ code: "unconfirmed" });
+      store.getMessage = read;
+      const replay = vi.fn(save);
+      store.putMessages = replay;
+      expect((await agent.messages.get({ sessionId, idempotencyKey: "queued" })).id).toBe(b.id);
+      expect(replay).not.toHaveBeenCalled();
+      expect((await agent.messages.get(a, { wait: 5 })).status).toBe("canceled");
+      expect((await agent.messages.get({ sessionId, messageId: b.id })).status).toBe("canceled");
+      expect((await agent.messages.send({ sessionId, content: "C" }, { wait: 5 })).answer?.text).toBe("C");
+    } finally {
+      release();
+      await agent.close();
+    }
+  });
 
   it.each([false, true])("keeps the complete stop set after rollback (cooperative: %s)", async (cooperative) => {
     const { store, agent, sessionId, start, release } = await heldTurn(cooperative);

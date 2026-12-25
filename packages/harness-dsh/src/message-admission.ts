@@ -94,7 +94,7 @@ export async function admitMessage(
   const whenBusy = request.whenBusy ?? "queue";
   const { rawParts, expandedParts } = normalizeSendContent(request.content, commands);
 
-  return withAdmission(live, async () => {
+  return withAdmission(state, live, async () => {
     if (idempotencyKey !== undefined) {
       const existingId = state.messagesByKey.get(live.meta.id)?.get(idempotencyKey);
       if (existingId !== undefined) {
@@ -105,6 +105,13 @@ export async function admitMessage(
       }
     }
 
+    if (live.failedSettlements.size) {
+      throw agentError(
+        "conflict",
+        "An earlier message outcome is unresolved. Check its receipt before sending new work.",
+        { sessionId: live.meta.id },
+      );
+    }
     if (live.unresolvedStop) {
       throw agentError(
         "conflict",

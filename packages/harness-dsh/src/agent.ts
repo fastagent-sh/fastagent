@@ -79,7 +79,10 @@ import {
   createLiveSession,
   failSessionWatchersAndWaiters,
   getStoredMessage,
-  publishStopped,
+  hasSessionWork,
+  checkReceipt,
+  confirmStop,
+  verifySettlements,
   prepareStopWrite,
   persistSessionMeta,
   withAdmission,
@@ -149,7 +152,6 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     allMessages: new Map<string, Map<string, DshStoredMessage>>(),
     messagesByKey: new Map<string, Map<string, string>>(),
     nextSessionOrder: 1,
-    closing: false,
   };
 
   let ownedSandboxSession: SandboxSession | undefined;
@@ -495,6 +497,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
         }
         live.meta = { ...live.meta, deleted: true, updatedAt: Date.now() };
         live.deleteLock = (async () => {
+          await live.admitChain;
           live.dshAgent?.cancel({ kind: "user" });
           const deletedError: AgentErrorData = {
             code: "not_found",
@@ -539,21 +542,14 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
 
       async cancel(sessionId: string): Promise<{ stopped: string[] }> {
         const live = requireSession(state, sessionId);
-        return withAdmission(live, async () => {
+        return withAdmission(state, live, async () => {
+          const previousTurn = live.pendingSettlement;
           const active = live.stoppedTurn ? [] : live.activeTurnMessageIds;
           const targets = live.unresolvedStop ?? [...active, ...live.queuedMessages.map(({ id }) => id)];
           const stopped = [...(live.stoppedTurn ?? []).map(({ id }) => id), ...targets];
           if (targets.length === 0) {
-            await live.pendingSettlement;
-            if (
-              live.storageErrored &&
-              state.allMessages
-                .get(sessionId)
-                ?.values()
-                .some((row) => !hasEnded(row))
-            ) {
-              throw agentError("unconfirmed", "Could not verify session settlement", { sessionId });
-            }
+            await previousTurn;
+            await verifySettlements(state, live);
             return { stopped };
           }
           const native = live.dshAgent;
@@ -580,12 +576,9 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
             throw agentError("unconfirmed", "Could not confirm the session stop", { sessionId });
           }
 
-          live.unresolvedStop = undefined;
-          live.queuedMessages = [];
-          live.storageErrored = false;
-          const running = live.stoppedTurn ? 0 : live.activeTurnMessageIds.length;
-          if (running > 0) live.stoppedTurn = canceled.slice(0, running);
-          publishStopped(state, live, canceled.slice(running));
+          confirmStop(state, live, canceled);
+          await previousTurn;
+          await verifySettlements(state, live);
           return { stopped };
         });
       },
@@ -747,6 +740,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
         if (messageId === undefined || getStoredMessage(state, live.meta.id, messageId) === undefined) {
           throw agentError("not_found", "message not found");
         }
+        await checkReceipt(state, live, messageId);
         return waitForMessage(state, live, messageId, wait, getOptions?.signal);
       },
 
@@ -758,53 +752,44 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     },
 
     busy(): boolean {
-      for (const live of state.liveSessions.values()) {
-        if (
-          live.dshAgent?.status === "running" ||
-          live.activeTurnMessageIds.length > 0 ||
-          live.queuedMessages.length > 0 ||
-          live.pendingSettlement !== undefined
-        ) {
-          return true;
-        }
-      }
-      return false;
+      return state.liveSessions.values().some((live) => hasSessionWork(live) || live.pendingSettlement !== undefined);
     },
 
-    async close(): Promise<void> {
-      if (state.closing) return;
-      state.closing = true;
-      for (const live of state.liveSessions.values()) {
-        for (const watcher of [...live.watchers]) watcher.end();
-        live.watchers.clear();
-        if (live.dshAgent !== undefined) {
-          if (live.dshAgent.status === "running") {
-            live.dshAgent.cancel({ kind: "disposed" }, { keepInbox: true });
-          }
-          await live.dshAgent.whenIdle().catch(() => {});
-          await Promise.all(live.runningWrites);
-          await live.pendingSettlement?.catch(() => {});
-          await ctx.sessions.flush(live.dshAgent.session).catch((err: unknown) => {
-            console.warn(`[fastagent:dsh] flushing session ${live.meta.id} on close failed: ${String(err)}`);
-          });
-        }
-        live.instructionsDisposer?.();
-        live.toolsDisposer?.();
-        await live.dshHandle?.dispose().catch((err: unknown) => {
-          console.warn(`[fastagent:dsh] disposing session ${live.meta.id} handle failed: ${String(err)}`);
-        });
-      }
-      await store.flush().catch((err: unknown) => {
-        console.warn(`[fastagent:dsh] flushing event store on close failed: ${String(err)}`);
-      });
-      if (ownedSandboxSession !== undefined) {
-        await Promise.resolve(ownedSandboxSession.close()).catch((err: unknown) => {
-          console.warn(`[fastagent:dsh] closing owned sandbox failed: ${String(err)}`);
-        });
-      }
-      await ctx.fiber.dispose();
-    },
+    close: () => (state.closing ??= shutdown()),
   };
+
+  async function shutdown(): Promise<void> {
+    await Promise.all([...state.liveSessions.values()].map((live) => live.admitChain));
+    for (const live of state.liveSessions.values()) {
+      for (const watcher of [...live.watchers]) watcher.end();
+      live.watchers.clear();
+      if (live.dshAgent !== undefined) {
+        if (live.dshAgent.status === "running") {
+          live.dshAgent.cancel({ kind: "disposed" }, { keepInbox: true });
+        }
+        await live.dshAgent.whenIdle().catch(() => {});
+        await Promise.all(live.runningWrites);
+        await live.pendingSettlement?.catch(() => {});
+        await ctx.sessions.flush(live.dshAgent.session).catch((err: unknown) => {
+          console.warn(`[fastagent:dsh] flushing session ${live.meta.id} on close failed: ${String(err)}`);
+        });
+      }
+      live.instructionsDisposer?.();
+      live.toolsDisposer?.();
+      await live.dshHandle?.dispose().catch((err: unknown) => {
+        console.warn(`[fastagent:dsh] disposing session ${live.meta.id} handle failed: ${String(err)}`);
+      });
+    }
+    await store.flush().catch((err: unknown) => {
+      console.warn(`[fastagent:dsh] flushing event store on close failed: ${String(err)}`);
+    });
+    if (ownedSandboxSession !== undefined) {
+      await Promise.resolve(ownedSandboxSession.close()).catch((err: unknown) => {
+        console.warn(`[fastagent:dsh] closing owned sandbox failed: ${String(err)}`);
+      });
+    }
+    await ctx.fiber.dispose();
+  }
 
   return agent;
 }

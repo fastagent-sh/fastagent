@@ -23,7 +23,7 @@ import {
   notifyMessageSettled,
   persistMessage,
   persistSessionMeta,
-  publishStopped,
+  publishTerminal,
 } from "./session-state.ts";
 import type { DshStoredMessage } from "./types.ts";
 import { makeAgentOptions } from "./validation.ts";
@@ -250,7 +250,7 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
       live.liveReply = { active: false, text: "", thinking: "" };
       live.hitStepLimit = false;
       if (live.stoppedTurn) {
-        publishStopped(state, live, live.stoppedTurn);
+        publishTerminal(state, live, live.stoppedTurn);
         live.stoppedTurn = undefined;
       }
 
@@ -327,7 +327,10 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
             notifyMessageSettled(live, pub);
           }
         })
-        .catch(fail)
+        .catch((error: unknown) => {
+          for (const row of settled) live.failedSettlements.add(row.id);
+          fail(error);
+        })
         .finally(() => {
           if (live.pendingSettlement === settleTask) {
             live.pendingSettlement = undefined;

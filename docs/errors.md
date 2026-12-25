@@ -45,7 +45,7 @@ Save a submission key before sending. Aborting a wait can reject with the signal
 | `invalid_request` | `400`, `413` | No | Malformed JSON, invalid `idempotencyKey`, schema failure, or payload too large (`details.reason: "too_large"`) | Fix caller payload; do not retry unchanged |
 | `unauthorized` | `401` | No | Missing or invalid `FASTAGENT_API_KEY` or AWS SigV4 credentials | Check bearer token or IAM signing |
 | `not_found` | `404` | No | Unknown session, message, interrupt, fork source or cursor | Verify the original target and retention. A fresh session does not recover missing work. |
-| `conflict` | `409` | No | Interrupt already resolved or canceled under a different `idempotencyKey`, or new input refused because a DSH session stop is unresolved | Inspect the interrupt outcome or use `messages.get` to check the original messages before deciding on another stop |
+| `conflict` | `409` | No | Interrupt already resolved or canceled under a different `idempotencyKey`, or new input refused because a DSH stop or earlier message outcome is unresolved | Inspect the interrupt outcome or use `messages.get` to check the original messages before deciding on another stop |
 | `busy` | `409`, `429`, `503` | Yes | Session or host busy (`details.reason`: `"running"`, `"awaiting_approval"`, `"input_required"`, `"queue_full"` or `"capacity"`) | Inspect the blocker. Wait for capacity or a decision as appropriate. Do not change queue policy or approve automatically. |
 | `missing_model` | `409` | No | No valid model configured (`agent.info().unusableDefault` explains why) | Set `model` or supply provider API key |
 | `missing_tool` | `409` | No | Session allowlist enables a tool not present in the agent build | Align `session.tools` with `agent.info().tools` |

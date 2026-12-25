@@ -15,6 +15,7 @@ import {
   type SessionEvent,
   SessionId,
   agentError,
+  hasEnded,
 } from "@fastagent-sh/client/agent-api";
 import type { EventChannelWatcher, PortableTool } from "@fastagent-sh/fastagent/harness";
 import { deriveContextUsage, toPublicMessage } from "./projection.ts";
@@ -58,7 +59,8 @@ export interface LiveSession {
   stoppedTurn?: readonly DshStoredMessage[] | undefined;
   hitStepLimit: boolean;
   compacting: boolean;
-  admitChain: Promise<void>;
+  readonly failedSettlements: Set<string>;
+  admitChain?: Promise<void> | undefined;
   deleteLock?: Promise<void>;
 }
 
@@ -74,7 +76,7 @@ export interface DshRuntimeState {
   readonly allMessages: Map<string, Map<string, DshStoredMessage>>;
   readonly messagesByKey: Map<string, Map<string, string>>;
   nextSessionOrder: number;
-  closing: boolean;
+  closing?: Promise<void>;
 }
 
 export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandle): LiveSession {
@@ -97,11 +99,12 @@ export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandl
     runningWrites: new Set(),
     hitStepLimit: false,
     compacting: false,
-    admitChain: Promise.resolve(),
+    failedSettlements: new Set(),
   };
 }
 
-export async function withAdmission<T>(live: LiveSession, work: () => Promise<T>): Promise<T> {
+export async function withAdmission<T>(state: DshRuntimeState, live: LiveSession, work: () => Promise<T>): Promise<T> {
+  if (state.closing) throw agentError("unavailable", "The agent is closing");
   const previous = live.admitChain;
   const gate = Promise.withResolvers<void>();
   live.admitChain = gate.promise;
@@ -110,6 +113,7 @@ export async function withAdmission<T>(live: LiveSession, work: () => Promise<T>
     if (live.meta.deleted) throw agentError("not_found", `session "${live.meta.id}" not found`);
     return await work();
   } finally {
+    if (live.admitChain === gate.promise) live.admitChain = undefined;
     gate.resolve();
   }
 }
@@ -127,7 +131,7 @@ export function broadcast(live: LiveSession, event: SessionEvent): void {
   emitNow(live, event);
 }
 
-export function publishStopped(state: DshRuntimeState, live: LiveSession, rows: readonly DshStoredMessage[]): void {
+export function publishTerminal(state: DshRuntimeState, live: LiveSession, rows: readonly DshStoredMessage[]): void {
   for (const row of rows) {
     state.allMessages.get(row.sessionId)?.set(row.id, row);
     const message = toPublicMessage(row);
@@ -137,6 +141,61 @@ export function publishStopped(state: DshRuntimeState, live: LiveSession, rows: 
 }
 
 const storageFailures = channel("fastagent.dsh.storage.error");
+
+async function readLedger(store: DshEventStoreBackend, sessionId: string, ids: readonly string[]) {
+  const read = store.getMessage?.bind(store);
+  if (!read) throw agentError("unconfirmed", "Storage cannot verify message outcomes", { sessionId });
+  try {
+    return await Promise.all(
+      ids.map(async (id) => {
+        const row = await read(sessionId, id);
+        if (row?.sessionId !== sessionId || row.id !== id) throw new Error("Missing or mismatched message receipt");
+        return row;
+      }),
+    );
+  } catch (error) {
+    storageFailures.publish({ sessionId, error });
+    throw agentError("unconfirmed", "Could not verify the original message receipts", { sessionId });
+  }
+}
+
+async function readStop(store: DshEventStoreBackend, sessionId: string, ids: readonly string[]) {
+  const saved = await readLedger(store, sessionId, ids);
+  if (saved.every((row) => row.status === "canceled")) return saved;
+  if (saved.every((row) => !hasEnded(row))) return undefined;
+  throw agentError("unconfirmed", "Inconsistent stop receipts", { sessionId });
+}
+
+export function confirmStop(state: DshRuntimeState, live: LiveSession, rows: readonly DshStoredMessage[]) {
+  live.unresolvedStop = undefined;
+  live.queuedMessages = [];
+  live.storageErrored = false;
+  const running = live.stoppedTurn ? 0 : live.activeTurnMessageIds.length;
+  if (running > 0) live.stoppedTurn = rows.slice(0, running);
+  publishTerminal(state, live, rows.slice(running));
+}
+
+export async function verifySettlements(state: DshRuntimeState, live: LiveSession, ids = [...live.failedSettlements]) {
+  if (!ids.length) return;
+  const sessionId = live.meta.id;
+  const saved = await readLedger(state.store, sessionId, ids);
+  const ended = saved.filter(hasEnded);
+  for (const row of ended) live.failedSettlements.delete(row.id);
+  publishTerminal(state, live, ended);
+  const missing = ids.find((id) => live.failedSettlements.has(id));
+  if (missing !== undefined)
+    throw agentError("unconfirmed", "Could not verify earlier message settlement", { sessionId, messageId: missing });
+}
+
+export async function checkReceipt(state: DshRuntimeState, live: LiveSession, id: string) {
+  if (!live.unresolvedStop?.includes(id) && !live.failedSettlements.has(id)) return;
+  await withAdmission(state, live, async () => {
+    if (live.failedSettlements.has(id)) await verifySettlements(state, live, [id]);
+    if (!live.unresolvedStop?.includes(id)) return;
+    const saved = await readStop(state.store, live.meta.id, live.unresolvedStop);
+    if (saved) confirmStop(state, live, saved);
+  });
+}
 
 // Check capability before signaling the native driver. A failed write may have lost only its reply.
 export function prepareStopWrite(store: DshEventStoreBackend, sessionId: string, rows: readonly DshStoredMessage[]) {
@@ -150,15 +209,13 @@ export function prepareStopWrite(store: DshEventStoreBackend, sessionId: string,
     try {
       await write();
     } catch (error) {
-      const read = store.getMessage?.bind(store);
-      if (!read) throw error;
-      const saved = await Promise.all(rows.map(({ id }) => read(sessionId, id)));
-      if (
-        !saved.every((row, i) => row?.status === "canceled" && row.sessionId === sessionId && row.id === rows[i]?.id)
-      ) {
-        throw error;
-      }
       storageFailures.publish({ sessionId, error });
+      const saved = await readStop(
+        store,
+        sessionId,
+        rows.map(({ id }) => id),
+      );
+      if (!saved) throw error;
     }
   };
 }
@@ -256,14 +313,23 @@ export async function readSessionRawEvents(
   }
 }
 
+export function hasSessionWork(live: LiveSession): boolean {
+  return (
+    live.admitChain !== undefined ||
+    live.unresolvedStop !== undefined ||
+    live.failedSettlements.size > 0 ||
+    live.dshAgent?.status === "running" ||
+    live.activeTurnMessageIds.length > 0 ||
+    live.queuedMessages.length > 0
+  );
+}
+
 export function buildSessionSnapshotFromEvents(
   state: DshRuntimeState,
   live: LiveSession,
   rawEvents: readonly DshSessionEventRecord[],
 ): Session {
   const contextUsage = deriveContextUsage(rawEvents, state.options.models, live.meta.inheritedContextUsage);
-  const isRunning =
-    live.dshAgent?.status === "running" || live.activeTurnMessageIds.length > 0 || live.queuedMessages.length > 0;
   const reply = live.liveReply.active
     ? {
         text: live.liveReply.text,
@@ -274,7 +340,7 @@ export function buildSessionSnapshotFromEvents(
   const queuedMessages = live.queuedMessages.length > 0 ? [...live.queuedMessages] : undefined;
   return {
     id: SessionId.make(live.meta.id),
-    status: isRunning ? "running" : "idle",
+    status: hasSessionWork(live) ? "running" : "idle",
     ...(live.meta.title !== undefined ? { title: live.meta.title } : {}),
     createdAt: live.meta.createdAt,
     updatedAt: live.meta.updatedAt,
