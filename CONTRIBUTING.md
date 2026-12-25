@@ -102,6 +102,7 @@ Add the spec cases a change makes or changes ([test/README.md](test/README.md)).
 ## Specifications and releases
 
 - [`specs/`](specs/product.md) defines target behavior and acceptance criteria. Start with `status: proposed`. Change a specification to `accepted` only after explicit maintainer approval of that contract. Merging a proposal does not approve or release it.
+- `npm run lint` checks the [Agent API proposal](specs/agent-api.md) against its own TypeScript interface, including examples, valid and invalid inputs, and SDK-to-HTTP binding coverage. This does not test runtime conformance.
 - `docs/` and runnable README examples describe released behavior. Verify claims against the implementation and [executable tests](test/README.md). An accepted specification alone does not establish support.
 - Keep each rule in one specification and link to it from related contracts. Track implementation gaps and progress in issues.
 

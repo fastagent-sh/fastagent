@@ -1,9 +1,6 @@
 #!/usr/bin/env node
-/**
- * Extract fenced ```ts blocks importing `@fastagent-sh/*` from Markdown docs and type-check them
- * against the workspace source declarations using `effect-tsgo` so doc code examples cannot drift
- * from the real TypeScript API contracts.
- */
+// Released examples use workspace sources. Proposed examples use the Agent declared in the specification.
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -65,6 +62,42 @@ function extractTsBlocks(markdown) {
   return blocks;
 }
 
+function agentApiBindings(markdown) {
+  const rows = markdown.matchAll(/^\|\s*`([^`\n]+)`\s*\|\s*`((?:GET|POST|PATCH|DELETE) \/[^`\s]+)`\s*\|/gm);
+  const bindings = Array.from(rows, ([, method, route]) => [method.replace(/\(\)$/, ""), route]);
+  const routes = new Map(bindings);
+  assert.equal(routes.size, bindings.length, "Duplicate SDK binding in specs/agent-api.md");
+  assert.equal(routes.get("messages.get(id)"), "GET /messages/{id}");
+  assert.equal(routes.get("messages.get(key)"), "GET /messages");
+  assert.equal(routes.get("invoke"), "POST /invoke");
+  assert.equal(routes.get("stream"), routes.get("invoke"));
+  assert.equal(new Set(routes.values()).size, routes.size - 1, "Only invoke and stream share an HTTP route");
+
+  return `
+import type { Agent, SessionId, WriteErrorData } from "./agent-api.js";
+type Method = {
+  [K in keyof Agent]: Agent[K] extends (...args: never[]) => unknown ? K : \`\${K}.\${keyof Agent[K] & string}\`;
+}[keyof Agent];
+type Binding = { [K in Method]: K extends "messages.get" ? "messages.get(id)" | "messages.get(key)" : K }[Method];
+const routes = ${JSON.stringify(Object.fromEntries(routes), null, 2)} satisfies Record<Binding, string>;
+
+declare const agent: Agent, sessionId: SessionId, failure: WriteErrorData;
+await agent.invoke({ content: "check", conversation: "thread", idempotencyKey: "key" });
+await agent.messages.get({ sessionId, idempotencyKey: "key" });
+if (failure.target && failure.idempotencyKey) {
+  await agent.messages.get({ ...failure.target, idempotencyKey: failure.idempotencyKey });
+}
+type InvokeRequest = Parameters<Agent["invoke"]>[0];
+type MessageRef = Parameters<Agent["messages"]["get"]>[0];
+type Reject<T extends false> = T;
+type Both = { conversation: string; sessionId: SessionId };
+type DualInput = Reject<Both & { content: string } extends InvokeRequest ? true : false>;
+type DualLookup = Reject<Both & { idempotencyKey: string } extends MessageRef ? true : false>;
+type MissingKey = Reject<{ conversation: string } extends MessageRef ? true : false>;
+type MissingCommit = Reject<{ code: string; message: string } extends WriteErrorData ? true : false>;
+`;
+}
+
 const files = [
   ...new Set([
     ...collectMarkdownFiles("README.md"),
@@ -85,6 +118,14 @@ for (const file of files) {
     snippets.push({ file: rel, startLine: block.startLine, code: block.code });
   }
 }
+
+const spec = "specs/agent-api.md";
+const markdown = readFileSync(join(repoRoot, spec), "utf8");
+const blocks = extractTsBlocks(markdown);
+const declarations = blocks.filter(({ code }) => /export\s+interface\s+Agent\b/.test(code));
+assert.equal(declarations.length, 1, `Expected one Agent interface in ${spec}`);
+const examples = blocks.filter((block) => block !== declarations[0]);
+assert.ok(examples.length, `No TypeScript examples in ${spec}`);
 
 const workDir = mkdtempSync(join(tmpdir(), "fa-doc-snippets-"));
 try {
@@ -148,7 +189,15 @@ declare module "vitest" {
   writeFileSync(join(workDir, "ambient.d.ts"), ambientDts);
 
   const metaByName = new Map();
-  snippets.forEach((snippet, idx) => {
+  writeFileSync(join(snippetsDir, "agent-api.ts"), declarations[0].code);
+  metaByName.set("agent-api.ts", { file: spec, startLine: declarations[0].startLine });
+  writeFileSync(join(snippetsDir, "bindings.ts"), agentApiBindings(markdown));
+  const proposed = examples.map(({ startLine, code }) => ({
+    file: spec,
+    startLine: startLine - 1,
+    code: `import type { Agent } from "./agent-api.js"; declare const agent: Agent;\n${code}`,
+  }));
+  [...snippets, ...proposed].forEach((snippet, idx) => {
     const name = `snippet-${String(idx).padStart(3, "0")}.ts`;
     metaByName.set(name, snippet);
     writeFileSync(join(snippetsDir, name), `${snippet.code}\n`);
@@ -161,6 +210,8 @@ declare module "vitest" {
       moduleResolution: "NodeNext",
       customConditions: ["@fastagent-sh/source"],
       strict: true,
+      exactOptionalPropertyTypes: true,
+      noUncheckedIndexedAccess: true,
       noEmit: true,
       allowImportingTsExtensions: true,
       verbatimModuleSyntax: true,
@@ -185,7 +236,7 @@ declare module "vitest" {
         "@fastagent-sh/harness-dsh": [join(repoRoot, "packages/harness-dsh/src/index.ts")],
       },
     },
-    include: ["ambient.d.ts", "a/b/snippet-*.ts"],
+    include: ["ambient.d.ts", "a/b/snippet-*.ts", "a/b/bindings.ts"],
   };
   writeFileSync(join(workDir, "tsconfig.json"), JSON.stringify(tsconfig, null, 2));
 
@@ -203,6 +254,7 @@ declare module "vitest" {
       stdio: ["ignore", "pipe", "pipe"],
     });
     console.log(`Checked ${snippets.length} TypeScript documentation snippets.`);
+    console.log(`Checked ${spec}: Agent interface, ${examples.length} examples, input types and HTTP bindings.`);
   } catch (error) {
     const rawOut = `${error.stdout ?? ""}\n${error.stderr ?? ""}`.trim();
     if (!rawOut) {
@@ -212,7 +264,7 @@ declare module "vitest" {
       const mapped = rawOut
         .split("\n")
         .map((line) => {
-          const match = /a[\\/]b[\\/](snippet-\d+\.ts)\((\d+),(\d+)\):\s*(.*)$/.exec(line);
+          const match = /a[\\/]b[\\/]((?:snippet-\d+|agent-api)\.ts)\((\d+),(\d+)\):\s*(.*)$/.exec(line);
           if (!match) return line;
           const meta = metaByName.get(match[1]);
           if (!meta) return line;
