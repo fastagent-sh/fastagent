@@ -25,7 +25,7 @@ import { type ServedPostgres, freshInstance, servedPostgres } from "../../double
 import { agentApiConformance } from "../../harnesses/agent-api-conformance.ts";
 import { dshSubject } from "../../harnesses/dsh-subject.ts";
 
-async function nativeFixture() {
+async function nativeFixture(maxRetries = 1) {
   const { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall } = await import("@earendil-works/pi-ai");
   const models = createModels();
   const faux = fauxProvider({ provider: "p", models: [{ id: "m" }] });
@@ -41,6 +41,7 @@ async function nativeFixture() {
   const open = (backend = storage) =>
     openDshAgent({
       name: "native",
+      retry: { maxRetries, baseDelayMs: 1 },
       workdir: process.cwd(),
       storage: backend,
       models,
@@ -116,6 +117,23 @@ async function checkAdmissionTransaction(store: DshEventStoreBackend) {
 }
 
 describe("DSH native lifecycle", () => {
+  it.each([0, 1, 2])("limits provider retries to %i within one model step", async (maxRetries) => {
+    const { agent, sessionId, faux, answer, writer } = await nativeFixture(maxRetries);
+    const fail = vi.fn(() => answer("", { stopReason: "error", errorMessage: "503 overloaded" }));
+    const success = vi.fn(() => answer("done"));
+    faux.setResponses([fail, fail, success]);
+    try {
+      await agent.sessions.update(sessionId, { maxSteps: 1 });
+      const row = await agent.messages.send({ sessionId, content: "try" }, { wait: 5 });
+      expect(row.status).toBe(maxRetries === 2 ? "completed" : "failed");
+      expect(fail.mock.calls.length + success.mock.calls.length).toBe(1 + maxRetries);
+      const { events } = await writer.read();
+      expect(events.filter((e) => e.type === "llm/retry")).toHaveLength(maxRetries);
+      expect(events.filter((e) => e.type === "step/start")).toHaveLength(1);
+    } finally {
+      await agent.close();
+    }
+  });
   it.each(["ack", "rollback", "unreadable"])(
     "commits an Inbox insertion with exactly one receipt: %s",
     async (fault) => {

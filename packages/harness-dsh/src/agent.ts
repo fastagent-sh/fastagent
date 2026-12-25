@@ -8,6 +8,7 @@ import { isAbsolute } from "node:path";
 import { Context } from "@deepseek-ai/cordis";
 import { type Agent as DshLoopAgent, AgentRegistry } from "@deepseek-ai/dsh-agent";
 import { AgentLoop } from "@deepseek-ai/dsh-agent-loop";
+import * as LlmRetry from "@deepseek-ai/dsh-llm-retry";
 import { LlmRuntime, createUserMessage } from "@deepseek-ai/dsh-llm";
 
 import {
@@ -146,8 +147,6 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     ctx,
     store,
     toolsByName: new Map<string, PortableTool>(),
-    maxRetries: options.retry?.maxRetries ?? 1,
-    baseDelayMs: options.retry?.baseDelayMs ?? 1,
     liveSessions: new Map<string, LiveSession>(),
     allMessages: new Map<string, Map<string, DshStoredMessage>>(),
     messagesByKey: new Map<string, Map<string, string>>(),
@@ -207,6 +206,8 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     const policy = await ctx.plugin(SessionCheckpointPolicy);
     // Cordis exposes FiberState as a type-only const enum; awaiting a pending plugin does not activate it.
     const active = 2;
+    const retry = await ctx.plugin(LlmRetry);
+    if (retry.state !== active) throw agentError("unavailable", "The DSH retry policy is inactive.");
     if (policy.state !== active) throw agentError("unavailable", "The DSH checkpoint policy is inactive.");
 
     if (options.systemPrompt !== undefined) {
@@ -225,6 +226,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
       const providerIds = options.models.getProviders().map((provider) => provider.id);
       if (providerIds.length > 0) {
         const adapter = new PiAiModelsAdapter(options.models, {
+          ...(options.retry && { retry: options.retry }),
           instructions: (id) => state.liveSessions.get(id)?.meta.instructions,
           resolveAttachment: async (sessionId, ref) => store.getAttachment?.(sessionId, ref),
           onCallCost: (sessionId, record) => {

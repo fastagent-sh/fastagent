@@ -53,7 +53,6 @@ export interface LiveSession {
   activeTurnMessageIds: string[];
   queuedMessages: QueuedMessage[];
   lastAnswerInTurn?: { readonly entryId: string; readonly text: string } | undefined;
-  retryCounts: Map<string, number>;
   flushedCount: number;
   stopping?: Promise<readonly DshStoredMessage[]> | undefined;
   consumedSteps: number;
@@ -71,8 +70,6 @@ export interface DshRuntimeState {
   readonly ctx: Context;
   readonly store: DshEventStoreBackend;
   readonly toolsByName: Map<string, PortableTool>;
-  readonly maxRetries: number;
-  readonly baseDelayMs: number;
   readonly liveSessions: Map<string, LiveSession>;
   readonly allMessages: Map<string, Map<string, DshStoredMessage>>;
   readonly messagesByKey: Map<string, Map<string, string>>;
@@ -97,7 +94,6 @@ export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandl
     activeTools: new Map(),
     activeTurnMessageIds: [],
     queuedMessages: [],
-    retryCounts: new Map(),
     flushedCount: 0,
     consumedSteps: 0,
     claimed: new Set(),

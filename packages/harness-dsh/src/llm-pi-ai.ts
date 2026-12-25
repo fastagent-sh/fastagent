@@ -5,6 +5,7 @@
  */
 import {
   LlmAdapter,
+  resolveRetryPolicy,
   LlmError,
   type ReasoningEffortId,
   ToolCallId,
@@ -35,7 +36,7 @@ import {
   type HarnessTelemetryContext,
   type HarnessTelemetrySpan,
 } from "@fastagent-sh/fastagent/harness";
-import type { DshStoredAttachment } from "./types.ts";
+import type { DshHarnessOptions, DshStoredAttachment } from "./types.ts";
 
 /** Inline image marker embedded in DSH user messages so adapters can supply raw bytes to pi-ai. */
 export const IMAGE_REF_PREFIX = "__fastagent_image_ref__:";
@@ -47,6 +48,7 @@ interface PiAiCostRecord {
 }
 
 export interface PiAiAdapterHooks {
+  retry?: DshHarnessOptions["retry"];
   instructions?: (sessionId: string) => string | undefined;
   /** Resolve a durable attachment ref for a session so image blocks reach pi-ai as base64. */
   resolveAttachment?: (sessionId: string, ref: string) => Promise<DshStoredAttachment | undefined>;
@@ -190,6 +192,19 @@ export class PiAiModelsAdapter extends LlmAdapter {
     super();
     this.models = models;
     this.hooks = hooks;
+  }
+
+  override providerRetryPolicy() {
+    const initialDelayMs = this.hooks.retry?.baseDelayMs ?? 1;
+    return resolveRetryPolicy(
+      {
+        mode: "normal",
+        maxRetries: this.hooks.retry?.maxRetries ?? 1,
+        retryableCodes: ["RATE_LIMIT", "SERVER"],
+        backoff: { initialDelayMs, maxDelayMs: Math.max(10000, initialDelayMs), jitterRatio: 0 },
+      },
+      "retry",
+    );
   }
 
   override providerInfo(provider: string): LlmProviderInfo {
