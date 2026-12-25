@@ -14,11 +14,12 @@ import {
   type QueuedMessage,
   type Session,
   type SessionEvent,
+  type Usage,
   SessionId,
   agentError,
 } from "@fastagent-sh/client/agent-api";
 import type { EventChannelWatcher, PortableTool } from "@fastagent-sh/fastagent/harness";
-import { deriveContextUsage, toPublicMessage } from "./projection.ts";
+import { accountForEvent, emptyUsage, deriveContextUsage, toPublicMessage } from "./projection.ts";
 import type { DshEventStoreBackend, DshHarnessOptions, DshStoredMessage, DshStoredSession } from "./types.ts";
 
 export interface SequencedEvent {
@@ -46,8 +47,6 @@ export interface LiveSession {
   storageErrored: boolean;
   writerLost: boolean;
   toolNamesByCallId: Map<string, string>;
-  costBySeq: Map<number, number>;
-  pendingCosts: number[];
   liveReply: { active: boolean; text: string; thinking: string };
   activeTools: Map<string, ActiveTool>;
   activeTurnMessageIds: string[];
@@ -61,7 +60,6 @@ export interface LiveSession {
   admitChain: Promise<void>;
   admission?: { row: DshStoredMessage; ready: Promise<void> } | undefined;
   uncertain?: DshStoredMessage;
-  usageWrites: Promise<void>;
 }
 
 /** Shared mutable runtime state owned by `openDshAgent` and passed to sibling runtime modules. */
@@ -73,6 +71,8 @@ export interface DshRuntimeState {
   readonly liveSessions: Map<string, LiveSession>;
   readonly allMessages: Map<string, Map<string, DshStoredMessage>>;
   readonly messagesByKey: Map<string, Map<string, string>>;
+  retiredUsage: Usage;
+  readonly usageOf: (agent: DshLoopAgent) => Usage;
   nextSessionOrder: number;
   closing: boolean;
 }
@@ -88,8 +88,6 @@ export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandl
     storageErrored: false,
     writerLost: false,
     toolNamesByCallId: new Map(),
-    costBySeq: new Map(),
-    pendingCosts: [],
     liveReply: { active: false, text: "", thinking: "" },
     activeTools: new Map(),
     activeTurnMessageIds: [],
@@ -99,7 +97,6 @@ export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandl
     claimed: new Set(),
     compacting: false,
     admitChain: Promise.resolve(),
-    usageWrites: Promise.resolve(),
   };
 }
 
@@ -310,7 +307,9 @@ export function buildSessionSnapshotFromEvents(
     ...(queuedMessages !== undefined ? { queuedMessages } : {}),
     ...(live.compacting ? { compacting: true } : {}),
     ...(contextUsage !== undefined ? { contextUsage } : {}),
-    usage: structuredClone(live.meta.usage),
+    usage: live.dshAgent
+      ? structuredClone(state.usageOf(live.dshAgent))
+      : rawEvents.reduce(accountForEvent, emptyUsage()),
   };
 }
 

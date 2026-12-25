@@ -54,7 +54,7 @@ export function emptyUsage(): Usage {
   return { models: {}, tools: {} };
 }
 
-export function addTokens(target: Record<string, Tokens>, key: string, delta: Tokens): void {
+function addTokens(target: Record<string, Tokens>, key: string, delta: Tokens): void {
   const existing = target[key];
   if (existing === undefined) {
     target[key] = { ...delta };
@@ -81,7 +81,8 @@ export function mergeUsages(usages: readonly Usage[]): Usage {
   return out;
 }
 
-function toFastAgentTokens(usage: TokenUsage | undefined, cost?: number): Tokens {
+function toFastAgentTokens(usage: TokenUsage | undefined): Tokens {
+  const cost = usage && "cost" in usage && typeof usage.cost === "number" ? usage.cost : undefined;
   return {
     inputTokens: usage?.inputTokens ?? 0,
     outputTokens: usage?.outputTokens ?? 0,
@@ -93,6 +94,18 @@ function toFastAgentTokens(usage: TokenUsage | undefined, cost?: number): Tokens
       : {}),
     ...(cost !== undefined && cost > 0 ? { cost } : {}),
   };
+}
+
+export function accountForEvent(total: Usage, event: SessionEvent): Usage {
+  if (event.type === "session/end-seed" && event.data.inherited) return emptyUsage();
+  if (event.type !== "assistant/message" && event.type !== "assistant/attempt") return total;
+  const report = event.data.stream.findLast((record) => record.type === "chunk" && record.chunk.type === "usage");
+  if (report?.type !== "chunk" || report.chunk.type !== "usage") return total;
+  const usage = report.chunk.usage;
+  if (!("modelKey" in usage) || typeof usage.modelKey !== "string") return total;
+  const models = { ...total.models };
+  addTokens(models, usage.modelKey, toFastAgentTokens(usage));
+  return { ...total, models };
 }
 
 function blocksToText(blocks: readonly ContentBlock[]): string {
@@ -133,8 +146,6 @@ export interface ProjectedEntryResult {
   readonly hasToolCalls?: boolean;
   readonly assistantText?: string;
   readonly stop?: "max_tokens" | "failed" | "aborted";
-  readonly modelKey?: string;
-  readonly tokens?: Tokens;
 }
 
 /**
@@ -143,7 +154,6 @@ export interface ProjectedEntryResult {
 export function projectSessionEvent(
   event: SessionEvent,
   toolNamesByCallId: Map<string, string>,
-  costBySeq?: ReadonlyMap<number, number>,
 ): ProjectedEntryResult | undefined {
   const id = entryIdForSeq(event.seq);
   const timestamp = event.time;
@@ -199,8 +209,7 @@ export function projectSessionEvent(
       return [{ id: block.id, name: block.name, args: parseJsonArgs(block.arguments) }];
     });
     const stop = payload.interrupted ? "aborted" : extractFinishStop(payload.stream);
-    const modelKey = `${payload.message.source.provider}/${payload.message.source.model}`;
-    const tokens = toFastAgentTokens(payload.usage, costBySeq?.get(event.seq));
+    const tokens = toFastAgentTokens(payload.usage);
     const data: Record<string, unknown> = {
       text,
       ...(thinking !== undefined ? { thinking } : {}),
@@ -213,8 +222,6 @@ export function projectSessionEvent(
       hasToolCalls: toolCalls.length > 0,
       assistantText: text,
       ...(stop !== undefined ? { stop } : {}),
-      modelKey,
-      tokens,
       entry: {
         id,
         timestamp,
@@ -254,14 +261,11 @@ export function projectSessionEvent(
 /**
  * Project a full DSH event log into FastAgent entries.
  */
-export function projectSessionLog(
-  events: readonly SessionEvent[],
-  costBySeq?: ReadonlyMap<number, number>,
-): ProjectedEntryResult[] {
+export function projectSessionLog(events: readonly SessionEvent[]): ProjectedEntryResult[] {
   const toolNamesByCallId = new Map<string, string>();
   const out: ProjectedEntryResult[] = [];
   for (const event of events) {
-    const projected = projectSessionEvent(event, toolNamesByCallId, costBySeq);
+    const projected = projectSessionEvent(event, toolNamesByCallId);
     if (projected !== undefined) out.push(projected);
   }
   return out;

@@ -6,7 +6,7 @@ import type { Agent as DshLoopAgent, AgentSetup, AssistantStreamFrame } from "@d
 import type { ReasoningEffortId } from "@deepseek-ai/dsh-llm";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { type Json, hasEnded } from "@fastagent-sh/client/agent-api";
-import { addTokens, outcome, projectSessionEvent } from "./projection.ts";
+import { outcome, projectSessionEvent } from "./projection.ts";
 import {
   type DshRuntimeState,
   type LiveSession,
@@ -142,8 +142,6 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
     }
 
     if (event.type === "assistant/message") {
-      const cost = live.pendingCosts.shift();
-      if (cost !== undefined) live.costBySeq.set(event.seq, cost);
       live.liveReply = { active: false, text: "", thinking: "" };
     }
 
@@ -152,7 +150,7 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
       live.activeTools.delete(callId);
     }
 
-    const projected = projectSessionEvent(event, live.toolNamesByCallId, live.costBySeq);
+    const projected = projectSessionEvent(event, live.toolNamesByCallId);
     if (projected !== undefined) {
       if (event.type === "user/message" && projected.messageId !== undefined) {
         const msgId = projected.messageId;
@@ -173,20 +171,6 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
       }
 
       if (event.type === "assistant/message") {
-        if (projected.modelKey !== undefined && projected.tokens !== undefined) {
-          addTokens(live.meta.usage.models, projected.modelKey, projected.tokens);
-          live.meta = { ...live.meta, updatedAt: Date.now() };
-          const { updatedAt, usage } = live.meta;
-          live.usageWrites = live.usageWrites
-            .then(() =>
-              state.store.updateSessionMeta(live.meta.id, (current) => ({
-                ...current,
-                usage,
-                updatedAt: Math.max(current.updatedAt, updatedAt),
-              })),
-            )
-            .catch(fail);
-        }
         if (!projected.hasToolCalls) {
           live.lastAnswerInTurn = { entryId: projected.entry.id, text: projected.assistantText ?? "" };
         } else {
@@ -245,7 +229,6 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
           await state.ctx.sessions.flush(dshAgent.session);
           await commitResults(state, live, settled);
           live.meta = { ...live.meta, updatedAt: Date.now() };
-          await live.usageWrites;
           live.storageErrored = false;
           for (const row of settled) publishResult(state, live, row);
         })

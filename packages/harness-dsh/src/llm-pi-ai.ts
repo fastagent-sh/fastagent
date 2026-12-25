@@ -41,19 +41,11 @@ import type { DshHarnessOptions, DshStoredAttachment } from "./types.ts";
 /** Inline image marker embedded in DSH user messages so adapters can supply raw bytes to pi-ai. */
 export const IMAGE_REF_PREFIX = "__fastagent_image_ref__:";
 
-interface PiAiCostRecord {
-  readonly provider: string;
-  readonly modelId: string;
-  readonly cost: number;
-}
-
 export interface PiAiAdapterHooks {
   retry?: DshHarnessOptions["retry"];
   instructions?: (sessionId: string) => string | undefined;
   /** Resolve a durable attachment ref for a session so image blocks reach pi-ai as base64. */
   resolveAttachment?: (sessionId: string, ref: string) => Promise<DshStoredAttachment | undefined>;
-  /** Report the exact cost of a completed model call. */
-  onCallCost?: (sessionId: string | undefined, record: PiAiCostRecord) => void;
   /** Optional telemetry context for wrapping model calls in content-free spans. */
   telemetry?: HarnessTelemetryContext;
 }
@@ -317,6 +309,19 @@ export class PiAiModelsAdapter extends LlmAdapter {
       const toolCallIds = new Map<number, { id: ReturnType<typeof ToolCallId>; name: string }>();
 
       for await (const event of eventStream) {
+        if (event.type === "done" || event.type === "error") {
+          const u = (event.type === "done" ? event.message : event.error).usage;
+          const usage: TokenUsage & { modelKey: string; cost?: number } = {
+            modelKey: `${options.provider}/${options.model}`,
+            inputTokens: u.input,
+            outputTokens: u.output,
+            ...(u.totalTokens > 0 && { totalTokens: u.totalTokens }),
+            ...(u.cacheRead > 0 && { cacheReadTokens: u.cacheRead }),
+            ...(u.cacheWrite > 0 && { cacheWriteTokens: u.cacheWrite }),
+            ...(u.cost.total > 0 && { cost: u.cost.total }),
+          };
+          yield { type: "usage", usage };
+        }
         switch (event.type) {
           case "text_start":
             yield { type: "block-start", index: event.contentIndex, blockType: "text" };
@@ -383,22 +388,6 @@ export class PiAiModelsAdapter extends LlmAdapter {
             break;
           }
           case "done": {
-            const u = event.message.usage;
-            const usage: TokenUsage = {
-              inputTokens: u.input,
-              outputTokens: u.output,
-              ...(u.totalTokens > 0 ? { totalTokens: u.totalTokens } : {}),
-              ...(u.cacheRead > 0 ? { cacheReadTokens: u.cacheRead } : {}),
-              ...(u.cacheWrite > 0 ? { cacheWriteTokens: u.cacheWrite } : {}),
-            };
-            if (u.cost.total > 0) {
-              this.hooks.onCallCost?.(options.sessionId, {
-                provider: options.provider,
-                modelId: options.model,
-                cost: u.cost.total,
-              });
-            }
-            yield { type: "usage", usage };
             const reason =
               event.reason === "toolUse"
                 ? ({ kind: "tool-calls" } as const)

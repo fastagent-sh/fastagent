@@ -3,7 +3,7 @@ import { createUserMessage, type UserMessage } from "@deepseek-ai/dsh-llm";
 import { SessionId, SessionSeq, type SessionEvent } from "@deepseek-ai/dsh-session";
 import { MessageId, agentError, hasEnded } from "@fastagent-sh/client/agent-api";
 import { ensureDshAgent } from "./event-bridge.ts";
-import { entryIdForSeq, outcome, projectSessionEvent } from "./projection.ts";
+import { entryIdForSeq, mergeUsages, outcome, projectSessionEvent } from "./projection.ts";
 import {
   type DshRuntimeState,
   type LiveSession,
@@ -146,6 +146,7 @@ export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise
   for (const meta of await state.store.listSessionMetas()) {
     state.nextSessionOrder = Math.max(state.nextSessionOrder, meta.order + 1);
     if (!meta.deleted) state.liveSessions.set(meta.id, createLiveSession(meta));
+    else if (meta.retiredUsage) state.retiredUsage = mergeUsages([state.retiredUsage, meta.retiredUsage]);
   }
   for (const row of await state.store.listMessages())
     if (state.liveSessions.has(row.sessionId)) indexMessage(state, row);

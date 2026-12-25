@@ -64,6 +64,7 @@ import { PiAiModelsAdapter } from "./llm-pi-ai.ts";
 import { admitMessage, waitForMessage } from "./message-admission.ts";
 import { MemoryDshEventStore, createDshPersistencePlugin } from "./persistence.ts";
 import {
+  accountForEvent,
   deriveContextUsage,
   emptyUsage,
   mergeUsages,
@@ -142,7 +143,12 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
   const store: DshEventStoreBackend = options.storage ?? new MemoryDshEventStore();
   const commandsOf = () => options.commands?.() ?? [];
   const ctx = new Context();
+  const registerUsage = () =>
+    ctx.sessionData.register({ key: "fastagent.usage", init: emptyUsage, apply: accountForEvent });
+  let usage: Awaited<ReturnType<typeof registerUsage>>;
   const state: DshRuntimeState = {
+    retiredUsage: emptyUsage(),
+    usageOf: (agent) => usage.stateOf(agent.session),
     options,
     ctx,
     store,
@@ -192,6 +198,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
       ),
     );
     await ctx.plugin(PersistedSessionDataService);
+    usage = await registerUsage();
     await ctx.plugin(SessionProjectionRegistry);
     await ctx.plugin(LlmRuntime);
     await ctx.plugin(ToolsService);
@@ -229,11 +236,6 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
           ...(options.retry && { retry: options.retry }),
           instructions: (id) => state.liveSessions.get(id)?.meta.instructions,
           resolveAttachment: async (sessionId, ref) => store.getAttachment?.(sessionId, ref),
-          onCallCost: (sessionId, record) => {
-            if (sessionId === undefined) return;
-            const live = state.liveSessions.get(sessionId);
-            if (live !== undefined) live.pendingCosts.push(record.cost);
-          },
           ...(options.telemetry !== undefined ? { telemetry: options.telemetry } : {}),
         });
         ctx.llm.registerAdapter(providerIds, adapter);
@@ -275,9 +277,11 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
 
   const getSessionEntries = async (live: LiveSession): Promise<Entry[]> => {
     const rawEvents = await readSessionRawEvents(state, live);
-    return projectSessionLog(rawEvents, live.costBySeq).map((item) => item.entry);
+    return projectSessionLog(rawEvents).map((item) => item.entry);
   };
 
+  const sessionUsage = async (live: LiveSession) =>
+    usage.stateOf(live.dshAgent?.session ?? (await ctx.sessionData.open(SessionId(live.meta.id), { mode: "read" })));
   const agent: DshAgent = {
     async info(): Promise<AgentInfo> {
       const availableModels = options.models !== undefined ? await options.models.getAvailable() : [];
@@ -311,7 +315,10 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     },
 
     async usage(): Promise<Usage> {
-      return mergeUsages([...state.liveSessions.values()].map((live) => live.meta.usage));
+      const sessions = [...state.liveSessions.values()].filter((live) => !live.meta.deleted);
+      const totals = [state.retiredUsage];
+      for (const live of sessions) totals.push(await sessionUsage(live));
+      return mergeUsages(totals);
     },
 
     sessions: {
@@ -376,7 +383,6 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
           ...(effectiveMaxSteps !== undefined ? { maxSteps: effectiveMaxSteps } : {}),
           inheritedEntryCount,
           ...(inheritedContextUsage !== undefined ? { inheritedContextUsage } : {}),
-          usage: emptyUsage(),
         };
 
         const effectiveModel = meta.model ?? options.model;
@@ -470,7 +476,9 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
         const live = requireSession(state, sessionId);
         return changeSession(state, live, async () => {
           const updatedAt = Date.now();
-          await commitSettings(state, live, (current) => ({ ...current, deleted: true, updatedAt }));
+          const retiredUsage = await sessionUsage(live);
+          await commitSettings(state, live, (current) => ({ ...current, deleted: true, updatedAt, retiredUsage }));
+          state.retiredUsage = mergeUsages([state.retiredUsage, retiredUsage]);
           live.dshAgent?.cancel({ kind: "user" });
           const deletedError: AgentErrorData = {
             code: "not_found",
@@ -491,7 +499,6 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
           live.waiters.clear();
           live.toolsDisposer?.();
           await live.dshHandle?.dispose();
-          await live.usageWrites;
           await live.pendingSettlement;
           state.liveSessions.delete(sessionId);
         });
@@ -629,7 +636,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
               }
             }
             const watermark = live.eventSeq;
-            const all = projectSessionLog(rawEvents, live.costBySeq).map((item) => item.entry);
+            const all = projectSessionLog(rawEvents).map((item) => item.entry);
             let replay: Entry[] = [];
             if (eventOptions?.after === "start") {
               replay = all;
@@ -758,7 +765,6 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
           }
           await live.dshAgent.whenIdle().catch(() => {});
           await live.pendingSettlement;
-          await live.usageWrites;
           await ctx.sessions.flush(live.dshAgent.session).catch((err: unknown) => {
             console.warn(`[fastagent:dsh] flushing session ${live.meta.id} on close failed: ${String(err)}`);
           });

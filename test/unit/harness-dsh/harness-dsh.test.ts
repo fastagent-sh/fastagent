@@ -60,7 +60,18 @@ async function nativeFixture(maxRetries = 1) {
   const agent = await open();
   const { id: sessionId } = await agent.sessions.create();
   const writer = await created.promise;
-  return { agent, sessionId, storage, writer, open, faux, answer: fauxAssistantMessage, call: fauxToolCall, execute };
+  return {
+    agent,
+    sessionId,
+    storage,
+    writer,
+    open,
+    models,
+    faux,
+    answer: fauxAssistantMessage,
+    call: fauxToolCall,
+    execute,
+  };
 }
 
 async function checkAdmissionTransaction(store: DshEventStoreBackend) {
@@ -74,7 +85,6 @@ async function checkAdmissionTransaction(store: DshEventStoreBackend) {
       inheritedEntryCount: 0,
       createdAt: 1,
       updatedAt: 1,
-      usage: { models: {}, tools: {} },
     });
     const row = {
       sessionId: id,
@@ -117,6 +127,77 @@ async function checkAdmissionTransaction(store: DshEventStoreBackend) {
 }
 
 describe("DSH native lifecycle", () => {
+  it.each(["retry", "failed", "aborted"] as const)(
+    "preserves reported %s usage across replay, fork and retirement",
+    async (mode) => {
+      const { createAssistantMessageEventStream } = await import("@earendil-works/pi-ai");
+      const { agent, models, sessionId, open, answer } = await nativeFixture();
+      const calls = vi.spyOn(models, "streamSimple").mockImplementation(() => {
+        const events = createAssistantMessageEventStream();
+        const ok = calls.mock.calls.length === 2;
+        const reason = mode === "aborted" ? "aborted" : "error";
+        const msg = answer(ok ? "saved" : "", {
+          stopReason: ok ? "stop" : reason,
+          errorMessage: mode === "retry" ? "503 overloaded" : "bad input",
+        });
+        msg.usage = {
+          input: 100,
+          output: 17,
+          totalTokens: 177,
+          cacheRead: 40,
+          cacheWrite: 20,
+          cost: { input: 0.125, output: 0, cacheRead: 0, cacheWrite: 0, total: 0.125 },
+        };
+        if (ok) events.push({ type: "done", reason: "stop", message: msg });
+        else events.push({ type: "error", reason, error: msg });
+        return events;
+      });
+      const n = mode === "retry" ? 2 : 1;
+      const usage = {
+        models: {
+          "p/m": {
+            inputTokens: 100 * n,
+            outputTokens: 17 * n,
+            cacheReadTokens: 40 * n,
+            cacheWriteTokens: 20 * n,
+            cost: 0.125 * n,
+          },
+        },
+        tools: {},
+      };
+      const request = { sessionId, content: "measure", idempotencyKey: "one" };
+      try {
+        await agent.messages.send(request, { wait: 3 });
+        await agent.messages.send(request, { wait: 3 });
+        expect(calls).toHaveBeenCalledTimes(n);
+        expect(await agent.usage()).toEqual(usage);
+      } finally {
+        await agent.close();
+      }
+      const next = await open();
+      try {
+        expect((await next.sessions.get(sessionId)).usage).toEqual(usage);
+        const fork = await next.sessions.create({ forkFrom: { sessionId } });
+        expect(fork.usage.models).toEqual({});
+        if (mode === "retry")
+          for (const id of [sessionId, fork.id])
+            expect((await next.sessions.entries(id)).data.find((e) => e.kind === "assistant")?.data).toMatchObject({
+              usage: { cost: 0.125, outputTokens: 17 },
+            });
+        await next.sessions.delete(sessionId);
+        expect(await next.usage()).toEqual(usage);
+      } finally {
+        await next.close();
+      }
+      const last = await open();
+      try {
+        expect(await last.usage()).toEqual(usage);
+      } finally {
+        await last.close();
+      }
+    },
+  );
+
   it.each([0, 1, 2])("limits provider retries to %i within one model step", async (maxRetries) => {
     const { agent, sessionId, faux, answer, writer } = await nativeFixture(maxRetries);
     const fail = vi.fn(() => answer("", { stopReason: "error", errorMessage: "503 overloaded" }));
@@ -220,13 +301,13 @@ describe("DSH native lifecycle", () => {
     }
   });
 
-  it("does not let delayed usage revive a retired session", async () => {
+  it("does not let delayed settlement revive a retired session", async () => {
     const { agent, storage, sessionId, open, answer, faux } = await nativeFixture();
     const held = Promise.withResolvers<void>(),
       release = Promise.withResolvers<void>();
-    const update = storage.updateSessionMeta.bind(storage);
+    const update = storage.settleMessages.bind(storage);
     await agent.sessions.update(sessionId, { model: { provider: "p", modelId: "m" } });
-    vi.spyOn(storage, "updateSessionMeta").mockImplementationOnce(async (...args) => {
+    vi.spyOn(storage, "settleMessages").mockImplementationOnce(async (...args) => {
       held.resolve();
       await release.promise;
       await update(...args);
@@ -1245,7 +1326,6 @@ describe("@fastagent-sh/harness-dsh PostgreSQL persistence", () => {
           thinkingLevel: "off",
           createdAt: 1,
           updatedAt: 2,
-          usage: { models: {}, tools: {} },
         });
         expect((await store.stat("s-chunked"))?.header).toEqual(header);
         expect((await store.getSessionMeta?.("s-chunked"))?.title).toBe(longTitle);
