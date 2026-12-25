@@ -26,9 +26,9 @@ An instance combines **identity**, **behavior** from a definition, and **state**
 ## From source to a definition
 
 ```text
-Agent directory ── load from source ───────────► Definition
-       │                                            ▲
-       └── build ──► Agent package ── import ────────┘
+TypeScript module ── defineAgent() ──────┐
+Agent directory ──── loadDefinition() ───┼──► Definition
+Agent package ────── import ─────────────┘
 ```
 
 | Term | Role | What changes it |
@@ -69,7 +69,7 @@ The host authorizes access. One account can have separate test and production ag
 
 ### Creation and reopening
 
-[Creation and startup](instance-opening.md) both return a usable local handle by default. Creation establishes a new identity. Startup requires existing state and never creates a replacement. Production hosts must be able to [verify identity independently](instance-opening.md#production-identity-checks).
+[Creation and startup](instance-opening.md) both return a usable local handle by default. Creation establishes a new identity. Startup requires existing state and never creates a replacement. The host must [verify identity independently](instance-opening.md#production-identity-checks) before recovery.
 
 ### Program upgrades
 
@@ -110,7 +110,7 @@ Instance: project-a
 
 ### Conversation and session
 
-A [**session**](session-model.md) groups messages that share history and a scope for control within one instance. A **conversation** is the exchange recorded there. Callers can [select a session](session-model.md#choosing-a-session) by ID or let FastAgent create one. A fresh history does not imply a private workspace.
+A [**session**](session-model.md) groups messages that share history and a scope for control within one instance. A **conversation** is the exchange recorded there. Callers can [select a session](session-model.md#choosing-a-session) by ID, address one external thread lifetime with `conversation`, or request a fresh history. The external label is a selector, not a second history resource. A fresh history does not imply a private workspace.
 
 ### Task, message, and execution
 
@@ -120,7 +120,7 @@ A **task** is a unit of work defined by the application. A **message** tracks on
 | --- | --- | --- |
 | Instance ID | [Logical instance](#instance-identity) independent of its location | The same identity across restarts and compatible upgrades |
 | Session ID | Instance | The specific history and inbox |
-| Request idempotency key | Instance and invocation target, including initial session creation | Within the [retry window](session-model.md#retries-and-identity-reuse), find the original submission or refuse if retired; reject conflicting reuse |
+| Request idempotency key | Instance, authorized caller namespace, operation and original target | Within the [retry window](session-model.md#retries-and-identity-reuse), find the original submission or refuse if retired; reject conflicting reuse |
 | Message ID | Instance | [Direct access](agent-api.md#submit-wait-and-reconnect) to one accepted input and its outcome, even when several inputs share an answer |
 | Interrupt ID | Session and owning message | One request for input or a decision about a specific action |
 

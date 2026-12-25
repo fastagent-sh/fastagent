@@ -9,6 +9,8 @@ status: proposed
 
 ## Start in an application
 
+Define an agent in an existing application, [load a directory](#choose-the-source-explicitly), or import an installed package. Choose the source explicitly. None of these options dictates how many files the program uses.
+
 ```ts
 import { defineAgent } from "@fastagent-sh/fastagent";
 
@@ -50,7 +52,9 @@ export default defineAgent({
 });
 ```
 
-Infer arguments from inline literal schemas without a cast and from supported Standard JSON Schema implementations using their validated output type. Enforce declared constraints before the business function runs. Reuse native validation where sufficient; refuse unsupported constraints rather than silently ignoring them. A bare function has no model-facing schema. Do not infer one from TypeScript source.
+Infer arguments from inline literal schemas without a cast. Enforce declared constraints before the business function runs. Reuse native validation where sufficient; refuse unsupported constraints. A bare function has no model-facing schema. Do not infer one from TypeScript source.
+
+A Standard JSON Schema converter describes shapes. Infer transformed output only when a validator produces that value for `execute`. Without such a validator, pass checked input with its input type or reject the schema. Describing string input and numeric output does not convert `"4"` to `4`.
 
 Use the same tool value after moving it to another module. A tool that needs configuration can export [`needs(declarations, factory)`](requirements.md#consumer-declarations); put that export directly in `tools`. Do not call the factory or repeat its inputs in the agent definition. A native tool that depends on a harness transaction or continuation belongs in its [native program](program-loading.md#what-the-author-supplies).
 
@@ -66,7 +70,7 @@ Use the same tool value after moving it to another module. A tool that needs con
 
 Do not merge an explicit module with a neighboring project by convention. Reject ambiguous entry selection. In a directory, an imported tool can be re-exported as a tool module. Reject duplicate tool, skill or MCP server names within the program, identifying both sources. Detect known conflicts before constructing consumers and check factory results and discovered server tools before exposing them. Deliberate deployment overrides are separate from program assembly.
 
-A build packages the selected entry and its resources. Switching from source to the [installed package](program-loading.md#source-and-package) changes how the host obtains the definition, not the instance operations or the caller.
+To distribute an [agent package](program-loading.md#source-and-package), use `fastagent build` or the host's build tools to produce the required entry, resources and inspection data. The host imports the definition. Instance operations and caller code stay the same.
 
 ## Decide what goes where
 
@@ -102,7 +106,7 @@ A session's tool selection restricts what the harness offers; it does not regist
 
 1. Define a text-only agent inside an application containing unrelated instructions, tools and MCP configuration. Place lookalikes in the workspace. Verify the actual model input, offered tools and required bindings. Verify no unrelated module loads and no built-in file or shell tool is offered.
 2. Add a typed tool and an inline skill. Move the tool to an imported module, then reuse it in a directory and an installed package. Compare the result, skill access and declared inputs. Verify missing required configuration prevents work and two instances receive independent values.
-3. Compile the public examples under strict TypeScript with exact optional properties. Check literal and supported library schemas, optional fields and invalid accesses. With 30 clicks, verify that 2,000 impressions yield 1.5% and zero impressions never reach the calculation. Inspect the tool result separately from the final reply.
+3. Compile the public examples under strict TypeScript with exact optional properties. Check literal and supported library schemas, optional fields and invalid accesses. Compare a string-to-number validator with a converter alone. Check the actual argument type in `execute`. With 30 clicks, verify that 2,000 impressions yield 1.5% and zero impressions never reach the calculation. Inspect the tool result separately from the final reply.
 4. Exercise duplicate names from static declarations and factories, conflicting server sources and ambiguous entries. Verify actionable refusals without model execution. Compare string and imported selectors in source and package builds, including requirements and duplicate detection.
 5. Use the same host and caller with a compatible native definition. Apply [P8–P12](portability.md#portability-checks) without requiring native tools to be rewritten.
 6. Compare a bare directory with a CLI-generated project. Verify that the checklist works with the declared file tools and no shell. Remove the selection, rebuild and check that neither the CLI nor the embedded host adds those tools.

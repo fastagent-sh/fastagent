@@ -20,6 +20,8 @@ Create a **new instance**, start **an existing instance on this host**, or conne
 
 The host calls top-level `createAgent()` or `startAgent()` with a definition it constructs, [loads from a directory](authoring.md#choose-the-source-explicitly) or imports from a package. The definition can contain executable tools and factories, but it has no lifecycle methods. The host selects the runtime. A service client needs only `connectAgent()` and no access to storage. Creation and startup are not remote Agent API operations.
 
+Validate `createAgent` and `startAgent` options at runtime before applying defaults, allocating resources or touching instance state. Reject unknown fields, invalid values and incompatible combinations, including options passed through variables or spreads. Only omission selects a default. For example, `activate` belongs to creation only; a misspelled flag must never start a worker.
+
 ## Creation contract
 
 1. Verify that the host is authorized to create an instance for the selected program and that the target is unused. A store that cannot be read is not an empty store. An instance with no messages is still an existing instance.
@@ -51,13 +53,13 @@ For copied or restored state, verify the [recovery set and writer transfer](stor
 
 ### Production identity checks
 
-Production recovery requires trusted evidence of [which agent to expect](domain-model.md#instance-identity) independent of the state being opened. A host record or trusted deployment mapping can provide that evidence. Verify the match at activation, not just in an earlier lookup. Missing or invalid evidence must never weaken a required check.
+Every restart requires trusted evidence of [which agent to expect](domain-model.md#instance-identity) independent of the state being opened. When opening a location directly, supply the expected instance ID. A trusted host binding may perform the equivalent check. A local `root` locates files; shared storage needs an explicit target independent of the program's display name.
 
-Local development may rely on a dedicated location alone. This detects missing state but cannot detect a valid database mounted for the wrong account. Even a matching ID cannot prove freshness or establish write authority across copies.
+Reject missing, invalid or mismatched evidence. Recheck the identity under [write ownership](storage.md#write-ownership) before native repair or dispatch. A prior lookup can race a target replacement. Checking the returned handle is too late.
 
 ## Defaults and limits
 
-- **Quickstart:** a freshly initialized project's own development target may allow one-time creation. Never infer first use from missing state. Repeating `init` must not reset an agent.
+- **Quickstart:** the CLI may provision a fresh project's development target once and keep its trusted identity outside that target. Never infer first use from missing state or a missing identity record. Repeating `init` must not reset an agent.
 - **Restarts:** `fastagent start`, `--last`, explicit storage targets, and subsequent CLI invocations require existing state. Never fall back to `createAgent()` when `startAgent()` fails.
 - **Replacement:** reuse of a retired location creates a new identity. A compatible [program upgrade](domain-model.md#program-upgrades) retains the original identity.
 
@@ -67,7 +69,7 @@ The operation names and outcomes above are the design baseline. The option names
 
 ### Local development
 
-Assume `growth-agent.ts` exports a [definition](authoring.md#start-in-an-application). The same operations apply to a loaded directory or installed package.
+Assume `growth-agent.ts` exports a [definition](authoring.md#start-in-an-application). The application keeps `projects` outside the work directory. The same operations apply to a loaded directory or installed package.
 
 ```ts
 import { resolve } from "node:path";
@@ -76,16 +78,18 @@ import growthAgent from "./growth-agent.ts";
 
 const root = resolve("./data/project-a");
 const agent = await createAgent(growthAgent, { root });
-const originalId = agent.id;
 try {
+  await projects.saveAgentId(projectId, agent.id);
   await agent.invoke({ content: "Research developer questions about shared files." });
 } finally {
   await agent.close();
 }
 
-const restarted = await startAgent(growthAgent, { root });
+const expectedId = await projects.getAgentId(projectId);
+if (!expectedId) throw new Error("Missing agent identity for this project");
+const restarted = await startAgent(growthAgent, { root, expectedId });
 try {
-  console.log(restarted.id === originalId); // true
+  console.log(restarted.id === expectedId); // true
 } finally {
   await restarted.close();
 }
@@ -93,7 +97,7 @@ try {
 
 ### Initialize without activating
 
-A provisioning job could receive only an identity receipt. Here `projects` belongs to the application, outside the volume being checked.
+A provisioning job can request only an identity receipt. Save it in the same independent application record before starting a worker.
 
 ```ts
 const { id } = await createAgent(growthAgent, { root, activate: false });
@@ -102,13 +106,7 @@ await projects.saveAgentId(projectId, id);
 
 ### Start or restart
 
-A worker could load the expected ID from that record. A deployment can also supply an equivalent independent check without requiring every caller to pass an ID.
-
-```ts
-const expectedId = await projects.getAgentId(projectId);
-if (!expectedId) throw new Error("Missing agent identity for this project");
-const agent = await startAgent(growthAgent, { root, expectedId });
-```
+Use the same checked startup as in [local development](#local-development) after either form of creation. If saving the identity fails, [reconcile creation](#interrupted-creation) before retrying. Do not read the expected ID from the storage being verified.
 
 ## Acceptance cases
 
@@ -116,11 +114,11 @@ Exercise local and shared backends where applicable. Inspect durable state and e
 
 1. Create two independent agents from one definition. Both handles are immediately usable, with different identities and no work submitted by creation itself.
 2. Close and reopen an unused agent. Its identity is unchanged. A second create fails. An empty replacement volume or unknown database key cannot be opened.
-3. Initialize without activation while execution credentials and plugin services are unavailable. Verify the identity receipt, no factory or plugin startup and no dispatch. Supply the prerequisites, start the instance, interrupt accepted work and replace the worker. Verify that startup can resume it without a new submission. Constructing a remote client must not start a local worker.
-4. Point A at B's valid state. Strict opening cannot expose B's work. Repeat with missing and invalid verification evidence.
+3. Initialize without activation while execution credentials and plugin services are unavailable. Verify the identity receipt, no factory or plugin startup and no dispatch. Pass a variable with `actviate: false` (misspelled) to creation, then pass `activate: false` to startup. Both must fail before allocation, state changes or activation. Supply the prerequisites, start the instance, interrupt accepted work and replace the worker. Verify that startup can resume it without a new submission. Constructing a remote client must not start a local worker.
+4. Point A at B's valid state. Strict opening cannot expose B's work. Repeat with missing and invalid verification evidence. Swap the target after a successful preflight but before acquiring ownership. Verify no native repair or dispatch.
 5. Race two creators for one target. Only one creation commits. The loser does not acquire a handle.
 6. Interrupt creation before commit, fail activation after commit, and lose the response. Verify each [recovery path](#interrupted-creation) without duplicate initialization.
 7. Attempt a conflicting open during handoff. Verify the same identity afterward and that the former owner cannot overwrite confirmed progress.
 8. Retire A and create B at the same location. A's trusted identity must not activate B even with the same definition.
-9. Run the local Quickstart, remove the store, and retry with and without `--last`. Neither invocation may create replacement state.
+9. Run the local Quickstart, remove the store, and retry with and without `--last`. Neither invocation may create replacement state. Restore the original store, remove only the independent identity record and verify the same refusal.
 10. Open a populated instance with an incompatible harness and an empty native namespace. Verify no new history, dispatch or decision consumption. Reopen with the original compatible harness and recover the same receipts, queue and pending wait.

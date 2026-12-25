@@ -7,7 +7,7 @@ status: proposed
 
 > **Proposed contract.** This defines what an operator must be able to establish. It adds no message status, inspection endpoint or management protocol.
 
-**What happened to my request, what is stopping it, and what can I safely do next?** Start with the original instance and receipt. If the reply was lost, follow the [admission and retry rules](agent-api.md#submit-wait-and-reconnect). The latest session or a new invocation cannot answer that question.
+**What happened to my request, what is stopping it, and what can I safely do next?** Start with the original instance and receipt. If the reply was lost, follow the [original request scope](session-model.md#retries-and-identity-reuse). The latest session or a new invocation cannot answer that question.
 
 ## Who needs to act?
 
@@ -52,7 +52,7 @@ Inspection must not import author modules, construct tools, refresh provider gra
 
 | What the caller needs | How to recover it |
 | --- | --- |
-| One request | Read `messages.get(id)`. A queued input can be canceled without ever producing a user entry. If the receipt was lost, follow the [uncertain admission rules](agent-api.md#submit-wait-and-reconnect). |
+| One request | Read `messages.get(id)`. For a lost input receipt, [look up the key with its original selector](session-model.md#retries-and-identity-reuse). A queued input can be canceled without ever producing a user entry. |
 | A session timeline | Resume [session events](agent-api.md#follow-a-session) from the last entry applied to this instance and session. Save the cursor with the applied update. If E2 arrived but only E1 was applied, reconnect from E1. Merge repeated entries by ID. |
 | Current activity or a decision | Refresh the session snapshot and the affected message. Replace any partial reply with the current draft, or clear it if absent. Use the committed answer when available. A changed pending set need not add a history entry. |
 
@@ -67,15 +67,23 @@ Keep observations independent. Ignore late updates from a connection the caller 
 | Where progress stopped | What to establish | Who can act |
 | --- | --- | --- |
 | Startup or recovery | Which prerequisite or compatibility check failed? Was the instance [already created](instance-opening.md#interrupted-creation)? | The host repairs the binding or deployment before attempting activation on the same instance. |
-| Submission | Was this attempt explicitly refused, accepted, or left unconfirmed? | The caller follows the [admission rules](agent-api.md#submit-wait-and-reconnect). A refusal of a later attempt says nothing about a previous lost reply. |
+| Submission | Was this attempt explicitly refused, accepted, or left unconfirmed? | The caller follows the [admission rules](execution-model.md#admission-and-steering). A refusal of a later attempt says nothing about a previous lost reply. |
 | Observation | Which receipt or applied cursor is still valid? | The viewer [reconnects](#reconnect-without-sending-work). A failed lookup does not settle the message. |
 | Execution | Did the harness retry a model request, record a tool error, reach a limit or settle the message as failed? | The harness owns attempts within the [remaining budget](execution-model.md#step-budget). A program may handle a tool error and still answer. A recognized retry retrieves a terminal outcome without restarting work. |
 | Control | Did the intended decision, update or stop commit, and what was its scope? | The authorized caller checks that target. A lost acknowledgment does not establish that the control failed. |
 
-**Retry the right operation.** A transient cause, a safe repeat and a useful next action are separate questions. Neither `retryable` nor an HTTP status establishes what committed. `Retry-After` describes timing only. An unknown error does not authorize a write.
+**Did the write commit?** On a write error, `commit` describes only this attempt at the requested runtime operation. Keep the original selector separate from any resolved session ID. For example, an automatic submission can return a session ID without changing its key-only lookup scope. Preserve the supplied key and authorized receipt IDs.
+
+| `commit` | What to do |
+| --- | --- |
+| `not_applied` | This attempt did not commit. Address the refusal and check that the original intent and target still hold. |
+| `unknown` | The write may have committed. Check the original scope without sending work. A missing reply, a timeout or an unreadable response alone cannot justify a resend. |
+| `applied` | The write committed, but a later step such as observation failed. Use the receipt or inspect the affected state. Do not repeat the write to recover the reply. |
+
+A failed read, a stored execution error and an interrupted stream are separate from write errors. None establishes a business outcome. The proposed `/v2` contract omits the `retryable` hint. Keep `/v1` unchanged. Neither that hint nor an HTTP status proves that a write committed. `Retry-After` describes timing only.
 
 - Address the cause of a failed read, then read the original target again. If a receipt is known, prefer lookup over resending input.
-- Repeat a write automatically only if it is known not to have taken effect or the operation recognizes the same request within its [retry scope](session-model.md#retries-and-identity-reuse). Preserve the original intent, target and key, and check current access. Otherwise report the uncertainty and what can be inspected.
+- Only consider an automatic retry if all attempts are known not to have committed or the operation recognizes the same request within its [retry scope](session-model.md#retries-and-identity-reuse). Preserve the original intent, target and key, and check current access. Otherwise report the uncertainty and what can be inspected.
 - Never repeat a session-wide cancellation to find out whether it worked. If A stopped and B arrived later, a second [cancel](session-model.md#admission-and-control) can stop B. Likewise, reapplying an old setting can overwrite a newer choice. A fresh control requires a fresh decision.
 
 ## Choose a safe next action
@@ -159,7 +167,7 @@ Apply the [capability rules](harness-contract.md#capability-requirements) to eac
 | O9 · Cursor boundary | Compare history, live delivery and replay after each entry in a multi-tool approval round. Disconnect after receiving E2 but before applying it. Commit more work during replay. | Resuming from E1 includes E2 exactly once. Test absent, matching and newer SSE headers against the [cursor rules](agent-api.md#follow-a-session). Same IDs, order, timestamps and data without gaps or overlap at handoff. |
 | O10 · Missed controls | Disconnect before a partial decision and separately before canceling queued input. | Recover the remaining questions and stopped messages even if no entry was added. Do not answer again or rely on replaying `done`. |
 | O11 · Independent viewers | Pause one viewer, detach another and keep a third current through a burst and sustained lag. Separately compare message-only and session access during a shared wait. | Bound buffers, signal gaps and verify the other viewer, tool log and outcome. On initial read and reconnect, disclose no unrelated data. Return a complete authorized wait or refuse that view. |
-| O12 · Lost acknowledgment | Drop the first request before delivery, lose the reply after commit or interrupt a wait with a known receipt. Replace the worker. Test both checking and retrying. | With intent withdrawn, read only. Report unknown if the key alone cannot establish acceptance. With intent retained, retry inside the window. Verify one admission and no duplicate dispatch. |
+| O12 · Lost acknowledgment | Drop or delay input before delivery, lose a reply after commit, or interrupt observation after a known receipt. Replace the worker. Include a same-key input in another scope. | Check only the original scope. No work starts from the read. A miss before delivery leaves acceptance uncertain. Preserve known acceptance after an observation failure. Retry only with continuing intent inside the window; verify one admission and one fixture dispatch. |
 | O13 · Lost control response | Lose a cancel response for A, admit B and reconnect. Also lose a settings update response before a newer update. | Inspection preserves B and the newer settings. No implicit repeat of either control. |
 | O14 · Error scope | Contrast a tool error followed by an answer with a terminal model failure after internal retries. Look up each receipt and repeat the keyed input. | Retain the tool error and the actual message outcomes. No new attempts on a terminal retry, even for a transient cause. |
 | O15 · Refusal or delay | Refuse input behind a human wait and separately at queue capacity. Interrupt observation of accepted work. | Identify the blocking condition within scope. No input on refusal, no loss of accepted work, and no automatic approval or change of queue policy. |
