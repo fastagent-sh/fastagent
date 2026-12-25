@@ -28,6 +28,7 @@ import {
 } from "@fastagent-sh/client/agent-api";
 import { type SqliteStoreHandle, openPostgresStore, openSqliteStore } from "./storage/instance-store.ts";
 import { log } from "./log.ts";
+import type { FencedPgWriter } from "./storage/postgres-kit.ts";
 import type { PostgresDatabase } from "./postgres.ts";
 
 interface ConversationSetOptions {
@@ -61,6 +62,7 @@ export interface EffectConversationStore {
 }
 
 interface ConversationStoreOptions {
+  readonly writer?: FencedPgWriter;
   /** Retention window for ephemeral `Idempotency-Key` bindings (default: 24 hours). */
   readonly ephemeralTtlMs?: number;
   /** Maximum ephemeral entries kept in memory before evicting oldest (default: 10,000). */
@@ -274,7 +276,7 @@ function postgresConversationStoreEffect(
   options: ConversationStoreOptions = {},
 ): EffectConversationStore {
   const ttlMs = options.ephemeralTtlMs ?? DEFAULT_EPHEMERAL_TTL_MS;
-  const store = openPostgresStore(database, PG_SCHEMA, "conversation store");
+  const store = openPostgresStore(database, PG_SCHEMA, "conversation store", options.writer);
   const lastPrunedAt = Ref.makeUnsafe(0);
 
   return {
@@ -302,7 +304,7 @@ function postgresConversationStoreEffect(
       const isEphemeral = setOptions?.ephemeral === true;
       yield* Effect.tryPromise({
         try: () =>
-          store.query(
+          store.write(
             `INSERT INTO fastagent_conversations (instance, name, session_id, ephemeral, updated_at)
          VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (instance, name) DO UPDATE SET
@@ -321,7 +323,7 @@ function postgresConversationStoreEffect(
       if (shouldPrune) {
         yield* Effect.tryPromise({
           try: () =>
-            store.query(
+            store.write(
               "DELETE FROM fastagent_conversations WHERE instance = $1 AND ephemeral = TRUE AND updated_at <= $2",
               [instance, current - ttlMs],
             ),

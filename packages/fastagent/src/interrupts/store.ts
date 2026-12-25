@@ -25,6 +25,7 @@ import {
   agentError,
 } from "@fastagent-sh/client/agent-api";
 import type { ToolApprovalDecision } from "../harnesses/tool.ts";
+import type { FencedPgWriter } from "../storage/postgres-kit.ts";
 import type { PostgresDatabase } from "../postgres.ts";
 import { type ScopedKvStore, openMemoryKvStore, openPostgresKvStore, openSqliteKvStore } from "../storage/kv.ts";
 
@@ -188,11 +189,15 @@ export function sqliteInterruptStore(filePath: string): InterruptStore {
   );
 }
 
-export function postgresInterruptStore(database: PostgresDatabase, instanceName: string): InterruptStore {
+export function postgresInterruptStore(
+  database: PostgresDatabase,
+  instanceName: string,
+  writer: FencedPgWriter,
+): InterruptStore {
   if (!instanceName) {
     throw new Error("postgresInterruptStore requires a non-empty instance name");
   }
-  return interruptStoreOver(openPostgresKvStore(database, instanceName, INTERRUPT_KV_SPEC));
+  return interruptStoreOver(openPostgresKvStore(database, instanceName, INTERRUPT_KV_SPEC, writer));
 }
 
 export type StagedApprovalInterruptItem = {

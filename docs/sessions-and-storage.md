@@ -55,6 +55,8 @@ Before transferring data or starting a replacement, verify the intended provider
 
 ## Bring Your Own PostgreSQL (Neon, Supabase, AWS RDS)
 
+For PostgreSQL, conversation bindings, human decisions and Code Mode state use the same writer authority as the selected harness. After takeover a previous worker cannot commit these writes. Custom PostgreSQL harnesses must expose `workWriter` on their storage handle. This does not coordinate different harnesses or protect external files.
+
 FastAgent uses a standard `pg` pool. Configure `FASTAGENT_DATABASE_URL` for your PostgreSQL service and verify connectivity, permissions and TLS settings from the deployed worker:
 
 ```bash

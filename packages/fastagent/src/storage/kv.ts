@@ -4,6 +4,7 @@
  * while keeping reads/lists/deletes DDL-free on untouched SQLite files and PostgreSQL databases.
  */
 import { existsSync } from "node:fs";
+import type { FencedPgWriter } from "./postgres-kit.ts";
 import type { PostgresDatabase } from "../postgres.ts";
 import { type SqliteStoreHandle, openPostgresStore, openSqliteStore } from "./instance-store.ts";
 
@@ -162,7 +163,12 @@ CREATE TABLE IF NOT EXISTS ${spec.table} (
   };
 }
 
-export function openPostgresKvStore(database: PostgresDatabase, instance: string, spec: KvTableSpec): ScopedKvStore {
+export function openPostgresKvStore(
+  database: PostgresDatabase,
+  instance: string,
+  spec: KvTableSpec,
+  writer?: FencedPgWriter,
+): ScopedKvStore {
   if (!instance || instance.trim() === "") {
     throw new Error(`${spec.label} requires a non-empty instance name`);
   }
@@ -180,7 +186,7 @@ CREATE TABLE IF NOT EXISTS ${spec.table} (
 );
 `;
 
-  const store = openPostgresStore(database, schema, spec.label);
+  const store = openPostgresStore(database, schema, spec.label, writer);
   const selectSql = `SELECT ${spec.valueColumn} AS val FROM ${spec.table} WHERE instance = $1 AND ${spec.keyColumn} = $2`;
   const upsertSql = `INSERT INTO ${spec.table} (instance, ${spec.keyColumn}, ${spec.valueColumn}, updated_at)
     VALUES ($1, $2, $3, $4)
@@ -195,10 +201,10 @@ CREATE TABLE IF NOT EXISTS ${spec.table} (
       return rows?.[0]?.val;
     },
     async put(key, value) {
-      await store.query(upsertSql, [instance, key, value, Date.now()]);
+      await store.write(upsertSql, [instance, key, value, Date.now()]);
     },
     async del(key) {
-      await store.queryIfExists(deleteSql, [instance, key]);
+      await store.deleteIfExists(deleteSql, [instance, key]);
     },
     async list(prefix = "") {
       const rows =

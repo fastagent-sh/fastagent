@@ -18,7 +18,7 @@ import {
   type PgLeaseHandoff,
 } from "../../harness.ts";
 import { assembleAgent } from "./open.ts";
-import { openPostgresStorage } from "./postgres/storage.ts";
+import { PostgresStorage, openPostgresStorage } from "./postgres/storage.ts";
 import { openLockedStorage } from "./storage.ts";
 
 const INSTANCE_HOLDERS =
@@ -68,6 +68,7 @@ export const piDurableProvider: HarnessProvider<PiDurableStorageHandle> = {
           : await openLockedStorage(ctx.chosen.file, ctx.chosen.holders);
     return {
       raw,
+      ...(raw instanceof PostgresStorage && { workWriter: raw.workWriter }),
       close: () => raw.close(BACKGROUND_CONTEXT),
     };
   },

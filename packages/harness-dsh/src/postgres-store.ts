@@ -7,6 +7,7 @@ import {
   acquirePgInstanceLease,
   createFencedPgWriter,
   migratePgSchema,
+  type FencedPgWriter,
   type PgDatabase,
   type PgExecutor,
   type PgLeaseHandoff,
@@ -43,6 +44,7 @@ export interface PostgresDshStoreOptions {
 export interface PostgresDshEventStore extends DshEventStoreBackend {
   readonly instance: string;
   readonly owner: string;
+  readonly workWriter: FencedPgWriter;
   close(): Promise<void>;
 }
 
@@ -285,6 +287,7 @@ export async function openPostgresDshStore(
   return {
     instance,
     owner: lease.owner,
+    workWriter: fencedWriter,
 
     async create(header, createOptions = {}) {
       assertStoreOpen();
