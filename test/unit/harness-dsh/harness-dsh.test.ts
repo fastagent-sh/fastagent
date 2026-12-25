@@ -46,9 +46,10 @@ describe("DSH dispatch checkpoints", () => {
     const faux = fauxProvider({ provider: "checkpoint", models: [{ id: "m" }] });
     const models = createModels();
     models.setProvider(faux.provider);
-    const open = (storage = store) =>
+    const open = (storage = store, unfinished: "resume" | "hold" = "resume") =>
       openDshAgent({
         name: "checkpoint",
+        unfinished,
         workdir: process.cwd(),
         storage,
         models,
@@ -59,14 +60,18 @@ describe("DSH dispatch checkpoints", () => {
     const agent = await open();
     const { id: sessionId } = await agent.sessions.create();
     const writer = await created.promise;
-    const reopenPrefix = async (events: readonly DshSessionEvent[], rows: readonly DshStoredMessage[]) => {
+    const reopenPrefix = async (
+      events: readonly DshSessionEvent[],
+      rows: readonly DshStoredMessage[],
+      unfinished: "resume" | "hold" = "resume",
+    ) => {
       const replacement = new MemoryDshEventStore();
       const handle = await replacement.create(writer.header);
       await handle.append(events);
       await handle.close();
       for (const meta of await store.listSessionMetas()) await replacement.putSessionMeta(meta);
       for (const row of rows) await replacement.putMessage(row);
-      return { replacement, next: await open(replacement) };
+      return { replacement, next: await open(replacement, unfinished) };
     };
     const echoInputs = () => {
       const observed: unknown[] = [];
@@ -81,168 +86,148 @@ describe("DSH dispatch checkpoints", () => {
     return { store, agent, sessionId, writer, execute, faux, open, reopenPrefix, echoInputs };
   }
 
-  it.each(["protected", "older", "handoff"])("checks queued dispatch evidence across recovery: %s", async (version) => {
-    const { fauxAssistantMessage, fauxToolCall } = await import("@earendil-works/pi-ai");
-    const { agent, sessionId, store, writer, execute, faux, reopenPrefix } = await checkpointSession();
-    const release = Promise.withResolvers<void>();
-    const call = () => fauxAssistantMessage([fauxToolCall("mark", {})], { stopReason: "toolUse" });
-    faux.setResponses([
-      async () => {
-        await release.promise;
-        return fauxAssistantMessage("answer A");
-      },
-      call(),
-      fauxAssistantMessage("done"),
-      call(),
-      fauxAssistantMessage("duplicate"),
-    ]);
-    const key = { sessionId, idempotencyKey: "B" };
-    try {
-      const a = await agent.messages.send({ sessionId, content: "A" });
-      await agent.messages.send({ ...key, content: "B" });
-      const rows = await store.listMessages(sessionId);
-      expect(rows.map((row) => row.status)).toEqual(["running", "queued"]);
-      release.resolve();
-      await agent.messages.get(key, { wait: 3 });
-      expect(execute).toHaveBeenCalledTimes(1);
-      // The older writer entered B's tool while its second turn and running row were still buffered.
-      const { events } = await writer.read();
-      const prefix = events.slice(0, events.findIndex((event) => event.type === "turn/end") + 1);
-      if (version === "older") {
-        for (const { type, data } of prefix) {
-          if (
-            type === "user/message" &&
-            data &&
-            typeof data === "object" &&
-            "source" in data &&
-            data.source &&
-            typeof data.source === "object"
-          ) {
-            Reflect.deleteProperty(data.source, "dispatchCheckpoint");
-          }
-        }
-      } else if (version === "handoff") {
-        // Another writer resumed the session but left no evidence of its dispatch policy.
-        const handoff = { seq: prefix.length, time: Date.now(), type: "session/end-seed", data: {} };
-        prefix.push(handoff);
-      }
-      const { next } = await reopenPrefix(prefix, rows);
+  it.each(["resume", "hold"] as const)(
+    "projects native delivery without duplicating the first input: %s",
+    async (mode) => {
+      const { agent, sessionId, writer, store, reopenPrefix, echoInputs } = await checkpointSession();
+      const observed = echoInputs();
+      const key = { sessionId, idempotencyKey: "A" };
       try {
-        const b = await next.messages.get(key, { wait: 3 });
-        if (version === "protected") {
-          expect(b.status).toBe("completed");
-        } else {
-          expect(b).toMatchObject({ status: "failed", error: { code: "unconfirmed", retryable: false } });
-          expect(execute).toHaveBeenCalledTimes(1);
-          expect(faux.state.callCount).toBe(3);
+        await agent.messages.send({ ...key, content: "A" });
+        const rows = await store.listMessages(sessionId);
+        const result = await agent.messages.get(key, { wait: 3 });
+        expect(result.entryId).toBeDefined();
+        const { events } = await writer.read();
+        const cut = events.findIndex((e) => e.type === (mode === "resume" ? "turn/start" : "assistant/message"));
+        expect(cut).toBeGreaterThan(0);
+        const { next } = await reopenPrefix(events.slice(0, cut), rows, mode);
+        try {
+          if (mode === "hold") {
+            expect(await next.messages.get(key)).toMatchObject({ status: "running", entryId: result.entryId });
+          } else {
+            expect((await next.messages.get(key, { wait: 3 })).answer?.text).toBe("reply:A");
+            await vi.waitFor(() => expect(next.busy()).toBe(false));
+          }
+        } finally {
+          await next.close();
         }
-        expect((await next.messages.get({ sessionId, messageId: a.id })).answer?.text).toBe("answer A");
+        expect(observed).toEqual(mode === "hold" ? ["A"] : ["A", "A"]);
       } finally {
-        await next.close();
+        await agent.close();
       }
-    } finally {
-      release.resolve();
-      await agent.close();
-    }
-  });
+    },
+  );
 
-  it.each(["disposed", "interrupted"])(
-    "does not carry active dispatch permission across a silent writer: %s",
+  it.each(["interrupted", "canceled"])(
+    "does not wake canceled inbox entries when the active turn is %s",
     async (ending) => {
       const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
-      const { agent, sessionId, store, faux, reopenPrefix } = await checkpointSession();
-      const key = { sessionId, idempotencyKey: "A" };
+      const { agent, sessionId, store, writer, faux, reopenPrefix, echoInputs } = await checkpointSession();
       const entered = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
       faux.setResponses([
         async () => {
           entered.resolve();
           await release.promise;
-          return fauxAssistantMessage("answer");
+          return fauxAssistantMessage("A");
         },
       ]);
-      await agent.messages.send({ ...key, content: "A" });
-      if (ending === "interrupted") await entered.promise;
-      const rows = await store.listMessages(sessionId);
-      const closing = agent.close();
-      release.resolve();
-      await closing;
-      const reader = await store.open(sessionId, "read");
-      const { events } = await reader.read();
-      await reader.close();
-      const prefix =
-        ending === "disposed" ? events : events.slice(0, events.findIndex((e) => e.type === "request/header") + 1);
-      const { next, replacement } = await reopenPrefix(prefix, rows);
-      await next.close();
-      const resumed = await replacement.open(sessionId, "read");
-      const history = (await resumed.read()).events;
-      await resumed.close();
-      // Only the intervening writer's resume reached storage before its tool ran.
-      const boundary = history.findLastIndex((e) => e.type === "session/end-seed");
-      expect(boundary).toBeGreaterThan(0);
-      faux.setResponses([fauxAssistantMessage("duplicate")]);
-      const calls = faux.state.callCount;
-      const last = await reopenPrefix(history.slice(0, boundary + 1), rows);
       try {
-        expect(await last.next.messages.get(key, { wait: 3 })).toMatchObject({
-          status: "failed",
-          error: { code: "unconfirmed", retryable: false },
-        });
-        expect(faux.state.callCount).toBe(calls);
+        await agent.messages.send({ sessionId, content: "A", idempotencyKey: "A" });
+        await entered.promise;
+        const b = await agent.messages.send({ sessionId, content: "B" });
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        // The message cancellation committed before the native inbox removal.
+        const { events } = await writer.read();
+        expect(events.at(-1)?.type).toBe("agent/inbox/spliced");
+        expect((await agent.sessions.cancel(sessionId)).stopped).toContain(b.id);
+        if (ending === "canceled") {
+          release.resolve();
+          expect((await agent.messages.get({ sessionId, idempotencyKey: "A" }, { wait: 3 })).status).toBe("canceled");
+        }
+        const observed = echoInputs();
+        const { next } = await reopenPrefix(events, await store.listMessages(sessionId));
+        try {
+          if (ending === "interrupted") await next.messages.get({ sessionId, idempotencyKey: "A" }, { wait: 3 });
+          const c = await next.messages.send({ sessionId, content: "C" }, { wait: 3 });
+          expect(c.answer?.text).toBe("reply:C");
+          expect(observed).not.toContain("B");
+          expect((await next.messages.get({ sessionId, messageId: b.id })).status).toBe("canceled");
+        } finally {
+          await next.close();
+        }
       } finally {
-        await last.next.close();
+        release.resolve();
+        await agent.close();
       }
     },
   );
 
-  it.each(["claimed", "steering"])("restores native input order before waking the driver: %s", async (cut) => {
-    const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
-    const { agent, sessionId, store, writer, faux, reopenPrefix, echoInputs } = await checkpointSession();
-    const entered = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    faux.setResponses([
-      async () => {
-        entered.resolve();
-        await release.promise;
-        return fauxAssistantMessage("original");
-      },
-      fauxAssistantMessage("second"),
-      fauxAssistantMessage("third"),
-    ]);
-    const ref = (idempotencyKey: string) => ({ sessionId, idempotencyKey });
-    try {
-      await agent.messages.send({ ...ref("A"), content: "A" });
-      await entered.promise;
-      await agent.messages.send({ ...ref("B"), content: "B" });
-      await agent.messages.send({ ...ref("C"), content: "C", whenBusy: cut === "steering" ? "steer" : "queue" });
-      const rows = await store.listMessages(sessionId);
-      release.resolve();
-      await agent.messages.get(ref(cut === "claimed" ? "C" : "B"), { wait: 3 });
-      const { events } = await writer.read();
-      const firstEnd = events.findIndex((e) => e.type === "turn/end");
-      const stop =
-        cut === "claimed"
-          ? events.findIndex((e, i) => i > firstEnd && e.type === "step/start")
-          : events.findIndex((e) => e.type === "assistant/message");
-      expect(events[stop - 1]?.type).toBe("agent/inbox/spliced");
-      const observed = echoInputs();
-      const { next } = await reopenPrefix(events.slice(0, stop), rows);
+  it.each(["claimed", "steering", "incorporated", "early progress"])(
+    "restores native input order before waking the driver: %s",
+    async (cut) => {
+      const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
+      const { agent, sessionId, store, writer, faux, reopenPrefix, echoInputs } = await checkpointSession();
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      faux.setResponses([
+        async () => {
+          entered.resolve();
+          await release.promise;
+          return fauxAssistantMessage("original");
+        },
+        fauxAssistantMessage("second"),
+        fauxAssistantMessage("third"),
+      ]);
+      const ref = (idempotencyKey: string) => ({ sessionId, idempotencyKey });
       try {
-        const answer = async (key: string) => (await next.messages.get(ref(key), { wait: 3 })).answer?.text;
-        expect(await answer("A")).toBe(cut === "steering" ? "reply:C" : "original");
-        expect(await answer("B")).toBe("reply:B");
-        expect(await answer("C")).toBe("reply:C");
-        expect(observed).toEqual(cut === "steering" ? ["C", "B"] : ["B", "C"]);
+        await agent.messages.send({ ...ref("A"), content: "A" });
+        await entered.promise;
+        await agent.messages.send({ ...ref("B"), content: "B" });
+        await agent.messages.send({ ...ref("C"), content: "C", whenBusy: cut === "steering" ? "steer" : "queue" });
+        const rows = await store.listMessages(sessionId);
+        release.resolve();
+        await agent.messages.get(ref(cut === "steering" ? "B" : "C"), { wait: 3 });
+        const { events } = await writer.read();
+        const firstEnd = events.findIndex((e) => e.type === "turn/end");
+        const secondInput = events.findIndex((e, i) => i > firstEnd && e.type === "user/message");
+        const stop =
+          cut === "steering"
+            ? events.findIndex((e) => e.type === "assistant/message")
+            : cut === "incorporated"
+              ? secondInput + 1
+              : events.findIndex((e, i) => i > firstEnd && e.type === "step/start");
+        expect(events[stop - 1]?.type).toBe(cut === "incorporated" ? "user/message" : "agent/inbox/spliced");
+        const observed = echoInputs();
+        const prefixRows =
+          cut === "early progress"
+            ? rows.map((row) =>
+                row.idempotencyKey === "B" ? { ...row, status: "running" as const, entryId: `e_${secondInput}` } : row,
+              )
+            : rows;
+        const { next } = await reopenPrefix(events.slice(0, stop), prefixRows);
+        try {
+          const answer = async (key: string) => (await next.messages.get(ref(key), { wait: 3 })).answer?.text;
+          expect(await answer("A")).toBe(cut === "steering" ? "reply:C" : "original");
+          expect(await answer("B")).toBe("reply:B");
+          expect(await answer("C")).toBe("reply:C");
+          expect(observed).toEqual(cut === "steering" ? ["C", "B"] : ["B", "C"]);
+          const entries = [];
+          for await (const event of next.messages.stream({ ...ref("B"), content: "B" })) {
+            if (event.type === "entry") entries.push(event.entry.kind);
+          }
+          expect(entries).toEqual(["user", "assistant"]);
+        } finally {
+          await next.close();
+        }
       } finally {
-        await next.close();
+        release.resolve();
+        await agent.close();
       }
-    } finally {
-      release.resolve();
-      await agent.close();
-    }
-  });
+    },
+  );
 
-  it.each(["interrupted", "completed", "disposed"])(
+  it.each(["interrupted", "completed", "disposed", "partial"])(
     "keeps the whole steering batch across recovery: %s",
     async (ending) => {
       const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
@@ -265,12 +250,9 @@ describe("DSH dispatch checkpoints", () => {
         await agent.messages.send({ ...a, content: "A" });
         await first.promise;
         await agent.messages.send({ ...s, content: "S", whenBusy: "steer" });
+        const rows = await store.listMessages(sessionId);
         release.resolve();
         await agent.messages.get(s, { wait: 3 });
-        const rows = (await store.listMessages(sessionId)).map(({ answer: _answer, ...row }) => ({
-          ...row,
-          status: "running" as const,
-        }));
         const { events } = await writer.read();
         const { next, replacement } = await reopenPrefix(
           events.slice(
@@ -294,7 +276,11 @@ describe("DSH dispatch checkpoints", () => {
                 0,
                 second.findLastIndex((e) => e.type === "assistant/message"),
               );
-        const last = await reopenPrefix(cut, rows);
+        const original = await replacement.getMessageByKey(sessionId, "a");
+        const last = await reopenPrefix(
+          cut,
+          rows.map((row) => (ending === "partial" && original?.id === row.id ? original : row)),
+        );
         try {
           const result = await last.next.messages.get(a, { wait: 3 });
           expect(result.answer?.text).toBe(ending === "interrupted" ? "continued" : "recovered");
@@ -358,6 +344,11 @@ describe("DSH dispatch checkpoints", () => {
       });
       await expect(agent.messages.send(later)).rejects.toMatchObject({ code: "unavailable" });
       expect(await store.getMessageByKey(sessionId, "b")).toBeUndefined();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const replay = [];
+      for await (const event of agent.messages.stream({ ...key, content: "A" })) replay.push(event.type);
+      expect(replay[0]).toBe("message");
+      expect(replay.at(-1)).toBe("stream_error");
       const other = await agent.sessions.create();
       expect((await agent.messages.send({ sessionId: other.id, content: "other" }, { wait: 3 })).answer?.text).toBe(
         "independent",
@@ -373,69 +364,6 @@ describe("DSH dispatch checkpoints", () => {
       faux.appendResponses([fauxAssistantMessage("answer B")]);
       expect((await next.messages.send(later, { wait: 3 })).answer?.text).toBe("answer B");
       expect((await next.messages.get(key)).answer?.text).toBe("recovered A");
-    } finally {
-      await next.close();
-    }
-  });
-
-  it.each(["close", "next step"])("drains the running write before settlement at %s", async (boundary) => {
-    const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
-    const { store, agent, sessionId, faux, writer, open } = await checkpointSession();
-    const first = Promise.withResolvers<void>();
-    const writing = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    const put = store.putMessage.bind(store);
-    store.putMessage = async (row) => {
-      if (row.status === "running" && row.entryId) {
-        writing.resolve();
-        await release.promise;
-      }
-      await put(row);
-    };
-    const flush = writer.flush.bind(writer);
-    writer.flush = async () => {
-      const events = (await writer.read()).events;
-      if (boundary === "next step" && events.some((e) => e.type === "turn/end") && writer.flush !== flush) {
-        writer.flush = flush;
-        throw new Error("final flush failed");
-      }
-      await flush();
-    };
-    faux.setResponses([
-      async () => {
-        await first.promise;
-        return fauxAssistantMessage("original");
-      },
-      fauxAssistantMessage("answer B"),
-    ]);
-    const key = { sessionId, idempotencyKey: "a" };
-    try {
-      await agent.messages.send({ ...key, content: "A" });
-      await writing.promise;
-      if (boundary === "next step") await agent.messages.send({ sessionId, content: "B", idempotencyKey: "b" });
-      first.resolve();
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      expect((await agent.messages.get(key)).status).toBe("running");
-      if (boundary === "close") {
-        const closing = agent.close();
-        release.resolve();
-        await closing;
-      } else {
-        release.resolve();
-        expect((await agent.messages.get({ sessionId, idempotencyKey: "b" }, { wait: 3 })).answer?.text).toBe(
-          "answer B",
-        );
-      }
-    } finally {
-      first.resolve();
-      release.resolve();
-      await agent.close();
-    }
-    expect((await store.getMessageByKey(sessionId, "a"))?.answer?.text).toBe("original");
-    const next = await open();
-    try {
-      expect((await next.messages.get(key)).answer?.text).toBe("original");
-      expect(faux.state.callCount).toBe(boundary === "close" ? 1 : 2);
     } finally {
       await next.close();
     }

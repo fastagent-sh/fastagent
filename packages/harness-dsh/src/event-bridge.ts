@@ -6,13 +6,7 @@ import type { Agent as DshLoopAgent, AssistantStreamFrame } from "@deepseek-ai/d
 import type { ReasoningEffortId } from "@deepseek-ai/dsh-llm";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { type Json, hasEnded } from "@fastagent-sh/client/agent-api";
-import {
-  addTokens,
-  isRetryableLlmFailure,
-  projectSessionEvent,
-  turnResult,
-  uncertainToolResults,
-} from "./projection.ts";
+import { addTokens, incorporated, isRetryableLlmFailure, projectSessionEvent, turnResult } from "./projection.ts";
 import {
   type DshRuntimeState,
   type LiveSession,
@@ -24,7 +18,6 @@ import {
   indexMessage,
   persistSessionMeta,
 } from "./session-state.ts";
-import type { DshStoredMessage } from "./types.ts";
 import { makeAgentOptions } from "./validation.ts";
 
 export function applyScopedSettings(state: DshRuntimeState, live: LiveSession): void {
@@ -76,9 +69,7 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
   const agentCtx = dshAgent.ctx;
   const fail = (error: unknown) => failSessionWatchersAndWaiters(state.liveSessions, live.meta.id, error);
 
-  const history = dshAgent.session.snapshotEvents();
-  live.uncertainToolResults = uncertainToolResults(history);
-  for (const event of history) {
+  for (const event of dshAgent.session.snapshotEvents()) {
     if (event.type === "assistant/message") {
       for (const block of event.data.message.content) {
         if (block.type === "tool-call") live.toolNamesByCallId.set(block.id, block.name);
@@ -105,18 +96,7 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
       }
       return { kind: "reject" as const };
     }
-    // Mark delivery, not enqueue: a different worker can claim a persisted inbox item.
-    const decision = await next();
-    if (decision.kind === "reject") return decision;
-    return {
-      ...decision,
-      messages: decision.messages.map((message) => {
-        const { source } = message;
-        return source.kind === "fastagent-user" || source.kind === "fastagent-recovery"
-          ? { ...message, source: { ...source, dispatchCheckpoint: true as const } }
-          : message;
-      }),
-    };
+    return next();
   });
 
   agentCtx.on("agent/request-error", async (payload, next) => {
@@ -196,7 +176,6 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
   agentCtx.on("session/event", (_session, event) => {
     if (event.type === "turn/start") {
       live.lastAnswerInTurn = undefined;
-      live.cancelRequested = false;
       return;
     }
 
@@ -228,14 +207,7 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
         }
         const existing = getStoredMessage(state, live.meta.id, msgId);
         if (existing !== undefined && !hasEnded(existing)) {
-          const updated: DshStoredMessage = {
-            ...existing,
-            status: "running",
-            entryId: projected.entry.id,
-            updatedAt: Date.now(),
-          };
-          indexMessage(state, updated);
-          live.progressWrites = live.progressWrites.then(() => state.store.putMessage?.(updated)).catch(fail);
+          indexMessage(state, incorporated(existing, projected.entry.id, event.time));
         }
       }
 
@@ -243,20 +215,12 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
         if (projected.modelKey !== undefined && projected.tokens !== undefined) {
           addTokens(live.meta.usage.models, projected.modelKey, projected.tokens);
           live.meta = { ...live.meta, updatedAt: Date.now() };
-          live.progressWrites = live.progressWrites.then(() => persistSessionMeta(state, live.meta)).catch(fail);
+          live.usageWrites = live.usageWrites.then(() => persistSessionMeta(state, live.meta)).catch(fail);
         }
         live.lastAnswerInTurn = projected.answer;
       }
 
       broadcast(live, { type: "entry", entry: projected.entry });
-      return;
-    }
-
-    if (event.type === "user/message" && event.data.source.kind === "fastagent-recovery") {
-      const msgId = event.data.source.messageId;
-      if (!live.activeTurnMessageIds.includes(msgId)) {
-        live.activeTurnMessageIds.push(msgId);
-      }
       return;
     }
 
@@ -273,7 +237,6 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
       live.lastAnswerInTurn = undefined;
       live.activeTools.clear();
       live.liveReply = { active: false, text: "", thinking: "" };
-      live.cancelRequested = false;
 
       const settled = turnMessageIds.flatMap((id) => {
         const stored = getStoredMessage(state, live.meta.id, id);
@@ -310,6 +273,17 @@ export async function ensureDshAgent(state: DshRuntimeState, live: LiveSession):
   const effectiveThinking = live.meta.thinkingLevel ?? state.options.thinkingLevel;
   const handle = await state.ctx.agents.resume({
     resumeSessionId: SessionId(live.meta.id),
+    setup: async (ctx, { inbox, session }) => {
+      // A terminal receipt can outlive an unflushed inbox removal. Check even on a lazy reopen.
+      const stale = [...inbox.nextStep, ...inbox.nextTurn].filter(({ source }) => {
+        if (source.kind !== "fastagent-user") return source.kind === "fastagent-recovery";
+        const row = getStoredMessage(state, live.meta.id, source.messageId);
+        return !row || hasEnded(row);
+      });
+      if (!stale.length) return;
+      for (const item of stale) inbox.remove(item.id);
+      await ctx.sessions.flush(session);
+    },
     agentOptions: makeAgentOptions(effectiveModel, effectiveThinking),
   });
   live.dshHandle = handle;

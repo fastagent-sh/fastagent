@@ -65,14 +65,6 @@ If the final flush or message write fails, a waiting caller can receive `unconfi
 
 A recorded tool call without a recorded result means the tool may have run. Check the destination before repeating an action with side effects. The checkpoint cannot undo an action or guarantee exactly-once execution.
 
-### Upgrading with unfinished work
-
-Drain unfinished work before upgrading where possible. A previous worker could run a tool before saving its call. When the original request survives but dispatch cannot be ruled out, both the model and session history report an unknown outcome. FastAgent preserves the native log.
-
-A saved `queued` status alone does not prove the tool never ran. Recovery checks the last worker's dispatch guarantees and the inputs still pending at a confirmed shutdown. If another worker reopened the session without recording enough evidence, earlier guarantees no longer authorize continuation.
-
-Recovery restores claimed but undelivered inputs ahead of later queued messages. Steering stays on the next-step lane. Inputs processed together keep their shared outcome across restarts. A saved failure after the worker took an input is not a reason to submit it again.
-
-If the interrupted work cannot be identified safely, automatic recovery stops for that session's outstanding messages. Check `messages.get()` for `status: "failed"` and `error.code: "unconfirmed"`. Verify external state before submitting new work. Other sessions remain available. A newer worker cannot enforce these checks on a worker running older code.
+On restart, FastAgent uses the recorded user entries to distinguish inputs already delivered to DSH from those still waiting. It reuses recorded answers, skips canceled inputs, and restores undelivered inputs in order. Steering stays ahead of later follow-ups.
 
 This adapter pins DSH packages at `0.2.2-rc.5`. See [Configuration](https://github.com/fastagent-sh/fastagent/blob/main/docs/configuration.md) and [Moving an agent between hosts](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md#moving-an-agent-between-hosts).

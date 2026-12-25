@@ -24,6 +24,7 @@ import {
   persistSessionMeta,
   requireSession,
   sessionBusy,
+  storageError,
 } from "./session-state.ts";
 import type { AgentCommand } from "@fastagent-sh/fastagent/harness";
 import type { DshStoredMessage } from "./types.ts";
@@ -42,6 +43,8 @@ export async function waitForMessage(
     return toPublicMessage(current);
   }
   if (signal?.aborted) throw signal.reason;
+  if (live.storageStatus === "broken")
+    throw agentError("unconfirmed", storageError.message, { sessionId: live.meta.id, messageId });
 
   return new Promise<Message>((resolve, reject) => {
     let waiterSet = live.waiters.get(messageId);
@@ -87,6 +90,13 @@ function requireWritable(live: LiveSession) {
       sessionId: live.meta.id,
     });
   }
+}
+
+export function userInput(row: DshStoredMessage) {
+  return createUserMessage({
+    content: toDshBlocks(row.modelContent),
+    source: { kind: "fastagent-user", messageId: row.id, displayContent: row.displayContent },
+  });
 }
 
 export async function admitMessage(
@@ -212,20 +222,8 @@ export async function admitMessage(
       live.activeTurnMessageIds.push(messageId);
     }
 
-    const dshUser = createUserMessage({
-      content: toDshBlocks(modelContent),
-      source: {
-        kind: "fastagent-user",
-        messageId,
-        displayContent,
-      },
-    });
-
-    if (busy && whenBusy === "steer") {
-      dshAgent.steer(dshUser);
-    } else {
-      dshAgent.followup(dshUser);
-    }
+    if (busy && whenBusy === "steer") dshAgent.steer(userInput(stored));
+    else dshAgent.followup(userInput(stored));
 
     return { message: toPublicMessage(stored), replayed: false };
   } finally {

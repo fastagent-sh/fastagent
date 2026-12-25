@@ -4,17 +4,16 @@
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { MessageId } from "@fastagent-sh/client/agent-api";
 import { ensureDshAgent, wakePendingInput } from "./event-bridge.ts";
+import { userInput } from "./message-admission.ts";
 import { recoveryEvidence } from "./projection.ts";
-import { type DshRuntimeState, commitFlushedResults, createLiveSession, indexMessage } from "./session-state.ts";
+import {
+  type DshRuntimeState,
+  commitFlushedResults,
+  createLiveSession,
+  indexMessage,
+  readSessionRawEvents,
+} from "./session-state.ts";
 import type { DshStoredMessage } from "./types.ts";
-import { toDshBlocks } from "./validation.ts";
-
-function userInput(row: DshStoredMessage) {
-  return createUserMessage({
-    content: toDshBlocks(row.modelContent),
-    source: { kind: "fastagent-user", messageId: row.id, displayContent: row.displayContent },
-  });
-}
 
 export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise<void> {
   const { store, options, liveSessions, allMessages } = state;
@@ -29,65 +28,40 @@ export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise
   for (const msg of (await store.listMessages?.()) ?? []) indexMessage(state, structuredClone(msg));
 
   for (const live of liveSessions.values()) {
-    const sessionMsgs = [...(allMessages.get(live.meta.id)?.values() ?? [])].sort((a, b) => a.createdAt - b.createdAt);
-    const unfinished = sessionMsgs.filter((m) => m.status === "running" || m.status === "queued");
+    const unfinished = [...(allMessages.get(live.meta.id)?.values() ?? [])]
+      .filter((m) => m.status === "running" || m.status === "queued")
+      .toSorted((a, b) => a.createdAt - b.createdAt);
     if (!unfinished.length) continue;
     if (options.unfinished === "refuse") {
-      await state.ctx.fiber.dispose().catch(() => {});
       throw new Error(
         `this instance has ${unfinished.length} unfinished message(s) from a stopped serve; start the serve (\`fastagent dev\` or \`fastagent start\`) to finish them`,
       );
     }
-    if (options.unfinished === "hold") continue;
-
-    const dshAgent = await ensureDshAgent(state, live);
-    const { session } = dshAgent;
-    const { confirmed, inputs, claimed, canResume } = recoveryEvidence(
-      session.snapshotEvents().slice(0, session.firstLiveSeq),
-      unfinished,
-    );
-    if (confirmed.size) {
-      live.pendingResults = new Map(confirmed);
-      await commitFlushedResults(state, live);
-    }
-    const remaining = unfinished.filter((m) => !confirmed.has(m.id));
-    if (!remaining.length) continue;
-    if (!remaining.every(canResume)) {
-      // A later submission must not wake an older copy of the refused work.
-      const ids = new Set(remaining.map((m) => m.id));
-      for (const item of [...dshAgent.inbox.nextStep, ...dshAgent.inbox.nextTurn]) {
-        const { source } = item;
-        if ((source.kind === "fastagent-user" || source.kind === "fastagent-recovery") && ids.has(source.messageId)) {
-          dshAgent.inbox.remove(item.id);
-        }
-      }
-      await state.ctx.sessions.flush(dshAgent.session);
-      for (const row of remaining) {
-        live.pendingResults.set(row.id, {
-          ...row,
-          status: "failed",
-          updatedAt: Date.now(),
-          error: {
-            code: "unconfirmed",
-            message:
-              "Recovery stopped because earlier actions may have run. Check external state before submitting new work.",
-            retryable: false,
-          },
-        });
-      }
-      await commitFlushedResults(state, live);
+    const dshAgent = options.unfinished === "hold" ? undefined : await ensureDshAgent(state, live);
+    const events = await readSessionRawEvents(state, live);
+    const { confirmed, delivered, claimed } = recoveryEvidence(events, unfinished);
+    for (const row of delivered.values()) indexMessage(state, row);
+    if (!dshAgent) {
+      for (const row of confirmed.values()) indexMessage(state, row);
       continue;
     }
+    const remaining = unfinished.filter((row) => !confirmed.has(row.id));
+    if (confirmed.size) {
+      live.pendingResults = confirmed;
+      await commitFlushedResults(state, live);
+    }
+    if (!remaining.length) continue;
     const { inbox } = dshAgent;
     const pending = new Set(
       [...inbox.nextStep, ...inbox.nextTurn].flatMap(({ source }) =>
         source.kind === "fastagent-user" ? [source.messageId] : [],
       ),
     );
-    const groups = Map.groupBy(remaining, (m) => m.status === "running" || inputs.has(m.id));
-    const running = groups.get(true) ?? [];
+    // A running admission without a native user entry still needs its original first delivery.
+    const first = delivered.size ? undefined : remaining.find((row) => row.status === "running");
     const missingClaims = new Map<string, DshStoredMessage>();
-    for (const row of groups.get(false) ?? []) {
+    for (const row of remaining) {
+      if (delivered.has(row.id) || row === first) continue;
       const steer = row.whenBusy === "steer";
       live.queuedMessages.push({ id: MessageId.make(row.id), mode: steer ? "steer" : "queue" });
       if (pending.has(row.id)) continue;
@@ -99,22 +73,23 @@ export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise
       const row = missingClaims.get(id);
       if (row) inbox.prepend(row.whenBusy === "steer" ? "next-step" : "next-turn", userInput(row));
     }
-    const target = running[0];
-    if (target) {
-      live.activeTurnMessageIds.push(...running.map((m) => m.id));
-      if (!inputs.has(target.id)) {
-        // DSH claims next-step before next-turn. First delivery must precede later steering.
-        const steering = inbox.splice("next-step", 0, inbox.nextStep.length, []);
-        inbox.prepend("next-turn", userInput(target));
-        wakePendingInput(dshAgent);
-        for (const message of steering) dshAgent.steer(message);
-        continue;
-      }
+    if (first) {
+      // DSH claims next-step before next-turn. First delivery must precede later steering.
+      live.activeTurnMessageIds.push(first.id);
+      const steering = inbox.splice("next-step", 0, inbox.nextStep.length, []);
+      if (!pending.has(first.id)) inbox.prepend("next-turn", userInput(first));
+      wakePendingInput(dshAgent);
+      for (const message of steering) dshAgent.steer(message);
+      continue;
+    }
+    if (delivered.size) {
+      const messageIds = [...delivered.keys()];
+      live.activeTurnMessageIds.push(...messageIds);
       inbox.prepend(
         "next-turn",
         createUserMessage({
           content: [{ type: "text", text: "" }],
-          source: { kind: "fastagent-recovery", messageId: target.id },
+          source: { kind: "fastagent-recovery", messageIds },
         }),
       );
     }

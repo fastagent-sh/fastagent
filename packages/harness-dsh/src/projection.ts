@@ -3,7 +3,7 @@
  * `Usage` / `ContextUsage` derivation, and `AgentErrorData` classification.
  */
 import type { ContentBlock, LlmFailure, TokenUsage } from "@deepseek-ai/dsh-llm";
-import { TOOL_NOT_STARTED, type SessionEvent, type TurnEndReason } from "@deepseek-ai/dsh-session";
+import type { SessionEvent, TurnEndReason } from "@deepseek-ai/dsh-session";
 import type { Models } from "@earendil-works/pi-ai";
 import {
   type AgentErrorData,
@@ -29,7 +29,6 @@ declare module "@deepseek-ai/dsh-llm" {
   interface MessageSourceMap {
     "fastagent-user": {
       readonly kind: "fastagent-user";
-      readonly dispatchCheckpoint?: true;
       readonly messageId: string;
       readonly displayContent: readonly ContentPart[];
     };
@@ -39,8 +38,7 @@ declare module "@deepseek-ai/dsh-llm" {
     };
     "fastagent-recovery": {
       readonly kind: "fastagent-recovery";
-      readonly dispatchCheckpoint?: true;
-      readonly messageId: string;
+      readonly messageIds: readonly string[];
     };
   }
 }
@@ -139,38 +137,10 @@ export interface ProjectedEntryResult {
   readonly tokens?: Tokens;
 }
 
-export const unknownDispatch =
-  "The tool may have run, but its outcome is unknown. Verify external state or ask the user before repeating an action with side effects.";
-
-// Preserve the raw repair code but don't infer non-dispatch from an older writer's missing call.
-export function uncertainToolResults(events: readonly SessionEvent[]): ReadonlySet<string> {
-  const uncertain = new Set<string>();
-  let guarded = false;
-  for (const event of events) {
-    if (event.type === "turn/start") guarded = false;
-    if (event.type === "user/message") {
-      const { source } = event.data;
-      if (source.kind === "fastagent-user" || source.kind === "fastagent-recovery") {
-        guarded ||= source.dispatchCheckpoint === true;
-      }
-    }
-    if (
-      event.type === "tool/result" &&
-      !guarded &&
-      event.data.error?.code === TOOL_NOT_STARTED &&
-      event.data.error.name === "ToolNotStartedError"
-    ) {
-      uncertain.add(event.data.message.id);
-    }
-  }
-  return uncertain;
-}
-
 export function projectSessionEvent(
   event: SessionEvent,
   toolNamesByCallId: Map<string, string>,
   costBySeq?: ReadonlyMap<number, number>,
-  uncertain?: ReadonlySet<string>,
 ): ProjectedEntryResult | undefined {
   const id = entryIdForSeq(event.seq);
   const timestamp = event.time;
@@ -254,7 +224,7 @@ export function projectSessionEvent(
     const payload = event.data;
     const toolCallId = payload.message.toolCallId;
     const toolName = toolNamesByCallId.get(toolCallId) ?? "tool";
-    const text = uncertain?.has(payload.message.id) ? unknownDispatch : blocksToText(payload.message.content);
+    const text = blocksToText(payload.message.content);
     const hasDetails = payload.meta !== undefined && payload.meta !== null;
     const data: Record<string, unknown> = {
       toolCallId,
@@ -286,9 +256,8 @@ export function projectSessionLog(
 ): ProjectedEntryResult[] {
   const toolNamesByCallId = new Map<string, string>();
   const out: ProjectedEntryResult[] = [];
-  const uncertain = uncertainToolResults(events);
   for (const event of events) {
-    const projected = projectSessionEvent(event, toolNamesByCallId, costBySeq, uncertain);
+    const projected = projectSessionEvent(event, toolNamesByCallId, costBySeq);
     if (projected !== undefined) out.push(projected);
   }
   return out;
@@ -385,104 +354,68 @@ export function paginateEntries(entries: readonly Entry[], rawOptions: EntriesOp
 // Read only the identities removed by native claims. Explicit discards, including
 // replacement and cancellation splices, do not establish turn ownership.
 function inboxIdentities() {
-  const lanes: Record<"next-turn" | "next-step", (string | undefined)[]> = { "next-turn": [], "next-step": [] };
-  function apply({ target, start, inserted, removedCount = 0, outcome }: SessionEvent<"agent/inbox/spliced">["data"]) {
-    const ids = inserted.map(({ source }) =>
-      source.kind === "fastagent-user" || source.kind === "fastagent-recovery" ? source.messageId : undefined,
-    );
-    const removed = lanes[target].splice(start, removedCount, ...ids);
-    return outcome === "canceled" ? [] : removed.filter((id) => id !== undefined);
-  }
-  return { apply, pending: () => [...lanes["next-turn"], ...lanes["next-step"]] };
+  const lanes: Record<"next-turn" | "next-step", (readonly string[])[]> = { "next-turn": [], "next-step": [] };
+  return ({ target, start, inserted, removedCount = 0, outcome }: SessionEvent<"agent/inbox/spliced">["data"]) => {
+    const batches = inserted.map(({ source }) => {
+      if (source.kind === "fastagent-user") return [source.messageId];
+      return source.kind === "fastagent-recovery" ? source.messageIds : [];
+    });
+    const removed = lanes[target].splice(start, removedCount, ...batches);
+    return outcome === "canceled" ? [] : removed.flat();
+  };
 }
 
-// Fold the stored prefix, including native repair, but exclude the current open's seed marker.
+// Only native user entries establish delivery. A claim alone can still fail before the first step.
 export function recoveryEvidence(events: readonly SessionEvent[], unfinished: readonly DshStoredMessage[]) {
   const candidates = new Map(unfinished.map((m) => [m.id, m]));
   const confirmed = new Map<string, DshStoredMessage>();
-  const inbox = inboxIdentities();
+  const applySplice = inboxIdentities();
   const claimed = new Set<string>();
-  let inputs = new Map<string, string | undefined>();
-  let interruptedBatch = new Map<string, string | undefined>();
-  let turn: number | undefined;
+  const delivered = new Map<string, DshStoredMessage>();
   let answer: DshStoredMessage["answer"];
-  let guardedWriter = false;
-  let pendingAtShutdown: ReadonlySet<string | undefined> | undefined;
-  let stepped = false;
-  let advertised = false;
-  let unsafeStep = false;
-
-  function incorporate(id: string, entryId?: string) {
-    // A recovery marker references the entire interrupted batch through its original member.
-    if (interruptedBatch.has(id)) {
-      for (const [member, entry] of interruptedBatch) inputs.set(member, entry);
-    } else if (!inputs.has(id)) inputs.set(id, entryId);
-  }
 
   for (const event of events) {
     switch (event.type) {
-      case "session/end-seed":
-        // Keep batch identity for a later recovery marker, never the previous writer's permission to run it.
-        inputs = new Map();
-        claimed.clear();
-        guardedWriter = false;
-        pendingAtShutdown = undefined;
-        break;
       case "agent/inbox/spliced":
-        for (const id of inbox.apply(event.data)) claimed.add(id);
+        for (const id of applySplice(event.data)) claimed.add(id);
         break;
       case "turn/start":
-        turn = event.data.turn;
-        inputs = new Map();
         claimed.clear();
         answer = undefined;
-        advertised = false;
-        stepped = false;
-        unsafeStep = false;
-        pendingAtShutdown = undefined;
-        break;
-      case "step/start":
-        stepped = true;
-        advertised = false;
         break;
       case "user/message": {
         const { source } = event.data;
-        if (turn === undefined || (source.kind !== "fastagent-user" && source.kind !== "fastagent-recovery")) break;
-        guardedWriter = source.dispatchCheckpoint === true;
-        incorporate(source.messageId, source.kind === "fastagent-user" ? entryIdForSeq(event.seq) : undefined);
+        if (source.kind !== "fastagent-user") break;
+        const row = candidates.get(source.messageId);
+        if (row) delivered.set(row.id, incorporated(row, entryIdForSeq(event.seq), event.time));
         break;
       }
       case "assistant/message":
-        if (event.data.turn !== turn) break;
-        advertised = event.data.message.content.some((block) => block.type === "tool-call");
-        if (inputs.size) answer = projectSessionEvent(event, new Map())?.answer;
+        if (delivered.size) answer = projectSessionEvent(event, new Map())?.answer;
         break;
       case "turn/end": {
-        if (event.data.turn !== turn) break;
         const { reason } = event.data;
-        const disposed = reason.kind === "aborted" && reason.reason.kind === "disposed";
-        if (disposed && !stepped) {
-          for (const id of claimed) if (interruptedBatch.has(id)) incorporate(id);
-          pendingAtShutdown = new Set([...inbox.pending(), ...claimed]);
-        }
-        const interrupted = disposed || reason.kind === "interrupted";
-        unsafeStep = (reason.kind === "interrupted" || (disposed && stepped)) && !guardedWriter && !advertised;
-        if (reason.kind === "error") for (const id of claimed) incorporate(id);
-        for (const [id, entryId] of inputs) {
-          const row = candidates.get(id);
+        // A continuation claims the original batch. Never attach an unrelated turn's answer.
+        for (const id of claimed) {
+          const row =
+            delivered.get(id) ??
+            (reason.kind === "error" || reason.kind === "aborted" ? candidates.get(id) : undefined);
           if (!row) continue;
-          const result = turnResult(entryId ? { ...row, entryId } : row, reason, answer, event.time);
-          if (result) confirmed.set(id, result);
+          const result = turnResult(row, reason, answer, event.time);
+          if (!result) continue;
+          confirmed.set(id, result);
+          delivered.delete(id);
+          candidates.delete(id);
         }
-        if (interrupted && inputs.size) interruptedBatch = inputs;
-        turn = undefined;
         break;
       }
     }
   }
-  const canResume = ({ id, status }: DshStoredMessage) =>
-    !unsafeStep && (inputs.has(id) || pendingAtShutdown?.has(id) || (status === "queued" && guardedWriter));
-  return { confirmed, inputs, claimed, canResume };
+  return { confirmed, delivered, claimed };
+}
+
+export function incorporated(row: DshStoredMessage, entryId: string, updatedAt: number): DshStoredMessage {
+  return { ...row, status: "running", entryId, updatedAt };
 }
 
 export function turnResult(

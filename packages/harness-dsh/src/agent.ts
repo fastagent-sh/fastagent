@@ -89,6 +89,7 @@ import {
   readSessionRawEvents,
   requireSession,
   sessionBusy,
+  storageError,
 } from "./session-state.ts";
 import { leavableIterator, messageStream } from "@fastagent-sh/client/stream";
 import { bridgeDshRuntimeTool, validateFastAgentTool } from "./tools.ts";
@@ -229,7 +230,6 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
       const providerIds = options.models.getProviders().map((provider) => provider.id);
       if (providerIds.length > 0) {
         const adapter = new PiAiModelsAdapter(options.models, {
-          uncertainToolResults: (id) => state.liveSessions.get(id)?.uncertainToolResults,
           resolveAttachment: async (sessionId, ref) => store.getAttachment?.(sessionId, ref),
           onCallCost: (sessionId, record) => {
             if (sessionId === undefined) return;
@@ -550,7 +550,6 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
         if (runningIds.length === 0 && queuedIds.length === 0) {
           return { stopped: [] };
         }
-        live.cancelRequested = true;
         live.queuedMessages = [];
         live.dshAgent?.cancel({ kind: "user" });
 
@@ -670,6 +669,10 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
               yield { type: "entry", entry };
             }
             yield { type: "state", session: snapshot };
+            if (live.storageStatus === "broken") {
+              yield { type: "stream_error", error: storageError };
+              return;
+            }
 
             for await (const item of iterable) {
               if (item.event.type !== "stream_error" && item.seq <= watermark) continue;
@@ -755,7 +758,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
           }
           await live.dshAgent.whenIdle().catch(() => {});
           await live.pendingSettlement;
-          await live.progressWrites;
+          await live.usageWrites;
           try {
             await ctx.sessions.flush(live.dshAgent.session);
             await commitFlushedResults(state, live);

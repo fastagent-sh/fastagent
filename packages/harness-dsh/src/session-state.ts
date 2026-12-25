@@ -44,11 +44,10 @@ export interface LiveSession {
   waiters: Map<string, Set<Waiter>>;
   eventSeq: number;
   pendingSettlement?: Promise<void> | undefined;
-  progressWrites: Promise<void>;
+  usageWrites: Promise<void>;
   pendingResults: Map<string, DshStoredMessage>;
   bufferedEvents: SessionEvent[];
   storageStatus: "ready" | "unconfirmed" | "broken";
-  uncertainToolResults?: ReadonlySet<string>;
   toolNamesByCallId: Map<string, string>;
   costBySeq: Map<number, number>;
   pendingCosts: number[];
@@ -58,7 +57,6 @@ export interface LiveSession {
   queuedMessages: QueuedMessage[];
   lastAnswerInTurn?: { readonly entryId: string; readonly text: string } | undefined;
   retryCounts: Map<string, number>;
-  cancelRequested: boolean;
   compacting: boolean;
   admitChain: Promise<void>;
   deleteLock?: Promise<void>;
@@ -86,7 +84,7 @@ export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandl
     watchers: new Set(),
     waiters: new Map(),
     eventSeq: 0,
-    progressWrites: Promise.resolve(),
+    usageWrites: Promise.resolve(),
     pendingResults: new Map(),
     bufferedEvents: [],
     storageStatus: "ready",
@@ -98,7 +96,6 @@ export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandl
     activeTurnMessageIds: [],
     queuedMessages: [],
     retryCounts: new Map(),
-    cancelRequested: false,
     compacting: false,
     admitChain: Promise.resolve(),
   };
@@ -119,6 +116,12 @@ export function broadcast(live: LiveSession, event: SessionEvent): void {
 
 export const storageFailures = channel("fastagent.dsh.storage.error");
 
+export const storageError: AgentErrorData = {
+  code: "unavailable",
+  message: "Could not confirm session storage. Check the original messages before taking further action.",
+  retryable: true,
+};
+
 export function failSessionWatchersAndWaiters(
   liveSessions: ReadonlyMap<string, LiveSession>,
   sessionId: string | undefined,
@@ -126,20 +129,18 @@ export function failSessionWatchersAndWaiters(
   status: "unconfirmed" | "broken" = "unconfirmed",
 ): void {
   storageFailures.publish({ sessionId, error });
-  const message = "Could not confirm session storage. Check the original messages before taking further action.";
-  const errData: AgentErrorData = { code: "unavailable", message, retryable: true };
   const targets = sessionId !== undefined ? [liveSessions.get(sessionId)].filter(Boolean) : [...liveSessions.values()];
   for (const live of targets as LiveSession[]) {
     if (live.storageStatus !== "broken") live.storageStatus = status;
     live.bufferedEvents.length = 0;
     const seq = ++live.eventSeq;
     for (const watcher of [...live.watchers]) {
-      watcher.push({ seq, event: { type: "stream_error", error: errData } });
+      watcher.push({ seq, event: { type: "stream_error", error: storageError } });
       watcher.end();
     }
     for (const [msgId, waiterSet] of live.waiters) {
       for (const waiter of [...waiterSet]) {
-        waiter.reject(agentError("unconfirmed", message, { sessionId: live.meta.id, messageId: msgId }));
+        waiter.reject(agentError("unconfirmed", storageError.message, { sessionId: live.meta.id, messageId: msgId }));
       }
       waiterSet.clear();
     }
@@ -183,7 +184,7 @@ export async function commitFlushedResults(
   settlement?: Promise<void>,
 ): Promise<void> {
   if (live.pendingResults.size === 0) return;
-  await live.progressWrites;
+  await live.usageWrites;
   if (live.storageStatus === "broken") throw checkpointFailure();
   const committed: DshStoredMessage[] = [];
   for (const result of live.pendingResults.values()) {
