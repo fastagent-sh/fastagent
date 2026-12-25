@@ -6,7 +6,7 @@ import type { Agent as DshLoopAgent, AgentSetup, AssistantStreamFrame } from "@d
 import type { ReasoningEffortId } from "@deepseek-ai/dsh-llm";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { type Json, hasEnded } from "@fastagent-sh/client/agent-api";
-import { addTokens, outcome, isRetryableLlmFailure, projectSessionEvent } from "./projection.ts";
+import { addTokens, outcome, projectSessionEvent } from "./projection.ts";
 import {
   type DshRuntimeState,
   type LiveSession,
@@ -75,38 +75,6 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
     return next();
   });
 
-  agentCtx.on("agent/request-finish", async (payload, next) => {
-    if (payload.reason.kind !== "error" || !isRetryableLlmFailure(payload.reason.failure) || state.maxRetries <= 0)
-      return next();
-    const key = `${payload.turn}:${payload.step}`;
-    const prev = live.retryCounts.get(key) ?? 0;
-    if (prev >= state.maxRetries) return next();
-    const attempt = prev + 1;
-    live.retryCounts.set(key, attempt);
-    const delayMs = state.baseDelayMs * attempt;
-    broadcast(live, {
-      type: "retrying",
-      attempt,
-      maxAttempts: state.maxRetries,
-      delayMs,
-      reason: payload.reason.failure.message,
-    });
-    await new Promise<void>((resolve) => {
-      if (payload.signal.aborted) return resolve();
-      const onAbort = () => {
-        clearTimeout(timer);
-        resolve();
-      };
-      const timer = setTimeout(() => {
-        payload.signal.removeEventListener("abort", onAbort);
-        resolve();
-      }, delayMs);
-      payload.signal.addEventListener("abort", onAbort, { once: true });
-    });
-    if (payload.signal.aborted) return next();
-    return { kind: "retry" as const };
-  });
-
   agentCtx.on("agent/status", ({ status }: { status: "idle" | "running" }) => {
     if (status !== "idle") return;
     void (live.pendingSettlement ?? Promise.resolve())
@@ -156,6 +124,11 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
   });
 
   agentCtx.on("session/event", (_session, event) => {
+    if (event.type === "llm/retry" && event.data.mode === "normal") {
+      const { retry, maxRetries, delayMs, failure } = event.data;
+      broadcast(live, { type: "retrying", attempt: retry, maxAttempts: maxRetries, delayMs, reason: failure.message });
+      return;
+    }
     if (event.type === "turn/start") {
       live.lastAnswerInTurn = undefined;
       return;
