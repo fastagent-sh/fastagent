@@ -150,8 +150,24 @@ export class MemoryDshEventStore implements DshEventStoreBackend {
     return this.getMessage(sessionId, id);
   }
 
-  async putMessage(message: DshStoredMessage): Promise<void> {
-    this.writeMessage(clone(message));
+  async settleMessages(id: string, rows: readonly DshStoredMessage[]) {
+    const meta = this.metas.get(id);
+    if (!meta || meta.deleted) throw new Error("Session is not writable");
+    const saved = this.messages.get(id);
+    if (!saved || new Set(rows.map((r) => r.id)).size !== rows.length) throw new Error("Cannot settle this receipt");
+    for (const row of rows) {
+      const current = saved.get(row.id);
+      if (
+        row.sessionId !== id ||
+        !current ||
+        current.inputSeq !== row.inputSeq ||
+        row.status === "running" ||
+        row.status === "queued" ||
+        (current.status !== "running" && current.status !== "queued")
+      )
+        throw new Error("Cannot settle this receipt");
+    }
+    for (const row of clone(rows)) saved.set(row.id, row);
   }
 
   private writeMessage(message: DshStoredMessage) {
@@ -361,6 +377,7 @@ function wrapHandle(id: SessionId, inner: DshSessionHandle, onStorageError?: (er
 export function createDshPersistencePlugin(
   backend: DshEventStoreBackend,
   admission: (id: string) => DshStoredMessage | undefined,
+  onFlushed: (id: string, count: number) => void,
   onStorageError?: (sessionId: string | undefined, error: unknown, lost?: boolean) => void,
 ): new (
   ctx: Context,
@@ -432,11 +449,13 @@ export function createDshPersistencePlugin(
       });
       ctx.on("session/flush", async (session) => {
         const entry = this.activeWriters.get(session.id);
+        const count = entry?.nextSeq ?? 0;
         await entry?.chain;
         if (!entry || entry.handle.closed)
           throw failed(session.id, new SessionHandleClosedError(session.id, "flush"), true);
         try {
           await entry.handle.flush();
+          onFlushed(session.id, count);
         } catch (error) {
           throw failed(session.id, error, entry.handle.closed);
         }

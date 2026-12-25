@@ -69,7 +69,6 @@ import {
   paginateEntries,
   projectSessionLog,
   seqForEntryId,
-  toPublicMessage,
 } from "./projection.ts";
 import { restoreAndRecoverSessions } from "./recovery.ts";
 import {
@@ -82,8 +81,8 @@ import {
   createLiveSession,
   failSessionWatchersAndWaiters,
   getStoredMessage,
-  notifyMessageSettled,
-  persistMessage,
+  commitResults,
+  publishResult,
   commitSettings,
   changeSession,
   pushStateSnapshot,
@@ -186,6 +185,10 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
       createDshPersistencePlugin(
         store,
         (id) => state.liveSessions.get(id)?.admission?.row,
+        (id, count) => {
+          const live = state.liveSessions.get(id);
+          if (live) live.flushedCount = Math.max(count, live.flushedCount);
+        },
         (sessionId, error, lost) => failSessionWatchersAndWaiters(state.liveSessions, sessionId, error, lost),
       ),
     );
@@ -509,31 +512,37 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
 
       async cancel(sessionId: string): Promise<{ stopped: string[] }> {
         const live = requireSession(state, sessionId);
-        const runningIds = [...live.activeTurnMessageIds];
-        const queuedIds = live.queuedMessages.map((q) => q.id);
-        if (runningIds.length === 0 && queuedIds.length === 0) {
-          return { stopped: [] };
-        }
-        live.cancelRequested = true;
-        live.queuedMessages = [];
-        live.dshAgent?.cancel({ kind: "user" });
-
-        for (const msgId of queuedIds) {
-          const existing = getStoredMessage(state, live.meta.id, msgId);
-          if (existing !== undefined && !hasEnded(existing)) {
-            const canceled: DshStoredMessage = {
-              ...existing,
+        return changeSession(state, live, async () => {
+          if (live.writerLost) throw agentError("unconfirmed", storageFailure.message, { sessionId });
+          const active = [...live.activeTurnMessageIds];
+          const queued = live.queuedMessages.map((q) => q.id);
+          const stopped = [...active, ...queued];
+          const targets = live.stopping ? queued : stopped;
+          if (!targets.length) return { stopped };
+          const updatedAt = Date.now();
+          const rows = targets.map((id): DshStoredMessage => {
+            const row = getStoredMessage(state, sessionId, id);
+            if (!row || hasEnded(row))
+              throw agentError("conflict", "Message already settled.", { sessionId, messageId: id });
+            const { entryId, ...message } = row;
+            const seq = entryId === undefined ? undefined : seqForEntryId(entryId);
+            return {
+              ...message,
               status: "canceled",
-              updatedAt: Date.now(),
+              updatedAt,
+              ...(seq !== undefined && seq < live.flushedCount && { entryId }),
             };
-            await persistMessage(state, canceled);
-            const pub = toPublicMessage(canceled);
-            broadcast(live, { type: "done", message: pub });
-            notifyMessageSettled(live, pub);
-          }
-        }
-
-        return { stopped: [...runningIds, ...queuedIds] };
+          });
+          if (!live.dshAgent) throw agentError("unavailable", "The session is not active.", { sessionId });
+          live.dshAgent.cancel({ kind: "user" });
+          live.queuedMessages = [];
+          const boundary = rows.length - queued.length;
+          const commit = commitResults(state, live, rows).then(() => rows.slice(0, boundary));
+          if (boundary) live.stopping = commit;
+          await commit;
+          for (const row of rows.slice(boundary)) publishResult(state, live, row);
+          return { stopped };
+        });
       },
 
       async compact(sessionId: string, compactOptions?: { instructions?: string }): Promise<void> {

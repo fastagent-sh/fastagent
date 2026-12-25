@@ -12,12 +12,17 @@ import { defineTool } from "../../../packages/fastagent/src/harnesses/tool.ts";
 const [dir, binding, phase] = process.argv.slice(2);
 assert(dir && phase);
 const receipts = join(dir, "receipts");
+const entered = Promise.withResolvers<void>();
 const mark = defineTool({
   name: "mark",
   description: "Write a separate receipt for every dispatch",
   parameters: { type: "object", properties: {} } as const,
   execute: async () => {
     appendFileSync(receipts, "entered\n");
+    if (phase === "cancel") {
+      entered.resolve();
+      return new Promise<never>(() => {});
+    }
     if (phase === "pending" || phase === "nested") process.kill(process.pid, "SIGKILL");
     return "receipt-42";
   },
@@ -39,6 +44,14 @@ if (phase === "model") {
     () => {
       process.kill(process.pid, "SIGKILL");
       throw new Error("SIGKILL failed");
+    },
+  ]);
+} else if (phase === "verify-stop") {
+  faux.setResponses([
+    ({ messages }) => {
+      const input = messages.at(-1)?.content;
+      appendFileSync(join(dir, "observed"), `${JSON.stringify(input)}\n`);
+      return fauxAssistantMessage("new work");
     },
   ]);
 } else if (phase === "resume-model") {
@@ -102,15 +115,26 @@ const service = binding === "http" ? await local.serve({ apiKeys: [apiKey] }) : 
 const agent = service ? connectAgent(`http://127.0.0.1:${await service.listen(0, "127.0.0.1")}`, { apiKey }) : local;
 const session = join(dir, "session");
 const idempotencyKey = "original";
-if (phase !== "recover" && phase !== "resume-model") {
+if (phase !== "recover" && phase !== "resume-model" && phase !== "verify-stop") {
   const { id } = await agent.sessions.create();
   writeFileSync(session, id);
+  if (phase === "cancel") {
+    const active = await agent.messages.send({ sessionId: id, content: "mark", idempotencyKey });
+    await entered.promise;
+    const queued = await agent.messages.send({ sessionId: id, content: "later", idempotencyKey: "queued" });
+    assert.deepEqual(await agent.sessions.cancel(id), { stopped: [active.id, queued.id] });
+    process.kill(process.pid, "SIGKILL");
+  }
   await agent.messages.send({ sessionId: id, content: "mark", idempotencyKey }, { wait: 10 });
   throw new Error("Expected worker loss");
 }
 const sessionId = readFileSync(session, "utf8");
 const message = await agent.messages.get({ sessionId, idempotencyKey }, { wait: 10 });
-assert.equal(message.status, "completed");
+if (phase === "verify-stop") {
+  assert.equal(message.status, "canceled");
+  assert.equal((await agent.messages.get({ sessionId, idempotencyKey: "queued" })).status, "canceled");
+  assert.equal((await agent.messages.send({ sessionId, content: "C" }, { wait: 10 })).answer?.text, "new work");
+} else assert.equal(message.status, "completed");
 if (phase === "resume-model") assert.equal(message.answer?.text, "resumed");
 await service?.close();
 await local.close();

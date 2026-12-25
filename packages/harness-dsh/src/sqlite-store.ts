@@ -136,13 +136,9 @@ export function openSqliteDshStore(filePath: string, options: SqliteDshStoreOpti
     "SELECT event_json FROM dsh_events WHERE session_id = ? AND seq >= ? ORDER BY seq ASC LIMIT +?",
   );
   const stmtInsertEvent = db.prepare("INSERT INTO dsh_events (session_id, seq, event_json) VALUES (?, ?, ?)");
-  const stmtUpsertMessage = db.prepare(
-    `INSERT INTO dsh_messages (session_id, message_id, idempotency_key, message_json)
-     VALUES (?, ?, ?, ?)
-     ON CONFLICT(session_id, message_id) DO UPDATE SET
-       idempotency_key = excluded.idempotency_key,
-       message_json = excluded.message_json`,
-  );
+  const settle = db.prepare(`UPDATE dsh_messages SET message_json=?
+    WHERE session_id=? AND message_id=? AND json_extract(message_json,'$.inputSeq')=?
+    AND json_extract(message_json,'$.status') IN ('running','queued')`);
   const stmtSelectMessage = db.prepare("SELECT message_json FROM dsh_messages WHERE session_id = ? AND message_id = ?");
   const stmtSelectMessageByKey = db.prepare(
     "SELECT message_json FROM dsh_messages WHERE session_id = ? AND idempotency_key = ?",
@@ -350,9 +346,19 @@ export function openSqliteDshStore(filePath: string, options: SqliteDshStoreOpti
       return row === undefined ? undefined : (JSON.parse(row.message_json) as DshStoredMessage);
     },
 
-    async putMessage(message) {
-      assertDbOpen();
-      stmtUpsertMessage.run(message.sessionId, message.id, message.idempotencyKey ?? null, JSON.stringify(message));
+    async settleMessages(id, rows) {
+      runInTransaction(() => {
+        currentMeta(id);
+        for (const row of rows) {
+          if (
+            row.sessionId !== id ||
+            row.status === "running" ||
+            row.status === "queued" ||
+            !settle.run(JSON.stringify(row), id, row.id, row.inputSeq).changes
+          )
+            throw new Error("Cannot settle this receipt");
+        }
+      });
     },
 
     async listMessages(sessionId) {

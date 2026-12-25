@@ -6,21 +6,15 @@ import type { Agent as DshLoopAgent, AgentSetup, AssistantStreamFrame } from "@d
 import type { ReasoningEffortId } from "@deepseek-ai/dsh-llm";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { type Json, hasEnded } from "@fastagent-sh/client/agent-api";
-import {
-  addTokens,
-  classifyLlmFailure,
-  isRetryableLlmFailure,
-  projectSessionEvent,
-  toPublicMessage,
-} from "./projection.ts";
+import { addTokens, classifyLlmFailure, isRetryableLlmFailure, projectSessionEvent } from "./projection.ts";
 import {
   type DshRuntimeState,
   type LiveSession,
   broadcast,
-  emitNow,
+  commitResults,
+  publishResult,
   failSessionWatchersAndWaiters,
   getStoredMessage,
-  notifyMessageSettled,
   indexMessage,
 } from "./session-state.ts";
 import type { DshStoredMessage } from "./types.ts";
@@ -153,7 +147,6 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
   agentCtx.on("session/event", (_session, event) => {
     if (event.type === "turn/start") {
       live.lastAnswerInTurn = undefined;
-      live.cancelRequested = false;
       live.hitStepLimit = false;
       return;
     }
@@ -238,7 +231,8 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
       live.lastAnswerInTurn = undefined;
       live.activeTools.clear();
       live.liveReply = { active: false, text: "", thinking: "" };
-      live.cancelRequested = false;
+      const stopping = live.stopping;
+      live.stopping = undefined;
       live.hitStepLimit = false;
 
       if (reason.kind === "aborted" && reason.reason.kind === "disposed") {
@@ -249,7 +243,7 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
       }
 
       const settled: DshStoredMessage[] = [];
-      for (const msgId of turnMessageIds) {
+      for (const msgId of stopping ? [] : turnMessageIds) {
         const stored = getStoredMessage(state, live.meta.id, msgId);
         if (stored === undefined || hasEnded(stored)) continue;
         let next: DshStoredMessage;
@@ -295,24 +289,17 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
       const settleTask = prevSettlement
         .catch(() => {})
         .then(async () => {
-          await state.ctx.sessions.flush(dshAgent.session);
-          for (const next of settled) {
-            if (state.store.putMessage !== undefined) await state.store.putMessage(next);
+          if (stopping) {
+            for (const row of await stopping) publishResult(state, live, row);
+            return;
           }
+          if (!settled.length || live.meta.deleted) return;
+          await state.ctx.sessions.flush(dshAgent.session);
+          await commitResults(state, live, settled);
           live.meta = { ...live.meta, updatedAt: Date.now() };
           await live.usageWrites;
           live.storageErrored = false;
-          for (const next of settled) {
-            let bySession = state.allMessages.get(next.sessionId);
-            if (bySession === undefined) {
-              bySession = new Map();
-              state.allMessages.set(next.sessionId, bySession);
-            }
-            bySession.set(next.id, next);
-            const pub = toPublicMessage(next);
-            emitNow(live, { type: "done", message: pub });
-            notifyMessageSettled(live, pub);
-          }
+          for (const row of settled) publishResult(state, live, row);
         })
         .catch(fail)
         .finally(() => {
@@ -320,7 +307,7 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
             live.pendingSettlement = undefined;
             const buffered = live.bufferedEvents.splice(0);
             if (!live.storageErrored) {
-              for (const ev of buffered) emitNow(live, ev);
+              for (const ev of buffered) broadcast(live, ev);
             }
           }
         });
@@ -352,6 +339,7 @@ export async function ensureDshAgent(state: DshRuntimeState, live: LiveSession):
     setup: reconcileInbox(state),
     agentOptions: makeAgentOptions(effectiveModel, effectiveThinking),
   });
+  live.flushedCount = handle.agent.session.firstLiveSeq;
   live.dshHandle = handle;
   live.dshAgent = handle.agent;
   bindDshAgentEvents(state, live, handle.agent);
