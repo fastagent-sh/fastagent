@@ -15,12 +15,13 @@ import {
   SessionId,
   SessionLogOffset,
   SessionSeq,
-  SessionStore,
   buildForkSeed,
 } from "@deepseek-ai/dsh-session";
+import PersistedSessionDataService from "@deepseek-ai/dsh-session-data-persisted";
+import SessionStore from "@deepseek-ai/dsh-session-store";
 import { SessionProjectionRegistry } from "@deepseek-ai/dsh-session-projection";
 import { SystemPrompt } from "@deepseek-ai/dsh-system-prompt";
-import { NativeToolExecutor } from "@deepseek-ai/dsh-tool-executor-native";
+import * as NativeToolRegistry from "@deepseek-ai/dsh-tool-registry-native";
 import { ToolsService } from "@deepseek-ai/dsh-tools";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import {
@@ -56,7 +57,7 @@ import {
   defaultSandboxProvider,
   resolveEnabledCodingTools,
 } from "@fastagent-sh/fastagent/harness";
-import { applyScopedSettings, bindDshAgentEvents, ensureDshAgent } from "./event-bridge.ts";
+import { applyScopedSettings, bindDshAgentEvents, ensureDshAgent, reconcileInbox } from "./event-bridge.ts";
 import { PiAiModelsAdapter } from "./llm-pi-ai.ts";
 import { admitMessage, waitForMessage } from "./message-admission.ts";
 import { MemoryDshEventStore, createDshPersistencePlugin } from "./persistence.ts";
@@ -177,36 +178,23 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
   for (const tool of toolsList) state.toolsByName.set(tool.name, tool);
 
   try {
-    ctx.plugin(SessionStore);
-    ctx.plugin(SessionProjectionRegistry);
-    ctx.plugin(
+    await ctx.plugin(SessionStore);
+    await ctx.plugin(
       createDshPersistencePlugin(store, (sessionId, error) =>
         failSessionWatchersAndWaiters(state.liveSessions, sessionId, error),
       ),
     );
-    ctx.plugin(LlmRuntime);
-    ctx.plugin(ToolsService);
-    ctx.plugin(SystemPrompt);
-    ctx.plugin(AgentRegistry);
-    ctx.plugin(AgentLoop);
-
-    const requiredServices = [
-      "sessions",
-      "sessionPersistence",
-      "llm",
-      "tools",
-      "systemPrompt",
-      "agents",
-      "agentLoop",
-    ] as const;
-
-    const ready = new Promise<void>((resolve) => {
-      ctx.inject([...requiredServices], () => {
-        ctx.tools.setExecutor(new NativeToolExecutor(ctx));
-        resolve();
-      });
-    });
-    await ready;
+    await ctx.plugin(PersistedSessionDataService);
+    await ctx.plugin(SessionProjectionRegistry);
+    await ctx.plugin(LlmRuntime);
+    await ctx.plugin(ToolsService);
+    await ctx.plugin(NativeToolRegistry);
+    await ctx.plugin(SystemPrompt);
+    await ctx.plugin(AgentRegistry);
+    await ctx.plugin(AgentLoop, {});
+    if (!ctx.get("sessionPersistence") || !ctx.get("agentLoop")) {
+      throw agentError("unavailable", "DSH session persistence and agent loop must be active.");
+    }
 
     if (options.systemPrompt !== undefined) {
       const prompt = options.systemPrompt;
@@ -224,6 +212,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
       const providerIds = options.models.getProviders().map((provider) => provider.id);
       if (providerIds.length > 0) {
         const adapter = new PiAiModelsAdapter(options.models, {
+          instructions: (id) => state.liveSessions.get(id)?.meta.instructions,
           resolveAttachment: async (sessionId, ref) => store.getAttachment?.(sessionId, ref),
           onCallCost: (sessionId, record) => {
             if (sessionId === undefined) return;
@@ -238,6 +227,10 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
 
     const toolRuntime = {
       toolsByName: state.toolsByName,
+      canExecute: (sessionId: string, name: string) => {
+        const session = state.liveSessions.get(sessionId);
+        return !!session && !session.meta.deleted && (session.meta.tools?.includes(name) ?? true);
+      },
       ...(options.telemetry !== undefined ? { telemetry: options.telemetry } : {}),
       onProgress: (progress: { sessionId: string; toolCallId: string; text: string; output?: string }) => {
         const live = state.liveSessions.get(progress.sessionId);
@@ -373,14 +366,19 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
 
         const effectiveModel = meta.model ?? options.model;
         const effectiveThinking = meta.thinkingLevel ?? options.thinkingLevel;
-        const handle = await ctx.agents.create({
-          sessionId: SessionId(sessionId),
-          meta: {
+        const data = await ctx.sessionData.create(
+          SessionId(sessionId),
+          {
             cwd: options.workdir,
             ...(parentSession !== undefined ? { parentSession, isSeeded: true } : {}),
           },
-          ...(seed !== undefined ? { seed } : {}),
-          ...(inheritedEventCount !== undefined ? { inheritedEventCount } : {}),
+          {
+            ...(seed !== undefined ? { seed } : {}),
+            ...(inheritedEventCount !== undefined ? { inheritedEventCount } : {}),
+          },
+        );
+        const handle = await ctx.agents.createFromData(data, {
+          setup: reconcileInbox(state),
           agentOptions: makeAgentOptions(effectiveModel, effectiveThinking),
         });
         await ctx.sessions.flush(handle.agent.session);
@@ -513,7 +511,6 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
             waiterSet.clear();
           }
           live.waiters.clear();
-          live.instructionsDisposer?.();
           live.toolsDisposer?.();
           await persistSessionMeta(state, live.meta);
           state.liveSessions.delete(sessionId);
@@ -763,7 +760,6 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
             console.warn(`[fastagent:dsh] flushing session ${live.meta.id} on close failed: ${String(err)}`);
           });
         }
-        live.instructionsDisposer?.();
         live.toolsDisposer?.();
         await live.dshHandle?.dispose().catch((err: unknown) => {
           console.warn(`[fastagent:dsh] disposing session ${live.meta.id} handle failed: ${String(err)}`);

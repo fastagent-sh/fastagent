@@ -2,7 +2,7 @@
  * Bridges DSH `AgentLoop` lifecycle events, retries, scoped settings, and durability-before-`done`
  * turn settlement onto FastAgent's `SessionEvent` and message ledger.
  */
-import type { Agent as DshLoopAgent, AssistantStreamFrame } from "@deepseek-ai/dsh-agent";
+import type { Agent as DshLoopAgent, AgentSetup, AssistantStreamFrame } from "@deepseek-ai/dsh-agent";
 import type { ReasoningEffortId } from "@deepseek-ai/dsh-llm";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { type SessionEvent, hasEnded } from "@fastagent-sh/client/agent-api";
@@ -30,16 +30,6 @@ import { makeAgentOptions } from "./validation.ts";
 export function applyScopedSettings(state: DshRuntimeState, live: LiveSession): void {
   const dshAgent = live.dshAgent;
   if (dshAgent === undefined) return;
-  live.instructionsDisposer?.();
-  live.instructionsDisposer = undefined;
-  if (live.meta.instructions !== undefined && live.meta.instructions.length > 0) {
-    live.instructionsDisposer = dshAgent.ctx.systemPrompt.section({
-      name: "fastagent-session-instructions",
-      order: 90,
-      text: live.meta.instructions,
-      interpolate: false,
-    });
-  }
   live.toolsDisposer?.();
   live.toolsDisposer = undefined;
   if (live.meta.tools !== undefined) {
@@ -88,8 +78,9 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
     return next();
   });
 
-  agentCtx.on("agent/request-error", async (payload, next) => {
-    if (!isRetryableLlmFailure(payload.failure) || state.maxRetries <= 0) return next();
+  agentCtx.on("agent/request-finish", async (payload, next) => {
+    if (payload.reason.kind !== "error" || !isRetryableLlmFailure(payload.reason.failure) || state.maxRetries <= 0)
+      return next();
     const key = `${payload.turn}:${payload.step}`;
     const prev = live.retryCounts.get(key) ?? 0;
     if (prev >= state.maxRetries) return next();
@@ -101,7 +92,7 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
       attempt,
       maxAttempts: state.maxRetries,
       delayMs,
-      reason: payload.failure.message,
+      reason: payload.reason.failure.message,
     });
     await new Promise<void>((resolve) => {
       if (payload.signal.aborted) return resolve();
@@ -122,9 +113,7 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
   agentCtx.on("agent/status", ({ status }: { status: "idle" | "running" }) => {
     if (status !== "idle" || state.closing || live.storageErrored || live.meta.deleted) return;
     if (dshAgent.inbox.nextTurn.length > 0 && live.activeTurnMessageIds.length === 0) {
-      const pending = [...dshAgent.inbox.nextTurn];
-      dshAgent.inbox.clear();
-      for (const item of pending) dshAgent.followup(item);
+      dshAgent.wake();
     }
   });
 
@@ -336,12 +325,27 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
   });
 }
 
+export function reconcileInbox(state: DshRuntimeState): AgentSetup {
+  return async (ctx, { inbox, session }) => {
+    // DSH restores interrupted claims before setup. A fork also sees its inherited queue.
+    const stale = [...inbox.nextTurn, ...inbox.nextStep].filter(({ source }) => {
+      if (source.kind !== "fastagent-user") return source.kind === "fastagent-recovery";
+      const row = getStoredMessage(state, session.id, source.messageId);
+      return !row || hasEnded(row);
+    });
+    if (!stale.length) return;
+    for (const item of stale) inbox.remove(item.id);
+    await ctx.sessions.flush(session);
+  };
+}
+
 export async function ensureDshAgent(state: DshRuntimeState, live: LiveSession): Promise<DshLoopAgent> {
   if (live.dshAgent !== undefined) return live.dshAgent;
   const effectiveModel = live.meta.model ?? state.options.model;
   const effectiveThinking = live.meta.thinkingLevel ?? state.options.thinkingLevel;
   const handle = await state.ctx.agents.resume({
     resumeSessionId: SessionId(live.meta.id),
+    setup: reconcileInbox(state),
     agentOptions: makeAgentOptions(effectiveModel, effectiveThinking),
   });
   live.dshHandle = handle;

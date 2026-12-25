@@ -24,6 +24,82 @@ import { type ServedPostgres, freshInstance, servedPostgres } from "../../double
 import { agentApiConformance } from "../../harnesses/agent-api-conformance.ts";
 import { dshSubject } from "../../harnesses/dsh-subject.ts";
 
+async function nativeFixture() {
+  const { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall } = await import("@earendil-works/pi-ai");
+  const models = createModels();
+  const faux = fauxProvider({ provider: "p", models: [{ id: "m" }] });
+  models.setProvider(faux.provider);
+  const storage = new MemoryDshEventStore();
+  const execute = vi.fn(async () => "done");
+  const mark = defineTool({
+    name: "mark",
+    description: "record",
+    parameters: { type: "object", properties: {} } as const,
+    execute,
+  });
+  const open = (backend = storage) =>
+    openDshAgent({
+      name: "native",
+      workdir: process.cwd(),
+      storage: backend,
+      models,
+      model: { provider: "p", modelId: "m" },
+      codingTools: false,
+      tools: [mark],
+      sandbox: "off",
+    });
+  const create = storage.create.bind(storage);
+  const created = Promise.withResolvers<Awaited<ReturnType<typeof create>>>();
+  storage.create = async (...args) => {
+    const h = await create(...args);
+    created.resolve(h);
+    return h;
+  };
+  const agent = await open();
+  const { id: sessionId } = await agent.sessions.create();
+  const writer = await created.promise;
+  return { agent, sessionId, storage, writer, open, faux, answer: fauxAssistantMessage, call: fauxToolCall, execute };
+}
+
+describe("DSH native lifecycle", () => {
+  it("does not dispatch a stopped claim restored before setup", async () => {
+    const { agent, sessionId, storage, writer, open, faux, answer } = await nativeFixture();
+    const replacement = new MemoryDshEventStore();
+    try {
+      faux.setResponses([answer("first")]);
+      await agent.messages.send({ sessionId, content: "A" }, { wait: 3 });
+      const events = (await writer.read()).events;
+      const cut = events.findIndex((e) => e.type === "step/start");
+      expect(events[cut - 1]?.type).toBe("agent/inbox/spliced");
+      const h = await replacement.create(writer.header);
+      await h.append(events.slice(0, cut));
+      await h.close();
+      for (const row of await storage.listMessages(sessionId)) {
+        const { answer: _answer, entryId: _entryId, ...input } = row;
+        await replacement.putMessage({ ...input, status: "canceled" });
+      }
+      for (const meta of await storage.listSessionMetas()) await replacement.putSessionMeta(meta);
+    } finally {
+      await agent.close();
+    }
+    const seen: unknown[] = [];
+    faux.setResponses(
+      Array.from({ length: 2 }, () => ({ messages }) => {
+        seen.push(messages.at(-1)?.content);
+        return answer("new");
+      }),
+    );
+    const next = await open(replacement);
+    try {
+      expect((await next.messages.send({ sessionId, content: "C" }, { wait: 3 })).answer?.text).toBe("new");
+      await vi.waitFor(() => expect(next.busy()).toBe(false));
+      expect(seen).toEqual(["C"]);
+    } finally {
+      await next.close();
+    }
+  });
+});
+
 describe("@fastagent-sh/harness-dsh skeleton contracts", () => {
   it("MemoryDshEventStore enforces single-writer fencing, contiguous seqs, concurrent readers, and reopen", async () => {
     const store = new MemoryDshEventStore();
@@ -152,6 +228,70 @@ describe("@fastagent-sh/harness-dsh skeleton contracts", () => {
     const agent = await openDshAgent({ name: "demo", workdir: "/srv/agent" });
     try {
       expect(await agent.info()).toMatchObject({ name: "demo", tools: [], models: [] });
+    } finally {
+      await agent.close();
+    }
+  });
+
+  it("withdraws session instructions and tools at the provider and executor across reopen", async () => {
+    const { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall, getCurrentTools } = await import(
+      "@earendil-works/pi-ai"
+    );
+    const storage = new MemoryDshEventStore();
+    const models = createModels();
+    const faux = fauxProvider({ provider: "p", models: [{ id: "m" }] });
+    models.setProvider(faux.provider);
+    const seen: { prompt: string; tools: string[] }[] = [];
+    const execute = vi.fn(async () => "ran");
+    const open = () =>
+      openDshAgent({
+        name: "scope",
+        workdir: process.cwd(),
+        storage,
+        models,
+        model: { provider: "p", modelId: "m" },
+        codingTools: false,
+        sandbox: "off",
+        tools: [
+          defineTool({
+            name: "mark",
+            description: "mark",
+            parameters: { type: "object", properties: {} } as const,
+            execute,
+          }),
+        ],
+      });
+    faux.setResponses(
+      Array.from({ length: 6 }, () => ({ messages }) => {
+        if (messages.at(-1)?.role === "toolResult") return fauxAssistantMessage("done");
+        seen.push({
+          prompt: messages
+            .filter((m) => m.role === "system")
+            .map((m) => m.content)
+            .join("\n"),
+          tools: getCurrentTools(messages).map((t) => t.name),
+        });
+        return fauxAssistantMessage([fauxToolCall("mark", {})], { stopReason: "toolUse" });
+      }),
+    );
+    let agent = await open();
+    try {
+      const { id: sessionId } = await agent.sessions.create({ instructions: "Use cedar.", tools: ["mark"] });
+      const run = async () =>
+        expect((await agent.messages.send({ sessionId, content: "try" }, { wait: 3 })).answer?.text).toBe("done");
+      await run();
+      await agent.sessions.update(sessionId, { instructions: "Use birch.", tools: [] });
+      await run();
+      await agent.sessions.update(sessionId, { instructions: null });
+      await agent.close();
+      agent = await open();
+      await run();
+      expect(seen.map((item) => item.tools)).toEqual([["mark"], [], []]);
+      expect(seen[0]?.prompt).toContain("Use cedar.");
+      expect(seen[1]?.prompt).toContain("Use birch.");
+      expect(seen[1]?.prompt).not.toContain("Use cedar.");
+      expect(seen[2]?.prompt).not.toMatch(/cedar|birch/);
+      expect(execute).toHaveBeenCalledTimes(1);
     } finally {
       await agent.close();
     }

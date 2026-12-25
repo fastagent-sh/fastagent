@@ -27,6 +27,7 @@ interface ToolProgressEvent {
 
 export interface ToolBridgeRuntime {
   readonly toolsByName: ReadonlyMap<string, PortableTool>;
+  readonly canExecute?: (sessionId: string, name: string) => boolean;
   readonly onProgress: (event: ToolProgressEvent) => void;
   readonly telemetry?: HarnessTelemetryContext;
 }
@@ -102,6 +103,11 @@ export function bridgeDshRuntimeTool(tool: PortableTool, runtime: ToolBridgeRunt
       const input =
         typeof args === "object" && args !== null && !Array.isArray(args) ? (args as Record<string, unknown>) : {};
       const sessionId = exec.agent?.id;
+      const checkTool = (name: string) => {
+        if (runtime.canExecute && (!sessionId || !runtime.canExecute(sessionId, name)))
+          throw new Error(`Tool is not available: ${name}`);
+      };
+      checkTool(tool.name);
       const toolCallId = String(exec.callId);
       let streamedOutput = "";
       let lastReportedLine = "";
@@ -130,6 +136,7 @@ export function bridgeDshRuntimeTool(tool: PortableTool, runtime: ToolBridgeRunt
           nestedArgs: unknown,
           context?: { readonly abortSignal?: AbortSignal; readonly sessionId?: string },
         ) {
+          checkTool(nestedName);
           const target = runtime.toolsByName.get(nestedName);
           if (target === undefined) throw new Error(`Unknown tool: ${nestedName}`);
           if (sessionId !== undefined) {
@@ -143,7 +150,7 @@ export function bridgeDshRuntimeTool(tool: PortableTool, runtime: ToolBridgeRunt
             typeof nestedArgs === "object" && nestedArgs !== null && !Array.isArray(nestedArgs)
               ? (nestedArgs as Record<string, unknown>)
               : {};
-          const effectiveSessionId = context?.sessionId ?? sessionId;
+          const effectiveSessionId = sessionId ?? context?.sessionId;
           return (
             target.execute as (
               args: Record<string, unknown>,

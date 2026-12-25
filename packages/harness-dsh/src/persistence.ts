@@ -4,6 +4,7 @@
  * FastAgent's session metadata, message ledger, and attachments alongside the event log.
  */
 import type { Context } from "@deepseek-ai/cordis";
+import { HarnessError } from "@deepseek-ai/dsh-error";
 import {
   SESSION_FORMAT_VERSION,
   type SessionEvent,
@@ -331,6 +332,15 @@ export function createDshPersistencePlugin(
       string,
       { handle: DshSessionHandle; nextSeq: number; chain: Promise<void> }
     >();
+
+    // FastAgent retires sessions logically. This backend does not erase native history.
+    capabilities() {
+      return { delete: false };
+    }
+
+    async reserveDeletion(): Promise<never> {
+      throw new HarnessError("Native session deletion is not supported", "SESSION_DELETE_UNSUPPORTED");
+    }
 
     constructor(ctx: Context) {
       super(ctx);

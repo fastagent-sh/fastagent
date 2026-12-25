@@ -47,6 +47,7 @@ interface PiAiCostRecord {
 }
 
 export interface PiAiAdapterHooks {
+  instructions?: (sessionId: string) => string | undefined;
   /** Resolve a durable attachment ref for a session so image blocks reach pi-ai as base64. */
   resolveAttachment?: (sessionId: string, ref: string) => Promise<DshStoredAttachment | undefined>;
   /** Report the exact cost of a completed model call. */
@@ -233,9 +234,11 @@ export class PiAiModelsAdapter extends LlmAdapter {
       throw new LlmError(`Provider "${options.provider}" has no credential`, "AUTH", { status: 401 });
     }
 
+    // Native prompt sections retain superseded text. Session overrides are replaceable per request.
+    const instructions = options.sessionId === undefined ? undefined : this.hooks.instructions?.(options.sessionId);
     const piMessages = await toPiMessages(
       options.messages,
-      options.system,
+      [options.system, instructions].filter(Boolean).join("\n\n"),
       options.sessionId,
       this.hooks.resolveAttachment,
     );
