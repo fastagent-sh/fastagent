@@ -58,7 +58,7 @@ import {
   type StoredInterruptMessage,
   emptySessionState,
   formatContinuationPrompt,
-  hashNormalizedArgs,
+  hashJson,
   isApprovalItem,
   normalizeApprovalDecision,
   overlaySession,
@@ -1111,6 +1111,7 @@ export async function createInterruptCoordinator(options: {
                 interruptId,
                 resolution,
                 idempotencyKey,
+                ...(responder !== undefined && { responder }),
               });
               if (lookup.kind === "replay") {
                 return { shouldExecuteRound: false, messageId: lookup.messageId };
@@ -1306,8 +1307,7 @@ function createSupersedingApprovalItem(
       ? overrides.normalizedArgs
       : (structuredClone(targetItem.normalizedArgs) as Json);
   const nextArgsHash =
-    overrides.argsHash ??
-    (overrides.normalizedArgs !== undefined ? hashNormalizedArgs(nextNormalized) : targetItem.argsHash);
+    overrides.argsHash ?? (overrides.normalizedArgs !== undefined ? hashJson(nextNormalized) : targetItem.argsHash);
   return {
     id: InterruptId.make(`int_${randomUUID()}`),
     kind: "approval",
@@ -1340,7 +1340,7 @@ async function verifyApprovalBeforeWake(params: {
     createSupersedingApprovalItem(targetItem, overrides, now);
 
   let liveNormalizedArgs: Json = targetItem.normalizedArgs;
-  let liveArgsHash = hashNormalizedArgs(liveNormalizedArgs);
+  let liveArgsHash = hashJson(liveNormalizedArgs);
 
   if (tool !== undefined) {
     let parsedArgs: unknown = rawArgs;
@@ -1356,7 +1356,7 @@ async function verifyApprovalBeforeWake(params: {
       parsedArgs = checked.value;
     }
     liveNormalizedArgs = structuredClone(parsedArgs) as Json;
-    liveArgsHash = hashNormalizedArgs(liveNormalizedArgs);
+    liveArgsHash = hashJson(liveNormalizedArgs);
 
     let liveDecision:
       | {

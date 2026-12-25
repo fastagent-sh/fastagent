@@ -23,7 +23,7 @@ import {
   PLACEHOLDER_PREFIX,
   type RewrittenToolResult,
   type StagedInterruptItem,
-  hashNormalizedArgs,
+  hashJson,
   normalizeApprovalDecision,
 } from "./store.ts";
 
@@ -117,7 +117,7 @@ export function wrapToolForInterrupts(
               ...(normalized.policy === undefined ? {} : { policy: normalized.policy }),
               rawArgs: structuredClone(rawArgs) as Json,
               normalizedArgs,
-              argsHash: hashNormalizedArgs(normalizedArgs),
+              argsHash: hashJson(normalizedArgs),
               createdAt: Date.now(),
             },
             callId,

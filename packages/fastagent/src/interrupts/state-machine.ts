@@ -31,6 +31,7 @@ import {
   type StoredQueuedSend,
   type StoredResolvedRecord,
   emptySessionState,
+  hashJson,
   parkedStatusOf,
   toPublicInterruptMessage,
   validateResolutionPayload,
@@ -428,6 +429,10 @@ export type PendingInterruptLookup =
       readonly targetItem: StoredInterruptItem;
     };
 
+function responseHash(key: IdempotencyKey, resolution: InterruptResolution, responder: string | undefined) {
+  return hashJson({ key, resolution, responder });
+}
+
 function conflictMessage(interruptId: InterruptId, outcome: InterruptOutcome): string {
   const byNote = "resolvedBy" in outcome && outcome.resolvedBy !== undefined ? ` by ${outcome.resolvedBy}` : "";
   return `Interrupt ${interruptId} has already been ${outcome.status}${byNote}`;
@@ -443,15 +448,19 @@ export function lookupInterruptForResolution(params: {
   readonly interruptId: InterruptId;
   readonly resolution: InterruptResolution;
   readonly idempotencyKey: IdempotencyKey | undefined;
+  readonly responder?: string;
 }): PendingInterruptLookup {
   const { state, sessionId, interruptId, resolution, idempotencyKey } = params;
   if (state === undefined) {
     throw agentError("not_found", `Interrupt ${interruptId} not found in session ${sessionId}`);
   }
 
-  const prevResolved = state.resolvedKeys[interruptId];
+  const prevResolved = Object.hasOwn(state.resolvedKeys, interruptId) ? state.resolvedKeys[interruptId] : undefined;
   if (prevResolved !== undefined) {
-    if (idempotencyKey !== undefined && prevResolved.key !== undefined && prevResolved.key === idempotencyKey) {
+    if (
+      idempotencyKey !== undefined &&
+      prevResolved.retryHash === responseHash(idempotencyKey, resolution, params.responder)
+    ) {
       return { kind: "replay", messageId: prevResolved.messageId };
     }
     throw agentError("conflict", conflictMessage(interruptId, prevResolved.outcome), {
@@ -483,9 +492,6 @@ export function lookupInterruptForResolution(params: {
 
   const targetItem = activeMsg.items[itemIndex] as StoredInterruptItem;
   if (targetItem.state.status !== "pending") {
-    if (idempotencyKey !== undefined && "key" in targetItem.state && targetItem.state.key === idempotencyKey) {
-      return { kind: "replay", messageId: activeMsg.id };
-    }
     throw agentError("conflict", conflictMessage(interruptId, targetItem.state.outcome), {
       messageId: activeMsg.id,
       outcome: targetItem.state.outcome,
@@ -505,8 +511,8 @@ export function transitionResolveInterrupt(params: {
   readonly responder?: string;
   readonly now: number;
 }): ResolveInterruptDecision {
-  const { state, sessionId, interruptId, resolution, idempotencyKey, responder, now } = params;
-  const lookup = lookupInterruptForResolution({ state, sessionId, interruptId, resolution, idempotencyKey });
+  const { interruptId, resolution, idempotencyKey, responder, now } = params;
+  const lookup = lookupInterruptForResolution(params);
   if (lookup.kind === "replay") return lookup;
 
   const { state: liveState, activeMsg, itemIndex, targetItem } = lookup;
@@ -552,7 +558,7 @@ export function transitionResolveInterrupt(params: {
     updatedAt: now,
   };
   const resolvedRecord: StoredResolvedRecord = {
-    ...(idempotencyKey === undefined ? {} : { key: idempotencyKey }),
+    ...(idempotencyKey !== undefined && { retryHash: responseHash(idempotencyKey, resolution, responder) }),
     messageId: activeMsg.id,
     outcome,
   };
@@ -616,7 +622,7 @@ export function transitionSupersedeInterrupt(params: {
     resolvedAt: now,
   };
   const supersededRecord: StoredResolvedRecord = {
-    ...(idempotencyKey === undefined ? {} : { key: idempotencyKey }),
+    ...(idempotencyKey !== undefined && { retryHash: responseHash(idempotencyKey, { action: "approve" }, responder) }),
     messageId: activeMsg.id,
     outcome,
   };
