@@ -59,7 +59,9 @@ The adapter loads DSH's `session-checkpoint-policy` to flush session events befo
 
 While a tool waits for its checkpoint, `sessions.get()` shows it as `pending`. Only dispatch changes it to `running` and emits `tool_started`. A queued message whose step fails before the model sees it ends as `failed` once that outcome is saved.
 
-If an event append fails or the writer is lost, the affected session refuses new input with `unavailable`. Restore storage, close and reopen the agent, then check the original message ID or key before submitting more work. Other sessions can continue.
+If storage cannot open a writer, the new message is not accepted. Retry with the same key once storage is available. If an event append fails or the writer is lost, the affected session refuses new input with `unavailable` until reopened. Other sessions can continue.
+
+If the final flush fails, a waiting caller receives `unconfirmed`. The live adapter keeps the original result until a successful checkpoint before the next step or a successful flush on close. This in-memory result cannot survive worker loss. Restore storage and check the original message ID or key before submitting more work.
 
 A recorded tool call without a recorded result means the tool may have run. Check the destination before repeating an action with side effects. The checkpoint cannot undo an action, guarantee exactly-once execution, or reconstruct missing evidence from an older worker.
 

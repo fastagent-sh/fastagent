@@ -104,6 +104,126 @@ describe("DSH dispatch checkpoints", () => {
     }
   });
 
+  it("keeps queued answers separate while a failed turn is settling", async () => {
+    const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
+    const { store, agent, sessionId, faux } = await checkpointSession();
+    const first = Promise.withResolvers<void>();
+    const writing = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const put = store.putMessage.bind(store);
+    store.putMessage = async (message) => {
+      if (message.status === "failed") {
+        writing.resolve();
+        await release.promise;
+      }
+      await put(message);
+    };
+    faux.setResponses([
+      async () => {
+        await first.promise;
+        return fauxAssistantMessage("", { stopReason: "error", errorMessage: "The model refused the request" });
+      },
+      fauxAssistantMessage("answer B"),
+      fauxAssistantMessage("answer C"),
+    ]);
+    try {
+      await agent.messages.send({ sessionId, content: "A" });
+      const b = await agent.messages.send({ sessionId, content: "B" });
+      first.resolve();
+      await writing.promise;
+      await expect(agent.messages.send({ sessionId, content: "reject", whenBusy: "reject" })).rejects.toMatchObject({
+        code: "busy",
+      });
+      const c = await agent.messages.send({ sessionId, content: "C", idempotencyKey: "c" });
+      expect(c.status).toBe("queued");
+      release.resolve();
+      expect((await agent.messages.get({ sessionId, messageId: b.id }, { wait: 3 })).answer?.text).toBe("answer B");
+      expect((await agent.messages.get({ sessionId, messageId: c.id }, { wait: 3 })).answer?.text).toBe("answer C");
+      expect((await store.getMessageByKey(sessionId, "c"))?.answer?.text).toBe("answer C");
+    } finally {
+      first.resolve();
+      release.resolve();
+      await agent.close();
+    }
+  });
+
+  it.each(["follow-up", "close"])("keeps the original result across a failed final flush and %s", async (boundary) => {
+    const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
+    const { store, agent, sessionId, writer, faux, open } = await checkpointSession();
+    const first = Promise.withResolvers<void>();
+    const flush = writer.flush.bind(writer);
+    const confirm = Promise.withResolvers<void>();
+    let failed = false;
+    writer.flush = async () => {
+      const events = (await writer.read()).events;
+      if (!failed && events.some((event) => event.type === "turn/end")) {
+        failed = true;
+        throw new Error("final flush failed");
+      }
+      if (failed) await confirm.promise;
+      await flush();
+    };
+    faux.setResponses([
+      async () => {
+        await first.promise;
+        return fauxAssistantMessage("answer A");
+      },
+      fauxAssistantMessage("answer B"),
+    ]);
+    const key = { sessionId, idempotencyKey: "a" };
+    try {
+      await agent.messages.send({ ...key, content: "A" });
+      if (boundary === "follow-up") await agent.messages.send({ sessionId, content: "B", idempotencyKey: "b" });
+      const result = agent.messages.get(key, { wait: 3 });
+      first.resolve();
+      await expect(result).rejects.toMatchObject({ code: "unconfirmed" });
+      expect((await agent.messages.get(key)).status).toBe("running");
+      expect((await store.getMessageByKey(sessionId, "a"))?.status).toBe("running");
+      confirm.resolve();
+      if (boundary === "follow-up") {
+        await vi.waitFor(async () =>
+          expect((await store.getMessageByKey(sessionId, "b"))?.answer?.text).toBe("answer B"),
+        );
+        expect((await agent.messages.get(key)).answer?.text).toBe("answer A");
+      }
+    } finally {
+      first.resolve();
+      confirm.resolve();
+      await agent.close();
+    }
+    expect((await store.getMessageByKey(sessionId, "a"))?.answer?.text).toBe("answer A");
+    const next = await open();
+    try {
+      expect((await next.messages.get(key)).answer?.text).toBe("answer A");
+      expect(faux.state.callCount).toBe(boundary === "follow-up" ? 2 : 1);
+    } finally {
+      await next.close();
+    }
+  });
+
+  it.each(["open", "stat"])("allows another admission after writer acquisition fails at %s", async (fault) => {
+    const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
+    const { store, agent, sessionId, faux, open } = await checkpointSession();
+    await agent.close();
+    const next = await open();
+    const error = new Error("private writer failure");
+    if (fault === "open") vi.spyOn(store, "open").mockRejectedValueOnce(error);
+    else vi.spyOn(store, "stat").mockRejectedValueOnce(error);
+    faux.setResponses([fauxAssistantMessage("recovered")]);
+    const request = { sessionId, content: "A", idempotencyKey: "a" };
+    try {
+      await expect(next.messages.send(request)).rejects.toMatchObject({
+        code: "unavailable",
+        message: expect.not.stringContaining("private writer failure"),
+      });
+      expect(await store.listMessages(sessionId)).toEqual([]);
+      expect((await next.messages.send(request, { wait: 3 })).answer?.text).toBe("recovered");
+      expect(faux.state.callCount).toBe(1);
+    } finally {
+      await next.close();
+    }
+  });
+
   it("settles the claimed follow-up when its pre-step checkpoint fails", async () => {
     const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
     const { agent, sessionId, writer, faux, open } = await checkpointSession();
@@ -129,21 +249,16 @@ describe("DSH dispatch checkpoints", () => {
       const c = await agent.messages.send({ sessionId, content: "C" });
       expect(c.status).toBe("queued");
       const flush = writer.flush.bind(writer);
-      // A's final flush and B's pre-step flush can cover the same log prefix.
-      let checkpointedClaim = false;
+      // The first flush after turn/end belongs to A, even if it already includes B's claim.
+      let flushedA = false;
       writer.flush = async () => {
         const events = (await writer.read()).events;
-        if (
-          events.at(-1)?.type === "agent/inbox/spliced" &&
-          events.filter((e) => e.type === "turn/start").length === 2
-        ) {
-          if (checkpointedClaim) {
-            writer.flush = flush;
-            failed.resolve();
-            throw new Error("B checkpoint failed");
-          }
-          checkpointedClaim = true;
+        if (flushedA && events.at(-1)?.type === "agent/inbox/spliced") {
+          writer.flush = flush;
+          failed.resolve();
+          throw new Error("B checkpoint failed");
         }
+        flushedA ||= events.some((event) => event.type === "turn/end");
         await flush();
       };
       release.resolve();

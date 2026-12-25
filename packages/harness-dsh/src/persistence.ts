@@ -4,7 +4,6 @@
  * FastAgent's session metadata, message ledger, and attachments alongside the event log.
  */
 import type { Context } from "@deepseek-ai/cordis";
-import { LlmError } from "@deepseek-ai/dsh-llm";
 import {
   SESSION_FORMAT_VERSION,
   type SessionEvent,
@@ -24,6 +23,8 @@ import {
   type SessionPersistenceSnapshot,
   SessionReadOnlyError,
 } from "@deepseek-ai/dsh-session-persistence";
+import { agentError } from "@fastagent-sh/client/agent-api";
+import { checkpointFailure, storageFailures } from "./session-state.ts";
 import type {
   DshEventStoreBackend,
   DshSessionEvent,
@@ -338,11 +339,7 @@ export function createDshPersistencePlugin(
       // DSH can turn a rejected checkpoint into model-visible tool output.
       const checkpointError = (sessionId: string, error: unknown, status?: "broken") => {
         onStorageError?.(sessionId, error, status);
-        // AgentLoop preserves structured failure codes only for LlmError.
-        return LlmError.fromFailure({
-          code: "DSH_CHECKPOINT_FAILED",
-          message: "Could not confirm the DSH session checkpoint",
-        });
+        return checkpointFailure();
       };
       ctx.on("session/event", (session, event) => {
         const entry = this.activeWriters.get(session.id);
@@ -423,17 +420,24 @@ export function createDshPersistencePlugin(
     }
 
     async open(id: SessionId, access: SessionAccess): Promise<SessionHandle> {
+      let handle: DshSessionHandle | undefined;
       try {
-        const handle = await backend.open(id, access);
-        if (access === "write") {
-          const snap = await backend.stat(id);
-          return this.trackWriter(id, handle, snap?.eventCount ?? 0);
-        }
-        return wrapHandle(id, handle, (err) => onStorageError?.(id, err));
+        handle = await backend.open(id, access);
+        if (access !== "write") return wrapHandle(id, handle, (err) => onStorageError?.(id, err));
+        const snap = await backend.stat(id);
+        return this.trackWriter(id, handle, snap?.eventCount ?? 0);
       } catch (error) {
+        // Until the handle is handed to DSH, no event has been accepted by this writer.
+        try {
+          await handle?.close();
+        } catch (releaseError) {
+          onStorageError?.(id, new AggregateError([error, releaseError]), "broken");
+          throw agentError("unavailable", "Could not release session storage.", { sessionId: id });
+        }
         const mapped = mapPersistenceError(id, "open", error);
-        if (!isContractPersistenceError(mapped)) onStorageError?.(id, error);
-        throw mapped;
+        if (isContractPersistenceError(mapped)) throw mapped;
+        storageFailures.publish({ sessionId: id, error });
+        throw agentError("unavailable", "Could not open session storage.", { sessionId: id });
       }
     }
 

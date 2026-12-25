@@ -6,21 +6,15 @@ import type { Agent as DshLoopAgent, AssistantStreamFrame } from "@deepseek-ai/d
 import type { ReasoningEffortId } from "@deepseek-ai/dsh-llm";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { type Json, hasEnded } from "@fastagent-sh/client/agent-api";
-import {
-  addTokens,
-  classifyLlmFailure,
-  isRetryableLlmFailure,
-  projectSessionEvent,
-  toPublicMessage,
-} from "./projection.ts";
+import { addTokens, classifyLlmFailure, isRetryableLlmFailure, projectSessionEvent } from "./projection.ts";
 import {
   type DshRuntimeState,
   type LiveSession,
   broadcast,
-  emitNow,
+  checkpointFailure,
+  commitFlushedResults,
   failSessionWatchersAndWaiters,
   getStoredMessage,
-  notifyMessageSettled,
   persistMessage,
   persistSessionMeta,
 } from "./session-state.ts";
@@ -82,6 +76,10 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
   });
 
   agentCtx.on("agent/pre-step", async (payload, next) => {
+    // The policy has flushed the preceding turn even if its own final flush failed.
+    if (live.pendingSettlement) await live.pendingSettlement;
+    if (live.storageStatus === "broken") throw checkpointFailure();
+    if (live.unflushedResults.length) await commitFlushedResults(state, live);
     const effectiveMaxSteps = live.meta.maxSteps ?? state.options.maxSteps;
     if (effectiveMaxSteps !== undefined && payload.step > effectiveMaxSteps) {
       for (let i = payload.messages.length - 1; i >= 0; i--) {
@@ -310,26 +308,10 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
 
       const prevSettlement = live.pendingSettlement ?? Promise.resolve();
       const settleTask = prevSettlement
-        .catch(() => {})
         .then(async () => {
+          live.unflushedResults.push(...settled);
           await state.ctx.sessions.flush(dshAgent.session);
-          for (const next of settled) {
-            if (state.store.putMessage !== undefined) await state.store.putMessage(next);
-          }
-          live.meta = { ...live.meta, updatedAt: Date.now() };
-          await persistSessionMeta(state, live.meta);
-          if (live.pendingSettlement === settleTask && live.storageStatus !== "broken") live.storageStatus = "ready";
-          for (const next of settled) {
-            let bySession = state.allMessages.get(next.sessionId);
-            if (bySession === undefined) {
-              bySession = new Map();
-              state.allMessages.set(next.sessionId, bySession);
-            }
-            bySession.set(next.id, next);
-            const pub = toPublicMessage(next);
-            emitNow(live, { type: "done", message: pub });
-            notifyMessageSettled(live, pub);
-          }
+          await commitFlushedResults(state, live, settleTask);
         })
         .catch(fail)
         .finally(() => {
@@ -337,7 +319,7 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
             live.pendingSettlement = undefined;
             const buffered = live.bufferedEvents.splice(0);
             if (live.storageStatus === "ready") {
-              for (const ev of buffered) emitNow(live, ev);
+              for (const ev of buffered) broadcast(live, ev);
             }
           }
         });

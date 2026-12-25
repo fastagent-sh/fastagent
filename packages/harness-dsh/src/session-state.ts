@@ -5,6 +5,7 @@
 import { channel } from "node:diagnostics_channel";
 import type { Context } from "@deepseek-ai/cordis";
 import type { Agent as DshLoopAgent, AgentHandle } from "@deepseek-ai/dsh-agent";
+import { LlmError } from "@deepseek-ai/dsh-llm";
 import type { SessionEvent as DshSessionEventRecord } from "@deepseek-ai/dsh-session";
 import {
   type ActiveTool,
@@ -17,7 +18,7 @@ import {
   agentError,
 } from "@fastagent-sh/client/agent-api";
 import type { EventChannelWatcher, PortableTool } from "@fastagent-sh/fastagent/harness";
-import { deriveContextUsage } from "./projection.ts";
+import { deriveContextUsage, toPublicMessage } from "./projection.ts";
 import type { DshEventStoreBackend, DshHarnessOptions, DshStoredMessage, DshStoredSession } from "./types.ts";
 
 export interface SequencedEvent {
@@ -42,6 +43,7 @@ export interface LiveSession {
   waiters: Map<string, Set<Waiter>>;
   eventSeq: number;
   pendingSettlement?: Promise<void> | undefined;
+  unflushedResults: DshStoredMessage[];
   bufferedEvents: SessionEvent[];
   storageStatus: "ready" | "unconfirmed" | "broken";
   toolNamesByCallId: Map<string, string>;
@@ -82,6 +84,7 @@ export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandl
     watchers: new Set(),
     waiters: new Map(),
     eventSeq: 0,
+    unflushedResults: [],
     bufferedEvents: [],
     storageStatus: "ready",
     toolNamesByCallId: new Map(),
@@ -99,7 +102,7 @@ export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandl
   };
 }
 
-export function emitNow(live: LiveSession, event: SessionEvent): void {
+function emitNow(live: LiveSession, event: SessionEvent): void {
   const seq = ++live.eventSeq;
   for (const watcher of live.watchers) watcher.push({ seq, event });
 }
@@ -112,7 +115,7 @@ export function broadcast(live: LiveSession, event: SessionEvent): void {
   emitNow(live, event);
 }
 
-const storageFailures = channel("fastagent.dsh.storage.error");
+export const storageFailures = channel("fastagent.dsh.storage.error");
 
 export function failSessionWatchersAndWaiters(
   liveSessions: ReadonlyMap<string, LiveSession>,
@@ -147,7 +150,40 @@ export async function persistSessionMeta(state: DshRuntimeState, meta: DshStored
   }
 }
 
-export async function persistMessage(state: DshRuntimeState, stored: DshStoredMessage): Promise<void> {
+// Only a confirmed log prefix can release its original turn results. Never replay an uncertain ledger write.
+export async function commitFlushedResults(
+  state: DshRuntimeState,
+  live: LiveSession,
+  settlement?: Promise<void>,
+): Promise<void> {
+  const results = live.unflushedResults.splice(0);
+  if (!results.length) return;
+  try {
+    for (const result of results) await state.store.putMessage?.(result);
+    live.meta = { ...live.meta, updatedAt: Date.now() };
+    await persistSessionMeta(state, live.meta);
+  } catch (error) {
+    failSessionWatchersAndWaiters(state.liveSessions, live.meta.id, error, "broken");
+    throw checkpointFailure();
+  }
+  if (live.pendingSettlement === settlement && live.storageStatus !== "broken") live.storageStatus = "ready";
+  for (const result of results) {
+    indexMessage(state, result);
+    const message = toPublicMessage(result);
+    emitNow(live, { type: "done", message });
+    notifyMessageSettled(live, message);
+  }
+}
+
+// AgentLoop preserves structured failure codes only for LlmError.
+export function checkpointFailure(): LlmError {
+  return LlmError.fromFailure({
+    code: "DSH_CHECKPOINT_FAILED",
+    message: "Could not confirm the DSH session checkpoint",
+  });
+}
+
+function indexMessage(state: DshRuntimeState, stored: DshStoredMessage): void {
   let bySession = state.allMessages.get(stored.sessionId);
   if (bySession === undefined) {
     bySession = new Map();
@@ -162,6 +198,10 @@ export async function persistMessage(state: DshRuntimeState, stored: DshStoredMe
     }
     keys.set(stored.idempotencyKey, stored.id);
   }
+}
+
+export async function persistMessage(state: DshRuntimeState, stored: DshStoredMessage): Promise<void> {
+  indexMessage(state, stored);
   if (state.store.putMessage !== undefined) {
     await state.store.putMessage(stored);
   }
@@ -208,14 +248,22 @@ export async function readSessionRawEvents(
   }
 }
 
+export function sessionBusy(live: LiveSession): boolean {
+  return (
+    live.dshAgent?.status === "running" ||
+    live.activeTurnMessageIds.length > 0 ||
+    live.queuedMessages.length > 0 ||
+    live.unflushedResults.length > 0 ||
+    live.pendingSettlement !== undefined
+  );
+}
+
 export function buildSessionSnapshotFromEvents(
   state: DshRuntimeState,
   live: LiveSession,
   rawEvents: readonly DshSessionEventRecord[],
 ): Session {
   const contextUsage = deriveContextUsage(rawEvents, state.options.models, live.meta.inheritedContextUsage);
-  const isRunning =
-    live.dshAgent?.status === "running" || live.activeTurnMessageIds.length > 0 || live.queuedMessages.length > 0;
   const reply = live.liveReply.active
     ? {
         text: live.liveReply.text,
@@ -226,7 +274,7 @@ export function buildSessionSnapshotFromEvents(
   const queuedMessages = live.queuedMessages.length > 0 ? [...live.queuedMessages] : undefined;
   return {
     id: SessionId.make(live.meta.id),
-    status: isRunning ? "running" : "idle",
+    status: sessionBusy(live) ? "running" : "idle",
     ...(live.meta.title !== undefined ? { title: live.meta.title } : {}),
     createdAt: live.meta.createdAt,
     updatedAt: live.meta.updatedAt,

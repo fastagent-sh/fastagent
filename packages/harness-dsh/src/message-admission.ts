@@ -23,6 +23,7 @@ import {
   persistMessage,
   persistSessionMeta,
   requireSession,
+  sessionBusy,
 } from "./session-state.ts";
 import type { AgentCommand } from "@fastagent-sh/fastagent/harness";
 import type { DshStoredMessage } from "./types.ts";
@@ -152,7 +153,7 @@ export async function admitMessage(
 
     requireWritable(live);
     const dshAgent = await ensureDshAgent(state, live);
-    const busy = dshAgent.status === "running" || live.activeTurnMessageIds.length > 0;
+    const busy = sessionBusy(live);
     if (busy && whenBusy === "reject") {
       throw agentError("busy", "session is currently running another message", { reason: "running" });
     }

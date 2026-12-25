@@ -78,6 +78,7 @@ import {
   broadcast,
   buildSessionSnapshot,
   buildSessionSnapshotFromEvents,
+  commitFlushedResults,
   createLiveSession,
   failSessionWatchersAndWaiters,
   getStoredMessage,
@@ -87,6 +88,7 @@ import {
   pushStateSnapshot,
   readSessionRawEvents,
   requireSession,
+  sessionBusy,
 } from "./session-state.ts";
 import { leavableIterator, messageStream } from "@fastagent-sh/client/stream";
 import { bridgeDshRuntimeTool, validateFastAgentTool } from "./tools.ts";
@@ -737,17 +739,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     },
 
     busy(): boolean {
-      for (const live of state.liveSessions.values()) {
-        if (
-          live.dshAgent?.status === "running" ||
-          live.activeTurnMessageIds.length > 0 ||
-          live.queuedMessages.length > 0 ||
-          live.pendingSettlement !== undefined
-        ) {
-          return true;
-        }
-      }
-      return false;
+      return state.liveSessions.values().some(sessionBusy);
     },
 
     async close(): Promise<void> {
@@ -762,9 +754,12 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
           }
           await live.dshAgent.whenIdle().catch(() => {});
           await live.pendingSettlement?.catch(() => {});
-          await ctx.sessions.flush(live.dshAgent.session).catch((err: unknown) => {
+          try {
+            await ctx.sessions.flush(live.dshAgent.session);
+            await commitFlushedResults(state, live);
+          } catch (err) {
             console.warn(`[fastagent:dsh] flushing session ${live.meta.id} on close failed: ${String(err)}`);
-          });
+          }
         }
         live.instructionsDisposer?.();
         live.toolsDisposer?.();
