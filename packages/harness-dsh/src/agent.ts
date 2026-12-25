@@ -81,8 +81,8 @@ import {
   failSessionWatchersAndWaiters,
   getStoredMessage,
   notifyMessageSettled,
-  persistMessage,
   persistSessionMeta,
+  withAdmission,
   pushStateSnapshot,
   readSessionRawEvents,
   requireSession,
@@ -539,31 +539,56 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
 
       async cancel(sessionId: string): Promise<{ stopped: string[] }> {
         const live = requireSession(state, sessionId);
-        const runningIds = [...live.activeTurnMessageIds];
-        const queuedIds = live.queuedMessages.map((q) => q.id);
-        if (runningIds.length === 0 && queuedIds.length === 0) {
-          return { stopped: [] };
-        }
-        live.cancelRequested = true;
-        live.queuedMessages = [];
-        live.dshAgent?.cancel({ kind: "user" });
+        return withAdmission(live, async () => {
+          const running = live.activeTurnMessageIds.length;
+          const stopped = [...live.activeTurnMessageIds, ...live.queuedMessages.map(({ id }) => id)];
+          if (stopped.length === 0) {
+            await live.pendingSettlement;
+            if (live.storageErrored)
+              throw agentError("unconfirmed", "Could not verify session settlement", { sessionId });
+            return { stopped };
+          }
+          const native = live.dshAgent;
+          const messages = state.allMessages.get(sessionId);
+          if (!native || !messages) throw agentError("unavailable", "Cannot locate active DSH work");
+          const batch = store.putMessages?.bind(store);
+          const single = store.putMessage?.bind(store);
+          if (!batch && (stopped.length > 1 || !single)) {
+            throw agentError("unavailable", "DSH storage cannot commit the session stop atomically");
+          }
+          const updatedAt = Date.now();
+          const canceled = stopped.map((id): DshStoredMessage => {
+            const message = messages.get(id);
+            if (!message || hasEnded(message)) throw agentError("conflict", "DSH stop target is no longer active");
+            return { ...message, status: "canceled", updatedAt };
+          });
 
-        for (const msgId of queuedIds) {
-          const existing = getStoredMessage(state, live.meta.id, msgId);
-          if (existing !== undefined && !hasEnded(existing)) {
-            const canceled: DshStoredMessage = {
-              ...existing,
-              status: "canceled",
-              updatedAt: Date.now(),
-            };
-            await persistMessage(state, canceled);
-            const pub = toPublicMessage(canceled);
+          const recordStop = async () => {
+            native.cancel({ kind: "user" });
+            if (!(await state.ctx.sessions.flush(native.session))) throw new Error("No DSH persistence listener");
+            if (batch) await batch(canceled);
+            else if (single && canceled[0]) await single(canceled[0]);
+            return canceled.slice(0, running);
+          };
+          try {
+            live.stop = recordStop();
+            await live.stop;
+          } catch (error) {
+            live.stop = undefined;
+            failSessionWatchersAndWaiters(state.liveSessions, sessionId, error);
+            throw agentError("unconfirmed", "Could not confirm the session stop", { sessionId });
+          }
+
+          // On this worker a running tool may still be unwinding. Its turn/end publishes done.
+          live.queuedMessages = [];
+          for (const message of canceled.slice(running)) {
+            messages.set(message.id, message);
+            const pub = toPublicMessage(message);
             broadcast(live, { type: "done", message: pub });
             notifyMessageSettled(live, pub);
           }
-        }
-
-        return { stopped: [...runningIds, ...queuedIds] };
+          return { stopped };
+        });
       },
 
       async compact(sessionId: string, compactOptions?: { instructions?: string }): Promise<void> {

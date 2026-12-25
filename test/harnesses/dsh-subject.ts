@@ -205,6 +205,14 @@ function failableBackend(inner: DshEventStoreBackend): { backend: DshEventStoreB
       check();
       return inner.putMessage?.(message);
     },
+    ...(inner.putMessages === undefined
+      ? {}
+      : {
+          putMessages: async (messages) => {
+            check();
+            return inner.putMessages?.(messages);
+          },
+        }),
     listMessages: async (sessionId) => {
       check();
       return (await inner.listMessages?.(sessionId)) ?? [];

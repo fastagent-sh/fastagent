@@ -11,6 +11,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
+import { readReceipts, workerPath } from "./cancel-worker.ts";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -146,6 +148,77 @@ describe("openLockedStorage: exclusive SQLite locking across processes", () => {
 
     const afterRelease = await openLockedStorage(db, "dev", 0);
     await afterRelease.close(BACKGROUND_CONTEXT);
+  });
+});
+
+describe("session cancellation across SQLite worker loss", () => {
+  async function worker(dir: string, harness: string, binding: string, phase: string) {
+    const child = spawn(
+      process.execPath,
+      ["--conditions=@fastagent-sh/source", workerPath, dir, harness, binding, phase],
+      {
+        timeout: 20_000,
+      },
+    );
+    let stderr = "";
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    const exit = await new Promise((resolve, reject) => {
+      child.once("error", reject);
+      child.once("close", (code, signal) => resolve(signal ?? code));
+    });
+    expect(exit, stderr).toBe(phase === "recover" || phase === "failure" ? 0 : "SIGKILL");
+  }
+
+  function committed(dir: string) {
+    const { stopped } = readReceipts(dir);
+    const [a] = stopped;
+    const db = new DatabaseSync(join(dir, ".state", "agent.sqlite"), { readOnly: true });
+    try {
+      const row = db.prepare(
+        "SELECT json_extract(message_json, '$.status') AS status FROM dsh_messages WHERE session_id = ? AND message_id = ?",
+      );
+      const events = db
+        .prepare(
+          "SELECT json_extract(event_json, '$.type') AS type, json_extract(event_json, '$.data.source.messageId') AS id FROM dsh_events WHERE session_id = ? ORDER BY seq",
+        )
+        .all(a.sessionId);
+      expect(events).toContainEqual({ type: "user/message", id: a.messageId });
+      expect(events).toContainEqual({ type: "tool/call", id: null });
+      return stopped.map(({ sessionId, messageId }) => row.get(sessionId, messageId)?.status);
+    } finally {
+      db.close();
+    }
+  }
+
+  it.each([
+    ["dsh", "embedded", "single"],
+    ["dsh", "embedded", "queue"],
+    ["dsh", "http", "queue"],
+    ["dsh", "http", "steer"],
+    ["pi-durable", "embedded", "queue"],
+  ])("%s: a stop acknowledged over %s survives SIGKILL (%s)", async (harness, binding, phase) => {
+    const dir = freshDir("fa-stop-");
+    await worker(dir, harness, binding, phase);
+    if (harness === "dsh") expect(committed(dir)).toEqual(readReceipts(dir).stopped.map(() => "canceled"));
+    await worker(dir, harness, binding === "http" ? "embedded" : "http", "recover");
+    const steering = phase === "steer" ? ["model:S", "tool"] : [];
+    expect(readFileSync(join(dir, "dispatch"), "utf8").trim().split("\n")).toEqual([
+      "model:other",
+      "model:A",
+      "tool",
+      ...steering,
+      "model:C",
+      "model:next",
+    ]);
+  });
+
+  it.each(["cut", "failure"])("DSH: no partial cancellation on second write (%s)", async (phase) => {
+    const dir = freshDir("fa-stop-");
+    await worker(dir, "dsh", "embedded", phase);
+    expect(readFileSync(join(dir, "dispatch"), "utf8")).toContain("second stop");
+    expect(committed(dir)).toEqual(["running", "queued"]);
   });
 });
 

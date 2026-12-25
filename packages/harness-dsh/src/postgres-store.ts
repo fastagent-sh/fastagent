@@ -163,6 +163,29 @@ export async function openPostgresDshStore(
   });
   const runFencedWrite = <T>(work: (tx: PgExecutor) => Promise<T>): Promise<T> => fencedWriter.run(work);
 
+  const putMessages = async (messages: readonly DshStoredMessage[]) => {
+    assertStoreOpen();
+    const rows = messages.map((message) => [
+      instance,
+      message.sessionId,
+      message.id,
+      message.idempotencyKey ?? null,
+      JSON.stringify(message),
+    ]);
+    await runFencedWrite(async (tx) => {
+      for (const row of rows) {
+        await tx.query(
+          `INSERT INTO dsh_messages (instance, session_id, message_id, idempotency_key, message_json)
+           VALUES ($1, $2, $3, $4, $5)
+           ON CONFLICT (instance, session_id, message_id) DO UPDATE SET
+             idempotency_key = EXCLUDED.idempotency_key,
+             message_json = EXCLUDED.message_json`,
+          row,
+        );
+      }
+    });
+  };
+
   const makeHandle = (
     id: string,
     access: "read" | "write",
@@ -437,20 +460,8 @@ export async function openPostgresDshStore(
       return row === undefined ? undefined : (JSON.parse(row.message_json) as DshStoredMessage);
     },
 
-    async putMessage(message) {
-      assertStoreOpen();
-      const msgJson = JSON.stringify(message);
-      await runFencedWrite(async (tx) => {
-        await tx.query(
-          `INSERT INTO dsh_messages (instance, session_id, message_id, idempotency_key, message_json)
-           VALUES ($1, $2, $3, $4, $5)
-           ON CONFLICT (instance, session_id, message_id) DO UPDATE SET
-             idempotency_key = EXCLUDED.idempotency_key,
-             message_json = EXCLUDED.message_json`,
-          [instance, message.sessionId, message.id, message.idempotencyKey ?? null, msgJson],
-        );
-      });
-    },
+    putMessage: (message) => putMessages([message]),
+    putMessages,
 
     async listMessages(sessionId) {
       assertStoreOpen();

@@ -761,6 +761,13 @@ describe("@fastagent-sh/harness-dsh PostgreSQL persistence", () => {
         await store.putMessage?.(bigMessage);
         expect(await store.getMessageByKey?.("s-chunked", "idem-pg-1")).toEqual(bigMessage);
         expect(await store.getMessage?.("s-chunked", "m-big")).toEqual(bigMessage);
+        const queued = { ...bigMessage, id: "queued", idempotencyKey: "second", status: "queued" as const };
+        const stopped = { ...queued, status: "canceled" as const };
+        await store.putMessage?.(queued);
+        await expect(store.putMessages?.([stopped, { ...bigMessage, id: "duplicate-key" }])).rejects.toMatchObject({
+          code: "23505",
+        });
+        expect(await store.getMessage?.("s-chunked", queued.id)).toEqual(queued);
 
         const rawBytes = new Uint8Array(600);
         for (let i = 0; i < rawBytes.length; i++) rawBytes[i] = i & 0xff;

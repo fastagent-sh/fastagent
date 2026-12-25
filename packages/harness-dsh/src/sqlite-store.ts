@@ -138,6 +138,9 @@ export function openSqliteDshStore(filePath: string, options: SqliteDshStoreOpti
        idempotency_key = excluded.idempotency_key,
        message_json = excluded.message_json`,
   );
+  const writeMessage = (message: DshStoredMessage) => {
+    stmtUpsertMessage.run(message.sessionId, message.id, message.idempotencyKey ?? null, JSON.stringify(message));
+  };
   const stmtSelectMessage = db.prepare("SELECT message_json FROM dsh_messages WHERE session_id = ? AND message_id = ?");
   const stmtSelectMessageByKey = db.prepare(
     "SELECT message_json FROM dsh_messages WHERE session_id = ? AND idempotency_key = ?",
@@ -341,7 +344,11 @@ export function openSqliteDshStore(filePath: string, options: SqliteDshStoreOpti
 
     async putMessage(message) {
       assertDbOpen();
-      stmtUpsertMessage.run(message.sessionId, message.id, message.idempotencyKey ?? null, JSON.stringify(message));
+      writeMessage(message);
+    },
+
+    async putMessages(messages) {
+      runInTransaction(() => messages.forEach(writeMessage));
     },
 
     async listMessages(sessionId) {

@@ -52,7 +52,7 @@ export interface LiveSession {
   queuedMessages: QueuedMessage[];
   lastAnswerInTurn?: { readonly entryId: string; readonly text: string } | undefined;
   retryCounts: Map<string, number>;
-  cancelRequested: boolean;
+  stop?: Promise<readonly DshStoredMessage[]> | undefined;
   hitStepLimit: boolean;
   compacting: boolean;
   admitChain: Promise<void>;
@@ -91,11 +91,23 @@ export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandl
     activeTurnMessageIds: [],
     queuedMessages: [],
     retryCounts: new Map(),
-    cancelRequested: false,
     hitStepLimit: false,
     compacting: false,
     admitChain: Promise.resolve(),
   };
+}
+
+export async function withAdmission<T>(live: LiveSession, work: () => Promise<T>): Promise<T> {
+  const previous = live.admitChain;
+  const gate = Promise.withResolvers<void>();
+  live.admitChain = gate.promise;
+  await previous;
+  try {
+    if (live.meta.deleted) throw agentError("not_found", `session "${live.meta.id}" not found`);
+    return await work();
+  } finally {
+    gate.resolve();
+  }
 }
 
 export function emitNow(live: LiveSession, event: SessionEvent): void {

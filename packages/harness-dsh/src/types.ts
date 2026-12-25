@@ -136,6 +136,8 @@ export interface DshEventStoreBackend {
   getMessage?(sessionId: string, messageId: string): Promise<DshStoredMessage | undefined>;
   getMessageByKey?(sessionId: string, idempotencyKey: string): Promise<DshStoredMessage | undefined>;
   putMessage?(message: DshStoredMessage): Promise<void>;
+  /** Commit the whole set or none of it. Required for multi-message stops with a durable ledger. */
+  putMessages?(messages: readonly DshStoredMessage[]): Promise<void>;
   listMessages?(sessionId?: string): Promise<readonly DshStoredMessage[]>;
   putAttachment?(attachment: DshStoredAttachment): Promise<void>;
   getAttachment?(sessionId: string, ref: string): Promise<DshStoredAttachment | undefined>;

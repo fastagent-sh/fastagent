@@ -141,12 +141,20 @@ export class MemoryDshEventStore implements DshEventStoreBackend {
   }
 
   async putMessage(message: DshStoredMessage): Promise<void> {
+    this.writeMessage(clone(message));
+  }
+
+  async putMessages(messages: readonly DshStoredMessage[]): Promise<void> {
+    for (const message of clone(messages)) this.writeMessage(message);
+  }
+
+  private writeMessage(message: DshStoredMessage): void {
     let bySession = this.messages.get(message.sessionId);
     if (bySession === undefined) {
       bySession = new Map();
       this.messages.set(message.sessionId, bySession);
     }
-    bySession.set(message.id, clone(message));
+    bySession.set(message.id, message);
     if (message.idempotencyKey !== undefined) {
       let keys = this.messagesByKey.get(message.sessionId);
       if (keys === undefined) {

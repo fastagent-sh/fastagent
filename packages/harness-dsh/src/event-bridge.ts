@@ -153,7 +153,7 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
   agentCtx.on("session/event", (_session, event) => {
     if (event.type === "turn/start") {
       live.lastAnswerInTurn = undefined;
-      live.cancelRequested = false;
+      live.stop = undefined;
       live.hitStepLimit = false;
       return;
     }
@@ -238,6 +238,7 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
     }
 
     if (event.type === "turn/end") {
+      const stop = live.stop;
       const reason = event.data.reason;
       const turnMessageIds = live.activeTurnMessageIds.splice(0);
       const answer = live.lastAnswerInTurn;
@@ -245,18 +246,18 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
       live.lastAnswerInTurn = undefined;
       live.activeTools.clear();
       live.liveReply = { active: false, text: "", thinking: "" };
-      live.cancelRequested = false;
+      live.stop = undefined;
       live.hitStepLimit = false;
 
-      if (reason.kind === "aborted" && reason.reason.kind === "disposed") {
-        return;
-      }
-      if (reason.kind === "interrupted") {
+      if (
+        !stop &&
+        (reason.kind === "interrupted" || (reason.kind === "aborted" && reason.reason.kind === "disposed"))
+      ) {
         return;
       }
 
       const settled: DshStoredMessage[] = [];
-      for (const msgId of turnMessageIds) {
+      for (const msgId of stop ? [] : turnMessageIds) {
         const stored = getStoredMessage(state, live.meta.id, msgId);
         if (stored === undefined || hasEnded(stored)) continue;
         let next: DshStoredMessage;
@@ -303,13 +304,13 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
         .catch(() => {})
         .then(async () => {
           await state.ctx.sessions.flush(dshAgent.session);
-          for (const next of settled) {
-            if (state.store.putMessage !== undefined) await state.store.putMessage(next);
-          }
+          // A recorded stop owns the terminal rows, even when a tool returns late.
+          const terminal = stop ? await stop : settled;
+          for (const next of settled) await state.store.putMessage?.(next);
           live.meta = { ...live.meta, updatedAt: Date.now() };
           await persistSessionMeta(state, live.meta);
           live.storageErrored = false;
-          for (const next of settled) {
+          for (const next of terminal) {
             let bySession = state.allMessages.get(next.sessionId);
             if (bySession === undefined) {
               bySession = new Map();

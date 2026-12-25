@@ -23,6 +23,7 @@ import {
   persistMessage,
   persistSessionMeta,
   requireSession,
+  withAdmission,
 } from "./session-state.ts";
 import type { AgentCommand } from "@fastagent-sh/fastagent/harness";
 import type { DshStoredMessage } from "./types.ts";
@@ -93,16 +94,7 @@ export async function admitMessage(
   const whenBusy = request.whenBusy ?? "queue";
   const { rawParts, expandedParts } = normalizeSendContent(request.content, commands);
 
-  let releaseAdmit!: () => void;
-  const prevChain = live.admitChain;
-  live.admitChain = new Promise<void>((resolve) => {
-    releaseAdmit = resolve;
-  });
-  await prevChain;
-
-  try {
-    if (live.meta.deleted) throw agentError("not_found", `session "${request.sessionId}" not found`);
-
+  return withAdmission(live, async () => {
     if (idempotencyKey !== undefined) {
       const existingId = state.messagesByKey.get(live.meta.id)?.get(idempotencyKey);
       if (existingId !== undefined) {
@@ -217,7 +209,5 @@ export async function admitMessage(
     }
 
     return { message: toPublicMessage(stored), replayed: false };
-  } finally {
-    releaseAdmit();
-  }
+  });
 }

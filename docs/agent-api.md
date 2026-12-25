@@ -117,7 +117,7 @@ If the session was deleted, the mapping was lost or the window expired, resendin
 
 Passing an `AbortSignal` (`signal`) stops your client wait or stream without canceling the agent's work—use `sessions.cancel` only to stop the whole session. `wait` is an upper bound in seconds, so always check `message.status` (or `hasEnded(message)`) when it returns.
 
-A delayed cancel can stop a later message, even on the first attempt. The returned IDs do not mean every tool has exited or that a dispatched action was undone. Check the original messages with `messages.get`. With DSH, [a worker crash immediately after the response](https://github.com/fastagent-sh/fastagent/issues/1329) can allow active work to resume. Do not repeat the cancel to check its result.
+A delayed cancel can stop a later message, even on the first attempt. The returned IDs do not mean every tool has exited or that a dispatched action was undone. Check the original messages with `messages.get`. A running tool can still be unwinding after the stop is recorded. With [affected DSH versions](https://github.com/fastagent-sh/fastagent/issues/1329), including 0.43.2, a crash immediately after the response can allow active work to resume. Do not repeat the cancel to check its result.
 
 ### Sending options & message lifecycle
 
