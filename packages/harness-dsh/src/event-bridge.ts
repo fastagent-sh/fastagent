@@ -6,7 +6,13 @@ import type { Agent as DshLoopAgent, AssistantStreamFrame } from "@deepseek-ai/d
 import type { ReasoningEffortId } from "@deepseek-ai/dsh-llm";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { type Json, hasEnded } from "@fastagent-sh/client/agent-api";
-import { addTokens, dispatchEvidence, isRetryableLlmFailure, projectSessionEvent, turnResult } from "./projection.ts";
+import {
+  addTokens,
+  isRetryableLlmFailure,
+  projectSessionEvent,
+  turnResult,
+  uncertainToolResults,
+} from "./projection.ts";
 import {
   type DshRuntimeState,
   type LiveSession,
@@ -71,7 +77,7 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
   const fail = (error: unknown) => failSessionWatchersAndWaiters(state.liveSessions, live.meta.id, error);
 
   const history = dshAgent.session.snapshotEvents();
-  live.uncertainToolResults = dispatchEvidence(history).uncertain;
+  live.uncertainToolResults = uncertainToolResults(history);
   for (const event of history) {
     if (event.type === "assistant/message") {
       for (const block of event.data.message.content) {

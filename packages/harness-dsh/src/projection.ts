@@ -142,75 +142,28 @@ export interface ProjectedEntryResult {
 export const unknownDispatch =
   "The tool may have run, but its outcome is unknown. Verify external state or ask the user before repeating an action with side effects.";
 
-// A writer can lose a call start, or even the entire response. Only an incorporated
-// input identifies the policy of the worker that actually ran that turn.
-export function dispatchEvidence(events: readonly SessionEvent[]) {
+// Preserve the raw repair code but don't infer non-dispatch from an older writer's missing call.
+export function uncertainToolResults(events: readonly SessionEvent[]): ReadonlySet<string> {
   const uncertain = new Set<string>();
-  const inputs = new Set<string>();
   let guarded = false;
-  let advertised = false;
-  let stepped = false;
-  let queuedHead: string | undefined;
-  let proposed: string | undefined;
-  let undispatched: string | undefined;
-  let interrupted = false;
   for (const event of events) {
-    switch (event.type) {
-      case "agent/inbox/spliced": {
-        if (event.data.target !== "next-turn" || event.data.start !== 0) break;
-        const source = event.data.inserted[0]?.source;
-        queuedHead =
-          source?.kind === "fastagent-user" || source?.kind === "fastagent-recovery" ? source.messageId : undefined;
-        break;
-      }
-      case "turn/start":
-        proposed = queuedHead;
-        guarded = false;
-        stepped = false;
-        undispatched = undefined;
-        interrupted = false;
-        inputs.clear();
-        advertised = false;
-        break;
-      case "step/start":
-        stepped = true;
-        advertised = false;
-        break;
-      case "user/message": {
-        const source = event.data.source;
-        if (source.kind === "fastagent-user" || source.kind === "fastagent-recovery") {
-          inputs.add(source.messageId);
-          guarded ||= source.dispatchCheckpoint === true;
-        }
-        break;
-      }
-      case "assistant/message":
-        advertised = event.data.message.content.some((block) => block.type === "tool-call");
-        break;
-      case "tool/result":
-        if (
-          !guarded &&
-          event.data.error?.code === TOOL_NOT_STARTED &&
-          event.data.error.name === "ToolNotStartedError"
-        ) {
-          uncertain.add(event.data.message.id);
-        }
-        break;
-      case "turn/end": {
-        const { reason } = event.data;
-        const disposed = reason.kind === "aborted" && reason.reason.kind === "disposed";
-        if (disposed && !stepped) undispatched = proposed;
-        interrupted = (disposed && stepped) || reason.kind === "interrupted";
-        break;
+    if (event.type === "turn/start") guarded = false;
+    if (event.type === "user/message") {
+      const { source } = event.data;
+      if (source.kind === "fastagent-user" || source.kind === "fastagent-recovery") {
+        guarded ||= source.dispatchCheckpoint === true;
       }
     }
+    if (
+      event.type === "tool/result" &&
+      !guarded &&
+      event.data.error?.code === TOOL_NOT_STARTED &&
+      event.data.error.name === "ToolNotStartedError"
+    ) {
+      uncertain.add(event.data.message.id);
+    }
   }
-  return {
-    uncertain,
-    inputs,
-    undispatched,
-    unsafeStep: interrupted && !guarded && !advertised,
-  };
+  return uncertain;
 }
 
 export function projectSessionEvent(
@@ -333,7 +286,7 @@ export function projectSessionLog(
 ): ProjectedEntryResult[] {
   const toolNamesByCallId = new Map<string, string>();
   const out: ProjectedEntryResult[] = [];
-  const { uncertain } = dispatchEvidence(events);
+  const uncertain = uncertainToolResults(events);
   for (const event of events) {
     const projected = projectSessionEvent(event, toolNamesByCallId, costBySeq, uncertain);
     if (projected !== undefined) out.push(projected);
@@ -429,38 +382,105 @@ export function paginateEntries(entries: readonly Entry[], rawOptions: EntriesOp
   };
 }
 
-// A durable turn can outlive its ledger write. Match only inputs incorporated in that same turn.
-export function recordedTurnResults(
-  events: readonly SessionEvent[],
-  unfinished: readonly DshStoredMessage[],
-): ReadonlyMap<string, DshStoredMessage> {
+// Read only the identities removed by native claims. Explicit discards, including
+// replacement and cancellation splices, do not establish turn ownership.
+function inboxIdentities() {
+  const lanes: Record<"next-turn" | "next-step", (string | undefined)[]> = { "next-turn": [], "next-step": [] };
+  function apply({ target, start, inserted, removedCount = 0, outcome }: SessionEvent<"agent/inbox/spliced">["data"]) {
+    const ids = inserted.map(({ source }) =>
+      source.kind === "fastagent-user" || source.kind === "fastagent-recovery" ? source.messageId : undefined,
+    );
+    const removed = lanes[target].splice(start, removedCount, ...ids);
+    return outcome === "canceled" ? [] : removed.filter((id) => id !== undefined);
+  }
+  return { apply, pending: () => new Set([...lanes["next-turn"], ...lanes["next-step"]]) };
+}
+
+// Fold the stored prefix, including native repair, but exclude the current open's seed marker.
+export function recoveryEvidence(events: readonly SessionEvent[], unfinished: readonly DshStoredMessage[]) {
   const candidates = new Map(unfinished.map((m) => [m.id, m]));
-  const results = new Map<string, DshStoredMessage>();
-  const inputs = new Map<string, DshStoredMessage>();
+  const confirmed = new Map<string, DshStoredMessage>();
+  const inbox = inboxIdentities();
+  const claimed = new Set<string>();
+  let inputs = new Map<string, string | undefined>();
+  let interruptedBatch = new Map<string, string | undefined>();
   let turn: number | undefined;
   let answer: DshStoredMessage["answer"];
+  let guardedWriter = false;
+  let pendingAtShutdown: ReadonlySet<string | undefined> | undefined;
+  let stepped = false;
+  let advertised = false;
+  let unsafeStep = false;
+  let undispatched: string | undefined;
+
+  function incorporate(id: string, entryId?: string) {
+    // A recovery marker references the entire interrupted batch through its original member.
+    if (interruptedBatch.has(id)) {
+      for (const [member, entry] of interruptedBatch) inputs.set(member, entry);
+    } else if (!inputs.has(id)) inputs.set(id, entryId);
+  }
+
   for (const event of events) {
-    if (event.type === "turn/start") {
-      turn = event.data.turn;
-      inputs.clear();
-      answer = undefined;
-    } else if (turn !== undefined && event.type === "user/message") {
-      const source = event.data.source;
-      if (source.kind !== "fastagent-user" && source.kind !== "fastagent-recovery") continue;
-      const row = candidates.get(source.messageId);
-      if (row)
-        inputs.set(row.id, source.kind === "fastagent-user" ? { ...row, entryId: entryIdForSeq(event.seq) } : row);
-    } else if (event.type === "assistant/message" && inputs.size && event.data.turn === turn) {
-      answer = projectSessionEvent(event, new Map())?.answer;
-    } else if (event.type === "turn/end" && event.data.turn === turn) {
-      for (const row of inputs.values()) {
-        const result = turnResult(row, event.data.reason, answer, event.time);
-        if (result) results.set(row.id, result);
+    switch (event.type) {
+      case "session/end-seed":
+        // A restored writer does not inherit the previous writer's coverage.
+        guardedWriter = false;
+        pendingAtShutdown = undefined;
+        break;
+      case "agent/inbox/spliced":
+        for (const id of inbox.apply(event.data)) claimed.add(id);
+        break;
+      case "turn/start":
+        turn = event.data.turn;
+        inputs = new Map();
+        claimed.clear();
+        answer = undefined;
+        advertised = false;
+        stepped = false;
+        unsafeStep = false;
+        undispatched = undefined;
+        break;
+      case "step/start":
+        stepped = true;
+        advertised = false;
+        break;
+      case "user/message": {
+        const { source } = event.data;
+        if (turn === undefined || (source.kind !== "fastagent-user" && source.kind !== "fastagent-recovery")) break;
+        guardedWriter = source.dispatchCheckpoint === true;
+        incorporate(source.messageId, source.kind === "fastagent-user" ? entryIdForSeq(event.seq) : undefined);
+        break;
       }
-      turn = undefined;
+      case "assistant/message":
+        if (event.data.turn !== turn) break;
+        advertised = event.data.message.content.some((block) => block.type === "tool-call");
+        if (inputs.size) answer = projectSessionEvent(event, new Map())?.answer;
+        break;
+      case "turn/end": {
+        if (event.data.turn !== turn) break;
+        const { reason } = event.data;
+        const disposed = reason.kind === "aborted" && reason.reason.kind === "disposed";
+        if (disposed && !stepped) {
+          undispatched = claimed.values().next().value;
+          pendingAtShutdown = inbox.pending();
+        }
+        const interrupted = disposed || reason.kind === "interrupted";
+        unsafeStep = (reason.kind === "interrupted" || (disposed && stepped)) && !guardedWriter && !advertised;
+        if (reason.kind === "error") for (const id of claimed) incorporate(id);
+        for (const [id, entryId] of inputs) {
+          const row = candidates.get(id);
+          if (!row) continue;
+          const result = turnResult(entryId ? { ...row, entryId } : row, reason, answer, event.time);
+          if (result) confirmed.set(id, result);
+        }
+        if (interrupted && inputs.size) interruptedBatch = inputs;
+        turn = undefined;
+        break;
+      }
     }
   }
-  return results;
+  const canResumeQueued = (id: string) => guardedWriter || pendingAtShutdown?.has(id) === true;
+  return { confirmed, inputs, unsafeStep, undispatched, canResumeQueued };
 }
 
 export function turnResult(

@@ -2,10 +2,9 @@
  * Cold-boot session/message restoration and SIGKILL crash recovery for `@fastagent-sh/harness-dsh`.
  */
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
-import type { SessionEvent } from "@deepseek-ai/dsh-session";
 import { MessageId } from "@fastagent-sh/client/agent-api";
 import { ensureDshAgent, wakePendingInput } from "./event-bridge.ts";
-import { dispatchEvidence, recordedTurnResults } from "./projection.ts";
+import { recoveryEvidence } from "./projection.ts";
 import { type DshRuntimeState, commitFlushedResults, createLiveSession, indexMessage } from "./session-state.ts";
 import type { DshStoredMessage } from "./types.ts";
 import { toDshBlocks } from "./validation.ts";
@@ -42,19 +41,26 @@ export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise
     if (options.unfinished === "hold") continue;
 
     const dshAgent = await ensureDshAgent(state, live);
-    const events: readonly SessionEvent[] = dshAgent.session.snapshotEvents();
-    const confirmed = recordedTurnResults(events, unfinished);
+    const { session } = dshAgent;
+    const { confirmed, inputs, unsafeStep, undispatched, canResumeQueued } = recoveryEvidence(
+      session.snapshotEvents().slice(0, session.firstLiveSeq),
+      unfinished,
+    );
     if (confirmed.size) {
       live.pendingResults = new Map(confirmed);
       await commitFlushedResults(state, live);
     }
     const remaining = unfinished.filter((m) => !confirmed.has(m.id));
     if (!remaining.length) continue;
-    const { inputs, unsafeStep, undispatched } = dispatchEvidence(events);
     const groups = Map.groupBy(remaining, (m) => m.status === "running" || inputs.has(m.id));
     const runningMsgs = groups.get(true) ?? [];
     const queuedMsgs = groups.get(false) ?? [];
-    if (unsafeStep || runningMsgs.some((m) => !inputs.has(m.id) && m.id !== undispatched)) {
+    // An older writer could enter a queued tool while both claim and running row were still buffered.
+    if (
+      unsafeStep ||
+      queuedMsgs.some((m) => !canResumeQueued(m.id)) ||
+      runningMsgs.some((m) => !inputs.has(m.id) && m.id !== undispatched)
+    ) {
       // A later submission must not wake an older copy of the refused work.
       const ids = new Set(remaining.map((m) => m.id));
       for (const item of [...dshAgent.inbox.nextStep, ...dshAgent.inbox.nextTurn]) {

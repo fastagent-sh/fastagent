@@ -69,6 +69,8 @@ A recorded tool call without a recorded result means the tool may have run. Chec
 
 Drain unfinished work before upgrading where possible. A previous worker could run a tool before saving its call. When the original request survives but dispatch cannot be ruled out, both the model and session history report an unknown outcome. FastAgent preserves the native log.
 
+A saved `queued` status alone does not prove the tool never ran. Recovery checks the previous worker's dispatch guarantees and the inputs still pending at a confirmed shutdown. A saved failure after the worker took an input is not a reason to submit it again. Inputs processed together keep their shared outcome across restarts.
+
 If the interrupted work cannot be identified safely, automatic recovery stops for that session's outstanding messages. Check `messages.get()` for `status: "failed"` and `error.code: "unconfirmed"`. Verify external state before submitting new work. Other sessions remain available. A newer worker cannot enforce these checks on a worker running older code.
 
 This adapter pins DSH packages at `0.2.2-rc.5`. See [Configuration](https://github.com/fastagent-sh/fastagent/blob/main/docs/configuration.md) and [Moving an agent between hosts](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md#moving-an-agent-between-hosts).
