@@ -334,6 +334,11 @@ export function createDshPersistencePlugin(
 
     constructor(ctx: Context) {
       super(ctx);
+      // DSH can turn a rejected checkpoint into model-visible tool output.
+      const checkpointError = (sessionId: string, error: unknown) => {
+        onStorageError?.(sessionId, error);
+        return new Error("Could not confirm the DSH session checkpoint");
+      };
       ctx.on("session/event", (session, event) => {
         const entry = this.activeWriters.get(session.id);
         if (entry === undefined || entry.handle.closed) return;
@@ -344,8 +349,7 @@ export function createDshPersistencePlugin(
           try {
             await entry.handle.append([event as unknown as DshSessionEvent]);
           } catch (error) {
-            onStorageError?.(session.id, error);
-            throw error;
+            throw checkpointError(session.id, error);
           }
         });
         // Prevent unhandled rejection; callers observe failures on session/flush or via onStorageError.
@@ -353,13 +357,12 @@ export function createDshPersistencePlugin(
       });
       ctx.on("session/flush", async (session) => {
         const entry = this.activeWriters.get(session.id);
-        if (entry === undefined || entry.handle.closed) return;
-        await entry.chain;
+        await entry?.chain;
         try {
+          if (!entry || entry.handle.closed) throw new SessionHandleClosedError(session.id, "flush");
           await entry.handle.flush();
         } catch (error) {
-          onStorageError?.(session.id, error);
-          throw error;
+          throw checkpointError(session.id, error);
         }
       });
     }

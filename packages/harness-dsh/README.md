@@ -55,4 +55,8 @@ Test the agent on a fresh instance before adopting DSH. You can reuse the FastAg
 
 Selecting DSH does not convert Pi Durable history or pending work. Use a separate SQLite root and a distinct PostgreSQL instance name. The two harnesses keep different native histories but can share auxiliary state if pointed at the same location.
 
+The adapter loads DSH's `session-checkpoint-policy` to flush session events before model requests and top-level tool execution. A failed checkpoint blocks that dispatch. Custom storage must make every accepted append durable when the session handle's `flush()` resolves. In-memory storage does not survive process loss.
+
+A recorded tool call without a recorded result means the tool may have run. Check the destination before repeating an action with side effects. The checkpoint cannot undo an action, guarantee exactly-once execution, or reconstruct missing evidence from an older worker.
+
 This adapter pins DSH packages at `0.2.2-rc.5`. See [Configuration](https://github.com/fastagent-sh/fastagent/blob/main/docs/configuration.md) and [Moving an agent between hosts](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md#moving-an-agent-between-hosts).

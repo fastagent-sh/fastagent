@@ -18,6 +18,7 @@ import {
   SessionStore,
   buildForkSeed,
 } from "@deepseek-ai/dsh-session";
+import * as SessionCheckpointPolicy from "@deepseek-ai/dsh-session-checkpoint-policy";
 import { SessionProjectionRegistry } from "@deepseek-ai/dsh-session-projection";
 import { SystemPrompt } from "@deepseek-ai/dsh-system-prompt";
 import { NativeToolExecutor } from "@deepseek-ai/dsh-tool-executor-native";
@@ -207,6 +208,8 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
       });
     });
     await ready;
+    // Cordis can resolve a plugin while its required services are still pending.
+    await ctx.plugin(SessionCheckpointPolicy);
 
     if (options.systemPrompt !== undefined) {
       const prompt = options.systemPrompt;

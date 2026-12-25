@@ -24,6 +24,86 @@ import { type ServedPostgres, freshInstance, servedPostgres } from "../../double
 import { agentApiConformance } from "../../harnesses/agent-api-conformance.ts";
 import { dshSubject } from "../../harnesses/dsh-subject.ts";
 
+describe("DSH dispatch checkpoints", () => {
+  it.each(["model flush failure", "tool flush failure", "cancel", "closed writer"])(
+    "blocks dispatch on %s",
+    async (fault) => {
+      const { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } = await import("@earendil-works/pi-ai");
+      const store = new MemoryDshEventStore();
+      const create = store.create.bind(store);
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const created = Promise.withResolvers<Awaited<ReturnType<typeof create>>>();
+      store.create = async (...args) => {
+        const writer = await create(...args);
+        created.resolve(writer);
+        return writer;
+      };
+      const execute = vi.fn(async () => "ran");
+      const tool = defineTool({
+        name: "mark",
+        description: "Record entry",
+        parameters: { type: "object", properties: {} } as const,
+        execute,
+      });
+      const faux = fauxProvider({ provider: "checkpoint", models: [{ id: "m" }] });
+      const models = createModels();
+      models.setProvider(faux.provider);
+      const agent = await openDshAgent({
+        name: "checkpoint",
+        workdir: process.cwd(),
+        storage: store,
+        models,
+        model: { provider: "checkpoint", modelId: "m" },
+        tools: [tool],
+        sandbox: "off",
+      });
+      try {
+        const { id: sessionId } = await agent.sessions.create();
+        const writer = await created.promise;
+        const flush = writer.flush.bind(writer);
+        const target = fault === "model flush failure" ? "request/context" : "tool/call";
+        writer.flush = async () => {
+          if ((await writer.read()).events.at(-1)?.type === target) {
+            entered.resolve();
+            await release.promise;
+            if (fault !== "cancel") throw new Error("fixture-private-storage-detail");
+          }
+          await flush();
+        };
+        faux.setResponses([
+          async () => {
+            if (fault === "closed writer") await writer.close();
+            return fauxAssistantMessage([fauxToolCall("mark", {})], { stopReason: "toolUse" });
+          },
+          fauxAssistantMessage("done"),
+        ]);
+        const outcome = agent.messages.send({ sessionId, content: "mark" }, { wait: 3 });
+        if (fault !== "closed writer") await Promise.race([entered.promise, outcome]);
+        if (fault === "cancel") await agent.sessions.cancel(sessionId);
+        release.resolve();
+        if (fault === "cancel") await expect(outcome).resolves.toMatchObject({ status: "canceled" });
+        else
+          await expect(outcome).rejects.toMatchObject({
+            code: "unconfirmed",
+            message: expect.not.stringContaining("fixture-private-storage-detail"),
+          });
+        if (fault === "model flush failure") expect(faux.state.callCount).toBe(0);
+      } finally {
+        release.resolve();
+        await agent.close();
+      }
+      expect(execute).not.toHaveBeenCalled();
+      const reader = await store.open((await created.promise).id, "read");
+      try {
+        expect(JSON.stringify((await reader.read()).events)).not.toContain("fixture-private-storage-detail");
+      } finally {
+        await reader.close();
+      }
+    },
+  );
+});
+
 describe("@fastagent-sh/harness-dsh skeleton contracts", () => {
   it("MemoryDshEventStore enforces single-writer fencing, contiguous seqs, concurrent readers, and reopen", async () => {
     const store = new MemoryDshEventStore();

@@ -1,4 +1,5 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import {
   chmodSync,
   existsSync,
@@ -12,7 +13,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { afterEach, describe, expect, it } from "vitest";
 import { writeFileAtomic } from "../../../packages/fastagent/src/atomic-write.ts";
@@ -150,6 +152,50 @@ describe("openLockedStorage: exclusive SQLite locking across processes", () => {
 });
 
 describe("@fastagent-sh/harness-dsh SIGKILL crash recovery on SQLite", () => {
+  it.each([
+    ["missing", "embedded", "TOOL_NOT_STARTED"],
+    ["pending", "embedded", "TOOL_OUTCOME_UNKNOWN"],
+    ["pending", "http", "TOOL_OUTCOME_UNKNOWN"],
+    ["nested", "embedded", "TOOL_OUTCOME_UNKNOWN"],
+    ["committed", "http", null],
+  ] as const)("preserves %s dispatch evidence across %s worker loss", async (phase, binding, code) => {
+    const dir = freshDir("fa-dsh-dispatch-");
+    const worker = fileURLToPath(new URL("./dispatch-worker.ts", import.meta.url));
+    const run = (transport: string, cut: string) =>
+      promisify(execFile)(process.execPath, ["--conditions=@fastagent-sh/source", worker, dir, transport, cut], {
+        timeout: 12_000,
+      });
+    const evidence = () => {
+      const db = new DatabaseSync(join(dir, ".state", "agent.sqlite"), { readOnly: true });
+      try {
+        return db
+          .prepare(`SELECT json_extract(event_json, '$.type') AS type,
+          json_extract(event_json, '$.data.error.code') AS code
+          FROM dsh_events WHERE type IN ('tool/call', 'tool/result') ORDER BY seq`)
+          .all();
+      } finally {
+        db.close();
+      }
+    };
+    const receipts = join(dir, "receipts");
+    writeFileSync(receipts, "");
+    await expect(run(binding, phase)).rejects.toMatchObject({ signal: "SIGKILL" });
+    const call = { type: "tool/call", code: null };
+    const result = { type: "tool/result", code };
+    expect(readFileSync(receipts, "utf8")).toBe(phase === "missing" ? "" : "entered\n");
+    if (phase === "missing") expect(evidence()).toEqual([]);
+    else if (phase === "committed") expect(evidence()).toEqual([call, result]);
+    else expect(evidence()).toEqual([call]);
+
+    await run(binding === "http" ? "embedded" : "http", "recover");
+    expect(evidence()).toContainEqual(result);
+    const observed = readFileSync(join(dir, "observed"), "utf8");
+    if (phase === "missing") expect(observed).toContain("Retry it if it is still needed");
+    else if (phase === "committed") expect(observed).toContain("receipt-42");
+    else expect(observed).toContain("outcome is unknown");
+    expect(readFileSync(receipts, "utf8")).toBe("entered\n");
+  });
+
   it("recovers an interrupted side-effecting tool without re-executing it and drains queued messages", async () => {
     const dir = freshDir("fa-dsh-sigkill-");
     const dbPath = join(dir, "dsh.sqlite");

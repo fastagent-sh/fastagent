@@ -2,6 +2,7 @@
  * Live session runtime state, event channels, persistence helpers, and snapshot projection for
  * `@fastagent-sh/harness-dsh`.
  */
+import { channel } from "node:diagnostics_channel";
 import type { Context } from "@deepseek-ai/cordis";
 import type { Agent as DshLoopAgent, AgentHandle } from "@deepseek-ai/dsh-agent";
 import type { SessionEvent as DshSessionEventRecord } from "@deepseek-ai/dsh-session";
@@ -111,12 +112,15 @@ export function broadcast(live: LiveSession, event: SessionEvent): void {
   emitNow(live, event);
 }
 
+const storageFailures = channel("fastagent.dsh.storage.error");
+
 export function failSessionWatchersAndWaiters(
   liveSessions: ReadonlyMap<string, LiveSession>,
   sessionId: string | undefined,
   error: unknown,
 ): void {
-  const message = error instanceof Error ? error.message : String(error);
+  storageFailures.publish({ sessionId, error });
+  const message = "Could not confirm session storage. Check the original messages before taking further action.";
   const errData: AgentErrorData = { code: "unavailable", message, retryable: true };
   const targets = sessionId !== undefined ? [liveSessions.get(sessionId)].filter(Boolean) : [...liveSessions.values()];
   for (const live of targets as LiveSession[]) {
