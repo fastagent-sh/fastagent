@@ -103,6 +103,8 @@ export interface DshStoredMessage {
   readonly whenBusy: "queue" | "steer" | "reject";
   /** Position of the first insertion in this session's native log. */
   readonly inputSeq: number;
+  /** Original active input when steering was accepted. */
+  readonly steerTarget?: string;
   readonly entryId?: string;
   readonly answer?: { readonly entryId: string; readonly text: string };
   readonly error?: AgentErrorData;

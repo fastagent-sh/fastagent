@@ -3,7 +3,7 @@
  * `Usage` / `ContextUsage` derivation, and `AgentErrorData` classification.
  */
 import type { ContentBlock, LlmFailure, TokenUsage } from "@deepseek-ai/dsh-llm";
-import type { SessionEvent } from "@deepseek-ai/dsh-session";
+import type { SessionEvent, TurnEndReason } from "@deepseek-ai/dsh-session";
 import type { Models } from "@earendil-works/pi-ai";
 import {
   type AgentErrorData,
@@ -37,12 +37,12 @@ declare module "@deepseek-ai/dsh-llm" {
     };
     "fastagent-recovery": {
       readonly kind: "fastagent-recovery";
-      readonly messageId: string;
+      readonly messageIds: readonly string[];
     };
   }
 }
 
-const entryIdForSeq = (seq: number): string => `e_${seq}`;
+export const entryIdForSeq = (seq: number): string => `e_${seq}`;
 
 export function seqForEntryId(entryId: string): number | undefined {
   if (!entryId.startsWith("e_")) return undefined;
@@ -353,6 +353,32 @@ export function paginateEntries(entries: readonly Entry[], rawOptions: EntriesOp
     data: slice,
     ...(hasPrev && slice[0] !== undefined ? { prev: slice[0].id } : {}),
   };
+}
+
+export function outcome(
+  row: DshStoredMessage,
+  reason: TurnEndReason,
+  answer: DshStoredMessage["answer"],
+  updatedAt: number,
+): DshStoredMessage | undefined {
+  const base = { ...row, updatedAt };
+  switch (reason.kind) {
+    case "interrupted":
+    case "forked":
+      return undefined;
+    case "aborted":
+      return reason.reason.kind === "disposed" ? undefined : { ...base, status: "canceled" };
+    case "error":
+      return { ...base, status: "failed", error: classifyLlmFailure(reason.error) };
+    case "blocked":
+    case "completed":
+    case "max-tokens":
+      return {
+        ...base,
+        status: reason.kind === "max-tokens" || (reason.kind === "blocked" && !answer) ? "incomplete" : "completed",
+        ...(answer && { answer }),
+      };
+  }
 }
 
 /** Convert a durable ledger message into the public Agent API `Message`. */

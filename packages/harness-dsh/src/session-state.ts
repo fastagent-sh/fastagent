@@ -56,7 +56,8 @@ export interface LiveSession {
   retryCounts: Map<string, number>;
   flushedCount: number;
   stopping?: Promise<readonly DshStoredMessage[]> | undefined;
-  hitStepLimit: boolean;
+  consumedSteps: number;
+  claimed: Set<string>;
   compacting: boolean;
   admitChain: Promise<void>;
   admission?: { row: DshStoredMessage; ready: Promise<void> } | undefined;
@@ -98,7 +99,8 @@ export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandl
     queuedMessages: [],
     retryCounts: new Map(),
     flushedCount: 0,
-    hitStepLimit: false,
+    consumedSteps: 0,
+    claimed: new Set(),
     compacting: false,
     admitChain: Promise.resolve(),
     usageWrites: Promise.resolve(),
