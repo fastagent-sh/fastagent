@@ -21,8 +21,7 @@ import {
   failSessionWatchersAndWaiters,
   getStoredMessage,
   notifyMessageSettled,
-  persistMessage,
-  persistSessionMeta,
+  indexMessage,
 } from "./session-state.ts";
 import type { DshStoredMessage } from "./types.ts";
 import { makeAgentOptions } from "./validation.ts";
@@ -66,6 +65,8 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
   }
 
   agentCtx.on("agent/pre-step", async (payload, next) => {
+    if (live.admission) await live.admission.ready;
+    if (live.writerLost || live.meta.deleted) throw new Error("Session is no longer writable");
     const effectiveMaxSteps = live.meta.maxSteps ?? state.options.maxSteps;
     if (effectiveMaxSteps !== undefined && payload.step > effectiveMaxSteps) {
       for (let i = payload.messages.length - 1; i >= 0; i--) {
@@ -191,7 +192,7 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
             entryId: projected.entry.id,
             updatedAt: Date.now(),
           };
-          void persistMessage(state, updated).catch(fail);
+          indexMessage(state, updated);
         }
       }
 
@@ -199,7 +200,16 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
         if (projected.modelKey !== undefined && projected.tokens !== undefined) {
           addTokens(live.meta.usage.models, projected.modelKey, projected.tokens);
           live.meta = { ...live.meta, updatedAt: Date.now() };
-          void persistSessionMeta(state, live.meta).catch(fail);
+          const { updatedAt, usage } = live.meta;
+          live.usageWrites = live.usageWrites
+            .then(() =>
+              state.store.updateSessionMeta(live.meta.id, (current) => ({
+                ...current,
+                usage,
+                updatedAt: Math.max(current.updatedAt, updatedAt),
+              })),
+            )
+            .catch(fail);
         }
         if (!projected.hasToolCalls) {
           live.lastAnswerInTurn = { entryId: projected.entry.id, text: projected.assistantText ?? "" };
@@ -290,7 +300,7 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
             if (state.store.putMessage !== undefined) await state.store.putMessage(next);
           }
           live.meta = { ...live.meta, updatedAt: Date.now() };
-          await persistSessionMeta(state, live.meta);
+          await live.usageWrites;
           live.storageErrored = false;
           for (const next of settled) {
             let bySession = state.allMessages.get(next.sessionId);
@@ -322,9 +332,9 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
 export function reconcileInbox(state: DshRuntimeState): AgentSetup {
   return async (ctx, { inbox, session }) => {
     // DSH restores interrupted claims before setup. A fork also sees its inherited queue.
-    const stale = [...inbox.nextTurn, ...inbox.nextStep].filter(({ source }) => {
+    const stale = [...inbox.nextTurn, ...inbox.nextStep].filter(({ id, source }) => {
       if (source.kind !== "fastagent-user") return source.kind === "fastagent-recovery";
-      const row = getStoredMessage(state, session.id, source.messageId);
+      const row = getStoredMessage(state, session.id, id);
       return !row || hasEnded(row);
     });
     if (!stale.length) return;

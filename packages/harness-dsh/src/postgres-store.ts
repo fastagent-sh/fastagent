@@ -163,6 +163,16 @@ export async function openPostgresDshStore(
   });
   const runFencedWrite = <T>(work: (tx: PgExecutor) => Promise<T>): Promise<T> => fencedWriter.run(work);
 
+  const currentMeta = async (tx: PgExecutor, id: string) => {
+    const [row] = await tx.query<{ meta_json: string | null }>(
+      "SELECT meta_json FROM dsh_sessions WHERE instance = $1 AND session_id = $2 FOR UPDATE",
+      [instance, id],
+    );
+    const meta = row?.meta_json ? (JSON.parse(row.meta_json) as DshStoredSession) : undefined;
+    if (!meta || meta.deleted) throw new Error("Session is not writable");
+    return meta;
+  };
+
   const makeHandle = (
     id: string,
     access: "read" | "write",
@@ -205,6 +215,23 @@ export async function openPostgresDshStore(
           events: rows.map((row) => JSON.parse(row.event_json) as DshSessionEvent),
           eventState: "detached" as const,
         };
+      },
+      async accept(event, row) {
+        assertOpen();
+        if (access !== "write" || id !== row.sessionId || row.inputSeq !== event.seq)
+          throw new Error("Invalid session admission");
+        await runFencedWrite(async (tx) => {
+          await currentMeta(tx, id);
+          const inserted = await tx.query<{ seq: number }>(
+            "INSERT INTO dsh_events (instance,session_id,seq,event_json) SELECT $1,$2,$3::integer,$4 WHERE $3=(SELECT COUNT(*) FROM dsh_events WHERE instance=$1 AND session_id=$2) RETURNING seq",
+            [instance, id, event.seq, JSON.stringify(event)],
+          );
+          if (!inserted.length) throw new Error("Noncontiguous session admission");
+          await tx.query(
+            "INSERT INTO dsh_messages (instance,session_id,message_id,idempotency_key,message_json) VALUES ($1,$2,$3,$4,$5)",
+            [instance, id, row.id, row.idempotencyKey ?? null, JSON.stringify(row)],
+          );
+        });
       },
       async append(events) {
         assertOpen();
@@ -386,25 +413,24 @@ export async function openPostgresDshStore(
 
     async putSessionMeta(session) {
       assertStoreOpen();
-      const metaJson = JSON.stringify(session);
       await runFencedWrite(async (tx) => {
-        const updated = await tx.query<{ session_id: string }>(
-          "UPDATE dsh_sessions SET meta_json = $3 WHERE instance = $1 AND session_id = $2 RETURNING session_id",
-          [instance, session.id, metaJson],
+        const rows = await tx.query<{ session_id: string }>(
+          "UPDATE dsh_sessions SET meta_json=$3 WHERE instance=$1 AND session_id=$2 AND meta_json IS NULL RETURNING session_id",
+          [instance, session.id, JSON.stringify(session)],
         );
-        if (updated.length === 0) {
-          const fallbackHeader: DshSessionHeader = {
-            version: 4,
-            id: session.id,
-            createdAt: session.createdAt,
-            isSeeded: false,
-          };
-          await tx.query(
-            `INSERT INTO dsh_sessions (instance, session_id, header_json, inherited_event_count, meta_json)
-             VALUES ($1, $2, $3, 0, $4)`,
-            [instance, session.id, JSON.stringify(fallbackHeader), metaJson],
-          );
-        }
+        if (!rows.length) throw new Error("Session cannot be created");
+      });
+    },
+
+    async updateSessionMeta(id, change) {
+      assertStoreOpen();
+      await runFencedWrite(async (tx) => {
+        const meta = change(await currentMeta(tx, id));
+        await tx.query("UPDATE dsh_sessions SET meta_json=$3 WHERE instance=$1 AND session_id=$2", [
+          instance,
+          id,
+          JSON.stringify(meta),
+        ]);
       });
     },
 

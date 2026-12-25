@@ -149,6 +149,10 @@ function failableBackend(inner: DshEventStoreBackend): { backend: DshEventStoreB
       check();
       return handle.read(offset, length);
     },
+    accept: async (...args: Parameters<typeof handle.accept>) => {
+      check();
+      return handle.accept(...args);
+    },
     append: async (events: Parameters<typeof handle.append>[0]) => {
       check();
       return handle.append(events);
@@ -184,6 +188,10 @@ function failableBackend(inner: DshEventStoreBackend): { backend: DshEventStoreB
     getSessionMeta: async (id) => {
       check();
       return inner.getSessionMeta?.(id);
+    },
+    updateSessionMeta: async (id, change) => {
+      check();
+      return inner.updateSessionMeta(id, change);
     },
     putSessionMeta: async (session) => {
       check();

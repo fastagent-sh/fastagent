@@ -29,7 +29,6 @@ declare module "@deepseek-ai/dsh-llm" {
   interface MessageSourceMap {
     "fastagent-user": {
       readonly kind: "fastagent-user";
-      readonly messageId: string;
       readonly displayContent: readonly ContentPart[];
     };
     "fastagent-compaction": {
@@ -166,14 +165,14 @@ export function projectSessionEvent(
     if (msg.source.kind === "fastagent-user") {
       return {
         seq: event.seq,
-        messageId: msg.source.messageId,
+        messageId: msg.id,
         entry: {
           id,
           timestamp,
           kind: "user",
           data: {
             content: msg.source.displayContent.map((part) => ({ ...part })),
-            messageId: msg.source.messageId,
+            messageId: msg.id,
           },
         },
       };

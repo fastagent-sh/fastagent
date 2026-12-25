@@ -20,8 +20,10 @@ import {
   type LiveSession,
   type Waiter,
   getStoredMessage,
-  persistMessage,
-  persistSessionMeta,
+  changeSession,
+  commitSettings,
+  indexMessage,
+  failSessionWatchersAndWaiters,
   storageFailure,
   requireSession,
 } from "./session-state.ts";
@@ -95,16 +97,7 @@ export async function admitMessage(
   const whenBusy = request.whenBusy ?? "queue";
   const { rawParts, expandedParts } = normalizeSendContent(request.content, commands);
 
-  let releaseAdmit!: () => void;
-  const prevChain = live.admitChain;
-  live.admitChain = new Promise<void>((resolve) => {
-    releaseAdmit = resolve;
-  });
-  await prevChain;
-
-  try {
-    if (live.meta.deleted) throw agentError("not_found", `session "${request.sessionId}" not found`);
-
+  return changeSession(state, live, async () => {
     if (idempotencyKey !== undefined) {
       const existingId = state.messagesByKey.get(live.meta.id)?.get(idempotencyKey);
       if (existingId !== undefined) {
@@ -156,8 +149,8 @@ export async function admitMessage(
     }
 
     if (live.meta.model === undefined) {
-      live.meta = { ...live.meta, model: effectiveModel, updatedAt: Date.now() };
-      await persistSessionMeta(state, live.meta);
+      const updatedAt = Date.now();
+      await commitSettings(state, live, (current) => ({ ...current, model: effectiveModel, updatedAt }));
       applyScopedSettings(state, live);
     }
 
@@ -184,7 +177,11 @@ export async function admitMessage(
       }
     }
 
-    const messageId = randomUUID();
+    const input = createUserMessage({
+      content: toDshBlocks(modelContent),
+      source: { kind: "fastagent-user", displayContent },
+    });
+    const messageId = input.id;
     const now = Date.now();
     const initialStatus: DshStoredMessage["status"] = busy ? "queued" : "running";
     const stored: DshStoredMessage = {
@@ -194,12 +191,28 @@ export async function admitMessage(
       ...(metadata !== undefined ? { metadata } : {}),
       status: initialStatus,
       whenBusy,
-      displayContent,
-      modelContent,
+      inputSeq: dshAgent.session.seq,
       createdAt: now,
       updatedAt: now,
     };
-    await persistMessage(state, stored);
+    const ready = Promise.withResolvers<void>();
+    live.admission = { row: stored, ready: ready.promise };
+    try {
+      dshAgent.inbox.append(busy && whenBusy === "steer" ? "next-step" : "next-turn", input);
+      if (!(await state.ctx.sessions.flush(dshAgent.session))) throw new Error("No DSH checkpoint participant");
+      indexMessage(state, stored);
+    } catch (error) {
+      live.uncertain = stored;
+      failSessionWatchersAndWaiters(state.liveSessions, live.meta.id, error, true);
+      throw agentError("unconfirmed", storageFailure.message, {
+        sessionId: live.meta.id,
+        messageId,
+        ...(idempotencyKey !== undefined && { idempotencyKey }),
+      });
+    } finally {
+      live.admission = undefined;
+      ready.resolve();
+    }
 
     if (busy) {
       live.queuedMessages.push({ id: MessageId.make(messageId), mode: whenBusy === "steer" ? "steer" : "queue" });
@@ -207,23 +220,7 @@ export async function admitMessage(
       live.activeTurnMessageIds.push(messageId);
     }
 
-    const dshUser = createUserMessage({
-      content: toDshBlocks(modelContent),
-      source: {
-        kind: "fastagent-user",
-        messageId,
-        displayContent,
-      },
-    });
-
-    if (busy && whenBusy === "steer") {
-      dshAgent.steer(dshUser);
-    } else {
-      dshAgent.followup(dshUser);
-    }
-
+    dshAgent.wake();
     return { message: toPublicMessage(stored), replayed: false };
-  } finally {
-    releaseAdmit();
-  }
+  });
 }

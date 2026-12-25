@@ -5,6 +5,7 @@
  */
 import type { Context } from "@deepseek-ai/cordis";
 import { LlmError } from "@deepseek-ai/dsh-llm";
+import { failures } from "./session-state.ts";
 import { HarnessError } from "@deepseek-ai/dsh-error";
 import {
   SESSION_FORMAT_VERSION,
@@ -124,7 +125,14 @@ export class MemoryDshEventStore implements DshEventStoreBackend {
   }
 
   async putSessionMeta(session: DshStoredSession): Promise<void> {
+    if (this.metas.has(session.id)) throw new Error("Session already exists");
     this.metas.set(session.id, clone(session));
+  }
+
+  async updateSessionMeta(id: string, change: (current: DshStoredSession) => DshStoredSession) {
+    const previous = this.metas.get(id);
+    if (!previous || previous.deleted) throw new Error("Session is not writable");
+    this.metas.set(id, clone(change(previous)));
   }
 
   async listSessionMetas(): Promise<readonly DshStoredSession[]> {
@@ -143,12 +151,16 @@ export class MemoryDshEventStore implements DshEventStoreBackend {
   }
 
   async putMessage(message: DshStoredMessage): Promise<void> {
+    this.writeMessage(clone(message));
+  }
+
+  private writeMessage(message: DshStoredMessage) {
     let bySession = this.messages.get(message.sessionId);
     if (bySession === undefined) {
       bySession = new Map();
       this.messages.set(message.sessionId, bySession);
     }
-    bySession.set(message.id, clone(message));
+    bySession.set(message.id, message);
     if (message.idempotencyKey !== undefined) {
       let keys = this.messagesByKey.get(message.sessionId);
       if (keys === undefined) {
@@ -196,7 +208,31 @@ export class MemoryDshEventStore implements DshEventStoreBackend {
     const assertOpen = () => {
       if (closed) throw new Error(`DSH session handle for "${id}" is closed`);
     };
+    const accept = (event: DshSessionEvent, row: DshStoredMessage) => {
+      assertOpen();
+      const meta = this.metas.get(id);
+      if (
+        access !== "write" ||
+        !meta ||
+        meta.deleted ||
+        id !== row.sessionId ||
+        row.inputSeq !== event.seq ||
+        event.seq !== record.events.length
+      )
+        throw new Error("Invalid session admission");
+      if (
+        this.messages.get(id)?.has(row.id) ||
+        (row.idempotencyKey !== undefined && this.messagesByKey.get(id)?.has(row.idempotencyKey))
+      )
+        throw new Error("Duplicate admission");
+      const [copy, receipt] = clone([event, row] as const);
+      this.writeMessage(receipt);
+      record.events.push(copy);
+    };
     const handle: DshSessionHandle = {
+      async accept(event, row) {
+        accept(event, row);
+      },
       id,
       access,
       header: clone(record.header),
@@ -324,6 +360,7 @@ function wrapHandle(id: SessionId, inner: DshSessionHandle, onStorageError?: (er
  */
 export function createDshPersistencePlugin(
   backend: DshEventStoreBackend,
+  admission: (id: string) => DshStoredMessage | undefined,
   onStorageError?: (sessionId: string | undefined, error: unknown, lost?: boolean) => void,
 ): new (
   ctx: Context,
@@ -358,10 +395,34 @@ export function createDshPersistencePlugin(
         if (entry === undefined || entry.handle.closed) return;
         if (event.seq < entry.nextSeq) return;
         entry.nextSeq = event.seq + 1;
+        const pending = admission(session.id);
+        const row = pending?.inputSeq === event.seq ? pending : undefined;
         entry.chain = entry.chain.then(async () => {
           if (entry.handle.closed) return;
           try {
-            await entry.handle.append([event as unknown as DshSessionEvent]);
+            if (!row) return await entry.handle.append([event as unknown as DshSessionEvent]);
+            if (event.type !== "agent/inbox/spliced" || event.data.inserted[0]?.id !== row.id)
+              throw new Error("Unexpected admission event");
+            try {
+              await entry.handle.accept(event, row);
+            } catch (error) {
+              failures.publish({ sessionId: session.id, error });
+              const saved = await backend.getMessage(session.id, row.id);
+              if (
+                !saved ||
+                saved.id !== row.id ||
+                saved.sessionId !== row.sessionId ||
+                saved.inputSeq !== row.inputSeq ||
+                saved.idempotencyKey !== row.idempotencyKey ||
+                saved.status !== row.status
+              )
+                throw error;
+              if (
+                row.idempotencyKey !== undefined &&
+                (await backend.getMessageByKey(session.id, row.idempotencyKey))?.id !== row.id
+              )
+                throw error;
+            }
           } catch (error) {
             throw failed(session.id, error, true);
           }
