@@ -117,12 +117,17 @@ export function openSqliteDshStore(filePath: string, options: SqliteDshStoreOpti
   const stmtSelectAllSessions = db.prepare(
     "SELECT session_id, header_json, inherited_event_count, meta_json FROM dsh_sessions",
   );
+  const stmtCreateMeta = db.prepare("UPDATE dsh_sessions SET meta_json=? WHERE session_id=? AND meta_json IS NULL");
   const stmtUpdateSessionMeta = db.prepare("UPDATE dsh_sessions SET meta_json = ? WHERE session_id = ?");
-  const stmtUpsertSessionMetaOnly = db.prepare(
-    `INSERT INTO dsh_sessions (session_id, header_json, inherited_event_count, meta_json)
-     VALUES (?, ?, 0, ?)
-     ON CONFLICT(session_id) DO UPDATE SET meta_json = excluded.meta_json`,
+  const stmtAdmit = db.prepare(
+    "INSERT INTO dsh_messages (session_id,message_id,idempotency_key,message_json) VALUES (?,?,?,?)",
   );
+  const currentMeta = (id: string) => {
+    const row = stmtSelectSession.get(id) as { meta_json: string | null } | undefined;
+    const meta = row?.meta_json ? (JSON.parse(row.meta_json) as DshStoredSession) : undefined;
+    if (!meta || meta.deleted) throw new Error("Session is not writable");
+    return meta;
+  };
   const stmtCountEvents = db.prepare("SELECT COUNT(*) AS count FROM dsh_events WHERE session_id = ?");
   const stmtSelectEventsFrom = db.prepare(
     "SELECT event_json FROM dsh_events WHERE session_id = ? AND seq >= ? ORDER BY seq ASC",
@@ -195,6 +200,17 @@ export function openSqliteDshStore(filePath: string, options: SqliteDshStoreOpti
           events: rows.map((row) => JSON.parse(row.event_json) as DshSessionEvent),
           eventState: "detached" as const,
         };
+      },
+      async accept(event, row) {
+        assertOpen();
+        if (access !== "write" || id !== row.sessionId || row.inputSeq !== event.seq)
+          throw new Error("Invalid session admission");
+        runInTransaction(() => {
+          currentMeta(id);
+          if (event.seq !== eventCountOf(id)) throw new Error("Noncontiguous session admission");
+          stmtInsertEvent.run(id, event.seq, JSON.stringify(event));
+          stmtAdmit.run(id, row.id, row.idempotencyKey ?? null, JSON.stringify(row));
+        });
       },
       async append(events) {
         assertOpen();
@@ -308,17 +324,12 @@ export function openSqliteDshStore(filePath: string, options: SqliteDshStoreOpti
 
     async putSessionMeta(session) {
       assertDbOpen();
-      const json = JSON.stringify(session);
-      const updated = stmtUpdateSessionMeta.run(json, session.id);
-      if (Number(updated.changes) === 0) {
-        const fallbackHeader: DshSessionHeader = {
-          version: 4,
-          id: session.id,
-          createdAt: session.createdAt,
-          isSeeded: false,
-        };
-        stmtUpsertSessionMetaOnly.run(session.id, JSON.stringify(fallbackHeader), json);
-      }
+      if (!stmtCreateMeta.run(JSON.stringify(session), session.id).changes)
+        throw new Error("Session cannot be created");
+    },
+
+    async updateSessionMeta(id, change) {
+      runInTransaction(() => stmtUpdateSessionMeta.run(JSON.stringify(change(currentMeta(id))), id));
     },
 
     async listSessionMetas() {

@@ -2,6 +2,7 @@
  * Live session runtime state, event channels, persistence helpers, and snapshot projection for
  * `@fastagent-sh/harness-dsh`.
  */
+import { isDeepStrictEqual } from "node:util";
 import { channel } from "node:diagnostics_channel";
 import type { Context } from "@deepseek-ai/cordis";
 import type { Agent as DshLoopAgent, AgentHandle } from "@deepseek-ai/dsh-agent";
@@ -57,7 +58,9 @@ export interface LiveSession {
   hitStepLimit: boolean;
   compacting: boolean;
   admitChain: Promise<void>;
-  deleteLock?: Promise<void>;
+  admission?: { row: DshStoredMessage; ready: Promise<void> } | undefined;
+  uncertain?: DshStoredMessage;
+  usageWrites: Promise<void>;
 }
 
 /** Shared mutable runtime state owned by `openDshAgent` and passed to sibling runtime modules. */
@@ -97,6 +100,7 @@ export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandl
     hitStepLimit: false,
     compacting: false,
     admitChain: Promise.resolve(),
+    usageWrites: Promise.resolve(),
   };
 }
 
@@ -113,7 +117,7 @@ export function broadcast(live: LiveSession, event: SessionEvent): void {
   emitNow(live, event);
 }
 
-const failures = channel("fastagent.dsh.storage.error");
+export const failures = channel("fastagent.dsh.storage.error");
 export const storageFailure: AgentErrorData = {
   code: "unavailable",
   message: "Could not confirm session storage. Check the original messages before retrying.",
@@ -146,13 +150,48 @@ export function failSessionWatchersAndWaiters(
   }
 }
 
-export async function persistSessionMeta(state: DshRuntimeState, meta: DshStoredSession): Promise<void> {
-  if (state.store.putSessionMeta !== undefined) {
-    await state.store.putSessionMeta(meta);
-  }
+export function changeSession<T>(state: DshRuntimeState, live: LiveSession, work: () => Promise<T>): Promise<T> {
+  if (state.closing) throw agentError("unavailable", "The agent is closing.");
+  const task = live.admitChain.then(() => {
+    requireSession(state, live.meta.id);
+    return work();
+  });
+  live.admitChain = task.then(
+    () => undefined,
+    () => undefined,
+  );
+  return task;
 }
 
-export async function persistMessage(state: DshRuntimeState, stored: DshStoredMessage): Promise<void> {
+export async function commitSettings(
+  state: DshRuntimeState,
+  live: LiveSession,
+  change: (current: DshStoredSession) => DshStoredSession,
+): Promise<void> {
+  const sessionId = live.meta.id;
+  if (live.writerLost) throw agentError("unavailable", storageFailure.message, { sessionId });
+  try {
+    await state.store.updateSessionMeta(sessionId, change);
+  } catch (error) {
+    failures.publish({ sessionId, error });
+    let saved: DshStoredSession | undefined;
+    try {
+      saved = await state.store.getSessionMeta(sessionId);
+    } catch (cause) {
+      failures.publish({ sessionId, error: cause });
+    }
+    if (!saved || !isDeepStrictEqual(change(saved), saved)) {
+      if (!saved || saved.deleted) {
+        live.writerLost = true;
+        failSessionWatchersAndWaiters(state.liveSessions, sessionId, error);
+      }
+      throw agentError("unconfirmed", storageFailure.message, { sessionId });
+    }
+  }
+  live.meta = change(live.meta);
+}
+
+export function indexMessage(state: DshRuntimeState, stored: DshStoredMessage): void {
   let bySession = state.allMessages.get(stored.sessionId);
   if (bySession === undefined) {
     bySession = new Map();
@@ -167,9 +206,11 @@ export async function persistMessage(state: DshRuntimeState, stored: DshStoredMe
     }
     keys.set(stored.idempotencyKey, stored.id);
   }
-  if (state.store.putMessage !== undefined) {
-    await state.store.putMessage(stored);
-  }
+}
+
+export async function persistMessage(state: DshRuntimeState, row: DshStoredMessage): Promise<void> {
+  await state.store.putMessage(row);
+  indexMessage(state, row);
 }
 
 export function getStoredMessage(

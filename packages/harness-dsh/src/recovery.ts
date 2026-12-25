@@ -6,7 +6,7 @@ import { MessageId } from "@fastagent-sh/client/agent-api";
 import { ensureDshAgent } from "./event-bridge.ts";
 import { type DshRuntimeState, createLiveSession } from "./session-state.ts";
 import type { DshStoredMessage } from "./types.ts";
-import { toDshBlocks } from "./validation.ts";
+import { SessionSeq } from "@deepseek-ai/dsh-session";
 
 export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise<void> {
   const { store, options, liveSessions, allMessages, messagesByKey } = state;
@@ -37,7 +37,7 @@ export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise
   }
 
   for (const live of liveSessions.values()) {
-    const sessionMsgs = [...(allMessages.get(live.meta.id)?.values() ?? [])].sort((a, b) => a.createdAt - b.createdAt);
+    const sessionMsgs = [...(allMessages.get(live.meta.id)?.values() ?? [])].sort((a, b) => a.inputSeq - b.inputSeq);
     const runningMsgs = sessionMsgs.filter((m) => m.status === "running");
     const queuedMsgs = sessionMsgs.filter((m) => m.status === "queued");
     if (runningMsgs.length === 0 && queuedMsgs.length === 0) continue;
@@ -54,9 +54,15 @@ export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise
       live.queuedMessages.push({ id: MessageId.make(q.id), mode: q.whenBusy === "steer" ? "steer" : "queue" });
     }
 
+    const original = (row: DshStoredMessage) => {
+      const event = dshAgent.session.eventAt(SessionSeq(row.inputSeq));
+      const message = event?.type === "agent/inbox/spliced" ? event.data.inserted[0] : undefined;
+      if (!message || message.id !== row.id) throw new Error("Missing original DSH input");
+      return message;
+    };
     const pendingInDsh = new Set<string>();
     for (const item of [...dshAgent.inbox.nextStep, ...dshAgent.inbox.nextTurn]) {
-      if (item.source.kind === "fastagent-user") pendingInDsh.add(item.source.messageId);
+      if (item.source.kind === "fastagent-user") pendingInDsh.add(item.id);
     }
 
     if (runningMsgs.length > 0) {
@@ -70,7 +76,7 @@ export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise
       const loggedMessageIds = new Set<string>();
       for (const ev of dshAgent.session.snapshotEvents()) {
         if (ev.type === "user/message" && ev.data.source.kind === "fastagent-user") {
-          loggedMessageIds.add(ev.data.source.messageId);
+          loggedMessageIds.add(ev.data.id);
         }
       }
       const unloggedRunning = runningMsgs.filter((m) => !loggedMessageIds.has(m.id));
@@ -81,47 +87,14 @@ export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise
         });
         dshAgent.followup(recoveryMsg);
       } else {
-        for (const msg of unloggedRunning) {
-          const dshUser = createUserMessage({
-            content: toDshBlocks(msg.modelContent),
-            source: {
-              kind: "fastagent-user",
-              messageId: msg.id,
-              displayContent: msg.displayContent,
-            },
-          });
-          dshAgent.followup(dshUser);
-        }
+        for (const msg of unloggedRunning) dshAgent.followup(original(msg));
       }
-      for (const q of queuedMsgs) {
-        const dshUser = createUserMessage({
-          content: toDshBlocks(q.modelContent),
-          source: {
-            kind: "fastagent-user",
-            messageId: q.id,
-            displayContent: q.displayContent,
-          },
-        });
-        dshAgent.followup(dshUser);
-      }
+      for (const q of queuedMsgs) dshAgent.followup(original(q));
     } else if (queuedMsgs.length > 0) {
-      if (dshAgent.inbox.nextTurn.length > 0) {
-        const existing = [...dshAgent.inbox.nextTurn];
-        dshAgent.inbox.clear();
-        for (const item of existing) dshAgent.followup(item);
-      }
-      const missingQueued = queuedMsgs.filter((q) => !pendingInDsh.has(q.id));
-      for (const q of missingQueued) {
-        const dshUser = createUserMessage({
-          content: toDshBlocks(q.modelContent),
-          source: {
-            kind: "fastagent-user",
-            messageId: q.id,
-            displayContent: q.displayContent,
-          },
-        });
-        dshAgent.followup(dshUser);
-      }
+      for (const q of queuedMsgs)
+        if (!pendingInDsh.has(q.id))
+          dshAgent.inbox.append(q.whenBusy === "steer" ? "next-step" : "next-turn", original(q));
+      dshAgent.wake();
     }
   }
 }

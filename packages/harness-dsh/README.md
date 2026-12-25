@@ -55,6 +55,8 @@ Test the agent on a fresh instance before adopting DSH. You can reuse the FastAg
 
 Selecting DSH does not convert Pi Durable history or pending work. Use a separate SQLite root and a distinct PostgreSQL instance name. The two harnesses keep different native histories but can share auxiliary state if pointed at the same location.
 
+A DSH input and its receipt are stored together before dispatch. A lost response is checked against the original ID and request key. If acceptance is uncertain, reopen the agent and check that same ID or key before retrying. Custom backends must implement `DshSessionHandle.accept` as one atomic insertion and `updateSessionMeta` against the latest non-deleted session under write ownership. Retired sessions cannot be recreated by a late write.
+
 The official DSH checkpoint policy waits for durable session events before a model request or top-level tool dispatch. Nested tools share their outer call's checkpoint. A recorded call without a result may have run. Check the destination before repeating a side effect. Custom storage must make all prior appends durable when the session handle's `flush()` resolves. If the writer is lost, reopen the agent before submitting new work.
 
 This adapter targets only DSH `0.4.0-alpha.1` with Cordis `4.2.2-alpha.3`. Use fresh storage. Earlier session formats are not supported. See [Configuration](https://github.com/fastagent-sh/fastagent/blob/main/docs/configuration.md) and [Moving an agent between hosts](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md#moving-an-agent-between-hosts).

@@ -12,6 +12,7 @@ import {
   resolveConfinedPath,
 } from "@fastagent-sh/fastagent/harness";
 import { MemoryDshEventStore, openDshAgent, openSqliteDshStore } from "@fastagent-sh/harness-dsh";
+import type { DshEventStoreBackend } from "../../../packages/harness-dsh/src/types.ts";
 import { openPostgresDshStore } from "../../../packages/harness-dsh/src/postgres-store.ts";
 import { harnessProvider } from "@fastagent-sh/harness-dsh/provider";
 import { classifyLlmFailure, isRetryableLlmFailure } from "../../../packages/harness-dsh/src/projection.ts";
@@ -61,7 +62,166 @@ async function nativeFixture() {
   return { agent, sessionId, storage, writer, open, faux, answer: fauxAssistantMessage, call: fauxToolCall, execute };
 }
 
+async function checkAdmissionTransaction(store: DshEventStoreBackend) {
+  const id = "admission";
+  const handle = await store.create({ id, version: 4, createdAt: 1, isSeeded: false });
+  try {
+    await store.putSessionMeta({
+      id,
+      order: 0,
+      deleted: false,
+      inheritedEntryCount: 0,
+      createdAt: 1,
+      updatedAt: 1,
+      usage: { models: {}, tools: {} },
+    });
+    const row = {
+      sessionId: id,
+      id: "a",
+      inputSeq: 0,
+      status: "running" as const,
+      whenBusy: "queue" as const,
+      idempotencyKey: "once",
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const event = {
+      seq: 0,
+      type: "agent/inbox/spliced",
+      data: { target: "next-turn", start: 0, inserted: [{ id: "a" }] },
+    };
+    await handle.accept(event, row);
+    const next = { ...event, seq: 1, data: { ...event.data, inserted: [{ id: "b" }] } };
+    await expect(handle.accept(next, { ...row, id: "b", inputSeq: 1 })).rejects.toThrow(/unique|duplicate/i);
+    expect((await handle.read()).events).toEqual([event]);
+    expect(await store.listMessages(id)).toEqual([row]);
+    await store.updateSessionMeta(id, (m) => ({ ...m, deleted: true }));
+    await expect(store.updateSessionMeta(id, (m) => ({ ...m, deleted: false }))).rejects.toThrow(
+      "Session is not writable",
+    );
+    expect((await store.getSessionMeta(id))?.deleted).toBe(true);
+  } finally {
+    await handle.close();
+  }
+}
+
 describe("DSH native lifecycle", () => {
+  it.each(["ack", "rollback", "unreadable"])(
+    "commits an Inbox insertion with exactly one receipt: %s",
+    async (fault) => {
+      const { agent, writer, storage, open, sessionId, answer, faux } = await nativeFixture();
+      const accept = writer.accept.bind(writer);
+      writer.accept = async (event, row) => {
+        if (fault !== "rollback") await accept(event, row);
+        if (fault === "unreadable")
+          vi.spyOn(storage, "getMessage").mockImplementationOnce(() => {
+            throw Error("private reason");
+          });
+        throw Error("lost acknowledgment");
+      };
+      const key = { sessionId, idempotencyKey: "same" };
+      const request = { ...key, content: "A", metadata: { channel: "private" } };
+      faux.setResponses([answer("done")]);
+      try {
+        const submission = agent.messages.send(request, { wait: 3 });
+        if (fault === "ack") {
+          const [a, b] = await Promise.all([submission, agent.messages.send(request, { wait: 3 })]);
+          expect(a).toEqual(b);
+          expect(a.answer?.text).toBe("done");
+        } else {
+          await expect(submission).rejects.toMatchObject({
+            code: "unconfirmed",
+            details: { ...key, messageId: expect.any(String) },
+          });
+          await expect(agent.messages.get(key)).rejects.toMatchObject({ code: "unconfirmed" });
+          await expect(agent.messages.send(request)).rejects.toMatchObject({ code: "unavailable" });
+          expect(faux.state.callCount).toBe(0);
+        }
+        const rows = await storage.listMessages(sessionId);
+        const { events } = await writer.read();
+        expect(rows).toHaveLength(fault === "rollback" ? 0 : 1);
+        expect(JSON.stringify(events)).not.toContain("private");
+        if (rows[0])
+          expect(events[rows[0].inputSeq]).toMatchObject({
+            type: "agent/inbox/spliced",
+            data: { inserted: [{ id: rows[0].id }] },
+          });
+        else expect(events.some((e) => e.type === "agent/inbox/spliced")).toBe(false);
+      } finally {
+        await agent.close();
+      }
+      const next = await open();
+      try {
+        expect((await next.messages.send(request, { wait: 3 })).answer?.text).toBe("done");
+        expect(faux.state.callCount).toBe(1);
+        expect(await storage.listMessages(sessionId)).toHaveLength(1);
+      } finally {
+        await next.close();
+      }
+    },
+  );
+
+  it("does not publish failed settings or deletion through later writes", async () => {
+    const { agent, storage, sessionId, open, answer, faux } = await nativeFixture();
+    const reject = () => vi.spyOn(storage, "updateSessionMeta").mockRejectedValueOnce(new Error("private write"));
+    try {
+      reject();
+      await expect(agent.sessions.update(sessionId, { instructions: "stale", tools: [] })).rejects.toMatchObject({
+        code: "unconfirmed",
+      });
+      reject();
+      await expect(agent.sessions.delete(sessionId)).rejects.toMatchObject({ code: "unconfirmed" });
+      expect(await agent.sessions.update(sessionId, { title: "kept" })).not.toHaveProperty("instructions");
+    } finally {
+      await agent.close();
+    }
+    const next = await open();
+    try {
+      const seen: unknown[] = [];
+      faux.setResponses([
+        ({ messages }) => {
+          seen.push(...messages);
+          return answer("ok");
+        },
+      ]);
+      expect((await next.messages.send({ sessionId, content: "A" }, { wait: 2 })).status).toBe("completed");
+      expect(JSON.stringify(seen)).not.toContain("stale");
+      expect(await next.sessions.get(sessionId)).toMatchObject({ title: "kept" });
+    } finally {
+      await next.close();
+    }
+  });
+
+  it("does not let delayed usage revive a retired session", async () => {
+    const { agent, storage, sessionId, open, answer, faux } = await nativeFixture();
+    const held = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const update = storage.updateSessionMeta.bind(storage);
+    await agent.sessions.update(sessionId, { model: { provider: "p", modelId: "m" } });
+    vi.spyOn(storage, "updateSessionMeta").mockImplementationOnce(async (...args) => {
+      held.resolve();
+      await release.promise;
+      await update(...args);
+    });
+    faux.setResponses([answer("A")]);
+    try {
+      await agent.messages.send({ sessionId, content: "A" });
+      await held.promise;
+      const deletion = agent.sessions.delete(sessionId);
+      await vi.waitFor(async () => expect((await storage.getSessionMeta(sessionId))?.deleted).toBe(true));
+      release.resolve();
+      await deletion;
+    } finally {
+      release.resolve();
+      await agent.close();
+    }
+    const next = await open();
+    try {
+      await expect(next.sessions.get(sessionId)).rejects.toMatchObject({ code: "not_found" });
+    } finally {
+      await next.close();
+    }
+  });
   it.each(["model", "tool", "closed", "append"])("blocks dispatch if storage fails at %s", async (fault) => {
     const { agent, sessionId, writer, execute, faux, call, answer } = await nativeFixture();
     const append = writer.append.bind(writer);
@@ -406,6 +566,7 @@ describe("@fastagent-sh/harness-dsh skeleton contracts", () => {
     try {
       const store1 = openSqliteDshStore(dbPath);
       const header = { version: 4, id: "s-1", createdAt: 1_700_000_000_000, isSeeded: false };
+      await checkAdmissionTransaction(store1);
       const writer = await store1.create(header);
       await expect(store1.open("s-1", "write")).rejects.toThrow(/already owned/);
       // Bad batch must roll back completely with zero partial rows written.
@@ -694,8 +855,7 @@ describe("@fastagent-sh/harness-dsh PostgreSQL persistence", () => {
           sessionId: "shared-id",
           status: "queued",
           whenBusy: "queue",
-          displayContent: [{ type: "text", text: "stale" }],
-          modelContent: [{ type: "text", text: "stale" }],
+          inputSeq: 0,
           createdAt: 1,
           updatedAt: 1,
         }),
@@ -763,6 +923,7 @@ describe("@fastagent-sh/harness-dsh PostgreSQL persistence", () => {
       };
 
       const store1 = await openPostgresDshStore(db, freshInstance());
+      await checkAdmissionTransaction(store1);
       const { models: m1, model } = makeModels();
       const agent1 = await openDshAgent({
         name: "pg-agent",
@@ -932,8 +1093,8 @@ describe("@fastagent-sh/harness-dsh PostgreSQL persistence", () => {
           idempotencyKey: "idem-pg-1",
           status: "completed" as const,
           whenBusy: "queue" as const,
-          displayContent: [{ type: "text" as const, text: "消息体🎉".repeat(80) }],
-          modelContent: [{ type: "text" as const, text: "消息体🎉".repeat(80) }],
+          inputSeq: 0,
+          metadata: { note: "消息体🎉".repeat(80) },
           createdAt: 1,
           updatedAt: 2,
         };
@@ -962,8 +1123,8 @@ describe("@fastagent-sh/harness-dsh PostgreSQL persistence", () => {
               sessionId: "s-chunked",
               whenBusy: "queue",
               status: idx % 2 === 0 ? "running" : "completed",
-              displayContent: [{ type: "text", text: `版本-${idx}-`.repeat(50) }],
-              modelContent: [{ type: "text", text: `版本-${idx}-`.repeat(50) }],
+              inputSeq: 0,
+              metadata: { note: `版本-${idx}-`.repeat(50) },
               createdAt: 1,
               updatedAt: 10 + idx,
             }),

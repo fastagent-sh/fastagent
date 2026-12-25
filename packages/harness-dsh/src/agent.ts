@@ -84,7 +84,8 @@ import {
   getStoredMessage,
   notifyMessageSettled,
   persistMessage,
-  persistSessionMeta,
+  commitSettings,
+  changeSession,
   pushStateSnapshot,
   storageFailure,
   readSessionRawEvents,
@@ -182,8 +183,10 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
   try {
     await ctx.plugin(SessionStore);
     await ctx.plugin(
-      createDshPersistencePlugin(store, (sessionId, error, lost) =>
-        failSessionWatchersAndWaiters(state.liveSessions, sessionId, error, lost),
+      createDshPersistencePlugin(
+        store,
+        (id) => state.liveSessions.get(id)?.admission?.row,
+        (sessionId, error, lost) => failSessionWatchersAndWaiters(state.liveSessions, sessionId, error, lost),
       ),
     );
     await ctx.plugin(PersistedSessionDataService);
@@ -394,7 +397,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
         state.liveSessions.set(sessionId, live);
         bindDshAgentEvents(state, live, handle.agent);
         applyScopedSettings(state, live);
-        await persistSessionMeta(state, meta);
+        await store.putSessionMeta(meta);
         return buildSessionSnapshot(state, live);
       },
 
@@ -430,76 +433,39 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
         if (keys.length === 0) {
           throw agentError("invalid_request", "update requires at least one field");
         }
-        let nextMeta = { ...live.meta };
-        if (decoded.title !== undefined) {
-          if (decoded.title === null) {
-            const { title: _dropped, ...rest } = nextMeta;
-            nextMeta = rest;
-          } else {
-            nextMeta = { ...nextMeta, title: decoded.title };
-          }
-        }
-        if (decoded.model !== undefined) {
-          if (decoded.model === null) {
-            const { model: _dropped, ...rest } = nextMeta;
-            nextMeta = rest;
-          } else {
-            nextMeta = { ...nextMeta, model: decoded.model };
-          }
-        }
-        if (decoded.thinkingLevel !== undefined) {
-          if (decoded.thinkingLevel === null) {
-            const { thinkingLevel: _dropped, ...rest } = nextMeta;
-            nextMeta = rest;
-          } else {
-            nextMeta = { ...nextMeta, thinkingLevel: decoded.thinkingLevel };
-          }
-        }
-        if (decoded.instructions !== undefined) {
-          if (decoded.instructions === null) {
-            const { instructions: _dropped, ...rest } = nextMeta;
-            nextMeta = rest;
-          } else {
-            nextMeta = { ...nextMeta, instructions: decoded.instructions };
-          }
-        }
-        if (decoded.tools !== undefined) {
-          if (decoded.tools === null) {
-            const { tools: _dropped, ...rest } = nextMeta;
-            nextMeta = rest;
-          } else {
-            const invalid = decoded.tools.filter((name) => !state.toolsByName.has(name));
-            if (invalid.length > 0) {
-              throw agentError("invalid_request", `unknown tools: ${invalid.join(", ")}`, { tools: invalid });
-            }
-            nextMeta = { ...nextMeta, tools: [...decoded.tools] };
-          }
-        }
-        if (decoded.maxSteps !== undefined) {
-          if (decoded.maxSteps === null) {
-            const { maxSteps: _dropped, ...rest } = nextMeta;
-            nextMeta = rest;
-          } else {
-            nextMeta = { ...nextMeta, maxSteps: decoded.maxSteps };
-          }
-        }
-
-        nextMeta = { ...nextMeta, updatedAt: Date.now() };
-        live.meta = nextMeta;
-        applyScopedSettings(state, live);
-        await persistSessionMeta(state, nextMeta);
-        const snapshot = await buildSessionSnapshot(state, live);
-        broadcast(live, { type: "state", session: snapshot });
-        return snapshot;
+        const invalid = decoded.tools?.filter((name) => !state.toolsByName.has(name)) ?? [];
+        if (invalid.length)
+          throw agentError("invalid_request", `unknown tools: ${invalid.join(", ")}`, { tools: invalid });
+        return changeSession(state, live, async () => {
+          const updatedAt = Date.now();
+          await commitSettings(state, live, (current) => {
+            const next = { ...current, updatedAt };
+            if (decoded.title === null) delete next.title;
+            else if (decoded.title !== undefined) next.title = decoded.title;
+            if (decoded.model === null) delete next.model;
+            else if (decoded.model !== undefined) next.model = decoded.model;
+            if (decoded.thinkingLevel === null) delete next.thinkingLevel;
+            else if (decoded.thinkingLevel !== undefined) next.thinkingLevel = decoded.thinkingLevel;
+            if (decoded.instructions === null) delete next.instructions;
+            else if (decoded.instructions !== undefined) next.instructions = decoded.instructions;
+            if (decoded.tools === null) delete next.tools;
+            else if (decoded.tools !== undefined) next.tools = decoded.tools;
+            if (decoded.maxSteps === null) delete next.maxSteps;
+            else if (decoded.maxSteps !== undefined) next.maxSteps = decoded.maxSteps;
+            return next;
+          });
+          applyScopedSettings(state, live);
+          const snapshot = await buildSessionSnapshot(state, live);
+          broadcast(live, { type: "state", session: snapshot });
+          return snapshot;
+        });
       },
 
       async delete(sessionId: string): Promise<void> {
-        const live = state.liveSessions.get(sessionId);
-        if (live === undefined || live.meta.deleted || live.deleteLock !== undefined) {
-          throw agentError("not_found", `session "${sessionId}" not found`);
-        }
-        live.meta = { ...live.meta, deleted: true, updatedAt: Date.now() };
-        live.deleteLock = (async () => {
+        const live = requireSession(state, sessionId);
+        return changeSession(state, live, async () => {
+          const updatedAt = Date.now();
+          await commitSettings(state, live, (current) => ({ ...current, deleted: true, updatedAt }));
           live.dshAgent?.cancel({ kind: "user" });
           const deletedError: AgentErrorData = {
             code: "not_found",
@@ -519,11 +485,11 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
           }
           live.waiters.clear();
           live.toolsDisposer?.();
-          await persistSessionMeta(state, live.meta);
+          await live.dshHandle?.dispose();
+          await live.usageWrites;
+          await live.pendingSettlement;
           state.liveSessions.delete(sessionId);
-          await live.dshHandle?.dispose().catch(() => {});
-        })();
-        await live.deleteLock;
+        });
       },
 
       async entries(sessionId: string, entriesOptions?: EntriesOptions): Promise<Page<Entry>> {
@@ -607,9 +573,11 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
             }
             await ctx.sessions.flush(dshAgent.session);
           });
-          const { inheritedContextUsage: _cleared, ...restMeta } = live.meta;
-          live.meta = { ...restMeta, updatedAt: Date.now() };
-          await persistSessionMeta(state, live.meta);
+          const updatedAt = Date.now();
+          await commitSettings(state, live, ({ inheritedContextUsage: _cleared, ...current }) => ({
+            ...current,
+            updatedAt,
+          }));
         } catch (error) {
           broadcast(live, {
             type: "compaction_failed",
@@ -729,6 +697,17 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
             ? decodedKey.messageId
             : state.messagesByKey.get(live.meta.id)?.get(decodedKey.idempotencyKey);
         if (messageId === undefined || getStoredMessage(state, live.meta.id, messageId) === undefined) {
+          const pending = live.uncertain;
+          if (
+            pending &&
+            ("messageId" in decodedKey
+              ? pending.id === messageId
+              : pending.idempotencyKey === decodedKey.idempotencyKey)
+          )
+            throw agentError("unconfirmed", storageFailure.message, {
+              sessionId: pending.sessionId,
+              messageId: pending.id,
+            });
           throw agentError("not_found", "message not found");
         }
         return waitForMessage(state, live, messageId, wait, getOptions?.signal);
@@ -758,6 +737,8 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
       if (state.closing) return;
       state.closing = true;
       for (const live of state.liveSessions.values()) {
+        await live.admitChain;
+        if (live.meta.deleted) continue;
         for (const watcher of [...live.watchers]) watcher.end();
         live.watchers.clear();
         if (live.dshAgent !== undefined) {
@@ -765,7 +746,8 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
             live.dshAgent.cancel({ kind: "disposed" }, { keepInbox: true });
           }
           await live.dshAgent.whenIdle().catch(() => {});
-          await live.pendingSettlement?.catch(() => {});
+          await live.pendingSettlement;
+          await live.usageWrites;
           await ctx.sessions.flush(live.dshAgent.session).catch((err: unknown) => {
             console.warn(`[fastagent:dsh] flushing session ${live.meta.id} on close failed: ${String(err)}`);
           });

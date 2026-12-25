@@ -6,7 +6,6 @@ import type { Models } from "@earendil-works/pi-ai";
 import type {
   Agent,
   AgentErrorData,
-  ContentPart,
   LayerInfo,
   Metadata,
   ModelRef,
@@ -70,6 +69,8 @@ export interface DshSessionHandle extends AsyncDisposable {
     length?: number,
   ): Promise<{ readonly events: readonly DshSessionEvent[]; readonly eventState: "detached" }>;
   append(events: readonly DshSessionEvent[]): Promise<void>;
+  /** Insert the first Inbox event and its unique receipt in one transaction. */
+  accept(event: DshSessionEvent, receipt: DshStoredMessage): Promise<void>;
   flush(): Promise<void>;
   close(): Promise<void>;
 }
@@ -100,10 +101,8 @@ export interface DshStoredMessage {
   readonly metadata?: Metadata;
   readonly status: "queued" | "running" | "completed" | "incomplete" | "failed" | "canceled";
   readonly whenBusy: "queue" | "steer" | "reject";
-  /** The verbatim user content stored on the user entry (with image refs). */
-  readonly displayContent: readonly ContentPart[];
-  /** The expanded text/content fed to the model (after command expansion). */
-  readonly modelContent: readonly ContentPart[];
+  /** Position of the first insertion in this session's native log. */
+  readonly inputSeq: number;
   readonly entryId?: string;
   readonly answer?: { readonly entryId: string; readonly text: string };
   readonly error?: AgentErrorData;
@@ -129,16 +128,17 @@ export interface DshEventStoreBackend {
   flush(): Promise<void>;
   stat(id: string): Promise<DshSessionSnapshot | undefined>;
   list(): Promise<readonly DshSessionSnapshot[]>;
-  /** Optional durable ledger methods (implemented by MemoryDshEventStore and Phase 2 SQL/Postgres backends). */
-  getSessionMeta?(id: string): Promise<DshStoredSession | undefined>;
-  putSessionMeta?(session: DshStoredSession): Promise<void>;
-  listSessionMetas?(): Promise<readonly DshStoredSession[]>;
-  getMessage?(sessionId: string, messageId: string): Promise<DshStoredMessage | undefined>;
-  getMessageByKey?(sessionId: string, idempotencyKey: string): Promise<DshStoredMessage | undefined>;
-  putMessage?(message: DshStoredMessage): Promise<void>;
-  listMessages?(sessionId?: string): Promise<readonly DshStoredMessage[]>;
-  putAttachment?(attachment: DshStoredAttachment): Promise<void>;
-  getAttachment?(sessionId: string, ref: string): Promise<DshStoredAttachment | undefined>;
+  /** Apply an operation to the latest live row under writer authority. Never revive a retired session. */
+  updateSessionMeta(id: string, change: (current: DshStoredSession) => DshStoredSession): Promise<void>;
+  getSessionMeta(id: string): Promise<DshStoredSession | undefined>;
+  putSessionMeta(session: DshStoredSession): Promise<void>;
+  listSessionMetas(): Promise<readonly DshStoredSession[]>;
+  getMessage(sessionId: string, messageId: string): Promise<DshStoredMessage | undefined>;
+  getMessageByKey(sessionId: string, idempotencyKey: string): Promise<DshStoredMessage | undefined>;
+  putMessage(message: DshStoredMessage): Promise<void>;
+  listMessages(sessionId?: string): Promise<readonly DshStoredMessage[]>;
+  putAttachment(attachment: DshStoredAttachment): Promise<void>;
+  getAttachment(sessionId: string, ref: string): Promise<DshStoredAttachment | undefined>;
 }
 
 /** Runtime helper object passed to FastAgent tools (`defineTool`). */
