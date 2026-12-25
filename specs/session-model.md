@@ -5,7 +5,7 @@ status: proposed
 
 # Agent session model
 
-> **Proposed contract.** See the [released Agent API](../docs/agent-api.md) for current behavior. Changes to retry and deletion semantics require separate review.
+> **Proposed contract.** See the [released Agent API](../docs/agent-api.md) for current behavior. This document defines target selection and retry scope. The [draft SDK interface](agent-api.md#shared-typescript-interface) does not yet include named input or automatic and named receipt lookup.
 
 A **session** groups messages that share a conversation history and a scope for control within one agent instance. Reuse a session when the next message should continue the same thread. Start a fresh one when it needs independent history, steering, or cancellation.
 
@@ -13,12 +13,13 @@ A session can be empty, contain a single scheduled request, or span many [execut
 
 ## Choosing a session
 
-The [proposed API](agent-api.md#shared-typescript-interface) has one session identifier. A conversation is the exchange recorded there. The caller does not have to predict whether a one-off request will need a follow-up.
+On `invoke` and `stream`, a session ID identifies one history. The `conversation` selector lets an external system address a thread before it knows the session ID. Reject conflicting selectors, invalid values and unknown fields before defaulting to a fresh history.
 
 | Caller intent | Operation | Contract |
 | --- | --- | --- |
-| Start fresh | Omit `sessionId` on `invoke` or `stream` | Allocate a session for new input. Return its ID with the message. A retry is not new input. |
+| Start fresh | Omit both selectors | Allocate a session for new input. Return its ID with the message. A retry is not new input. |
 | Continue | Pass `sessionId` | Require that session. Never substitute the latest history or create a replacement. |
+| Follow an external thread | Pass `conversation` | Bind the name to one session on the first authorized admission. Subsequent inputs use that session. |
 | Configure or identify a session before sending | Call `sessions.create(options)` | Generate an ID by default or accept an application-provided ID at creation only. Submit no work. |
 
 ```ts
@@ -32,7 +33,9 @@ const reply = await agent.invoke({ sessionId: ticket.id, content: "Check the shi
 
 Creation is strict. Concurrent independent creates for the same ID cannot both succeed. The loser gets a conflict, not access to the winner. Retry a lost creation response with the same creation key and options. Within the [retry window](#retries-and-identity-reuse), the same creation key returns the original session without reapplying settings. Conflicting options must be refused. Use a separate key for each new message.
 
-Use an application ID only if it identifies one history for its lifetime. Map reusable business names to distinct IDs in the application. A title is display text. Changing it cannot redirect a request. Neither an ID nor a request key grants access.
+An external thread name identifies one lifetime within the instance and its authorized caller namespace. Distinct events in the same chat thread use the same `conversation` and different event keys. Redelivery of one event reuses its key. A standalone job needs no thread name. Concurrent first inputs for one thread must agree on a single [binding](storage.md#first-invocation-without-a-session-id).
+
+Use an application ID or thread name only if it identifies one history for its lifetime. If a source reuses names, the application must distinguish generations. A title is display text. Changing it cannot redirect a request. Neither an ID nor a request key grants access.
 
 In the [X Growth Agent](reference-agent.md#one-cycle-across-three-workers), publication and measurement share an instance so they can reuse files. Measurement uses a fresh session so it reads the saved evidence without inheriting the research conversation. Another measurement request could continue that session. The scheduler does not determine the boundary.
 
@@ -64,13 +67,19 @@ An unrelated follow-up queued behind a decision stays `queued`. See [when the ca
 
 ## Retries and identity reuse
 
-An idempotency key identifies a request within its instance, operation, and target. Creating a session, sending input, steering a message, and resolving an interrupt are distinct operations. Both input methods share one key scope. The same key in two independent sessions does not link their work. If the caller omitted the session ID, retry with it still omitted. [First-invocation lookup](storage.md#first-invocation-without-a-session-id) must work before the caller knows that ID.
+Scope a request key to the instance, the stable caller namespace authorized by the host, the operation and the original target. Credential rotation alone does not change that namespace. Check current access on every read and retry.
+
+- **Ordinary input:** `invoke` and `stream` share a scope. Preserve the original selector: neither selector, one `conversation`, or one `sessionId`. The same key in independent sessions is valid. While a key is recognized, reject switching from automatic or named targeting to the resulting session ID with that key.
+- **Other operations:** session creation has its own scope. A steer targets its original message. A decision targets the owning message and a specific [interrupt](harness-contract.md#matching-a-response).
+- **Equivalence:** refuse a changed request under the same scoped key. For ordinary input, compare validated content in order, attachment identity, metadata by field and effective busy policy. A string and a single equivalent text part match. Compare the original request before applying current settings or expanding prompts. Observation options, transport and subsequent changes to the program do not change the request.
+
+To check admission without submitting, read by message ID or by the ordinary input key with its original selector. A key alone addresses only a request sent without either selector. Never search other scopes or fall back to a different target. A miss cannot rule out a request still in transit.
 
 The deployment must state how long it can recognize a retry, including the lookup for a first invocation. Within that scope and window:
 
 - A retry finds the original message without reapplying settings or restarting work. A later settings update must survive a retry of an older invocation.
 - Retrying a request for a deleted session must not create or enter a replacement. Refuse if the original is no longer available.
-- A lookup failure is not evidence of first use or deletion. Never replace inaccessible state. Check authorization again on retries.
+- A lookup failure is not evidence of first use or deletion. Never replace inaccessible state.
 
 Outside that window, reconcile by saved IDs or application records before resubmitting work with external effects. Expiry of a lookup does not cancel a message or delete its history. The [application](architecture.md#external-actions) decides whether a new submission is appropriate.
 
@@ -78,18 +87,22 @@ Today, `invoke` can reapply old session settings on a duplicate request and can 
 
 ## Fork and delete
 
-A **fork** creates a new session from a selected prefix of committed history. The source can continue independently. Inherited entries describe past events; they are not new submissions. The fork has no source queue, active execution, pending decisions, or authority to repeat an action. It starts with its own usage. Forking does not snapshot or rewind the shared workspace.
+A **fork** creates an independent session. At creation, take the committed history through the specified public entry, inclusive, or through the committed head if omitted. Refuse an unknown cut. In the same operation, copy the source's **current explicit execution overrides**, then apply the child's overrides. A historical cut selects history, not historical settings. A recognized creation retry returns the same fork without capturing a later head or reapplying settings.
 
-**Deletion** retires the session ID. Reject attempts to recreate it, including after request keys expire: a delayed cancel must never hit a different session. A backend that cannot enforce this must refuse caller-chosen IDs. Before acknowledging deletion, stop outstanding work or refuse if it cannot be stopped safely. Late decisions and worker writes cannot revive it. Retirement also applies [after restoring a backup](storage.md#references-after-restore). Deletion does not delete the agent, shared files, or an independent fork. It does not promise physical erasure of backups or reversal of external writes.
+Do not inherit the title, queue, active execution, pending decisions, consumed steps, usage or authority. Inherited entries are not new submissions. A fork does not rewind shared files or follow later source changes.
+
+**Deletion** must fail if the session has unfinished work at the deletion commit. To stop work first, explicitly call [cancel](#admission-and-control), then delete. An input admitted in between can prevent deletion. Never implicitly cancel or force deletion.
+
+Retire the session ID and any external thread binding. Reject reuse even after request keys expire or a [backup is restored](storage.md#references-after-restore). Late decisions and writes cannot revive the session. A backend that cannot enforce retirement must refuse the affected selector or caller-chosen ID. Deletion leaves the agent, shared files and independent forks intact. It does not promise physical erasure or external rollback.
 
 ## Acceptance cases
 
 Apply the [capability rules](harness-contract.md#capability-requirements) with equivalent embedded and HTTP callers. Inspect IDs, entries, settings, and an independent tool log.
 
-1. Send two independent jobs without session IDs. Verify distinct sessions. Retry the first with its original key after reopening. Recover the original submission without another tool call.
+1. Send two independent jobs without selectors. Verify distinct sessions. Retry the first with its original key after reopening. Recover the original submission without another tool call. Refuse changed content and a switch to its generated session ID with that key. Repeat the scope checks for a named thread.
 2. Race two creates with the same requested ID and distinct keys. Verify one creation and one conflict. Rename the title and reopen. Verify the original ID and isolation from another instance using the same ID.
 3. Pause A for input and queue a follow-up. Submit to B. Cancel A and verify both stopped IDs, no change to B, and successful subsequent work in A. Do not require B to run concurrently.
-4. Fork A while it waits. Compare the selected entries. The fork cannot retrieve the source message as its own, resolve A's interrupt, or dispatch its pending action. Shared files remain current.
+4. Fork a waiting session at an earlier entry after changing its settings. Verify the exact prefix, current explicit overrides and child changes. Advance the source and retry the same creation. Verify the original fork and no inherited pending work, authority or usage. The fork cannot claim the source message or resolve its interrupt. Shared files remain current.
 5. Create with a step limit of 3, send one message, then update the limit to 7. Retry creation and submission with their respective keys. Verify one message, a limit of 7 and no reset of consumed steps.
-6. Delete a session. Reject its old ID, a retained retry, and attempted ID reuse after key expiry. Map the same business name to a new ID. Verify an old cancel cannot affect the new session.
+6. Race two first inputs to one external thread. Verify a single history. Refuse deletion while work remains, including new work racing deletion after a stop. Once deleted, reject late delivery, old IDs and retries. Expire the key and verify that neither the ID nor the thread name can be rebound. An old cancel cannot affect a new generation.
 7. Compact a long history, disconnect, and reopen. Verify ordered recovery from a retained cursor, explicit refusal of an invalid cursor, and no tool dispatch from reading history.

@@ -23,7 +23,7 @@ fastagent invoke --last "Add a rollback plan to the same file."
 - `fastagent init` writes the file tool selection into the project so the checklist works without a shell. [Omitting the selection](authoring.md#select-tools) enables no built-in file or shell tools.
 - Configure a tool-capable model once. Project setup can offer to remember the model identifier, never the credential. An explicit `--model` overrides `FASTAGENT_MODEL`, which overrides the project default.
 - Unattended commands MUST return instead of waiting for input. Missing setup tells the caller what to configure next. Data commands support `--json`; diagnostics go to stderr.
-- The CLI can [provision the project-local instance once](instance-opening.md#defaults-and-limits). `--last` reopens the latest session. If its instance or session is missing, report the problem instead of starting over.
+- The CLI can [provision the project-local instance once](instance-opening.md#defaults-and-limits) and retain its ID separately from the work directory. `--last` reopens the latest session. If its instance or session is missing, report the problem instead of starting over.
 - The result identifies `release.md` and how to open it. Verify the rollback plan without knowing the runtime's directory layout.
 
 This example requires no social account or scheduler. It demonstrates continuity on one host, not recovery after losing a worker's disk.
@@ -73,7 +73,7 @@ Use `defineAgent()` or [load the directory](authoring.md#choose-the-source-expli
 
 **Editing and redeploying.** Load a new definition to change instructions, skills and tools together. An embedded host can reactivate one instance without restarting the application. The [updated program](runtime-mutability.md#which-program-runs) can continue the same instance's work. Keep new tools compatible with pending operations and test upgrades with outstanding approvals. Supply new static credentials at activation without rebuilding the package.
 
-**First use.** Create a new agent for project A. The returned handle is ready for work. FastAgent assigns its ID. This [candidate SDK example](instance-opening.md#candidate-sdk-syntax) uses a dedicated local directory. Assume the host has already supplied an isolated shell with Python and FFmpeg and retained the project directory. `root` alone does not install software, create isolation or protect against disk loss.
+**First use.** Create a new agent for project A. The returned handle is ready for work. FastAgent assigns its ID. This [candidate SDK example](instance-opening.md#candidate-sdk-syntax) uses a dedicated local directory. Assume the host has an independent `projects` record for `projectId`, an isolated shell with Python and FFmpeg, and a retained work directory. `root` alone does not install software, create isolation or protect against disk loss.
 
 ```ts
 import { resolve } from "node:path";
@@ -83,11 +83,12 @@ const growthAgent = await loadDefinition(new URL("../agents/x-growth-agent/", im
 
 const root = resolve("./data/project-a");
 const agent = await createAgent(growthAgent, { root });
+await projects.saveAgentId(projectId, agent.id);
 ```
 
-Use `agent` directly in the [caller below](#publish-and-measure-across-workers). Creation starts the instance by default; do not call `startAgent()` again. Reuse the handle across requests, then call `await agent.close()` at shutdown. To operate a second account, create another agent from `growthAgent` with its own root.
+Creation starts the instance by default. Reuse the handle in the [caller below](#publish-and-measure-across-workers). Call `await agent.close()` at shutdown or if saving the ID fails. To operate a second account, create another agent from `growthAgent` with its own root.
 
-**Later local startups.** Use `await startAgent(growthAgent, { root })` in the worker startup path. It returns a new handle to the same instance and can resume accepted work. An empty directory at the same path is an error.
+**Later local startups.** Load the expected ID from `projects` and [start the same instance](instance-opening.md#start-or-restart) with `{ root, expectedId }`. Startup can resume accepted work. If the ID was never saved, [reconcile creation](instance-opening.md#interrupted-creation). Never adopt whatever happens to be at the path.
 
 **Live configuration.** Supply the publisher's key from the host at each activation. For example, given an existing live instance, its trusted ID and a key for the intended account:
 
@@ -103,7 +104,7 @@ const live = await startAgent(liveDefinition, {
 
 Use the same `env` option on `createAgent()` for first use. The host supplies `DUANG_API_KEY`; the [publisher factory](requirements.md#consumer-declarations) receives it as `apiKey`. Renaming the factory option does not change deployment configuration.
 
-**Package and serve.** Run `fastagent build` in the agent directory. An embedded host can import the package instead of loading source. For a self-hosted service, deploy the build with service authentication:
+**Package and serve.** Use `fastagent build` in the agent directory or an existing build that meets the [package contract](program-loading.md#source-and-package). An embedded host can import the package instead of loading source. For a self-hosted service, deploy the build with service authentication:
 
 1. **First deployment only:** an authorized [provisioning job](instance-opening.md#initialize-without-activating) calls `createAgent(definition, { root, activate: false })` on the intended storage. Save the returned ID in the deployment record outside that storage. If the job loses the receipt, [reconcile creation](instance-opening.md#interrupted-creation) before proceeding.
 2. **First start and every restart:** supply the selected build, the same storage, the trusted identity from that record and current execution inputs. Run `fastagent start`. [Verify the identity](instance-opening.md#production-identity-checks) before recovery. A missing record, empty mount or wrong instance stops startup. Never rerun provisioning to repair a failed start.
@@ -135,7 +136,7 @@ const reply = await agent.invoke(request, { waitMs: 0 });
 const messageId = reply.id;
 ```
 
-Omitting `sessionId` starts a fresh history. Save `messageId` on acceptance. If the response is lost, [retry with the original key](agent-api.md#submit-wait-and-reconnect) only within the retry window and only if the job should still run. A retry can start work.
+This request omits both `sessionId` and `conversation` to start a fresh history. Save `messageId` on acceptance. If the reply is lost, [check the original request](session-model.md#retries-and-identity-reuse) by its key alone. A miss does not rule out a delayed request. Resend only within the retry window, with the same request and only if research should still start.
 
 For this demo, stop worker 1 after the draft and media are confirmed durable but before the publish request. Discard only the worker's temporary disk.
 
