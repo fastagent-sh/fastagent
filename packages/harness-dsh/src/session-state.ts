@@ -35,7 +35,6 @@ export interface LiveSession {
   meta: DshStoredSession;
   dshAgent?: DshLoopAgent;
   dshHandle?: AgentHandle;
-  instructionsDisposer?: (() => void) | undefined;
   toolsDisposer?: (() => void) | undefined;
   watchers: Set<Watcher>;
   waiters: Map<string, Set<Waiter>>;
