@@ -61,13 +61,16 @@ if (import.meta.main) {
     registry: { tools: [{ file: "src/tools/hold.ts", name: "hold", value: hold }] },
   });
   // Install on the worker's own exclusive connection, without a fault hook in production.
-  if (phase === "cut" || phase === "failure") {
+  if (phase === "cut" || phase === "failure" || phase === "retry") {
     const exec = DatabaseSync.prototype.exec;
     DatabaseSync.prototype.exec = function (sql) {
       exec.call(this, sql);
       if (!sql.includes("CREATE TABLE IF NOT EXISTS dsh_messages")) return;
       DatabaseSync.prototype.exec = exec;
+      let injected = false;
       this.function("stop_fault", () => {
+        if (injected) return null;
+        injected = true;
         log("second stop");
         if (phase === "cut") process.kill(process.pid, "SIGKILL");
         throw new Error("stop write failed");
@@ -105,11 +108,12 @@ if (import.meta.main) {
     const ref = ({ id, sessionId }: typeof a) => ({ sessionId, messageId: id });
     const stopped = [a, steer, b].filter((m) => m !== undefined).map(ref);
     writeFileSync(join(dir, "receipts"), JSON.stringify({ stopped, other: ref(other) }));
-    if (phase === "failure") {
+    if (phase === "failure" || phase === "retry") {
       assert(b);
       await assert.rejects(agent.sessions.cancel(a.sessionId), { code: "unconfirmed" });
       assert.equal((await agent.messages.get(ref(b))).status, "queued");
-      process.exit(0);
+      await assert.rejects(agent.messages.send({ sessionId: a.sessionId, content: "premature" }), { code: "conflict" });
+      if (phase === "failure") process.exit(0);
     }
     assert.deepEqual(await agent.sessions.cancel(a.sessionId), { stopped: stopped.map((m) => m.messageId) });
     assert.notEqual(phase, "cut");

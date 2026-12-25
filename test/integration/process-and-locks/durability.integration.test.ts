@@ -197,6 +197,7 @@ describe("session cancellation across SQLite worker loss", () => {
     ["dsh", "embedded", "queue"],
     ["dsh", "http", "queue"],
     ["dsh", "http", "steer"],
+    ["dsh", "embedded", "retry"],
     ["pi-durable", "embedded", "queue"],
   ])("%s: a stop acknowledged over %s survives SIGKILL (%s)", async (harness, binding, phase) => {
     const dir = freshDir("fa-stop-");
@@ -209,6 +210,7 @@ describe("session cancellation across SQLite worker loss", () => {
       "model:A",
       "tool",
       ...steering,
+      ...(phase === "retry" ? ["second stop"] : []),
       "model:C",
       "model:next",
     ]);

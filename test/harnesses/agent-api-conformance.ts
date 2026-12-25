@@ -80,7 +80,7 @@ async function history(agent: Agent, sessionId: string): Promise<Entry[]> {
 }
 
 /** A session's events being read: they arrive in order, and `close()` detaches. */
-function attach(agent: Agent, sessionId: string, options?: { after?: string; signal?: AbortSignal }) {
+export function attach(agent: Agent, sessionId: string, options?: { after?: string; signal?: AbortSignal }) {
   const iterator = agent.sessions.events(sessionId, options)[Symbol.asyncIterator]();
   return {
     async until(stop: (event: SessionEvent) => boolean): Promise<SessionEvent[]> {

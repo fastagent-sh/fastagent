@@ -2,6 +2,7 @@
  * Live session runtime state, event channels, persistence helpers, and snapshot projection for
  * `@fastagent-sh/harness-dsh`.
  */
+import { channel } from "node:diagnostics_channel";
 import type { Context } from "@deepseek-ai/cordis";
 import type { Agent as DshLoopAgent, AgentHandle } from "@deepseek-ai/dsh-agent";
 import type { SessionEvent as DshSessionEventRecord } from "@deepseek-ai/dsh-session";
@@ -16,7 +17,7 @@ import {
   agentError,
 } from "@fastagent-sh/client/agent-api";
 import type { EventChannelWatcher, PortableTool } from "@fastagent-sh/fastagent/harness";
-import { deriveContextUsage } from "./projection.ts";
+import { deriveContextUsage, toPublicMessage } from "./projection.ts";
 import type { DshEventStoreBackend, DshHarnessOptions, DshStoredMessage, DshStoredSession } from "./types.ts";
 
 export interface SequencedEvent {
@@ -52,7 +53,9 @@ export interface LiveSession {
   queuedMessages: QueuedMessage[];
   lastAnswerInTurn?: { readonly entryId: string; readonly text: string } | undefined;
   retryCounts: Map<string, number>;
-  stop?: Promise<readonly DshStoredMessage[]> | undefined;
+  readonly runningWrites: Set<Promise<void>>;
+  unresolvedStop?: readonly string[] | undefined;
+  stoppedTurn?: readonly DshStoredMessage[] | undefined;
   hitStepLimit: boolean;
   compacting: boolean;
   admitChain: Promise<void>;
@@ -91,6 +94,7 @@ export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandl
     activeTurnMessageIds: [],
     queuedMessages: [],
     retryCounts: new Map(),
+    runningWrites: new Set(),
     hitStepLimit: false,
     compacting: false,
     admitChain: Promise.resolve(),
@@ -123,12 +127,49 @@ export function broadcast(live: LiveSession, event: SessionEvent): void {
   emitNow(live, event);
 }
 
+export function publishStopped(state: DshRuntimeState, live: LiveSession, rows: readonly DshStoredMessage[]): void {
+  for (const row of rows) {
+    state.allMessages.get(row.sessionId)?.set(row.id, row);
+    const message = toPublicMessage(row);
+    broadcast(live, { type: "done", message });
+    notifyMessageSettled(live, message);
+  }
+}
+
+const storageFailures = channel("fastagent.dsh.storage.error");
+
+// Check capability before signaling the native driver. A failed write may have lost only its reply.
+export function prepareStopWrite(store: DshEventStoreBackend, sessionId: string, rows: readonly DshStoredMessage[]) {
+  const batch = store.putMessages?.bind(store);
+  const single = store.putMessage?.bind(store);
+  const [only] = rows;
+  const write = batch ? () => batch(rows) : single && only && rows.length === 1 ? () => single(only) : undefined;
+  if (!write) throw agentError("unavailable", "DSH storage cannot commit the session stop atomically");
+
+  return async () => {
+    try {
+      await write();
+    } catch (error) {
+      const read = store.getMessage?.bind(store);
+      if (!read) throw error;
+      const saved = await Promise.all(rows.map(({ id }) => read(sessionId, id)));
+      if (
+        !saved.every((row, i) => row?.status === "canceled" && row.sessionId === sessionId && row.id === rows[i]?.id)
+      ) {
+        throw error;
+      }
+      storageFailures.publish({ sessionId, error });
+    }
+  };
+}
+
 export function failSessionWatchersAndWaiters(
   liveSessions: ReadonlyMap<string, LiveSession>,
   sessionId: string | undefined,
   error: unknown,
 ): void {
-  const message = error instanceof Error ? error.message : String(error);
+  storageFailures.publish({ sessionId, error });
+  const message = "Could not confirm session storage. Check the original messages before taking further action.";
   const errData: AgentErrorData = { code: "unavailable", message, retryable: true };
   const targets = sessionId !== undefined ? [liveSessions.get(sessionId)].filter(Boolean) : [...liveSessions.values()];
   for (const live of targets as LiveSession[]) {

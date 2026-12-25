@@ -105,6 +105,13 @@ export async function admitMessage(
       }
     }
 
+    if (live.unresolvedStop) {
+      throw agentError(
+        "conflict",
+        "The previous stop is unresolved. Check the original messages before sending new work.",
+        { sessionId: live.meta.id },
+      );
+    }
     const effectiveModel = live.meta.model ?? state.options.model;
     if (effectiveModel === undefined) {
       throw agentError(

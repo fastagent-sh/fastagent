@@ -55,4 +55,8 @@ Test the agent on a fresh instance before adopting DSH. You can reuse the FastAg
 
 Selecting DSH does not convert Pi Durable history or pending work. Use a separate SQLite root and a distinct PostgreSQL instance name. The two harnesses keep different native histories but can share auxiliary state if pointed at the same location.
 
+If you pass custom storage to `openDshAgent`, implement `putMessages(rows)` as an atomic write: commit every row or none. A store with only `putMessage` can stop one message, but a multi-message stop fails with `unavailable` before signaling the tools. The built-in stores support both operations.
+
+If a stop returns `unconfirmed`, check the original message IDs. The session refuses new work with `conflict` while the stop remains unresolved. After storage recovers, issue a new session-wide stop only if you still intend to stop all outstanding work. Do not automatically resend the stop. Reopening resumes work that was never durably stopped.
+
 This adapter pins DSH packages at `0.2.2-rc.5`. See [Configuration](https://github.com/fastagent-sh/fastagent/blob/main/docs/configuration.md) and [Moving an agent between hosts](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md#moving-an-agent-between-hosts).

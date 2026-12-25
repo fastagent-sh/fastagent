@@ -21,8 +21,191 @@ import { loadSourceDefinition } from "../../../packages/fastagent/src/harnesses/
 import { resolveHarnessProvider } from "../../../packages/fastagent/src/harnesses/harness-loader.ts";
 import { openAgent } from "../../../packages/fastagent/src/harnesses/local-agent.ts";
 import { type ServedPostgres, freshInstance, servedPostgres } from "../../doubles/postgres-double.ts";
-import { agentApiConformance } from "../../harnesses/agent-api-conformance.ts";
+import { agentApiConformance, attach } from "../../harnesses/agent-api-conformance.ts";
 import { dshSubject } from "../../harnesses/dsh-subject.ts";
+
+describe("DSH stop durability", () => {
+  async function heldTurn(cooperative = false) {
+    const { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall } = await import("@earendil-works/pi-ai");
+    const store = new MemoryDshEventStore();
+    const entered = Promise.withResolvers<void>();
+    const aborted = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<string>();
+    const hold = defineTool({
+      name: "hold",
+      description: "Hold the current turn",
+      parameters: { type: "object", properties: {} } as const,
+      execute: async (_args, _api, ctx) => {
+        ctx.abortSignal?.addEventListener(
+          "abort",
+          () => {
+            aborted.resolve();
+            if (cooperative) release.reject(new Error("aborted"));
+          },
+          { once: true },
+        );
+        entered.resolve();
+        return release.promise;
+      },
+    });
+    const faux = fauxProvider({ provider: "stop", models: [{ id: "m" }] });
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall("hold", {})], { stopReason: "toolUse" }),
+      fauxAssistantMessage("C"),
+    ]);
+    const models = createModels();
+    models.setProvider(faux.provider);
+    const open = () =>
+      openDshAgent({
+        name: "stop",
+        workdir: process.cwd(),
+        storage: store,
+        models,
+        model: { provider: "stop", modelId: "m" },
+        tools: [hold],
+        sandbox: "off",
+      });
+    const agent = await open();
+    const { id: sessionId } = await agent.sessions.create();
+    const start = async () => {
+      const a = await agent.messages.send({ sessionId, content: "A" });
+      await entered.promise;
+      return { sessionId, messageId: a.id };
+    };
+    return { store, agent, sessionId, start, open, aborted: aborted.promise, release: () => release.resolve("late") };
+  }
+
+  it.each([false, true])("keeps the complete stop set after rollback (cooperative: %s)", async (cooperative) => {
+    const { store, agent, sessionId, start, release } = await heldTurn(cooperative);
+    try {
+      const a = await start();
+      const b = await agent.messages.send({ sessionId, content: "B" });
+      const save = store.putMessages.bind(store);
+      const rollback = Promise.withResolvers<void>();
+      store.putMessages = async () => {
+        await rollback.promise;
+        throw new Error("private-store-marker");
+      };
+      const events = attach(agent, sessionId);
+      await events.next();
+      const waiting = agent.messages.get({ sessionId, messageId: b.id }, { wait: 5 }).catch((error: unknown) => error);
+      const stopping = expect(agent.sessions.cancel(sessionId)).rejects.toMatchObject({ code: "unconfirmed" });
+      try {
+        if (cooperative) {
+          const handle = await store.open(sessionId, "read");
+          try {
+            await vi.waitFor(async () => expect((await handle.read()).events.at(-1)?.type).toBe("turn/end"));
+          } finally {
+            await handle.close();
+          }
+        }
+      } finally {
+        rollback.resolve();
+        await stopping;
+      }
+      const event = (await events.rest()).at(-1);
+      const failure = await waiting;
+      expect(event).toMatchObject({ type: "stream_error", error: { code: "unavailable" } });
+      expect(failure).toMatchObject({ code: "unconfirmed" });
+      expect(JSON.stringify(event) + String(failure)).not.toContain("private-store-marker");
+      store.putMessages = save;
+      await expect(agent.messages.send({ sessionId, content: "C" })).rejects.toMatchObject({ code: "conflict" });
+      expect(await agent.sessions.cancel(sessionId)).toEqual({ stopped: [a.messageId, b.id] });
+      release();
+      for (const key of [a, { sessionId, messageId: b.id }]) {
+        expect((await agent.messages.get(key, { wait: 5 })).status).toBe("canceled");
+      }
+      expect((await agent.messages.send({ sessionId, content: "C" }, { wait: 5 })).answer?.text).toBe("C");
+      expect(await agent.sessions.cancel(sessionId)).toEqual({ stopped: [] });
+    } finally {
+      release();
+      await agent.close();
+    }
+  });
+
+  it("recognizes the whole committed set when the batch loses its reply", async () => {
+    const { store, agent, sessionId, start, release } = await heldTurn();
+    try {
+      const a = await start();
+      const b = await agent.messages.send({ sessionId, content: "B" });
+      const save = store.putMessages.bind(store);
+      store.putMessages = async (rows) => {
+        await save(rows);
+        throw new Error("reply lost after commit");
+      };
+      expect(await agent.sessions.cancel(sessionId)).toEqual({ stopped: [a.messageId, b.id] });
+      release();
+      expect((await agent.messages.get(a, { wait: 5 })).status).toBe("canceled");
+      expect((await agent.messages.get({ sessionId, messageId: b.id })).status).toBe("canceled");
+      expect((await agent.messages.send({ sessionId, content: "C" }, { wait: 5 })).answer?.text).toBe("C");
+    } finally {
+      release();
+      await agent.close();
+    }
+  });
+
+  it("does not let a delayed running write revive an acknowledged stop", async () => {
+    const { store, agent, sessionId, start, open, release, aborted } = await heldTurn();
+    const write = store.putMessage.bind(store);
+    const gate = Promise.withResolvers<void>();
+    store.putMessage = async (row) => {
+      if (row.entryId && row.status === "running") await gate.promise;
+      await write(row);
+    };
+    try {
+      const a = await start();
+      const stopping = agent.sessions.cancel(sessionId);
+      await aborted;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      gate.resolve();
+      expect(await stopping).toEqual({ stopped: [a.messageId] });
+      release();
+      expect((await agent.messages.get(a, { wait: 5 })).status).toBe("canceled");
+      await agent.close();
+      const reopened = await open();
+      try {
+        expect((await reopened.messages.get(a, { wait: 5 })).status).toBe("canceled");
+      } finally {
+        await reopened.close();
+      }
+    } finally {
+      gate.resolve();
+      release();
+      await agent.close();
+    }
+  });
+
+  it("publishes an acknowledged stop even if the final metadata write fails", async () => {
+    const { store, agent, sessionId, start, release } = await heldTurn();
+    try {
+      const a = await start();
+      await agent.sessions.cancel(sessionId);
+      const events = attach(agent, sessionId);
+      await events.next();
+      store.putSessionMeta = async () => {
+        throw new Error("private-meta-marker");
+      };
+      const waiter = agent.messages.get(a, { wait: 5 });
+      release();
+      await expect(waiter).resolves.toMatchObject({ status: "canceled" });
+      expect((await agent.messages.get(a)).status).toBe("canceled");
+      const tail = await events.rest();
+      expect(tail).toContainEqual(
+        expect.objectContaining({
+          type: "done",
+          message: expect.objectContaining({ id: a.messageId, status: "canceled" }),
+        }),
+      );
+      const error = tail.at(-1);
+      expect(error).toMatchObject({ type: "stream_error", error: { code: "unavailable" } });
+      expect(JSON.stringify(error)).not.toContain("private-meta-marker");
+      expect(await agent.sessions.cancel(sessionId)).toEqual({ stopped: [] });
+    } finally {
+      release();
+      await agent.close();
+    }
+  });
+});
 
 describe("@fastagent-sh/harness-dsh skeleton contracts", () => {
   it("MemoryDshEventStore enforces single-writer fencing, contiguous seqs, concurrent readers, and reopen", async () => {

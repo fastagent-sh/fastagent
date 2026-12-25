@@ -23,6 +23,7 @@ import {
   notifyMessageSettled,
   persistMessage,
   persistSessionMeta,
+  publishStopped,
 } from "./session-state.ts";
 import type { DshStoredMessage } from "./types.ts";
 import { makeAgentOptions } from "./validation.ts";
@@ -153,7 +154,6 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
   agentCtx.on("session/event", (_session, event) => {
     if (event.type === "turn/start") {
       live.lastAnswerInTurn = undefined;
-      live.stop = undefined;
       live.hitStepLimit = false;
       return;
     }
@@ -208,7 +208,9 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
             entryId: projected.entry.id,
             updatedAt: Date.now(),
           };
-          void persistMessage(state, updated).catch(fail);
+          const write = persistMessage(state, updated).catch(fail);
+          live.runningWrites.add(write);
+          void write.then(() => live.runningWrites.delete(write));
         }
       }
 
@@ -238,7 +240,7 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
     }
 
     if (event.type === "turn/end") {
-      const stop = live.stop;
+      const stopping = live.unresolvedStop !== undefined || live.stoppedTurn !== undefined;
       const reason = event.data.reason;
       const turnMessageIds = live.activeTurnMessageIds.splice(0);
       const answer = live.lastAnswerInTurn;
@@ -246,18 +248,21 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
       live.lastAnswerInTurn = undefined;
       live.activeTools.clear();
       live.liveReply = { active: false, text: "", thinking: "" };
-      live.stop = undefined;
       live.hitStepLimit = false;
+      if (live.stoppedTurn) {
+        publishStopped(state, live, live.stoppedTurn);
+        live.stoppedTurn = undefined;
+      }
 
       if (
-        !stop &&
+        !stopping &&
         (reason.kind === "interrupted" || (reason.kind === "aborted" && reason.reason.kind === "disposed"))
       ) {
         return;
       }
 
       const settled: DshStoredMessage[] = [];
-      for (const msgId of stop ? [] : turnMessageIds) {
+      for (const msgId of stopping ? [] : turnMessageIds) {
         const stored = getStoredMessage(state, live.meta.id, msgId);
         if (stored === undefined || hasEnded(stored)) continue;
         let next: DshStoredMessage;
@@ -299,18 +304,18 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
         settled.push(next);
       }
 
+      const runningWrites = Promise.all(live.runningWrites);
       const prevSettlement = live.pendingSettlement ?? Promise.resolve();
       const settleTask = prevSettlement
         .catch(() => {})
         .then(async () => {
           await state.ctx.sessions.flush(dshAgent.session);
-          // A recorded stop owns the terminal rows, even when a tool returns late.
-          const terminal = stop ? await stop : settled;
+          await runningWrites;
           for (const next of settled) await state.store.putMessage?.(next);
           live.meta = { ...live.meta, updatedAt: Date.now() };
           await persistSessionMeta(state, live.meta);
           live.storageErrored = false;
-          for (const next of terminal) {
+          for (const next of settled) {
             let bySession = state.allMessages.get(next.sessionId);
             if (bySession === undefined) {
               bySession = new Map();
