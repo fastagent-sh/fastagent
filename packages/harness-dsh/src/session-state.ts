@@ -2,6 +2,7 @@
  * Live session runtime state, event channels, persistence helpers, and snapshot projection for
  * `@fastagent-sh/harness-dsh`.
  */
+import { channel } from "node:diagnostics_channel";
 import type { Context } from "@deepseek-ai/cordis";
 import type { Agent as DshLoopAgent, AgentHandle } from "@deepseek-ai/dsh-agent";
 import type { SessionEvent as DshSessionEventRecord } from "@deepseek-ai/dsh-session";
@@ -42,6 +43,7 @@ export interface LiveSession {
   pendingSettlement?: Promise<void> | undefined;
   bufferedEvents: SessionEvent[];
   storageErrored: boolean;
+  writerLost: boolean;
   toolNamesByCallId: Map<string, string>;
   costBySeq: Map<number, number>;
   pendingCosts: number[];
@@ -82,6 +84,7 @@ export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandl
     eventSeq: 0,
     bufferedEvents: [],
     storageErrored: false,
+    writerLost: false,
     toolNamesByCallId: new Map(),
     costBySeq: new Map(),
     pendingCosts: [],
@@ -110,25 +113,33 @@ export function broadcast(live: LiveSession, event: SessionEvent): void {
   emitNow(live, event);
 }
 
+const failures = channel("fastagent.dsh.storage.error");
+export const storageFailure: AgentErrorData = {
+  code: "unavailable",
+  message: "Could not confirm session storage. Check the original messages before retrying.",
+  retryable: true,
+};
+
 export function failSessionWatchersAndWaiters(
   liveSessions: ReadonlyMap<string, LiveSession>,
   sessionId: string | undefined,
   error: unknown,
+  lost = false,
 ): void {
-  const message = error instanceof Error ? error.message : String(error);
-  const errData: AgentErrorData = { code: "unavailable", message, retryable: true };
+  failures.publish({ sessionId, error });
   const targets = sessionId !== undefined ? [liveSessions.get(sessionId)].filter(Boolean) : [...liveSessions.values()];
   for (const live of targets as LiveSession[]) {
     live.storageErrored = true;
+    if (lost && live.dshAgent) live.writerLost = true;
     live.bufferedEvents.length = 0;
     const seq = ++live.eventSeq;
     for (const watcher of [...live.watchers]) {
-      watcher.push({ seq, event: { type: "stream_error", error: errData } });
+      watcher.push({ seq, event: { type: "stream_error", error: storageFailure } });
       watcher.end();
     }
     for (const [msgId, waiterSet] of live.waiters) {
       for (const waiter of [...waiterSet]) {
-        waiter.reject(agentError("unconfirmed", message, { sessionId: live.meta.id, messageId: msgId }));
+        waiter.reject(agentError("unconfirmed", storageFailure.message, { sessionId: live.meta.id, messageId: msgId }));
       }
       waiterSet.clear();
     }

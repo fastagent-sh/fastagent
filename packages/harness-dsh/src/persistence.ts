@@ -4,6 +4,7 @@
  * FastAgent's session metadata, message ledger, and attachments alongside the event log.
  */
 import type { Context } from "@deepseek-ai/cordis";
+import { LlmError } from "@deepseek-ai/dsh-llm";
 import { HarnessError } from "@deepseek-ai/dsh-error";
 import {
   SESSION_FORMAT_VERSION,
@@ -323,7 +324,7 @@ function wrapHandle(id: SessionId, inner: DshSessionHandle, onStorageError?: (er
  */
 export function createDshPersistencePlugin(
   backend: DshEventStoreBackend,
-  onStorageError?: (sessionId: string | undefined, error: unknown) => void,
+  onStorageError?: (sessionId: string | undefined, error: unknown, lost?: boolean) => void,
 ): new (
   ctx: Context,
 ) => SessionPersistence {
@@ -344,6 +345,14 @@ export function createDshPersistencePlugin(
 
     constructor(ctx: Context) {
       super(ctx);
+      const failed = (id: string, error: unknown, lost: boolean) => {
+        onStorageError?.(id, error, lost);
+        // A tool checkpoint error can become model-visible output.
+        return LlmError.fromFailure({
+          code: "DSH_CHECKPOINT_FAILED",
+          message: "Could not confirm the DSH checkpoint.",
+        });
+      };
       ctx.on("session/event", (session, event) => {
         const entry = this.activeWriters.get(session.id);
         if (entry === undefined || entry.handle.closed) return;
@@ -354,8 +363,7 @@ export function createDshPersistencePlugin(
           try {
             await entry.handle.append([event as unknown as DshSessionEvent]);
           } catch (error) {
-            onStorageError?.(session.id, error);
-            throw error;
+            throw failed(session.id, error, true);
           }
         });
         // Prevent unhandled rejection; callers observe failures on session/flush or via onStorageError.
@@ -363,13 +371,13 @@ export function createDshPersistencePlugin(
       });
       ctx.on("session/flush", async (session) => {
         const entry = this.activeWriters.get(session.id);
-        if (entry === undefined || entry.handle.closed) return;
-        await entry.chain;
+        await entry?.chain;
+        if (!entry || entry.handle.closed)
+          throw failed(session.id, new SessionHandleClosedError(session.id, "flush"), true);
         try {
           await entry.handle.flush();
         } catch (error) {
-          onStorageError?.(session.id, error);
-          throw error;
+          throw failed(session.id, error, entry.handle.closed);
         }
       });
     }

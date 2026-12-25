@@ -5,7 +5,7 @@
 import type { Agent as DshLoopAgent, AgentSetup, AssistantStreamFrame } from "@deepseek-ai/dsh-agent";
 import type { ReasoningEffortId } from "@deepseek-ai/dsh-llm";
 import { SessionId } from "@deepseek-ai/dsh-session";
-import { type SessionEvent, hasEnded } from "@fastagent-sh/client/agent-api";
+import { type Json, hasEnded } from "@fastagent-sh/client/agent-api";
 import {
   addTokens,
   classifyLlmFailure,
@@ -139,6 +139,16 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
     }
   });
 
+  agentCtx.on("tools/execute", (exec, next) => {
+    const tool = live.activeTools.get(exec.callId);
+    if (tool?.status === "pending" && !exec.parent && !exec.signal.aborted) {
+      live.activeTools.set(exec.callId, { ...tool, status: "running" });
+      // DSH materializes JSON arguments before entering this waterfall.
+      broadcast(live, { type: "tool_started", toolCallId: exec.callId, name: exec.name, args: exec.arguments as Json });
+    }
+    return next();
+  });
+
   agentCtx.on("session/event", (_session, event) => {
     if (event.type === "turn/start") {
       live.lastAnswerInTurn = undefined;
@@ -150,23 +160,7 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
     if (event.type === "tool/call") {
       const callId = String(event.data.callId);
       live.toolNamesByCallId.set(callId, event.data.name);
-      let parsedArgs: unknown = {};
-      try {
-        parsedArgs = JSON.parse(event.data.arguments || "{}");
-      } catch {
-        parsedArgs = {};
-      }
-      live.activeTools.set(callId, {
-        toolCallId: callId,
-        name: event.data.name,
-        status: "running",
-      });
-      broadcast(live, {
-        type: "tool_started",
-        toolCallId: callId,
-        name: event.data.name,
-        args: parsedArgs as SessionEvent extends { type: "tool_started"; args: infer A } ? A : never,
-      });
+      live.activeTools.set(callId, { toolCallId: callId, name: event.data.name, status: "pending" });
       return;
     }
 
