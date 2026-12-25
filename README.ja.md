@@ -143,7 +143,6 @@ const agent = await openAgent(billingAgent, {
   database: db,
   secrets: { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY!, STRIPE_SECRET_KEY: vault.read("stripe") },
   env: baseEnv(process.env),
-  codemode: true, // QuickJS-WASM 内で読み取り専用ツールをバッチ実行・フィルタ
   layers: [{ id: "workspace:acme-vip", instructions: "VIP SLA: escalate refunds > $500." }],
   verifyApproval: ({ responder, policy }) =>
     responder === "user:billing-lead" || !policy?.requiredRole
@@ -184,14 +183,14 @@ export const POST = agUiHandler(agent);
 
 ## アーキテクチャ概要
 
-すべての呼び出し元が単一の契約 [Agent API](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/agent-api.md) で通信し、共通サービング層が差し替え可能なランタイムハーネス上で HITL ガバナンス、`codemode`、コンテキスト `layers`、プライバシー配慮済み OpenTelemetry トレース、`SandboxProvider` 分離を一貫して適用します。
+すべての呼び出し元が単一の契約 [Agent API](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/agent-api.md) で通信し、共通サービング層が差し替え可能なランタイムハーネス上で HITL ガバナンス、コンテキスト `layers`、プライバシー配慮済み OpenTelemetry トレース、`SandboxProvider` 分離を一貫して適用します。
 
 ```text
 Callers (@fastagent-sh/client · openAgent · CLI · ui-stream · AG-UI 1.0 · A2A 1.0 · AgentCore SigV4)
                                            │  Agent API (/v1)
 ┌──────────────────────────────────────────▼──────────────────────────────────────────┐
 │ Shared Serving Layer (@fastagent-sh/fastagent)                                      │
-│  Build & Layers · needs() & Live updateSecrets() · HITL (verifyApproval) · codemode │
+│  Build & Layers · needs() & Live updateSecrets() · HITL (verifyApproval)           │
 │  Pluggable SandboxProvider (off | Local OS | Cloud Sandboxes | Custom)              │
 └─────────────────────┬─────────────────────────────────────────┬─────────────────────┘
                       │ (lazy)                                  │ (optional, lazy)
@@ -230,7 +229,7 @@ FastAgent は `@ai-sdk/react` のようなフロントエンド UI ライブラ�
 | [`create-fastagent`](https://github.com/fastagent-sh/fastagent/blob/main/packages/create-fastagent/README.md) | 1 コマンドのプロジェクトスキャフォールド（`npm create fastagent@latest`） | Node ≥ 22.22 または Bun ≥ 1.4.4 |
 | [`@fastagent-sh/fastagent`](https://www.npmjs.com/package/@fastagent-sh/fastagent) | コアランタイム、`openAgent`、`defineTool`、`defineOpenAICompatibleProvider`、`openPostgresDatabase`、CLI、`./harness`、`./agentcore`、`./sandboxes/{e2b,vercel,modal,opensandbox,cloudflare}` | Node ≥ 22.22（24/26 LTS 推奨）または Bun ≥ 1.4.4 |
 | [`@fastagent-sh/client`](https://github.com/fastagent-sh/fastagent/blob/main/packages/client/README.md) | Node.js 非依存の Edge 対応 Agent API クライアント（`connectAgent`, `./auth`, `./agentcore`）とプロトコルアダプター（`./ui-stream`, `./ag-ui`, `./a2a`） | Node 22+、ブラウザ、Edge、Deno、Bun（ES2024） |
-| [`@fastagent-sh/harness-dsh`](https://github.com/fastagent-sh/fastagent/blob/main/packages/harness-dsh/README.md) | オプションの DeepSeek Harness（`@deepseek-ai/dsh`）アダプター（Agent API・HITL・`codemode`・`SandboxProvider` に 100% 準拠） | Node ≥ 22.22（24/26 LTS 推奨）または Bun ≥ 1.4.4 |
+| [`@fastagent-sh/harness-dsh`](https://github.com/fastagent-sh/fastagent/blob/main/packages/harness-dsh/README.md) | オプションの DeepSeek Harness（`@deepseek-ai/dsh`）アダプター | Node ≥ 22.22（24/26 LTS 推奨）または Bun ≥ 1.4.4 |
 
 **日本語ドキュメント（[docs/ja/](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/README.md)）：**
 [製品概要](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/overview.md) · [クイックスタート](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/quickstart.md) · [Coding-Agent ガイド](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/ai-start.md) · [プロンプトとスキル](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/prompts-and-skills.md) · [ツールと Codemode](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/tools.md) · [モデルとプロバイダー](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/models.md) · [MCP](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/mcp.md) · [セッションとストレージ](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/sessions-and-storage.md) · [HITL ガバナンス](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/human-in-the-loop.md) · [サンドボックスと分離](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/sandboxes.md) · [シークレットとレイヤー](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/secrets.md) · [設定ガイド](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/configuration.md) · [パッケージングと CI](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/packaging-and-ci.md) · [組み込みガイド](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/embedding.md) · [フロントエンド・マルチエージェントプロトコル（`useChat` / `AG-UI` / `A2A`）](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/protocols.md) · [デプロイガイド](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/deploy.md) · [ベンチマーク](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/benchmarks.md) · [オブザーバビリティ](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/observability.md) · [リモートとクライアント](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/remotes.md) · [技術アーキテクチャ](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/architecture.md) · [Agent API](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/agent-api.md) · [CLI リファレンス](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/cli.md) · [API リファレンス](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/api-reference.md) · [エラーコード](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/errors.md) · [トラブルシューティング](https://github.com/fastagent-sh/fastagent/blob/main/docs/ja/troubleshooting.md)

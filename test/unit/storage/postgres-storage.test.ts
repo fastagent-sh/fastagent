@@ -150,6 +150,23 @@ describe("an instance belongs to the agent that made it", () => {
     await again.close(BACKGROUND_CONTEXT);
   });
 
+  it("refuses a separate program store only for its owner without modifying it", async () => {
+    const dir = await fauxAgent("fa-program-store-");
+    const db = openPgDatabase(postgres.url);
+    const name = freshInstance();
+    try {
+      await db.query("CREATE TABLE fastagent_codemode_store (instance TEXT, saved TEXT)");
+      await db.query("INSERT INTO fastagent_codemode_store VALUES ($1, 'cedar')", [name]);
+      const database = { url: postgres.url };
+      await expect(openSource(dir, { name, database })).rejects.toThrow(/separate Code Mode store/);
+      const other = await openSource(dir, { name: freshInstance(), database });
+      await other.close();
+      expect(await db.query("SELECT * FROM fastagent_codemode_store")).toEqual([{ instance: name, saved: "cedar" }]);
+    } finally {
+      await db.close();
+    }
+  });
+
   it("is opened only by the name it is given: an app that names none is refused", async () => {
     const dir = await fauxAgent("fa-postgres-unnamed-");
     await expect(

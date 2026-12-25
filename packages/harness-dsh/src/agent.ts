@@ -156,7 +156,6 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     options,
     ctx,
     store,
-    toolsByName: new Map<string, PortableTool>(),
     liveSessions: new Map<string, LiveSession>(),
     allMessages: new Map<string, Map<string, DshStoredMessage>>(),
     messagesByKey: new Map<string, Map<string, string>>(),
@@ -186,7 +185,6 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
           ...(options.env !== undefined ? { env: options.env } : {}),
         });
   const toolsList: PortableTool[] = [...builtInCodingTools, ...userTools];
-  for (const tool of toolsList) state.toolsByName.set(tool.name, tool);
 
   try {
     await ctx.plugin(SessionStore);
@@ -263,10 +261,16 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     }
 
     const toolRuntime = {
-      toolsByName: state.toolsByName,
+      toolsByName: new Map(toolsList.map((tool) => [tool.name, tool])),
       canExecute: (sessionId: string, name: string) => {
         const session = state.liveSessions.get(sessionId);
-        return !!session && !session.meta.deleted && (session.meta.tools?.includes(name) ?? true);
+        return (
+          !!session &&
+          !session.writerLost &&
+          !session.stopping &&
+          !session.meta.deleted &&
+          (session.meta.tools?.includes(name) ?? true)
+        );
       },
       ...(options.telemetry !== undefined ? { telemetry: options.telemetry } : {}),
       onProgress: (progress: { sessionId: string; toolCallId: string; text: string; output?: string }) => {
@@ -284,8 +288,21 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
       },
     };
 
-    for (const tool of toolsList) {
-      ctx.tools.register(bridgeDshRuntimeTool(tool, toolRuntime));
+    const definitions = toolsList.map((tool) => bridgeDshRuntimeTool(tool, toolRuntime));
+    for (const definition of definitions) ctx.tools.register(definition);
+    if (options.ptc) {
+      const names = new Set(options.ptc);
+      const bindings = definitions.filter((t) => names.has(t.name) && !codingToolNames.has(t.name));
+      if (
+        !names.size ||
+        names.size !== options.ptc.length ||
+        ctx.tools.get("batch") !== undefined ||
+        names.size !== bindings.length ||
+        userTools.some((t) => names.has(t.name) && t.requiresApproval !== undefined)
+      )
+        throw agentError("invalid_request", "DSH PTC requires registered non-interactive tools.");
+      const { installPtc } = await import("./ptc.ts");
+      await installPtc(ctx, options.workdir, bindings);
     }
 
     await restoreAndRecoverSessions(state);
@@ -323,7 +340,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
           name: cmd.name,
           ...(cmd.description !== undefined ? { description: cmd.description } : {}),
         })),
-        tools: toolsList.map((tool) => ({
+        tools: ctx.tools.getAll().map((tool) => ({
           name: tool.name,
           ...(tool.description ? { description: tool.description } : {}),
         })),
@@ -346,7 +363,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
         const decoded = decodeRequest(CreateSessionOptions, createOptions, "sessions.create");
         const { title, thinkingLevel } = decoded;
         if (decoded.tools !== undefined) {
-          const invalid = decoded.tools.filter((name) => !state.toolsByName.has(name));
+          const invalid = decoded.tools.filter((name) => !ctx.tools.get(name));
           if (invalid.length > 0) {
             throw agentError("invalid_request", `unknown tools: ${invalid.join(", ")}`, { tools: invalid });
           }
@@ -464,7 +481,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
         if (keys.length === 0) {
           throw agentError("invalid_request", "update requires at least one field");
         }
-        const invalid = decoded.tools?.filter((name) => !state.toolsByName.has(name)) ?? [];
+        const invalid = decoded.tools?.filter((name) => !ctx.tools.get(name)) ?? [];
         if (invalid.length)
           throw agentError("invalid_request", `unknown tools: ${invalid.join(", ")}`, { tools: invalid });
         return changeSession(state, live, async () => {

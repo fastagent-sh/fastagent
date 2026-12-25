@@ -17,7 +17,8 @@ An always-on X growth and developer-relations teammate designed to grow early-st
 
 ## Tools, skills, and slash prompts
 
-- **Read / ledger / link tools (unapproved, `codemode`-batchable):** `x_search_posts`, `x_get_user_posts`, `x_get_thread`, `hn_search`, `web_search`, `github_recent_ships`, `x_growth_ledger`, `x_compose_link`
+- **Read and link tools (available to Pi `codemode`):** `x_search_posts`, `x_get_user_posts`, `x_get_thread`, `hn_search`, `web_search`, `github_recent_ships`, `x_compose_link`
+- **Direct ledger access:** `x_growth_ledger`
 - **Write tool (`requiresApproval`, `growth-editor`):** `x_publish_post`
 - **Skills:** `fastagent-positioning`, `brand-voice`, `mention-triage`, `trend-radar`
 - **Slash prompts:** `/radar` (100-account AI community radar), `/reply` (3 thread-aware reply options for any X URL), `/ship` (Build-in-Public & Changelog storyteller from GitHub PRs), `/post` (3 standalone post angles from any rough idea), `/audit` (weekly performance review)

@@ -133,7 +133,7 @@ export async function admitMessage(
     }
 
     if (live.meta.tools !== undefined) {
-      const missing = live.meta.tools.filter((name) => !state.toolsByName.has(name));
+      const missing = live.meta.tools.filter((name) => !state.ctx.tools.get(name));
       if (missing.length > 0) {
         throw agentError("missing_tool", `session references unavailable tools: ${missing.join(", ")}`, {
           tools: missing,

@@ -197,7 +197,6 @@ export function definitionSections(
     codingTools?: readonly CodingToolName[];
     hasSkillTool?: boolean;
     layers?: ResolvedContextLayers;
-    codemodeSection?: () => string | undefined;
   },
 ): DefinitionSection[] {
   const tools = new Set<CodingToolName>(options.codingTools ?? CODING_TOOL_NAMES);
@@ -237,18 +236,6 @@ export function definitionSections(
       key: "self_change",
       render: () => (options.runsAs.deployed ? selfChangeSection({ canWrite, canExec }) : undefined),
     },
-    ...(options.codemodeSection === undefined
-      ? []
-      : [
-          {
-            key: "codemode",
-            tag: false,
-            render: () => {
-              const rendered = options.codemodeSection?.()?.trim();
-              return rendered ? `<codemode>\n${rendered}\n</codemode>` : undefined;
-            },
-          },
-        ]),
   ];
 }
 
@@ -262,7 +249,6 @@ export function renderDefinitionPrompt(
     codingTools?: readonly CodingToolName[];
     hasSkillTool?: boolean;
     layers?: ResolvedContextLayers;
-    codemodeSection?: () => string | undefined;
   },
 ): string | undefined {
   const texts = definitionSections(agentDir, options)

@@ -34,7 +34,6 @@ export default defineAgent({
   harness: "pi-durable",
   sandbox: "off",
   codingTools: true,
-  codemode: false,
   maxSteps: 40,
   starters: ["Summarize today's open incidents"],
 });
@@ -47,7 +46,7 @@ export default defineAgent({
 | `harness` | `"pi-durable"` | `"pi-durable"` 或 `"dsh"`（需安装 `@fastagent-sh/harness-dsh`） |
 | `sandbox` | `"off"` | `"off"`、`"workspace"`、`"read-only"`、`"e2b"`、`"vercel:read-only"`、`{ provider, mode, options }` 或自定义 `SandboxProvider`（[沙箱](sandboxes.md)） |
 | `codingTools` | `true` | 内置 `read`、`write`、`edit`、`bash`：`true`、`false` 或子集如 `["read"]` |
-| `codemode` | `false` | QuickJS-WASM 单轮批处理（`true`、`false` 或 `CodemodeOptions`，详见[工具与 Codemode](tools.md)） |
+| `piCodemode` / `dshPtc` | — | [Pi `piCodemode` · DSH `dshPtc`](../tools.md#single-turn-tool-batching-codemode) |
 | `maxSteps` | 无上限 | 单轮消息最大模型步骤（工具轮次）上限，超出后返回 `incomplete` |
 | `starters` | 无 | 最多 6 条示例引导词（每条 ≤ 200 字符），通过 `info().starters` 暴露 |
 | `providers` | `[]` | 自定义 OpenAI 兼容网关（`defineOpenAICompatibleProvider()`，可配合 `needs()`） |
@@ -72,11 +71,11 @@ export default defineAgent({
 --sandbox > FASTAGENT_SANDBOX > fastagent.config.ts 中的 sandbox > "off"
 ```
 
-`pi-durable` 与 `@fastagent-sh/harness-dsh` 通过统一 `SandboxProvider` 执行完全一致的隔离边界，并共享持久化凭据、中断状态、`codemode` 存储与会话映射，详见[沙箱与执行隔离](sandboxes.md)。
+`pi-durable` 与 `@fastagent-sh/harness-dsh` 通过统一 `SandboxProvider` 执行完全一致的隔离边界，并共享持久化凭据、中断状态与会话映射，详见[沙箱与执行隔离](sandboxes.md)。
 
 ## `codemode` 工具聚合
 
-开启 `codemode: true`（或传入 `{ timeoutMs, memoryLimitBytes, maxOutputTokens, inlineBudget }`）会按需加载受隔离的 QuickJS-WASM 批处理工具，在单轮内并发调用只读工具与 MCP，同时对 `requiresApproval` 工具默认拒绝执行。完整用法见[工具与单轮工具批处理（Codemode）](tools.md)。
+[Pi `piCodemode` · DSH `dshPtc`](../tools.md#single-turn-tool-batching-codemode)
 
 ## 运行时上下文层（`layers`）
 

@@ -10,7 +10,7 @@ status: current
 
 **本地零配置 SQLite；生产直连你自己的任意 PostgreSQL（BYODB）。**
 
-FastAgent 将每一轮对话、工具结果、审批中断与 `codemode` 状态都存储在计算进程之外——直接写入本地 SQLite 或你现有的 PostgreSQL 数据库，无需额外运维第二套数据库，也无数据锁定。无论进程崩溃、滚动发布还是 `$0` 闲置挂起，会话历史都会自动完整保留。
+FastAgent 将每一轮对话、工具结果、审批中断与 Pi Durable `codemode` 状态都存储在计算进程之外——直接写入本地 SQLite 或你现有的 PostgreSQL 数据库，无需额外运维第二套数据库，也无数据锁定。无论进程崩溃、滚动发布还是 `$0` 闲置挂起，会话历史都会自动完整保留。
 
 ```ts
 import { openAgent, openPostgresDatabase } from "@fastagent-sh/fastagent";
@@ -76,7 +76,7 @@ FastAgent 会自动复用 `"ticket:SUP-4821"` 对应的持久会话，首次访�
 
 ## 会话分叉与上下文压缩
 
-- **历史分叉（`forkFrom`）：** 调用 `agent.sessions.create({ forkFrom: { sessionId, entryId } })` 可从任意历史节点分叉出新会话；分叉点之前的条目保留原 ID，`codemode` 键值状态也会精确还原到该时间点。
+- **历史分叉（`forkFrom`）：** 调用 `agent.sessions.create({ forkFrom: { sessionId, entryId } })` 可从任意历史节点分叉出新会话；分叉点之前的条目保留原 ID，Pi Durable `codemode` 键值状态也会精确还原到该时间点。
 - **上下文压缩（`sessions.compact`）：** 对长会话执行压缩并附带可选保留指令（如“保留全部未关闭 PR 编号与待审批项”），写入持久化的 `compaction` 记录以释放上下文窗口。
 
 ## 优雅停机

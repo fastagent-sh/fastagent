@@ -8,7 +8,7 @@ status: current
 
 [← Docs](README.md) · **English** · [简体中文](zh-CN/embedding.md) · [日本語](ja/embedding.md)
 
-Embed a compiled FastAgent directly inside your Node (`≥ 22.22`) or Bun (`≥ 1.4.4`) backend to keep your existing authentication, VPC, and shared database — while getting durable sessions, crash recovery, `$0`-idle HITL pauses, `codemode`, and resumable streaming out of the box.
+Embed a compiled FastAgent directly inside your Node (`≥ 22.22`) or Bun (`≥ 1.4.4`) backend to keep your existing authentication, VPC, and shared database — while getting durable sessions, crash recovery, HITL pauses, optional native program calls and resumable streaming out of the box.
 
 ```bash
 npm i @fastagent-sh/fastagent
@@ -37,7 +37,6 @@ const agent = await openAgent(copilot, {
     LINEAR_API_KEY: vault.read("linear"),
   },
   env: baseEnv(process.env),
-  codemode: true,
 });
 
 // On shutdown: drains any served HTTP endpoints and releases storage locks/leases
@@ -50,7 +49,7 @@ Key `openAgent(definition, options)` options:
 - **`name`:** Instance name (required when using shared PostgreSQL).
 - **`secrets`:** Sole secret source for `needs()`, MCP `${VAR}`, env-based model keys, cloud sandbox provider keys, and `OTEL_*` variables. `openAgent` **never** reads host `process.env`, `.env`, `.fastagent/`, or `~/.fastagent` implicitly.
 - **`env`:** Sanitized base environment for spawned subprocesses (`bash`, skill scripts, `stdio` MCP). Defaults to `{}`; pass `baseEnv(process.env)` for `PATH`, `HOME`, locale, and proxy vars.
-- **`model` / `harness` / `sandbox` / `codemode`:** Runtime overrides over `fastagent.config.ts`.
+- **`model` / `harness` / `sandbox`:** Runtime overrides over `fastagent.config.ts`.
 - **`database`:** `{ url }` or shared `openPostgresDatabase(...)` handle.
 - **`layers`:** Ordered read-only [runtime context layers](secrets.md#runtime-context-layers-layers) (`instructions`, `skills`, `hideSkills`, `defaults`, `mcpServers`) overlaid broadest-to-narrowest over the artifact.
 - **`verifyApproval`:** Host responder-authority callback invoked before resuming paused `awaiting_approval` calls ([HITL governance](human-in-the-loop.md#5-enforce-responder-authority-wake-re-verification-verifyapproval)).

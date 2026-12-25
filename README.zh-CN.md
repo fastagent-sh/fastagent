@@ -143,7 +143,6 @@ const agent = await openAgent(billingAgent, {
   database: db,
   secrets: { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY!, STRIPE_SECRET_KEY: vault.read("stripe") },
   env: baseEnv(process.env),
-  codemode: true,
   layers: [{ id: "workspace:acme-vip", instructions: "VIP SLA: escalate refunds > $500." }],
   verifyApproval: ({ responder, policy }) =>
     responder === "user:billing-lead" || !policy?.requiredRole
@@ -184,14 +183,14 @@ export const POST = agUiHandler(agent);
 
 ## 架构速览
 
-所有调用方共享唯一契约 [Agent API](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/agent-api.md)；共享服务层在可插拔的运行时 Harness 之上统一执行 HITL 治理、`codemode`、上下文 `layers`、隐私安全的 OpenTelemetry 追踪与 `SandboxProvider` 隔离：
+所有调用方共享唯一契约 [Agent API](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/agent-api.md)；共享服务层在可插拔的运行时 Harness 之上统一执行 HITL 治理、上下文 `layers`、隐私安全的 OpenTelemetry 追踪与 `SandboxProvider` 隔离：
 
 ```text
 调用方 (@fastagent-sh/client · openAgent · CLI · ui-stream · AG-UI 1.0 · A2A 1.0 · AgentCore SigV4)
                                            │  Agent API (/v1)
 ┌──────────────────────────────────────────▼──────────────────────────────────────────┐
 │ 统一共享服务层 (@fastagent-sh/fastagent)                                            │
-│  构建与 Layers · needs() 与 updateSecrets() · HITL (verifyApproval) · codemode      │
+│  构建与 Layers · needs() 与 updateSecrets() · HITL (verifyApproval)                │
 │  可插拔 SandboxProvider (off | 本地 OS | 云端沙箱 | 自定义适配器)                   │
 └─────────────────────┬─────────────────────────────────────────┬─────────────────────┘
                       │ (懒加载)                                │ (可选懒加载)
@@ -230,7 +229,7 @@ FastAgent 与 `@ai-sdk/react` 等前端库互补，专注做好持久化服务�
 | [`create-fastagent`](https://github.com/fastagent-sh/fastagent/blob/main/packages/create-fastagent/README.md) | 单命令项目脚手架（`npm create fastagent@latest`） | Node ≥ 22.22 或 Bun ≥ 1.4.4 |
 | [`@fastagent-sh/fastagent`](https://www.npmjs.com/package/@fastagent-sh/fastagent) | 核心运行时、`openAgent`、`defineTool`、`defineOpenAICompatibleProvider`、`openPostgresDatabase`、CLI、`./harness`、`./agentcore` 与 `./sandboxes/{e2b,vercel,modal,opensandbox,cloudflare}` | Node ≥ 22.22（推荐 24/26 LTS）或 Bun ≥ 1.4.4 |
 | [`@fastagent-sh/client`](https://github.com/fastagent-sh/fastagent/blob/main/packages/client/README.md) | 零 Node 依赖客户端（`connectAgent`、`./auth`、`./agentcore`）与协议适配器（`./ui-stream`、`./ag-ui`、`./a2a`） | Node 22+、浏览器、边缘运行时、Deno、Bun（ES2024） |
-| [`@fastagent-sh/harness-dsh`](https://github.com/fastagent-sh/fastagent/blob/main/packages/harness-dsh/README.md) | 可选 DeepSeek Harness（`@deepseek-ai/dsh`）适配器，具备 100% Agent API、HITL、`codemode` 与 `SandboxProvider` 对等支持 | Node ≥ 22.22（推荐 24/26 LTS）或 Bun ≥ 1.4.4 |
+| [`@fastagent-sh/harness-dsh`](https://github.com/fastagent-sh/fastagent/blob/main/packages/harness-dsh/README.md) | 可选 DeepSeek Harness（`@deepseek-ai/dsh`）适配器 | Node ≥ 22.22（推荐 24/26 LTS）或 Bun ≥ 1.4.4 |
 
 **中文文档（[docs/zh-CN/](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/README.md)）：**
 [产品概览](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/overview.md) · [快速上手](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/quickstart.md) · [Coding Agent 指南](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/ai-start.md) · [提示词与技能](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/prompts-and-skills.md) · [工具与 Codemode](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/tools.md) · [模型与提供商](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/models.md) · [MCP](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/mcp.md) · [会话与存储](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/sessions-and-storage.md) · [HITL（人类在环）](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/human-in-the-loop.md) · [沙箱隔离](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/sandboxes.md) · [密钥与上下文层](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/secrets.md) · [配置指南](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/configuration.md) · [打包与 CI](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/packaging-and-ci.md) · [嵌入指南](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/embedding.md) · [前端与多智能体协议](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/protocols.md) · [部署指南](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/deploy.md) · [基准测试](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/benchmarks.md) · [可观测性](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/observability.md) · [远端与客户端](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/remotes.md) · [技术架构](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/architecture.md) · [Agent API](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/agent-api.md) · [CLI 参考](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/cli.md) · [API 参考](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/api-reference.md) · [错误码](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/errors.md) · [故障排查](https://github.com/fastagent-sh/fastagent/blob/main/docs/zh-CN/troubleshooting.md)
