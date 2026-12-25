@@ -73,7 +73,14 @@ export type StoredApprovalInterruptItem = {
   readonly state: StoredInterruptState;
 };
 
+interface SubmittedQuestion {
+  readonly summary: string;
+  readonly inputSchema?: Record<string, Json>;
+  readonly input: Record<string, Json>;
+}
+
 type StoredInputInterruptItem = {
+  readonly priorAnswers: readonly SubmittedQuestion[];
   readonly interrupt: InputPendingInterrupt;
   readonly rawArgs: Json;
   readonly placeholderEntryId?: string;
@@ -216,6 +223,7 @@ export type StagedApprovalInterruptItem = {
 };
 
 type StagedInputInterruptItem = {
+  readonly priorAnswers: readonly SubmittedQuestion[];
   readonly id: InterruptId;
   readonly kind: "input";
   readonly toolCallId: string;

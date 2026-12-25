@@ -563,7 +563,7 @@ export async function createInterruptCoordinator(options: {
       if (replay.kind === "reparked") {
         await withSessionLock(sessionId, async () => {
           const cur = states.get(sessionId);
-          if (cur === undefined) return;
+          if (cur?.activeMessageId !== messageId || cancelCtrl.signal.aborted) return;
           const transitioned = transitionToReparked({
             currentState: cur,
             messageId,

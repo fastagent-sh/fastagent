@@ -2,6 +2,7 @@
  * Executes resolved durable interrupt items (approved / submitted / denied) after all pending interrupts on a
  * parked message settle, forwarding live tool progress and catching follow-up `ToolParkedSignal` pauses.
  */
+import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { type ContentPart, InterruptId, type Json, type SessionId } from "@fastagent-sh/client/agent-api";
 import {
@@ -9,11 +10,15 @@ import {
   REQUEST_TOOL_INPUT,
   type ToolExecutionApi,
   type ToolExecutionContext,
-  compileToolSchema,
   retainToolOutput,
 } from "../harnesses/tool.ts";
-import type { RewrittenToolResult, StagedInterruptItem, StoredInterruptItem } from "./store.ts";
-import { EXECUTING_RESOLVED_TOOL, ToolParkedSignal } from "./tool-wrapper.ts";
+import {
+  isApprovalItem,
+  type RewrittenToolResult,
+  type StagedInterruptItem,
+  type StoredInterruptItem,
+} from "./store.ts";
+import { EXECUTING_RESOLVED_TOOL, ToolParkedSignal, inputQuestion } from "./tool-wrapper.ts";
 
 export type ReplayRoundOutcome =
   | { readonly kind: "aborted" }
@@ -67,35 +72,44 @@ export async function replayResolvedTools(params: {
     let streamedOutput = "";
     let lastLine = "";
     const execContext: ToolExecutionContext = { abortSignal: signal, sessionId, toolCallId };
-    const submittedInput = item.state.status === "submitted" ? item.state.input : undefined;
-    let consumedSubmittedInput = false;
+    const answers =
+      !isApprovalItem(item) && item.state.status === "submitted"
+        ? [
+            ...item.priorAnswers,
+            {
+              summary: item.interrupt.summary,
+              ...(item.interrupt.inputSchema && { inputSchema: item.interrupt.inputSchema }),
+              input: item.state.input,
+            },
+          ]
+        : [];
+    let cursor = 0;
     const handleRequestInput = async <
       TSchema extends Parameters<ToolExecutionApi["requestInput"]>[0]["schema"],
     >(reqOptions: {
       readonly prompt: string;
       readonly schema?: TSchema;
     }) => {
-      if (submittedInput !== undefined && !consumedSubmittedInput) {
-        consumedSubmittedInput = true;
-        if (reqOptions.schema !== undefined) {
-          const compiled = compileToolSchema(tool.name, reqOptions.schema);
-          if (compiled.validate !== undefined) {
-            const validated = await compiled.validate(submittedInput);
-            if (!validated.ok) throw new Error(`Invalid submitted input: ${validated.message}`);
-            return validated.value;
-          }
-        }
-        return submittedInput;
+      const { question, validate } = inputQuestion(toolName, reqOptions.prompt, reqOptions.schema);
+      const saved = answers[cursor];
+      if (saved) {
+        if (saved.summary !== question.summary || !isDeepStrictEqual(saved.inputSchema, question.inputSchema))
+          throw new Error("The input question changed before the tool resumed.");
+        cursor++;
+        const input = structuredClone(saved.input);
+        if (!validate) return input;
+        const validated = await validate(input);
+        if (!validated.ok) throw new Error("The saved input no longer passes validation.");
+        return validated.value;
       }
-      const compiledSchema =
-        reqOptions.schema === undefined ? undefined : compileToolSchema(tool.name, reqOptions.schema);
+      if (items.length !== 1) throw new Error("A parallel tool round cannot pause again for input.");
       throw new ToolParkedSignal({
         id: InterruptId.make(`int_${randomUUID()}`),
         kind: "input",
         toolCallId,
         toolName,
-        summary: reqOptions.prompt.trim() || `Input requested by "${toolName}"`,
-        ...(compiledSchema === undefined ? {} : { inputSchema: compiledSchema.jsonSchema as Record<string, Json> }),
+        ...question,
+        priorAnswers: answers,
         rawArgs: item.rawArgs,
         createdAt: Date.now(),
       });
@@ -136,6 +150,7 @@ export async function replayResolvedTools(params: {
 
     try {
       const result = await tool.execute(item.rawArgs, execApi, execContext);
+      if (cursor !== answers.length) throw new Error("The tool no longer asks all of its saved questions.");
       if (result.control?.terminate === true) shouldTerminateImmediately = true;
       const explicitParts: ContentPart[] = (result.output ?? []).map((p) => ({ type: "text", text: p.text }));
       const content: ContentPart[] =

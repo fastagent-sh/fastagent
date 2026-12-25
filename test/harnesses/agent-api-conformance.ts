@@ -13,6 +13,7 @@
  * - Anything else is answered `answer: <text the model saw>`. `info().commands` offers `greet`, which a model sees as
  *   `hello <args>`. `info().tools` lists the tools above.
  */
+import { defineTool } from "../../packages/fastagent/src/harnesses/tool.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type Agent,
@@ -44,6 +45,28 @@ export interface AgentApiSubject {
   /** Whether a send without a key is given one: `connectAgent` keys its own, so that a lost answer can be found. */
   keysSends?: boolean;
   stop(): Promise<void>;
+}
+
+export function questionTool(name: "ask_pair" | "ask_changed") {
+  let changed = false;
+  return defineTool({
+    name,
+    description: "Collect two answers",
+    parameters: { type: "object", properties: {} } as const,
+    execute: async (_args, api) => {
+      const schema = {
+        type: "object",
+        properties: { value: { type: "string" } },
+        required: ["value"],
+        additionalProperties: false,
+      } as const;
+      const prompt = changed ? "Replacement" : "Color";
+      changed = name === "ask_changed";
+      const color = await api.requestInput({ prompt, schema });
+      const shape = await api.requestInput({ prompt: "Shape", schema });
+      return `${color.value}/${shape.value}`;
+    },
+  });
 }
 
 const WAIT = 30;
@@ -1190,6 +1213,51 @@ export function agentApiConformance(name: string, subject: AgentApiSubject): voi
     });
 
     describe("Interrupts and human-in-the-loop approvals", () => {
+      it("binds successive same-schema answers to their own question across two restarts", async () => {
+        const sessionId = await newSession(agent);
+        const a = await send({ sessionId, content: "ask_pair" }, { wait: WAIT });
+        const b = await send({ sessionId, content: "next" });
+        const first = a.interrupts?.[0];
+        if (first?.kind !== "input") throw new Error("Expected color question");
+        expect(first.summary).toBe("Color");
+        const submit = (interruptId: string, value: string) =>
+          agent.messages.resolve(
+            {
+              sessionId,
+              interruptId,
+              resolution: { action: "submit", input: { value } },
+              idempotencyKey: `key-${value}`,
+            },
+            { wait: WAIT },
+          );
+        agent = await subject.restart();
+        const mid = await submit(first.id, "red");
+        const second = mid.interrupts?.[0];
+        if (second?.kind !== "input") throw new Error("Expected shape question");
+        expect(second.summary).toBe("Shape");
+        expect(second.id).not.toBe(first.id);
+        agent = await subject.restart();
+        expect((await submit(first.id, "red")).interrupts?.[0]?.id).toBe(second.id);
+        expect(await submit(second.id, "circle")).toMatchObject({
+          id: a.id,
+          status: "completed",
+          answer: { text: "answer: ask_pair:ok:red/circle" },
+        });
+        expect((await ended(agent, b)).answer?.text).toBe("answer: next");
+      });
+      it("does not hand an answer to a changed question during tool re-entry", async () => {
+        const sessionId = await newSession(agent);
+        const a = await send({ sessionId, content: "ask_changed" }, { wait: WAIT });
+        const first = a.interrupts?.[0];
+        if (!first) throw new Error("Expected color question");
+        const result = await agent.messages.resolve(
+          { sessionId, interruptId: first.id, resolution: { action: "submit", input: { value: "red" } } },
+          { wait: WAIT },
+        );
+        expect(result.answer?.text).toContain("answer: ask_changed:error:");
+        expect(result.answer?.text).not.toContain("red");
+      });
+
       it("parks for tool approval with busy() === false, survives process restart, deduplicates Idempotency-Key, flips busy() === true while running, and projects clean tool_result entries", async () => {
         const sessionId = await newSession(agent);
         const initialWatching = attach(agent, sessionId);

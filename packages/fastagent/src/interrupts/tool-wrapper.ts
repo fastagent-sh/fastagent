@@ -29,6 +29,17 @@ import {
 
 export const EXECUTING_RESOLVED_TOOL: unique symbol = Symbol.for("@fastagent-sh/fastagent/executingResolvedTool");
 
+export function inputQuestion(toolName: string, prompt: string, schema: unknown) {
+  const compiled = schema === undefined ? undefined : compileToolSchema(toolName, schema);
+  return {
+    question: {
+      summary: prompt.trim() || `Input requested by "${toolName}"`,
+      ...(compiled === undefined ? {} : { inputSchema: compiled.jsonSchema as Record<string, Json> }),
+    },
+    validate: compiled?.validate,
+  };
+}
+
 export class ToolParkedSignal {
   readonly item: StagedInterruptItem;
   constructor(item: StagedInterruptItem) {
@@ -128,17 +139,13 @@ export function wrapToolForInterrupts(
                 if (sessionId === undefined) {
                   throw new Error(`tool "${tool.name}" called api.requestInput() outside an active session`);
                 }
-                const compiledSchema =
-                  reqOptions.schema === undefined ? undefined : compileToolSchema(tool.name, reqOptions.schema);
                 throw new ToolParkedSignal({
                   id: InterruptId.make(`int_${randomUUID()}`),
                   kind: "input",
                   toolCallId: callId,
                   toolName: tool.name,
-                  summary: reqOptions.prompt.trim() || `Input requested by "${tool.name}"`,
-                  ...(compiledSchema === undefined
-                    ? {}
-                    : { inputSchema: compiledSchema.jsonSchema as Record<string, Json> }),
+                  ...inputQuestion(tool.name, reqOptions.prompt, reqOptions.schema).question,
+                  priorAnswers: [],
                   rawArgs: structuredClone(rawArgs) as Json,
                   createdAt: Date.now(),
                 });
