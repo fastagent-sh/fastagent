@@ -9,7 +9,10 @@ import { Context } from "@deepseek-ai/cordis";
 import { type Agent as DshLoopAgent, AgentRegistry } from "@deepseek-ai/dsh-agent";
 import { AgentLoop } from "@deepseek-ai/dsh-agent-loop";
 import * as LlmRetry from "@deepseek-ai/dsh-llm-retry";
-import { LlmRuntime, createUserMessage } from "@deepseek-ai/dsh-llm";
+import { LlmRuntime } from "@deepseek-ai/dsh-llm";
+import { ManualCompactionError } from "@deepseek-ai/dsh-compaction";
+import BasicCompactionEngine from "@deepseek-ai/dsh-compaction-basic";
+import TokenMeter from "@deepseek-ai/dsh-token-meter";
 
 import {
   type SessionEvent as DshSessionEventRecord,
@@ -89,6 +92,7 @@ import {
   changeSession,
   pushStateSnapshot,
   storageFailure,
+  failures,
   readSessionRawEvents,
   requireSession,
 } from "./session-state.ts";
@@ -201,6 +205,8 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     usage = await registerUsage();
     await ctx.plugin(SessionProjectionRegistry);
     await ctx.plugin(LlmRuntime);
+    await ctx.plugin(TokenMeter);
+    const compaction = await ctx.plugin(BasicCompactionEngine, { auto: false, maxSummaryOmissions: 0, quoteTokens: 0 });
     await ctx.plugin(ToolsService);
     await ctx.plugin(NativeToolRegistry);
     await ctx.plugin(SystemPrompt);
@@ -214,6 +220,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     // Cordis exposes FiberState as a type-only const enum; awaiting a pending plugin does not activate it.
     const active = 2;
     const retry = await ctx.plugin(LlmRetry);
+    if (compaction.state !== active) throw agentError("unavailable", "The DSH compaction service is inactive.");
     if (retry.state !== active) throw agentError("unavailable", "The DSH retry policy is inactive.");
     if (policy.state !== active) throw agentError("unavailable", "The DSH checkpoint policy is inactive.");
 
@@ -234,6 +241,19 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
       if (providerIds.length > 0) {
         const adapter = new PiAiModelsAdapter(options.models, {
           ...(options.retry && { retry: options.retry }),
+          compactionInstructions: (id, provider, model) => {
+            const live = state.liveSessions.get(id);
+            const selected = live?.meta.model ?? options.model;
+            if (
+              !live?.compaction ||
+              live.meta.deleted ||
+              live.writerLost ||
+              selected?.provider !== provider ||
+              selected.modelId !== model
+            )
+              throw agentError("conflict", "The summary route is not current.");
+            return live.compaction.instructions;
+          },
           instructions: (id) => state.liveSessions.get(id)?.meta.instructions,
           resolveAttachment: async (sessionId, ref) => store.getAttachment?.(sessionId, ref),
           ...(options.telemetry !== undefined ? { telemetry: options.telemetry } : {}),
@@ -557,53 +577,26 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
       async compact(sessionId: string, compactOptions?: { instructions?: string }): Promise<void> {
         const decoded = decodeRequest(CompactOptions, compactOptions ?? {}, "sessions.compact");
         const live = requireSession(state, sessionId);
-        const dshAgent = await ensureDshAgent(state, live);
-        live.compacting = true;
-        broadcast(live, { type: "compaction_started", trigger: "manual" });
-        await pushStateSnapshot(state, live);
-
+        const { task } = await changeSession(state, live, async () => {
+          if (live.writerLost) throw agentError("unavailable", storageFailure.message, { sessionId });
+          if (live.compaction) throw agentError("busy", "The session is already compacting.");
+          const dshAgent = await ensureDshAgent(state, live);
+          if (dshAgent.status === "running" || live.pendingSettlement)
+            throw agentError("busy", "The session is running. Compact it when idle.");
+          live.compaction = decoded;
+          broadcast(live, { type: "compaction_started", trigger: "manual" });
+          return { task: ctx.compaction.compactNow(dshAgent, new AbortController().signal) };
+        });
         try {
-          await dshAgent.runMaintenance(async () => {
-            const replaceableSeqs = dshAgent.session.surface.nodes.filter((seq) => {
-              const ev = dshAgent.session.eventAt(seq);
-              return ev !== undefined && ev.type !== "system/message";
-            });
-            const summaryParts = [
-              decoded.instructions ? `Instructions: ${decoded.instructions}` : undefined,
-              `Compacted ${replaceableSeqs.length} prior conversation messages.`,
-            ].filter(Boolean);
-            const summary = summaryParts.join(" ");
-            const compactionMsg = createUserMessage({
-              content: [{ type: "text", text: summary }],
-              source: { kind: "fastagent-compaction", summary },
-            });
-            if (replaceableSeqs.length > 0) {
-              const first = replaceableSeqs[0];
-              const last = replaceableSeqs.at(-1);
-              if (first !== undefined && last !== undefined) {
-                dshAgent.session.append("user/message", compactionMsg, {
-                  surfaceOp: { op: "replace", startSeq: first, endSeq: last },
-                  sourceEventSeqs: [...replaceableSeqs],
-                });
-              }
-            } else {
-              dshAgent.session.append("user/message", compactionMsg, { surfaceOp: "append" });
-            }
-            await ctx.sessions.flush(dshAgent.session);
-          });
-          const updatedAt = Date.now();
-          await commitSettings(state, live, ({ inheritedContextUsage: _cleared, ...current }) => ({
-            ...current,
-            updatedAt,
-          }));
+          const result = await task;
+          if (!result) throw agentError("conflict", "There is no answered history to compact.", { sessionId });
         } catch (error) {
-          broadcast(live, {
-            type: "compaction_failed",
-            error: error instanceof Error ? error.message : String(error),
-          });
-          throw error;
+          failures.publish({ sessionId, error });
+          const failure = compactionFailure(error, sessionId);
+          broadcast(live, { type: "compaction_failed", error: failure.message });
+          throw failure;
         } finally {
-          live.compacting = false;
+          live.compaction = undefined;
           await pushStateSnapshot(state, live);
         }
       },
@@ -741,6 +734,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     busy(): boolean {
       for (const live of state.liveSessions.values()) {
         if (
+          live.compaction ||
           live.dshAgent?.status === "running" ||
           (!live.writerLost && (live.activeTurnMessageIds.length > 0 || live.queuedMessages.length > 0)) ||
           live.pendingSettlement !== undefined
@@ -760,7 +754,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
         for (const watcher of [...live.watchers]) watcher.end();
         live.watchers.clear();
         if (live.dshAgent !== undefined) {
-          if (live.dshAgent.status === "running") {
+          if (live.compaction || live.dshAgent.status === "running") {
             live.dshAgent.cancel({ kind: "disposed" }, { keepInbox: true });
           }
           await live.dshAgent.whenIdle().catch(() => {});
@@ -787,4 +781,19 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
   };
 
   return agent;
+}
+
+function compactionFailure(error: unknown, sessionId: string): AgentError {
+  if (error instanceof AgentError) return error;
+  switch (error instanceof ManualCompactionError ? error.code : undefined) {
+    case "busy":
+      return agentError("busy", "The session is running. Compact it when idle.");
+    case "summary":
+      return agentError("model_error", "Could not produce a smaller summary. The original context is unchanged.");
+    case "cancelled":
+    case "changed":
+      return agentError("conflict", "Compaction was interrupted. Check the session before retrying.");
+    default:
+      return agentError("unconfirmed", storageFailure.message, { sessionId });
+  }
 }

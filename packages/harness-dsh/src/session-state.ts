@@ -10,6 +10,7 @@ import type { SessionEvent as DshSessionEventRecord } from "@deepseek-ai/dsh-ses
 import {
   type ActiveTool,
   type AgentErrorData,
+  type CompactOptions,
   type Message,
   type QueuedMessage,
   type Session,
@@ -56,7 +57,7 @@ export interface LiveSession {
   stopping?: Promise<readonly DshStoredMessage[]> | undefined;
   consumedSteps: number;
   claimed: Set<string>;
-  compacting: boolean;
+  compaction?: CompactOptions | undefined;
   admitChain: Promise<void>;
   admission?: { row: DshStoredMessage; ready: Promise<void> } | undefined;
   uncertain?: DshStoredMessage;
@@ -95,7 +96,6 @@ export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandl
     flushedCount: 0,
     consumedSteps: 0,
     claimed: new Set(),
-    compacting: false,
     admitChain: Promise.resolve(),
   };
 }
@@ -305,7 +305,7 @@ export function buildSessionSnapshotFromEvents(
     ...(reply !== undefined ? { reply } : {}),
     ...(activeTools !== undefined ? { activeTools } : {}),
     ...(queuedMessages !== undefined ? { queuedMessages } : {}),
-    ...(live.compacting ? { compacting: true } : {}),
+    ...(live.compaction ? { compacting: true } : {}),
     ...(contextUsage !== undefined ? { contextUsage } : {}),
     usage: live.dshAgent
       ? structuredClone(state.usageOf(live.dshAgent))

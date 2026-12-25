@@ -57,6 +57,8 @@ Selecting DSH does not convert Pi Durable history or pending work. Use a separat
 
 A DSH input and its receipt are stored together before dispatch. A lost response is checked against the original ID and request key. If acceptance is uncertain, reopen the agent and check that same ID or key before retrying. Custom backends must implement `DshSessionHandle.accept` as one atomic insertion and `updateSessionMeta` against the latest non-deleted session under write ownership. Retired sessions cannot be recreated by a late write.
 
+Manual compaction uses DSH's token meter and basic compaction engine. It calls the model on the answered history and applies optional instructions only to that request. No tools are offered for summarization. A missing range or non-shrinking result is an error, not a successful context replacement. Original entries remain readable. Automatic compaction is off.
+
 Usage is derived from the native attempt stream. Custom backends must preserve the full usage chunk, including the adapter's `modelKey` and optional `cost`. Session retirement saves `retiredUsage` with the deletion decision. Reading instance totals can scan inactive sessions.
 
 DSH handles bounded retries for transient rate-limit and server failures. By default it retries once. The adapter option `retry.baseDelayMs` sets the positive initial delay for exponential backoff (1 ms by default). Set `retry.maxRetries` to zero to disable retries.
