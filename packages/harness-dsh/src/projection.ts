@@ -393,7 +393,7 @@ function inboxIdentities() {
     const removed = lanes[target].splice(start, removedCount, ...ids);
     return outcome === "canceled" ? [] : removed.filter((id) => id !== undefined);
   }
-  return { apply, pending: () => new Set([...lanes["next-turn"], ...lanes["next-step"]]) };
+  return { apply, pending: () => [...lanes["next-turn"], ...lanes["next-step"]] };
 }
 
 // Fold the stored prefix, including native repair, but exclude the current open's seed marker.
@@ -411,7 +411,6 @@ export function recoveryEvidence(events: readonly SessionEvent[], unfinished: re
   let stepped = false;
   let advertised = false;
   let unsafeStep = false;
-  let undispatched: string | undefined;
 
   function incorporate(id: string, entryId?: string) {
     // A recovery marker references the entire interrupted batch through its original member.
@@ -423,7 +422,9 @@ export function recoveryEvidence(events: readonly SessionEvent[], unfinished: re
   for (const event of events) {
     switch (event.type) {
       case "session/end-seed":
-        // A restored writer does not inherit the previous writer's coverage.
+        // Keep batch identity for a later recovery marker, never the previous writer's permission to run it.
+        inputs = new Map();
+        claimed.clear();
         guardedWriter = false;
         pendingAtShutdown = undefined;
         break;
@@ -438,7 +439,7 @@ export function recoveryEvidence(events: readonly SessionEvent[], unfinished: re
         advertised = false;
         stepped = false;
         unsafeStep = false;
-        undispatched = undefined;
+        pendingAtShutdown = undefined;
         break;
       case "step/start":
         stepped = true;
@@ -461,8 +462,8 @@ export function recoveryEvidence(events: readonly SessionEvent[], unfinished: re
         const { reason } = event.data;
         const disposed = reason.kind === "aborted" && reason.reason.kind === "disposed";
         if (disposed && !stepped) {
-          undispatched = claimed.values().next().value;
-          pendingAtShutdown = inbox.pending();
+          for (const id of claimed) if (interruptedBatch.has(id)) incorporate(id);
+          pendingAtShutdown = new Set([...inbox.pending(), ...claimed]);
         }
         const interrupted = disposed || reason.kind === "interrupted";
         unsafeStep = (reason.kind === "interrupted" || (disposed && stepped)) && !guardedWriter && !advertised;
@@ -479,8 +480,9 @@ export function recoveryEvidence(events: readonly SessionEvent[], unfinished: re
       }
     }
   }
-  const canResumeQueued = (id: string) => guardedWriter || pendingAtShutdown?.has(id) === true;
-  return { confirmed, inputs, unsafeStep, undispatched, canResumeQueued };
+  const canResume = ({ id, status }: DshStoredMessage) =>
+    !unsafeStep && (inputs.has(id) || pendingAtShutdown?.has(id) || (status === "queued" && guardedWriter));
+  return { confirmed, inputs, claimed, canResume };
 }
 
 export function turnResult(

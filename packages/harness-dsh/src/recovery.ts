@@ -42,7 +42,7 @@ export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise
 
     const dshAgent = await ensureDshAgent(state, live);
     const { session } = dshAgent;
-    const { confirmed, inputs, unsafeStep, undispatched, canResumeQueued } = recoveryEvidence(
+    const { confirmed, inputs, claimed, canResume } = recoveryEvidence(
       session.snapshotEvents().slice(0, session.firstLiveSeq),
       unfinished,
     );
@@ -52,15 +52,7 @@ export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise
     }
     const remaining = unfinished.filter((m) => !confirmed.has(m.id));
     if (!remaining.length) continue;
-    const groups = Map.groupBy(remaining, (m) => m.status === "running" || inputs.has(m.id));
-    const runningMsgs = groups.get(true) ?? [];
-    const queuedMsgs = groups.get(false) ?? [];
-    // An older writer could enter a queued tool while both claim and running row were still buffered.
-    if (
-      unsafeStep ||
-      queuedMsgs.some((m) => !canResumeQueued(m.id)) ||
-      runningMsgs.some((m) => !inputs.has(m.id) && m.id !== undispatched)
-    ) {
+    if (!remaining.every(canResume)) {
       // A later submission must not wake an older copy of the refused work.
       const ids = new Set(remaining.map((m) => m.id));
       for (const item of [...dshAgent.inbox.nextStep, ...dshAgent.inbox.nextTurn]) {
@@ -86,34 +78,46 @@ export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise
       await commitFlushedResults(state, live);
       continue;
     }
-    for (const q of queuedMsgs) {
-      live.queuedMessages.push({ id: MessageId.make(q.id), mode: q.whenBusy === "steer" ? "steer" : "queue" });
-    }
-
-    const target = runningMsgs[0];
-    if (target) {
-      live.activeTurnMessageIds.push(...runningMsgs.map((m) => m.id));
-      // Resume the interrupted turn before pending inbox items.
-      dshAgent.inbox.clear();
-      if (target.id === undispatched && !target.entryId) {
-        dshAgent.followup(userInput(target));
-      } else {
-        dshAgent.followup(
-          createUserMessage({
-            content: [{ type: "text", text: "" }],
-            source: { kind: "fastagent-recovery", messageId: target.id },
-          }),
-        );
-      }
-    }
+    const { inbox } = dshAgent;
     const pending = new Set(
-      [...dshAgent.inbox.nextStep, ...dshAgent.inbox.nextTurn].flatMap(({ source }) =>
+      [...inbox.nextStep, ...inbox.nextTurn].flatMap(({ source }) =>
         source.kind === "fastagent-user" ? [source.messageId] : [],
       ),
     );
-    if (!target && pending.size) wakePendingInput(dshAgent);
-    for (const q of queuedMsgs) {
-      if (!pending.has(q.id)) dshAgent.followup(userInput(q));
+    const groups = Map.groupBy(remaining, (m) => m.status === "running" || inputs.has(m.id));
+    const running = groups.get(true) ?? [];
+    const missingClaims = new Map<string, DshStoredMessage>();
+    for (const row of groups.get(false) ?? []) {
+      const steer = row.whenBusy === "steer";
+      live.queuedMessages.push({ id: MessageId.make(row.id), mode: steer ? "steer" : "queue" });
+      if (pending.has(row.id)) continue;
+      if (claimed.has(row.id)) missingClaims.set(row.id, row);
+      else inbox.append(steer ? "next-step" : "next-turn", userInput(row));
     }
+    // DSH removes claims before pre-step. Restore them ahead of the untouched suffix in native claim order.
+    for (const id of [...claimed].toReversed()) {
+      const row = missingClaims.get(id);
+      if (row) inbox.prepend(row.whenBusy === "steer" ? "next-step" : "next-turn", userInput(row));
+    }
+    const target = running[0];
+    if (target) {
+      live.activeTurnMessageIds.push(...running.map((m) => m.id));
+      if (!inputs.has(target.id)) {
+        // DSH claims next-step before next-turn. First delivery must precede later steering.
+        const steering = inbox.splice("next-step", 0, inbox.nextStep.length, []);
+        inbox.prepend("next-turn", userInput(target));
+        wakePendingInput(dshAgent);
+        for (const message of steering) dshAgent.steer(message);
+        continue;
+      }
+      inbox.prepend(
+        "next-turn",
+        createUserMessage({
+          content: [{ type: "text", text: "" }],
+          source: { kind: "fastagent-recovery", messageId: target.id },
+        }),
+      );
+    }
+    wakePendingInput(dshAgent);
   }
 }

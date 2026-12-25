@@ -69,7 +69,9 @@ A recorded tool call without a recorded result means the tool may have run. Chec
 
 Drain unfinished work before upgrading where possible. A previous worker could run a tool before saving its call. When the original request survives but dispatch cannot be ruled out, both the model and session history report an unknown outcome. FastAgent preserves the native log.
 
-A saved `queued` status alone does not prove the tool never ran. Recovery checks the previous worker's dispatch guarantees and the inputs still pending at a confirmed shutdown. A saved failure after the worker took an input is not a reason to submit it again. Inputs processed together keep their shared outcome across restarts.
+A saved `queued` status alone does not prove the tool never ran. Recovery checks the last worker's dispatch guarantees and the inputs still pending at a confirmed shutdown. If another worker reopened the session without recording enough evidence, earlier guarantees no longer authorize continuation.
+
+Recovery restores claimed but undelivered inputs ahead of later queued messages. Steering stays on the next-step lane. Inputs processed together keep their shared outcome across restarts. A saved failure after the worker took an input is not a reason to submit it again.
 
 If the interrupted work cannot be identified safely, automatic recovery stops for that session's outstanding messages. Check `messages.get()` for `status: "failed"` and `error.code: "unconfirmed"`. Verify external state before submitting new work. Other sessions remain available. A newer worker cannot enforce these checks on a worker running older code.
 
