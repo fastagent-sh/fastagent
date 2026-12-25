@@ -48,11 +48,11 @@ export type AgentErrorData = {
 };
 export type WriteErrorData = AgentErrorData & {
   readonly commit: "not_applied" | "unknown" | "applied";
+  readonly target?: InputTarget;
   readonly messageId?: MessageId;
   readonly sessionId?: SessionId;
   readonly interruptId?: InterruptId;
   readonly idempotencyKey?: string;
-  readonly conversation?: string;
 };
 export type AgentError = Error & (AgentErrorData | WriteErrorData);
 export declare const AgentError: { new(data: AgentErrorData | WriteErrorData): AgentError };
@@ -105,11 +105,12 @@ type Automatic = { readonly sessionId?: never; readonly conversation?: never };
 type Addressed =
   | { readonly sessionId: SessionId; readonly conversation?: never }
   | { readonly conversation: string; readonly sessionId?: never };
+export type InputTarget = Automatic | Addressed;
 export type InvokeRequest = MessageInput & (
   | (Automatic & { readonly whenBusy?: never })
   | (Addressed & { readonly whenBusy?: "queue" | "reject" })
 );
-export type MessageRef = MessageId | ((Automatic | Addressed) & { readonly idempotencyKey: string });
+export type MessageRef = MessageId | (InputTarget & { readonly idempotencyKey: string });
 export type StreamOptions = { readonly signal?: AbortSignal };
 export type WaitOptions = StreamOptions & { readonly waitMs?: number };
 export type InterruptResponse = Data.InterruptResolution & {
@@ -167,7 +168,7 @@ export interface Agent {
 
 Follow the [session targeting rules](session-model.md#choosing-a-session). Select at most one target. A thread name is scoped to one authorized lifetime and retires with its session. A standalone job needs no thread name. Addressed input queues by default; `whenBusy: "reject"` refuses contention before admission. Use session operations for settings, not an invocation field.
 
-`invoke` and `stream` use the same [admission rules](execution-model.md#admission-and-steering). Match a key within the authorized instance, stable caller namespace, operation and original target. Within the [retry window](session-model.md#retries-and-identity-reuse), equivalent retries return the original message's current state. Changing material input conflicts. Waiting, streaming or rotating credentials does not change the request. Reject switching to the resulting session ID with the same recognized key. The same key can legitimately exist in an independent session.
+`invoke` and `stream` use the same [admission rules](execution-model.md#admission-and-steering). Match a key within the authorized instance, stable caller namespace, operation and original target. Within the [retry window](session-model.md#retries-and-identity-reuse), equivalent retries return the original message's current state. Changing material input conflicts. Waiting, streaming or rotating credentials does not change the request. If two selectors address the same session with the same key in that namespace and window, only one selector can win admission. Reject the other with `409 conflict` regardless of order, including concurrent requests. A read with the losing selector never returns the winner's receipt. Independent sessions can use the same key.
 
 A keyed read covers **ordinary input only**. It never searches other scopes, creates a session, wakes work or extends the retry window. Save the key before sending. Once the receipt is available, prefer its ID:
 
@@ -252,7 +253,17 @@ For writes, `commit` describes **this runtime operation**, not the business outc
 - `unknown`: the operation may have committed. Use this for a lost or malformed write reply, untrusted intermediary error or abort after possible delivery without stronger evidence.
 - `applied`: commitment is confirmed but returning or observing the result failed. A failed poll after a valid admission receipt must preserve that receipt's IDs. The poll itself is a read.
 
-Preserve the original selector, supplied key and authorized known IDs on the error. For steering, `messageId` identifies the steering receipt when known; retain the target separately as `details.targetMessageId`. A client that loses the reply may know less than the server. Never infer `not_applied` from a status code alone. Use `unconfirmed` for an uncertain write when there is no more specific cause.
+Preserve the supplied key and authorized known IDs. On `invoke` and `stream` write errors, include `target` whenever the original selector is known and valid: `{}` for automatic selection, `{ sessionId }` for explicit continuation or `{ conversation }` for an external thread. Omit `target` for other operations or an invalid or unknown selector. Absence never means automatic selection.
+
+For example, after automatic admission followed by an observation failure:
+
+```json
+{"error":{"code":"unavailable","message":"Observation interrupted","commit":"applied","target":{},"idempotencyKey":"weekly:42","sessionId":"s7","messageId":"m42"}}
+```
+
+Read `m42` directly. If only the key and target are known, use `messages.get({ ...target, idempotencyKey })`. Never infer the selector from the top-level `sessionId`: it can identify a session allocated by admission. For steering, `messageId` identifies the steering receipt when known; retain the target separately as `details.targetMessageId`.
+
+A client that loses the reply may know less than the server. Preserve the original target locally. Never infer `not_applied` from a status code alone. Use `unconfirmed` for an uncertain write when there is no more specific cause.
 
 Read errors, stored message errors and stream errors have no `commit` field. V2 omits `retryable`; use [the operation and evidence](operability.md#diagnose-a-failure), not a status or retry delay alone. Repeating the original keyed input cannot restart a terminal failure.
 
@@ -288,23 +299,26 @@ The request column names SDK shapes **minus `idempotencyKey` on writes**. Use th
 - **Write keys:** for invoke (including stream), steer, resolve and session creation, remove `idempotencyKey` from the JSON and send it only as `Idempotency-Key`. Omit the header for unkeyed writes. Reject a top-level body or query key on writes, repeated key headers and keys on operations that cannot honor them. No implicit key substitution.
 - **Key format:** accept 1–256 UTF-16 code units of well-formed Unicode excluding NUL. Encode the UTF-8 bytes as an [RFC 3986](https://www.rfc-editor.org/rfc/rfc3986#section-2.3) component: leave only ASCII letters, digits, `-`, `.`, `_`, `~` unescaped; use uppercase `%HH` otherwise. Require this canonical header format, decode once and preserve the exact value. No trimming, Unicode normalization or alternate quoted-string decoding.
 - **Queries:** use UTF-8 form encoding, once. A literal plus is `%2B`; a space is `+` or `%20`. Reject invalid percent escapes, invalid UTF-8, duplicate parameters and missing required keys. Never interpolate a free-form key into a path. Keys are correlation data, not secrets; redact them from diagnostics as appropriate.
-- **References:** each path ID is one encoded segment. Require nonempty IDs that round-trip through the supported client, router and store; reject dot segments, path separators and control characters before URL construction or allocation. Do not truncate a valid reference. A conversation name is nonblank and at most 200 UTF-16 code units. Page limits are integers from 1 to 500. Treat page cursors as opaque within the requested collection. Use unsigned decimal integers for numeric query values.
+- **Thread names:** `conversation` must be nonblank, 1–200 UTF-16 code units of well-formed Unicode. Reject NUL and lone surrogates before SDK serialization, URL construction or admission. Apply the same checks to decoded JSON and query values. Preserve exact text without trimming, Unicode normalization or replacement of invalid characters.
+- **References:** each path ID is one encoded segment. Require nonempty IDs that round-trip through the supported client, router and store; reject dot segments, path separators and control characters before URL construction or allocation. Do not truncate a valid reference. Page limits are integers from 1 to 500. Treat page cursors as opaque within the requested collection. Use unsigned decimal integers for numeric query values.
 - **Strict inputs:** validate before applying defaults, dropping unknown fields or sending. Reject duplicate JSON member names, unknown request fields, contradictory selectors, present-but-invalid values, empty part arrays, invalid decision fields, and legacy `session`, `wait` or `whenBusy: "steer"`. Never promote a misspelled target to a fresh history. Apply the same checks to embedded calls and SDK options, including variables and spreads. User metadata and tool input follow their own schemas.
 
-For example, the automatic input key `weekly:42` uses the header below. The independent read uses the same decoded key and no selector:
+For a v2 service, set `FASTAGENT_URL` to the service base URL without `/v2` or a trailing slash, and `FASTAGENT_API_KEY` to the caller's bearer token. Send the encoded header for `weekly:42`:
 
-```http
-POST /v2/invoke HTTP/1.1
-Authorization: Bearer <token>
-Content-Type: application/json
-Idempotency-Key: weekly%3A42
-
-{"content":"Prepare the weekly report.","waitMs":0}
+```bash
+curl --fail-with-body "$FASTAGENT_URL/v2/invoke" \
+  -H "Authorization: Bearer $FASTAGENT_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: weekly%3A42' \
+  -d '{"content":"Prepare the weekly report.","waitMs":0}'
 ```
 
-```http
-GET /v2/messages?idempotencyKey=weekly%3A42 HTTP/1.1
-Authorization: Bearer <token>
+Check the original automatic scope separately. Pass the raw key to `--data-urlencode` so curl encodes it once:
+
+```bash
+curl --fail-with-body --get "$FASTAGENT_URL/v2/messages" \
+  -H "Authorization: Bearer $FASTAGENT_API_KEY" \
+  --data-urlencode 'idempotencyKey=weekly:42'
 ```
 
 ### HTTP errors and event framing
@@ -345,8 +359,8 @@ Run the same caller against embedded and authenticated HTTP bindings, then check
 
 1. Complete the [first call](#first-call), including a tool-only answer. Continue by ID. Race first use of a named thread. Reject unknown IDs, dual selectors and misspelled fields, including nonliteral SDK inputs, without creating work. Retire the thread and refuse delayed delivery.
 2. Queue B before and after A parks. Distinguish ordinary queueing, predecessor wait, own wait and terminal completion. Cross a predecessor wait with positive `waitMs`; return the latest snapshot at expiry. Abort without cancellation. Verify single-consumer streams, including return before first read and concurrent iteration.
-3. Drop the request before delivery and separately lose the reply after commit. Replace the worker. Read each original scope with same-key decoys, then retry through the other submission method. Verify one admission and action. Test conflicts, expiry, deletion and delayed delivery after a miss. Round-trip dot segments, spaces, plus, percent, Unicode and maximum-length keys. Reject malformed or duplicate encodings before submission.
+3. Drop the request before delivery and separately lose the reply after commit. Replace the worker. Read each original scope with same-key decoys, then retry through the other submission method. Verify one admission and action. Race a thread name and its bound session ID with one key in both orders. Verify one winner and one conflict. Test expiry, deletion and delayed delivery after a miss. Round-trip dot segments, spaces, plus, percent, Unicode and maximum-length keys and names. Reject malformed or duplicate encodings, NUL and lone surrogates before submission. Distinguish a literal `U+FFFD` from invalid input.
 4. Disconnect before and after a receipt. Reject a nonterminal `done`, changed ID, mismatched SSE name and missing end marker. Verify no session leakage. Replay from the last applied cursor, then state and live, with concurrent commits and conflicting SSE header/query positions. Keep a second observer independent.
 5. Race steering against completion and a queued successor. Check incorporation or cancellation, never retargeting. Race a settings change with preparation, retry a fork after the source changes and admit new work between cancel and delete. Check the actual committed history and overrides.
 6. Exercise [shared waits](durability.md#claim-to-test-matrix) and mixed approval/input. Reject the wrong owner, unauthorized or partial view, invalid answer and changed retry. Resolve one question across replacement. Verify the remaining set, schema, same owning receipt and no duplicate dispatch.
-7. Kill immediately after a session stop. Check public IDs, unrelated work, late decisions and later admissions. Drop mutation replies and fail a poll after admission. Verify commit evidence, no implicit repeats, challenge headers, guarded writes and no mixed-major downgrade. Check that unknown or partial prices never appear as complete totals.
+7. Kill immediately after a session stop. Check public IDs, unrelated work, late decisions and later admissions. Drop mutation replies and fail a poll after admission. Recover each original selector from the serialized write error alone, even with a resolved session ID. Verify commit evidence, no implicit repeats, challenge headers, guarded writes and no mixed-major downgrade. Check that unknown or partial prices never appear as complete totals.
