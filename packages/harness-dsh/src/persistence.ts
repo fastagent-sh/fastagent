@@ -143,12 +143,20 @@ export class MemoryDshEventStore implements DshEventStoreBackend {
   }
 
   async putMessage(message: DshStoredMessage): Promise<void> {
+    this.writeMessage(clone(message));
+  }
+
+  async putMessages(messages: readonly DshStoredMessage[]): Promise<void> {
+    for (const row of clone(messages)) this.writeMessage(row);
+  }
+
+  private writeMessage(message: DshStoredMessage): void {
     let bySession = this.messages.get(message.sessionId);
     if (bySession === undefined) {
       bySession = new Map();
       this.messages.set(message.sessionId, bySession);
     }
-    bySession.set(message.id, clone(message));
+    bySession.set(message.id, message);
     if (message.idempotencyKey !== undefined) {
       let keys = this.messagesByKey.get(message.sessionId);
       if (keys === undefined) {
@@ -274,11 +282,13 @@ function isContractPersistenceError(error: unknown): boolean {
   );
 }
 
-function wrapHandle(id: SessionId, inner: DshSessionHandle, onStorageError?: (error: unknown) => void): SessionHandle {
+function wrapHandle(id: SessionId, inner: DshSessionHandle): SessionHandle {
+  // Direct handle operations prepare an unpublished session. Live appends use the writer chain.
   const handleFailure = (operation: string, error: unknown): never => {
     const mapped = mapPersistenceError(id, operation, error);
-    if (!isContractPersistenceError(mapped)) onStorageError?.(error);
-    throw mapped;
+    if (isContractPersistenceError(mapped)) throw mapped;
+    storageFailures.publish({ sessionId: id, error });
+    throw agentError("unavailable", "Could not prepare session storage.", { sessionId: id });
   };
   const wrapped: SessionHandle = {
     id,
@@ -293,24 +303,21 @@ function wrapHandle(id: SessionId, inner: DshSessionHandle, onStorageError?: (er
           eventState: "detached" as const,
         };
       } catch (error) {
-        const mapped = mapPersistenceError(id, "read", error);
-        if (isContractPersistenceError(mapped)) throw mapped;
-        storageFailures.publish({ sessionId: id, error });
-        throw agentError("unavailable", "Could not read session storage.", { sessionId: id });
+        return handleFailure("read", error);
       }
     },
     async append(events: readonly SessionEvent[]) {
       try {
         await inner.append(events as unknown as readonly DshSessionEvent[]);
       } catch (error) {
-        throw handleFailure("append", error);
+        return handleFailure("append", error);
       }
     },
     async flush() {
       try {
         await inner.flush();
       } catch (error) {
-        throw handleFailure("flush", error);
+        return handleFailure("flush", error);
       }
     },
     close: () => inner.close(),
@@ -379,10 +386,19 @@ export function createDshPersistencePlugin(
       const activeWriters = this.activeWriters;
       const state = { handle: raw, nextSeq: initialSeq, chain: Promise.resolve() };
       activeWriters.set(id, state);
-      const wrapped = wrapHandle(id, raw, (err) => onStorageError?.(id, err));
+      const wrapped = wrapHandle(id, raw);
       const baseAppend = wrapped.append.bind(wrapped);
       const baseFlush = wrapped.flush.bind(wrapped);
-      const baseClose = wrapped.close.bind(wrapped);
+      const close = async () => {
+        await state.chain.catch(() => {});
+        activeWriters.delete(id);
+        try {
+          await wrapped.close();
+        } catch (error) {
+          onStorageError?.(id, error, "broken");
+          throw agentError("unavailable", "Could not release session storage.", { sessionId: id });
+        }
+      };
       return {
         ...wrapped,
         async append(events: readonly SessionEvent[]) {
@@ -398,16 +414,8 @@ export function createDshPersistencePlugin(
           await state.chain;
           await baseFlush();
         },
-        async close() {
-          await state.chain.catch(() => {});
-          activeWriters.delete(id);
-          await baseClose();
-        },
-        async [Symbol.asyncDispose]() {
-          await state.chain.catch(() => {});
-          activeWriters.delete(id);
-          await baseClose();
-        },
+        close,
+        [Symbol.asyncDispose]: close,
       };
     }
 
@@ -426,7 +434,7 @@ export function createDshPersistencePlugin(
       let handle: DshSessionHandle | undefined;
       try {
         handle = await backend.open(id, access);
-        if (access !== "write") return wrapHandle(id, handle, (err) => onStorageError?.(id, err));
+        if (access !== "write") return wrapHandle(id, handle);
         const snap = await backend.stat(id);
         return this.trackWriter(id, handle, snap?.eventCount ?? 0);
       } catch (error) {

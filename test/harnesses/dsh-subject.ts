@@ -205,6 +205,11 @@ function failableBackend(inner: DshEventStoreBackend): { backend: DshEventStoreB
       check();
       return inner.putMessage?.(message);
     },
+    putMessages: async (messages) => {
+      check();
+      if (!inner.putMessages) throw new Error("Missing batch writer");
+      await inner.putMessages(messages);
+    },
     listMessages: async (sessionId) => {
       check();
       return (await inner.listMessages?.(sessionId)) ?? [];

@@ -94,6 +94,7 @@ export interface DshStoredSession {
 
 /** Durable message ledger row tracking FastAgent's per-message lifecycle. */
 export interface DshStoredMessage {
+  readonly order: number;
   readonly id: string;
   readonly sessionId: string;
   readonly idempotencyKey?: string;
@@ -136,6 +137,8 @@ export interface DshEventStoreBackend {
   getMessage?(sessionId: string, messageId: string): Promise<DshStoredMessage | undefined>;
   getMessageByKey?(sessionId: string, idempotencyKey: string): Promise<DshStoredMessage | undefined>;
   putMessage?(message: DshStoredMessage): Promise<void>;
+  /** Commit all rows or none. Required to stop multiple messages in one operation. */
+  putMessages?(messages: readonly DshStoredMessage[]): Promise<void>;
   listMessages?(sessionId?: string): Promise<readonly DshStoredMessage[]>;
   putAttachment?(attachment: DshStoredAttachment): Promise<void>;
   getAttachment?(sessionId: string, ref: string): Promise<DshStoredAttachment | undefined>;

@@ -12,7 +12,11 @@ import {
   resolveConfinedPath,
 } from "@fastagent-sh/fastagent/harness";
 import { MemoryDshEventStore, openDshAgent, openSqliteDshStore } from "@fastagent-sh/harness-dsh";
-import type { DshSessionEvent, DshStoredMessage } from "../../../packages/harness-dsh/src/types.ts";
+import type {
+  DshEventStoreBackend,
+  DshSessionEvent,
+  DshStoredMessage,
+} from "../../../packages/harness-dsh/src/types.ts";
 import { openPostgresDshStore } from "../../../packages/harness-dsh/src/postgres-store.ts";
 import { harnessProvider } from "@fastagent-sh/harness-dsh/provider";
 import { classifyLlmFailure, isRetryableLlmFailure } from "../../../packages/harness-dsh/src/projection.ts";
@@ -140,7 +144,8 @@ describe("DSH dispatch checkpoints", () => {
         // The message cancellation committed before the native inbox removal.
         const { events } = await writer.read();
         expect(events.at(-1)?.type).toBe("agent/inbox/spliced");
-        expect((await agent.sessions.cancel(sessionId)).stopped).toContain(b.id);
+        const a = await agent.messages.get({ sessionId, idempotencyKey: "A" });
+        expect((await agent.sessions.cancel(sessionId)).stopped).toEqual([a.id, b.id]);
         if (ending === "canceled") {
           release.resolve();
           expect((await agent.messages.get({ sessionId, idempotencyKey: "A" }, { wait: 3 })).status).toBe("canceled");
@@ -148,10 +153,10 @@ describe("DSH dispatch checkpoints", () => {
         const observed = echoInputs();
         const { next } = await reopenPrefix(events, await store.listMessages(sessionId));
         try {
-          if (ending === "interrupted") await next.messages.get({ sessionId, idempotencyKey: "A" }, { wait: 3 });
+          expect((await next.messages.get({ sessionId, idempotencyKey: "A" }, { wait: 3 })).status).toBe("canceled");
           const c = await next.messages.send({ sessionId, content: "C" }, { wait: 3 });
           expect(c.answer?.text).toBe("reply:C");
-          expect(observed).not.toContain("B");
+          expect(observed).toEqual(["C"]);
           expect((await next.messages.get({ sessionId, messageId: b.id })).status).toBe("canceled");
         } finally {
           await next.close();
@@ -162,6 +167,121 @@ describe("DSH dispatch checkpoints", () => {
       }
     },
   );
+
+  it.each(["lost reply", "rollback"])("confirms the complete stop before publishing it: %s", async (fault) => {
+    const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
+    const { agent, sessionId, store, faux } = await checkpointSession();
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const writing = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const save = store.putMessages.bind(store);
+    store.putMessages = async (rows) => {
+      writing.resolve();
+      await finish.promise;
+      if (fault === "lost reply") await save(rows);
+      throw new Error("private stop failure");
+    };
+    faux.setResponses([
+      async () => {
+        entered.resolve();
+        await release.promise;
+        return fauxAssistantMessage("late");
+      },
+    ]);
+    try {
+      const a = await agent.messages.send({ sessionId, content: "A" });
+      await entered.promise;
+      const b = await agent.messages.send({ sessionId, content: "B" });
+      const stop = agent.sessions.cancel(sessionId);
+      await writing.promise;
+      release.resolve();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const status = async () =>
+        Promise.all([a, b].map(async (m) => (await agent.messages.get({ sessionId, messageId: m.id })).status));
+      expect(await status()).toEqual(["running", "queued"]);
+      finish.resolve();
+      if (fault === "lost reply") {
+        expect(await stop).toEqual({ stopped: [a.id, b.id] });
+        await vi.waitFor(async () => expect(await status()).toEqual(["canceled", "canceled"]));
+      } else {
+        await expect(stop).rejects.toMatchObject({
+          code: "unconfirmed",
+          message: expect.not.stringContaining("private"),
+        });
+        expect(await status()).toEqual(["running", "queued"]);
+        await expect(agent.messages.send({ sessionId, content: "C" })).rejects.toMatchObject({ code: "unavailable" });
+      }
+    } finally {
+      finish.resolve();
+      release.resolve();
+      await agent.close();
+    }
+  });
+
+  it("delivers a claimed follow-up before steering accepted during its checkpoint", async () => {
+    const { agent, sessionId, store, writer, reopenPrefix, echoInputs } = await checkpointSession();
+    const claim = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const flush = writer.flush.bind(writer);
+    let flushedA = false;
+    writer.flush = async () => {
+      await flush();
+      const events = (await writer.read()).events;
+      if (flushedA && events.at(-1)?.type === "agent/inbox/spliced") {
+        writer.flush = flush;
+        claim.resolve();
+        await release.promise;
+      }
+      flushedA ||= events.some((e) => e.type === "turn/end");
+    };
+    try {
+      echoInputs();
+      await agent.messages.send({ sessionId, content: "A" });
+      const b = await agent.messages.send({ sessionId, content: "B" });
+      await claim.promise;
+      const s = await agent.messages.send({ sessionId, content: "S", whenBusy: "steer" });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const { events } = await writer.read();
+      const rows = await store.listMessages(sessionId);
+      release.resolve();
+      await agent.messages.get({ sessionId, messageId: s.id }, { wait: 3 });
+      const observed = echoInputs();
+      const { next } = await reopenPrefix(events, rows);
+      try {
+        for (const m of [b, s])
+          expect((await next.messages.get({ sessionId, messageId: m.id }, { wait: 3 })).answer?.text).toBe("reply:S");
+        expect(observed).toEqual(["B", "S"]);
+      } finally {
+        await next.close();
+      }
+    } finally {
+      release.resolve();
+      await agent.close();
+    }
+  });
+
+  it("keeps admission order when shutdown clears the inbox and ledger reads are unordered", async () => {
+    const { agent, sessionId, store, open, echoInputs } = await checkpointSession();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    try {
+      echoInputs();
+      for (const content of ["A", "B", "C"]) await agent.messages.send({ sessionId, content, idempotencyKey: content });
+    } finally {
+      clock.mockRestore();
+      await agent.close();
+    }
+    const list = store.listMessages.bind(store);
+    store.listMessages = async (id) => (await list(id)).toReversed();
+    const observed = echoInputs();
+    const next = await open();
+    try {
+      for (const key of ["B", "C"]) await next.messages.get({ sessionId, idempotencyKey: key }, { wait: 3 });
+      expect(observed.slice(-2)).toEqual(["B", "C"]);
+    } finally {
+      await next.close();
+    }
+  });
 
   it.each(["claimed", "steering", "incorporated", "early progress"])(
     "restores native input order before waking the driver: %s",
@@ -394,9 +514,15 @@ describe("DSH dispatch checkpoints", () => {
         await expect(agent.messages.send({ ...key, content: "A" }, { wait: 3 })).rejects.toMatchObject({
           code: "unconfirmed",
         });
-        if (fault === "metadata" || fault === "lost reply") {
+        if (fault !== "offline") {
           await vi.waitFor(async () => expect((await agent.messages.get(key)).answer?.text).toBe("original"));
-        } else expect(agent.busy()).toBe(true);
+        } else {
+          await vi.waitFor(() => expect(agent.busy()).toBe(false));
+          await expect(agent.messages.get(key, { wait: 1 })).rejects.toMatchObject({ code: "unconfirmed" });
+          const events = [];
+          for await (const e of agent.messages.stream({ ...key, content: "A" })) events.push(e.type);
+          expect(events.at(-1)).toBe("stream_error");
+        }
       } finally {
         await agent.close();
         store.putMessage = put;
@@ -521,90 +647,101 @@ describe("DSH dispatch checkpoints", () => {
     }
   });
 
-  it.each(["follow-up", "close"])("keeps the original result across a failed final flush and %s", async (boundary) => {
-    const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
-    const { store, agent, sessionId, writer, faux, open } = await checkpointSession();
-    const first = Promise.withResolvers<void>();
-    const flush = writer.flush.bind(writer);
-    const confirm = Promise.withResolvers<void>();
-    let failed = false;
-    writer.flush = async () => {
-      const events = (await writer.read()).events;
-      if (!failed && events.some((event) => event.type === "turn/end")) {
-        failed = true;
-        throw new Error("final flush failed");
+  it.each(["follow-up", "close", "idle"])(
+    "keeps the original result across a failed final flush and %s",
+    async (boundary) => {
+      const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
+      const { store, agent, sessionId, writer, faux, open } = await checkpointSession();
+      const first = Promise.withResolvers<void>();
+      const flush = writer.flush.bind(writer);
+      const confirm = Promise.withResolvers<void>();
+      let failed = false;
+      writer.flush = async () => {
+        const events = (await writer.read()).events;
+        if (!failed && events.some((event) => event.type === "turn/end")) {
+          failed = true;
+          throw new Error("final flush failed");
+        }
+        if (failed) await confirm.promise;
+        await flush();
+      };
+      faux.setResponses([
+        async () => {
+          await first.promise;
+          return fauxAssistantMessage("answer A");
+        },
+        fauxAssistantMessage("answer B"),
+      ]);
+      const key = { sessionId, idempotencyKey: "a" };
+      try {
+        await agent.messages.send({ ...key, content: "A" });
+        if (boundary === "follow-up") await agent.messages.send({ sessionId, content: "B", idempotencyKey: "b" });
+        const result = agent.messages.get(key, { wait: 3 });
+        first.resolve();
+        await expect(result).rejects.toMatchObject({ code: "unconfirmed" });
+        expect((await agent.messages.get(key)).status).toBe("running");
+        expect((await store.getMessageByKey(sessionId, "a"))?.status).toBe("running");
+        confirm.resolve();
+        if (boundary === "idle") {
+          await vi.waitFor(async () => expect((await agent.messages.get(key)).answer?.text).toBe("answer A"));
+          expect(agent.busy()).toBe(false);
+        }
+        if (boundary === "follow-up") {
+          await vi.waitFor(async () =>
+            expect((await store.getMessageByKey(sessionId, "b"))?.answer?.text).toBe("answer B"),
+          );
+          expect((await agent.messages.get(key)).answer?.text).toBe("answer A");
+        }
+      } finally {
+        first.resolve();
+        confirm.resolve();
+        await agent.close();
       }
-      if (failed) await confirm.promise;
-      await flush();
-    };
-    faux.setResponses([
-      async () => {
-        await first.promise;
-        return fauxAssistantMessage("answer A");
-      },
-      fauxAssistantMessage("answer B"),
-    ]);
-    const key = { sessionId, idempotencyKey: "a" };
-    try {
-      await agent.messages.send({ ...key, content: "A" });
-      if (boundary === "follow-up") await agent.messages.send({ sessionId, content: "B", idempotencyKey: "b" });
-      const result = agent.messages.get(key, { wait: 3 });
-      first.resolve();
-      await expect(result).rejects.toMatchObject({ code: "unconfirmed" });
-      expect((await agent.messages.get(key)).status).toBe("running");
-      expect((await store.getMessageByKey(sessionId, "a"))?.status).toBe("running");
-      confirm.resolve();
-      if (boundary === "follow-up") {
-        await vi.waitFor(async () =>
-          expect((await store.getMessageByKey(sessionId, "b"))?.answer?.text).toBe("answer B"),
-        );
-        expect((await agent.messages.get(key)).answer?.text).toBe("answer A");
+      expect((await store.getMessageByKey(sessionId, "a"))?.answer?.text).toBe("answer A");
+      const next = await open();
+      try {
+        expect((await next.messages.get(key)).answer?.text).toBe("answer A");
+        expect(faux.state.callCount).toBe(boundary === "follow-up" ? 2 : 1);
+      } finally {
+        await next.close();
       }
-    } finally {
-      first.resolve();
-      confirm.resolve();
-      await agent.close();
-    }
-    expect((await store.getMessageByKey(sessionId, "a"))?.answer?.text).toBe("answer A");
-    const next = await open();
-    try {
-      expect((await next.messages.get(key)).answer?.text).toBe("answer A");
-      expect(faux.state.callCount).toBe(boundary === "follow-up" ? 2 : 1);
-    } finally {
-      await next.close();
-    }
-  });
+    },
+  );
 
-  it.each(["open", "stat", "read"])("allows another admission after writer acquisition fails at %s", async (fault) => {
-    const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
-    const { store, agent, sessionId, faux, open } = await checkpointSession();
-    await agent.close();
-    const next = await open();
-    const error = new Error("private writer failure");
-    if (fault === "open") vi.spyOn(store, "open").mockRejectedValueOnce(error);
-    else if (fault === "stat") vi.spyOn(store, "stat").mockRejectedValueOnce(error);
-    else {
-      const acquire = store.open.bind(store);
-      vi.spyOn(store, "open").mockImplementationOnce(async (...args) => {
-        const handle = await acquire(...args);
-        vi.spyOn(handle, "read").mockRejectedValueOnce(error);
-        return handle;
-      });
-    }
-    faux.setResponses([fauxAssistantMessage("recovered")]);
-    const request = { sessionId, content: "A", idempotencyKey: "a" };
-    try {
-      await expect(next.messages.send(request)).rejects.toMatchObject({
-        code: "unavailable",
-        message: expect.not.stringContaining("private writer failure"),
-      });
-      expect(await store.listMessages(sessionId)).toEqual([]);
-      expect((await next.messages.send(request, { wait: 3 })).answer?.text).toBe("recovered");
-      expect(faux.state.callCount).toBe(1);
-    } finally {
-      await next.close();
-    }
-  });
+  it.each(["open", "stat", "read", "append"] as const)(
+    "allows another admission after writer acquisition fails at %s",
+    async (fault) => {
+      const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
+      const { store, agent, sessionId, faux, open } = await checkpointSession();
+      await agent.close();
+      const next = await open();
+      const error = new Error("private writer failure");
+      if (fault === "open") vi.spyOn(store, "open").mockRejectedValueOnce(error);
+      else if (fault === "stat") vi.spyOn(store, "stat").mockRejectedValueOnce(error);
+      else {
+        const acquire = store.open.bind(store);
+        vi.spyOn(store, "open").mockImplementationOnce(async (...args) => {
+          const handle = await acquire(...args);
+          if (fault === "append") vi.spyOn(handle, "append").mockRejectedValueOnce(error);
+          else vi.spyOn(handle, "read").mockRejectedValueOnce(error);
+          return handle;
+        });
+      }
+      faux.setResponses([fauxAssistantMessage("recovered")]);
+      const request = { sessionId, content: "A", idempotencyKey: "a" };
+      try {
+        await expect(next.messages.send(request)).rejects.toMatchObject({
+          code: "unavailable",
+          message: expect.not.stringContaining("private writer failure"),
+        });
+        expect(await store.listMessages(sessionId)).toEqual([]);
+        expect((await next.messages.send(request, { wait: 3 })).answer?.text).toBe("recovered");
+        expect(faux.state.callCount).toBe(1);
+      } finally {
+        await next.close();
+      }
+    },
+  );
 
   it("settles the claimed follow-up when its pre-step checkpoint fails", async () => {
     const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
@@ -742,6 +879,33 @@ describe("DSH dispatch checkpoints", () => {
     },
   );
 });
+
+async function checkAtomicStop(store: DshEventStoreBackend, sessionId: string) {
+  if (!store.putMessages) throw new Error("Missing batch writer");
+  const first: DshStoredMessage = {
+    id: "active",
+    order: 0,
+    sessionId,
+    idempotencyKey: "active",
+    status: "running",
+    whenBusy: "queue",
+    displayContent: [],
+    modelContent: [],
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const second: DshStoredMessage = { ...first, id: "queued", order: 1, idempotencyKey: "queued", status: "queued" };
+  await store.putMessage?.(first);
+  await store.putMessage?.(second);
+  const stopped = { ...first, status: "canceled" as const };
+  // Fail the second write on the unique idempotency key after the first update.
+  await expect(store.putMessages([stopped, { ...stopped, id: second.id }])).rejects.toThrow(/unique|duplicate/i);
+  expect(await store.getMessage?.(sessionId, first.id)).toEqual(first);
+  expect(await store.getMessage?.(sessionId, second.id)).toEqual(second);
+  await store.putMessages([stopped, { ...second, status: "canceled" }]);
+  expect((await store.getMessage?.(sessionId, first.id))?.status).toBe("canceled");
+  expect((await store.getMessage?.(sessionId, second.id))?.status).toBe("canceled");
+}
 
 describe("@fastagent-sh/harness-dsh skeleton contracts", () => {
   it("MemoryDshEventStore enforces single-writer fencing, contiguous seqs, concurrent readers, and reopen", async () => {
@@ -947,6 +1111,7 @@ describe("@fastagent-sh/harness-dsh skeleton contracts", () => {
       const store1 = openSqliteDshStore(dbPath);
       const header = { version: 4, id: "s-1", createdAt: 1_700_000_000_000, isSeeded: false };
       const writer = await store1.create(header);
+      await checkAtomicStop(store1, header.id);
       await expect(store1.open("s-1", "write")).rejects.toThrow(/already owned/);
       // Bad batch must roll back completely with zero partial rows written.
       await expect(
@@ -1231,6 +1396,7 @@ describe("@fastagent-sh/harness-dsh PostgreSQL persistence", () => {
       await expect(
         held.putMessage?.({
           id: "fenced-msg",
+          order: 0,
           sessionId: "shared-id",
           status: "queued",
           whenBusy: "queue",
@@ -1466,8 +1632,10 @@ describe("@fastagent-sh/harness-dsh PostgreSQL persistence", () => {
         await handle.append(events);
         expect((await handle.read(0)).events).toEqual(events);
 
+        await checkAtomicStop(store, "s-chunked");
         const bigMessage = {
           id: "m-big",
+          order: 0,
           sessionId: "s-chunked",
           idempotencyKey: "idem-pg-1",
           status: "completed" as const,
@@ -1499,6 +1667,7 @@ describe("@fastagent-sh/harness-dsh PostgreSQL persistence", () => {
           ...Array.from({ length: 6 }, (_, idx) =>
             store.putMessage?.({
               id: "m-concurrent",
+              order: 1,
               sessionId: "s-chunked",
               whenBusy: "queue",
               status: idx % 2 === 0 ? "running" : "completed",

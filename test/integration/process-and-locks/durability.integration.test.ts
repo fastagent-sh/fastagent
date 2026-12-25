@@ -158,6 +158,26 @@ describe("@fastagent-sh/harness-dsh SIGKILL crash recovery on SQLite", () => {
       timeout: 12_000,
     });
 
+  it.each(["embedded", "http"])(
+    "does not resume an acknowledged %s stop after immediate worker loss",
+    async (binding) => {
+      const dir = freshDir("fa-dsh-stop-");
+      await expect(runDispatch(dir, binding, "cancel")).rejects.toMatchObject({ signal: "SIGKILL" });
+      const db = new DatabaseSync(join(dir, ".state", "agent.sqlite"), { readOnly: true });
+      try {
+        expect(db.prepare("SELECT json_extract(message_json,'$.status') AS status FROM dsh_messages").all()).toEqual([
+          { status: "canceled" },
+          { status: "canceled" },
+        ]);
+      } finally {
+        db.close();
+      }
+      await runDispatch(dir, binding === "embedded" ? "http" : "embedded", "verify-stop");
+      expect(readFileSync(join(dir, "receipts"), "utf8")).toBe("entered\n");
+      expect(readFileSync(join(dir, "observed"), "utf8")).toBe('"C"\n');
+    },
+  );
+
   it("resumes a checkpointed model request without an assistant response", async () => {
     const dir = freshDir("fa-dsh-model-");
     await expect(runDispatch(dir, "embedded", "model")).rejects.toMatchObject({ signal: "SIGKILL" });

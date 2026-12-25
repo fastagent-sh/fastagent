@@ -59,7 +59,7 @@ import {
 } from "@fastagent-sh/fastagent/harness";
 import { applyScopedSettings, bindDshAgentEvents, ensureDshAgent } from "./event-bridge.ts";
 import { PiAiModelsAdapter } from "./llm-pi-ai.ts";
-import { admitMessage, waitForMessage } from "./message-admission.ts";
+import { admitMessage, waitForMessage, withAdmission } from "./message-admission.ts";
 import { MemoryDshEventStore, createDshPersistencePlugin } from "./persistence.ts";
 import {
   deriveContextUsage,
@@ -68,7 +68,6 @@ import {
   paginateEntries,
   projectSessionLog,
   seqForEntryId,
-  toPublicMessage,
 } from "./projection.ts";
 import { restoreAndRecoverSessions } from "./recovery.ts";
 import {
@@ -78,12 +77,11 @@ import {
   broadcast,
   buildSessionSnapshot,
   buildSessionSnapshotFromEvents,
-  commitFlushedResults,
+  commitStop,
   createLiveSession,
   failSessionWatchersAndWaiters,
   getStoredMessage,
-  notifyMessageSettled,
-  persistMessage,
+  publishResult,
   persistSessionMeta,
   pushStateSnapshot,
   readSessionRawEvents,
@@ -545,30 +543,34 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
 
       async cancel(sessionId: string): Promise<{ stopped: string[] }> {
         const live = requireSession(state, sessionId);
-        const runningIds = [...live.activeTurnMessageIds];
-        const queuedIds = live.queuedMessages.map((q) => q.id);
-        if (runningIds.length === 0 && queuedIds.length === 0) {
-          return { stopped: [] };
-        }
-        live.queuedMessages = [];
-        live.dshAgent?.cancel({ kind: "user" });
-
-        for (const msgId of queuedIds) {
-          const existing = getStoredMessage(state, live.meta.id, msgId);
-          if (existing !== undefined && !hasEnded(existing)) {
-            const canceled: DshStoredMessage = {
-              ...existing,
-              status: "canceled",
-              updatedAt: Date.now(),
-            };
-            await persistMessage(state, canceled);
-            const pub = toPublicMessage(canceled);
-            broadcast(live, { type: "done", message: pub });
-            notifyMessageSettled(live, pub);
+        return withAdmission(state, live, async () => {
+          if (live.storageStatus === "broken") throw agentError("unconfirmed", storageError.message, { sessionId });
+          const active = [...live.activeTurnMessageIds];
+          const queued = live.queuedMessages.map((q) => q.id);
+          const stopped = [...active, ...queued];
+          const targets = live.stopping ? queued : stopped;
+          if (!targets.length) return { stopped };
+          const updatedAt = Date.now();
+          const rows = targets.map((id): DshStoredMessage => {
+            const row = getStoredMessage(state, sessionId, id);
+            if (!row || hasEnded(row))
+              throw agentError("conflict", "The message is no longer active.", { sessionId, messageId: id });
+            return { ...row, status: "canceled", updatedAt };
+          });
+          if (!store.putMessages && (rows.length > 1 || !store.putMessage)) {
+            throw agentError("unavailable", "The store cannot record this stop atomically.", {
+              sessionId,
+            });
           }
-        }
-
-        return { stopped: [...runningIds, ...queuedIds] };
+          if (!live.dshAgent) throw agentError("unavailable", "The session is not active.", { sessionId });
+          live.dshAgent.cancel({ kind: "user" });
+          live.queuedMessages = [];
+          const stop = commitStop(state, live, rows);
+          if (active.length && !live.stopping) live.stopping = stop;
+          await stop;
+          for (const row of rows.slice(rows.length - queued.length)) publishResult(state, live, row);
+          return { stopped };
+        });
       },
 
       async compact(sessionId: string, compactOptions?: { instructions?: string }): Promise<void> {
@@ -750,6 +752,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
       if (state.closing) return;
       state.closing = true;
       for (const live of state.liveSessions.values()) {
+        await live.admitChain;
         for (const watcher of [...live.watchers]) watcher.end();
         live.watchers.clear();
         if (live.dshAgent !== undefined) {
@@ -761,7 +764,6 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
           await live.usageWrites;
           try {
             await ctx.sessions.flush(live.dshAgent.session);
-            await commitFlushedResults(state, live);
           } catch (err) {
             console.warn(`[fastagent:dsh] flushing session ${live.meta.id} on close failed: ${String(err)}`);
           }

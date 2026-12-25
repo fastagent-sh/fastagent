@@ -99,6 +99,20 @@ export function userInput(row: DshStoredMessage) {
   });
 }
 
+export function withAdmission<T>(state: DshRuntimeState, live: LiveSession, run: () => Promise<T>): Promise<T> {
+  if (state.closing) throw agentError("unavailable", "The agent is closing.");
+  const result = live.admitChain.then(() => {
+    requireSession(state, live.meta.id);
+    return run();
+  });
+  // Only the caller owns the error. The next admission still needs the completion barrier.
+  live.admitChain = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
 export async function admitMessage(
   state: DshRuntimeState,
   rawRequest: SendRequest,
@@ -112,16 +126,7 @@ export async function admitMessage(
   const whenBusy = request.whenBusy ?? "queue";
   const { rawParts, expandedParts } = normalizeSendContent(request.content, commands);
 
-  let releaseAdmit!: () => void;
-  const prevChain = live.admitChain;
-  live.admitChain = new Promise<void>((resolve) => {
-    releaseAdmit = resolve;
-  });
-  await prevChain;
-
-  try {
-    if (live.meta.deleted) throw agentError("not_found", `session "${request.sessionId}" not found`);
-
+  return withAdmission(state, live, async () => {
     if (idempotencyKey !== undefined) {
       const existingId = state.messagesByKey.get(live.meta.id)?.get(idempotencyKey);
       if (existingId !== undefined) {
@@ -201,6 +206,7 @@ export async function admitMessage(
     const now = Date.now();
     const initialStatus: DshStoredMessage["status"] = busy ? "queued" : "running";
     const stored: DshStoredMessage = {
+      order: state.allMessages.get(live.meta.id)?.size ?? 0,
       id: messageId,
       sessionId: live.meta.id,
       ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
@@ -226,7 +232,5 @@ export async function admitMessage(
     else dshAgent.followup(userInput(stored));
 
     return { message: toPublicMessage(stored), replayed: false };
-  } finally {
-    releaseAdmit();
-  }
+  });
 }

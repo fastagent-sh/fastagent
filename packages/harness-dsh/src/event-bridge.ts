@@ -12,7 +12,8 @@ import {
   type LiveSession,
   broadcast,
   checkpointFailure,
-  commitFlushedResults,
+  publishResult,
+  settleTurn,
   failSessionWatchersAndWaiters,
   getStoredMessage,
   indexMessage,
@@ -84,10 +85,8 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
   });
 
   agentCtx.on("agent/pre-step", async (payload, next) => {
-    // The policy has flushed the preceding turn even if its own final flush failed.
     if (live.pendingSettlement) await live.pendingSettlement;
     if (live.storageStatus === "broken") throw checkpointFailure();
-    if (live.pendingResults.size) await commitFlushedResults(state, live);
     const effectiveMaxSteps = live.meta.maxSteps ?? state.options.maxSteps;
     if (effectiveMaxSteps !== undefined && payload.step > effectiveMaxSteps) {
       for (let i = payload.messages.length - 1; i >= 0; i--) {
@@ -226,6 +225,8 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
 
     if (event.type === "turn/end") {
       const reason = event.data.reason;
+      const stopping = live.stopping;
+      live.stopping = undefined;
       const turnMessageIds = live.activeTurnMessageIds.splice(0);
       if (reason.kind === "error" && claimed.size) {
         const groups = Map.groupBy(live.queuedMessages, ({ id }) => claimed.has(id));
@@ -248,9 +249,10 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
       const prevSettlement = live.pendingSettlement ?? Promise.resolve();
       const settleTask = prevSettlement
         .then(async () => {
-          for (const result of settled) live.pendingResults.set(result.id, result);
-          await state.ctx.sessions.flush(dshAgent.session);
-          await commitFlushedResults(state, live, settleTask);
+          if (!stopping) return settleTurn(state, live, settled);
+          // The stop owns the durable decision. Keep the active receipt running until the tool exits.
+          await stopping;
+          for (const row of settled) publishResult(state, live, row);
         })
         .catch(fail)
         .finally(() => {

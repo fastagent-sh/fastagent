@@ -117,7 +117,7 @@ If the session was deleted, the mapping was lost or the window expired, resendin
 
 Passing an `AbortSignal` (`signal`) stops your client wait or stream without canceling the agent's work—use `sessions.cancel` only to stop the whole session. `wait` is an upper bound in seconds, so always check `message.status` (or `hasEnded(message)`) when it returns.
 
-A delayed cancel can stop a later message, even on the first attempt. The returned IDs do not mean every tool has exited or that a dispatched action was undone. Check the original messages with `messages.get`. With DSH, [a worker crash immediately after the response](https://github.com/fastagent-sh/fastagent/issues/1329) can allow active work to resume. Do not repeat the cancel to check its result.
+A delayed cancel can stop a later message, even on the first attempt. The returned IDs do not mean every tool has exited or that a dispatched action was undone. Check the original messages with `messages.get`. DSH records the stopped messages together before returning their IDs. An active message can still show `running` until its tool exits; a replacement worker will not restart it. Do not repeat the cancel to check its result.
 
 ### Sending options & message lifecycle
 
@@ -211,7 +211,8 @@ All API routes live under `/v1` and require `Authorization: Bearer <key>` (confi
 | `GET`, `PATCH`, `DELETE /v1/sessions/{sessionId}` | `sessions.get`, `sessions.update`, `sessions.delete` (`204`) |
 | `GET /v1/sessions/{sessionId}/entries?after&before&limit` | `sessions.entries` |
 | `GET /v1/sessions/{sessionId}/events?after` | `sessions.events` (SSE; supports `Last-Event-ID`) |
-| `POST /v1/sessions/{sessionId}/cancel`, `/compact` | `sessions.cancel`, `sessions.compact` (`202`) |
+| `POST /v1/sessions/{sessionId}/cancel` | `sessions.cancel` (`200`) |
+| `POST /v1/sessions/{sessionId}/compact` | `sessions.compact` (`202`) |
 | `GET /v1/sessions/{sessionId}/attachments/{ref}` | `sessions.attachment` |
 | `POST /v1/sessions/{sessionId}/messages` | `messages.send`; `messages.stream` with `"stream": true` |
 | `GET /v1/sessions/{sessionId}/messages/{messageId}?wait` | `messages.get` by id |

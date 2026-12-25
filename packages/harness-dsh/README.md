@@ -61,7 +61,9 @@ While a tool waits for its checkpoint, `sessions.get()` shows it as `pending`. O
 
 If storage cannot open a writer, the new message is not accepted. Retry with the same key once storage is available. If an event append fails or the writer is lost, the affected session refuses new input with `unavailable` until reopened. Other sessions can continue.
 
-If the final flush or message write fails, a waiting caller can receive `unconfirmed`. Restore storage and check the original message ID or key before submitting more work. The adapter checks uncertain writes before saving a result again. On reopen it can recover a missing result from a durable turn ending tied to that message. An in-memory result alone cannot survive worker loss.
+If the final flush or message write fails, a waiting caller can receive `unconfirmed`. The adapter makes one more attempt to save the result without calling the model again. It checks an uncertain write before repeating it. If storage remains unavailable, restore it, reopen the agent and check the original message ID or key. Recovery can reuse a saved turn ending, but cannot recover a result that existed only in memory.
+
+`sessions.cancel()` records the active and queued messages together before acknowledging the stop. An active tool can keep running until it cooperates, but a replacement worker will not resume the stopped messages. Custom stores need atomic `putMessages()` for multi-message stops. If a stop returns `unconfirmed`, check the original messages after reopening rather than repeating a session-wide stop.
 
 A recorded tool call without a recorded result means the tool may have run. Check the destination before repeating an action with side effects. The checkpoint cannot undo an action or guarantee exactly-once execution.
 

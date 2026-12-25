@@ -8,7 +8,7 @@ import { userInput } from "./message-admission.ts";
 import { recoveryEvidence } from "./projection.ts";
 import {
   type DshRuntimeState,
-  commitFlushedResults,
+  settleTurn,
   createLiveSession,
   indexMessage,
   readSessionRawEvents,
@@ -30,7 +30,7 @@ export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise
   for (const live of liveSessions.values()) {
     const unfinished = [...(allMessages.get(live.meta.id)?.values() ?? [])]
       .filter((m) => m.status === "running" || m.status === "queued")
-      .toSorted((a, b) => a.createdAt - b.createdAt);
+      .toSorted((a, b) => a.order - b.order);
     if (!unfinished.length) continue;
     if (options.unfinished === "refuse") {
       throw new Error(
@@ -46,10 +46,7 @@ export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise
       continue;
     }
     const remaining = unfinished.filter((row) => !confirmed.has(row.id));
-    if (confirmed.size) {
-      live.pendingResults = confirmed;
-      await commitFlushedResults(state, live);
-    }
+    if (confirmed.size) await settleTurn(state, live, [...confirmed.values()]);
     if (!remaining.length) continue;
     const { inbox } = dshAgent;
     const pending = new Set(
@@ -58,7 +55,9 @@ export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise
       ),
     );
     // A running admission without a native user entry still needs its original first delivery.
-    const first = delivered.size ? undefined : remaining.find((row) => row.status === "running");
+    const first = delivered.size
+      ? undefined
+      : remaining.find((row) => row.status === "running" || (claimed.has(row.id) && row.whenBusy !== "steer"));
     const missingClaims = new Map<string, DshStoredMessage>();
     for (const row of remaining) {
       if (delivered.has(row.id) || row === first) continue;
@@ -76,7 +75,10 @@ export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise
     if (first) {
       // DSH claims next-step before next-turn. First delivery must precede later steering.
       live.activeTurnMessageIds.push(first.id);
-      const steering = inbox.splice("next-step", 0, inbox.nextStep.length, []);
+      const steering = inbox.nextStep.filter(
+        ({ source }) => source.kind === "fastagent-user" && !claimed.has(source.messageId),
+      );
+      for (const message of steering) inbox.remove(message.id);
       if (!pending.has(first.id)) inbox.prepend("next-turn", userInput(first));
       wakePendingInput(dshAgent);
       for (const message of steering) dshAgent.steer(message);
