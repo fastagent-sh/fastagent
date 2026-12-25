@@ -209,9 +209,9 @@ function failableBackend(inner: DshEventStoreBackend): { backend: DshEventStoreB
       check();
       return inner.getMessageByKey?.(sessionId, key);
     },
-    putMessage: async (message) => {
+    settleMessages: async (id, rows) => {
       check();
-      return inner.putMessage?.(message);
+      return inner.settleMessages(id, rows);
     },
     listMessages: async (sessionId) => {
       check();

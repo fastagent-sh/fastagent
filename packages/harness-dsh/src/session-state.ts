@@ -18,7 +18,7 @@ import {
   agentError,
 } from "@fastagent-sh/client/agent-api";
 import type { EventChannelWatcher, PortableTool } from "@fastagent-sh/fastagent/harness";
-import { deriveContextUsage } from "./projection.ts";
+import { deriveContextUsage, toPublicMessage } from "./projection.ts";
 import type { DshEventStoreBackend, DshHarnessOptions, DshStoredMessage, DshStoredSession } from "./types.ts";
 
 export interface SequencedEvent {
@@ -54,7 +54,8 @@ export interface LiveSession {
   queuedMessages: QueuedMessage[];
   lastAnswerInTurn?: { readonly entryId: string; readonly text: string } | undefined;
   retryCounts: Map<string, number>;
-  cancelRequested: boolean;
+  flushedCount: number;
+  stopping?: Promise<readonly DshStoredMessage[]> | undefined;
   hitStepLimit: boolean;
   compacting: boolean;
   admitChain: Promise<void>;
@@ -96,7 +97,7 @@ export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandl
     activeTurnMessageIds: [],
     queuedMessages: [],
     retryCounts: new Map(),
-    cancelRequested: false,
+    flushedCount: 0,
     hitStepLimit: false,
     compacting: false,
     admitChain: Promise.resolve(),
@@ -104,7 +105,7 @@ export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandl
   };
 }
 
-export function emitNow(live: LiveSession, event: SessionEvent): void {
+function emitNow(live: LiveSession, event: SessionEvent): void {
   const seq = ++live.eventSeq;
   for (const watcher of live.watchers) watcher.push({ seq, event });
 }
@@ -208,9 +209,34 @@ export function indexMessage(state: DshRuntimeState, stored: DshStoredMessage): 
   }
 }
 
-export async function persistMessage(state: DshRuntimeState, row: DshStoredMessage): Promise<void> {
-  await state.store.putMessage(row);
+export async function commitResults(
+  state: DshRuntimeState,
+  live: LiveSession,
+  rows: readonly DshStoredMessage[],
+): Promise<void> {
+  if (!rows.length) return;
+  const sessionId = live.meta.id;
+  try {
+    await state.store.settleMessages(sessionId, rows);
+  } catch (error) {
+    failures.publish({ sessionId, error });
+    // A reply can be lost after the atomic decision. Never repeat a session-wide stop.
+    try {
+      const saved = await Promise.all(rows.map(async (row) => state.store.getMessage(sessionId, row.id)));
+      if (isDeepStrictEqual(saved, rows)) return;
+    } catch (cause) {
+      failures.publish({ sessionId, error: cause });
+    }
+    failSessionWatchersAndWaiters(state.liveSessions, sessionId, error, true);
+    throw agentError("unconfirmed", storageFailure.message, { sessionId });
+  }
+}
+
+export function publishResult(state: DshRuntimeState, live: LiveSession, row: DshStoredMessage) {
   indexMessage(state, row);
+  const message = toPublicMessage(row);
+  emitNow(live, { type: "done", message });
+  notifyMessageSettled(live, message);
 }
 
 export function getStoredMessage(
@@ -221,7 +247,7 @@ export function getStoredMessage(
   return state.allMessages.get(sessionId)?.get(messageId);
 }
 
-export function notifyMessageSettled(live: LiveSession, message: Message): void {
+function notifyMessageSettled(live: LiveSession, message: Message): void {
   const waiters = live.waiters.get(message.id);
   if (waiters !== undefined) {
     for (const waiter of [...waiters]) waiter.resolve(message);

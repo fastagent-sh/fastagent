@@ -95,6 +95,16 @@ async function checkAdmissionTransaction(store: DshEventStoreBackend) {
     await expect(handle.accept(next, { ...row, id: "b", inputSeq: 1 })).rejects.toThrow(/unique|duplicate/i);
     expect((await handle.read()).events).toEqual([event]);
     expect(await store.listMessages(id)).toEqual([row]);
+    const stop = { ...row, status: "canceled" as const };
+    await expect(store.settleMessages(id, [stop, { ...stop, id: "missing" }])).rejects.toThrow(
+      "Cannot settle this receipt",
+    );
+    expect(await store.listMessages(id)).toEqual([row]);
+    await store.settleMessages(id, [stop]);
+    await expect(store.settleMessages(id, [{ ...row, status: "completed" }])).rejects.toThrow(
+      "Cannot settle this receipt",
+    );
+    expect(await store.listMessages(id)).toEqual([stop]);
     await store.updateSessionMeta(id, (m) => ({ ...m, deleted: true }));
     await expect(store.updateSessionMeta(id, (m) => ({ ...m, deleted: false }))).rejects.toThrow(
       "Session is not writable",
@@ -261,6 +271,81 @@ describe("DSH native lifecycle", () => {
       await agent.close();
     }
   });
+  it.each(["confirmed", "unreadable", "rollback"])(
+    "checks all original IDs after losing a stop response: %s",
+    async (fault) => {
+      const { agent, sessionId, storage, faux, answer } = await nativeFixture();
+      const started = Promise.withResolvers<void>(),
+        release = Promise.withResolvers<void>();
+      faux.setResponses([
+        async () => {
+          started.resolve();
+          await release.promise;
+          return answer("late");
+        },
+      ]);
+      const settle = storage.settleMessages.bind(storage);
+      const write = vi.spyOn(storage, "settleMessages").mockImplementationOnce(async (id, rows) => {
+        if (fault !== "rollback") await settle(id, rows);
+        if (fault === "unreadable")
+          vi.spyOn(storage, "getMessage").mockImplementationOnce(() => {
+            throw Error("private read");
+          });
+        throw Error("private stop");
+      });
+      try {
+        const a = await agent.messages.send({ sessionId, content: "A" });
+        await started.promise;
+        const b = await agent.messages.send({ sessionId, content: "B" });
+        const result = agent.sessions.cancel(sessionId);
+        if (fault === "confirmed") await expect(result).resolves.toEqual({ stopped: [a.id, b.id] });
+        else
+          await expect(result).rejects.toMatchObject({
+            code: "unconfirmed",
+            message: expect.not.stringContaining("private"),
+          });
+        release.resolve();
+        await vi.waitFor(() => expect(agent.busy()).toBe(false));
+        expect((await storage.listMessages(sessionId)).map((r) => r.status)).toEqual(
+          fault === "rollback" ? ["running", "queued"] : ["canceled", "canceled"],
+        );
+        if (fault === "confirmed")
+          expect((await agent.messages.get({ sessionId, messageId: a.id })).status).toBe("canceled");
+        else await expect(agent.sessions.cancel(sessionId)).rejects.toMatchObject({ code: "unconfirmed" });
+        expect(write).toHaveBeenCalledTimes(1);
+      } finally {
+        release.resolve();
+        await agent.close();
+      }
+    },
+  );
+
+  it("only persists stop cursors that survived the checkpoint", async () => {
+    const { agent, sessionId, storage, writer } = await nativeFixture();
+    const blocked = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const append = writer.append.bind(writer);
+    writer.append = async (events) => {
+      if (events.some((e) => e.type === "user/message")) {
+        blocked.resolve();
+        await release.promise;
+      }
+      await append(events);
+    };
+    try {
+      const a = await agent.messages.send({ sessionId, content: "A" });
+      await blocked.promise;
+      await expect(agent.sessions.cancel(sessionId)).resolves.toEqual({ stopped: [a.id] });
+      const stored = await storage.getMessage(sessionId, a.id);
+      expect(stored?.status).toBe("canceled");
+      expect(stored?.entryId).toBeUndefined();
+      release.resolve();
+      expect((await agent.messages.get({ sessionId, messageId: a.id }, { wait: 2 })).entryId).toBeUndefined();
+    } finally {
+      release.resolve();
+      await agent.close();
+    }
+  });
   it("does not dispatch a stopped claim restored before setup", async () => {
     const { agent, sessionId, storage, writer, open, faux, answer } = await nativeFixture();
     const replacement = new MemoryDshEventStore();
@@ -271,13 +356,17 @@ describe("DSH native lifecycle", () => {
       const cut = events.findIndex((e) => e.type === "step/start");
       expect(events[cut - 1]?.type).toBe("agent/inbox/spliced");
       const h = await replacement.create(writer.header);
-      await h.append(events.slice(0, cut));
-      await h.close();
-      for (const row of await storage.listMessages(sessionId)) {
-        const { answer: _answer, entryId: _entryId, ...input } = row;
-        await replacement.putMessage({ ...input, status: "canceled" });
-      }
       for (const meta of await storage.listSessionMetas()) await replacement.putSessionMeta(meta);
+      const [row] = await storage.listMessages(sessionId);
+      if (!row) throw new Error("Missing input");
+      const { answer: _answer, entryId: _entryId, ...input } = row;
+      const event = events[row.inputSeq];
+      if (!event) throw new Error("Missing input event");
+      await h.append(events.slice(0, row.inputSeq));
+      await h.accept(event, { ...input, status: "running" });
+      await h.append(events.slice(row.inputSeq + 1, cut));
+      await h.close();
+      await replacement.settleMessages(sessionId, [{ ...input, status: "canceled" }]);
     } finally {
       await agent.close();
     }
@@ -850,15 +939,17 @@ describe("@fastagent-sh/harness-dsh PostgreSQL persistence", () => {
         /was taken over by another process/,
       );
       await expect(
-        held.putMessage?.({
-          id: "fenced-msg",
-          sessionId: "shared-id",
-          status: "queued",
-          whenBusy: "queue",
-          inputSeq: 0,
-          createdAt: 1,
-          updatedAt: 1,
-        }),
+        held.settleMessages("shared-id", [
+          {
+            id: "fenced-msg",
+            sessionId: "shared-id",
+            status: "queued",
+            whenBusy: "queue",
+            inputSeq: 0,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ]),
       ).rejects.toThrow(/was taken over by another process/);
 
       await successor.close();
@@ -1093,12 +1184,13 @@ describe("@fastagent-sh/harness-dsh PostgreSQL persistence", () => {
           idempotencyKey: "idem-pg-1",
           status: "completed" as const,
           whenBusy: "queue" as const,
-          inputSeq: 0,
+          inputSeq: events.length,
           metadata: { note: "消息体🎉".repeat(80) },
           createdAt: 1,
           updatedAt: 2,
         };
-        await store.putMessage?.(bigMessage);
+        await handle.accept({ seq: events.length, type: "agent/inbox/spliced" }, { ...bigMessage, status: "running" });
+        await store.settleMessages("s-chunked", [bigMessage]);
         expect(await store.getMessageByKey?.("s-chunked", "idem-pg-1")).toEqual(bigMessage);
         expect(await store.getMessage?.("s-chunked", "m-big")).toEqual(bigMessage);
 
@@ -1116,28 +1208,27 @@ describe("@fastagent-sh/harness-dsh PostgreSQL persistence", () => {
         expect(txQueries.some((sql) => sql.includes("UPDATE dsh_leases"))).toBe(false);
         expect(txQueries.some((sql) => sql.includes("UPDATE dsh_metadata"))).toBe(true);
 
+        const concurrent = Array.from({ length: 6 }, (_, i) => ({
+          id: `m-${i}`,
+          sessionId: "s-chunked",
+          inputSeq: events.length + 1 + i,
+          status: "running" as const,
+          whenBusy: "queue" as const,
+          metadata: { note: `版本-${i}-`.repeat(50) },
+          createdAt: 1,
+          updatedAt: 10 + i,
+        }));
+        for (const row of concurrent) await handle.accept({ seq: row.inputSeq, type: "agent/inbox/spliced" }, row);
         await Promise.all([
-          ...Array.from({ length: 6 }, (_, idx) =>
-            store.putMessage?.({
-              id: "m-concurrent",
-              sessionId: "s-chunked",
-              whenBusy: "queue",
-              status: idx % 2 === 0 ? "running" : "completed",
-              inputSeq: 0,
-              metadata: { note: `版本-${idx}-`.repeat(50) },
-              createdAt: 1,
-              updatedAt: 10 + idx,
-            }),
-          ),
-          ...Array.from({ length: 6 }, () => store.getMessage?.("s-chunked", "m-concurrent")),
+          ...concurrent.map((row) => store.settleMessages("s-chunked", [{ ...row, status: "completed" }])),
+          ...concurrent.map((row) => store.getMessage("s-chunked", row.id)),
           db.query(
             "UPDATE dsh_leases SET lease_until = now() + interval '30 seconds' WHERE instance = $1 AND owner = $2",
             [instance, store.owner],
           ),
         ]);
         expect(unexpectedLost).toBeUndefined();
-        const finalConcurrent = await store.getMessage?.("s-chunked", "m-concurrent");
-        expect(finalConcurrent?.id).toBe("m-concurrent");
+        for (const row of concurrent) expect((await store.getMessage("s-chunked", row.id))?.status).toBe("completed");
 
         await handle.close();
         await store.close();

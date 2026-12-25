@@ -135,7 +135,8 @@ export interface DshEventStoreBackend {
   listSessionMetas(): Promise<readonly DshStoredSession[]>;
   getMessage(sessionId: string, messageId: string): Promise<DshStoredMessage | undefined>;
   getMessageByKey(sessionId: string, idempotencyKey: string): Promise<DshStoredMessage | undefined>;
-  putMessage(message: DshStoredMessage): Promise<void>;
+  /** Transition the given open receipts to terminal outcomes together, or none. */
+  settleMessages(sessionId: string, rows: readonly DshStoredMessage[]): Promise<void>;
   listMessages(sessionId?: string): Promise<readonly DshStoredMessage[]>;
   putAttachment(attachment: DshStoredAttachment): Promise<void>;
   getAttachment(sessionId: string, ref: string): Promise<DshStoredAttachment | undefined>;

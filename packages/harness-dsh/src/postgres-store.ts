@@ -466,18 +466,21 @@ export async function openPostgresDshStore(
       return row === undefined ? undefined : (JSON.parse(row.message_json) as DshStoredMessage);
     },
 
-    async putMessage(message) {
+    async settleMessages(id, rows) {
       assertStoreOpen();
-      const msgJson = JSON.stringify(message);
       await runFencedWrite(async (tx) => {
-        await tx.query(
-          `INSERT INTO dsh_messages (instance, session_id, message_id, idempotency_key, message_json)
-           VALUES ($1, $2, $3, $4, $5)
-           ON CONFLICT (instance, session_id, message_id) DO UPDATE SET
-             idempotency_key = EXCLUDED.idempotency_key,
-             message_json = EXCLUDED.message_json`,
-          [instance, message.sessionId, message.id, message.idempotencyKey ?? null, msgJson],
-        );
+        await currentMeta(tx, id);
+        for (const row of rows) {
+          if (row.sessionId !== id || row.status === "running" || row.status === "queued")
+            throw new Error("Cannot settle this receipt");
+          const updated = await tx.query<{ message_id: string }>(
+            `UPDATE dsh_messages SET message_json=$4
+            WHERE instance=$1 AND session_id=$2 AND message_id=$3 AND (message_json::json->>'inputSeq')::integer=$5
+            AND message_json::json->>'status' IN ('running','queued') RETURNING message_id`,
+            [instance, id, row.id, JSON.stringify(row), row.inputSeq],
+          );
+          if (!updated.length) throw new Error("Cannot settle this receipt");
+        }
       });
     },
 
