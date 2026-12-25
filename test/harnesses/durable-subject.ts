@@ -29,7 +29,7 @@ import {
   createInterruptCoordinator,
   sqliteInterruptStore,
 } from "../../packages/fastagent/src/interrupts/index.ts";
-import type { AgentApiSubject } from "./agent-api-conformance.ts";
+import { type AgentApiSubject, questionTool } from "./agent-api-conformance.ts";
 
 const PROVIDER = "subject";
 
@@ -67,7 +67,7 @@ function systemText(messages: readonly Message[]): string {
 
 const STREAMED = new Set(["slow", "ponder"]);
 
-const HITL_TOOLS = new Set(["approve_hold", "ask_input"]);
+const HITL_TOOLS = new Set(["approve_hold", "ask_input", "ask_pair", "ask_changed"]);
 
 /** What the model does, chosen by the message it answers (agent-api-conformance.ts lists the words). */
 function responder() {
@@ -103,6 +103,8 @@ function respond(text: string) {
     case "finish":
     case "stream":
     case "nested":
+    case "ask_pair":
+    case "ask_changed":
     case "ask_input":
       return fauxAssistantMessage([fauxToolCall(text, {})], { stopReason: "toolUse" });
     case "approve_hold":
@@ -315,6 +317,8 @@ export function durableSubject(
         return `step:${args.step}:${effects}`;
       },
     }),
+    questionTool("ask_pair"),
+    questionTool("ask_changed"),
     defineTool({
       name: "ask_input",
       description: "Requests structured target region input from the caller",

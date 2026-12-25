@@ -119,6 +119,8 @@ export default defineTool({
 
 `schema` accepts any JSON Schema (`as const` inferred) or Standard JSON Schema v1 (Zod v4, Valibot, ArkType, Effect Schema). Submitted input is validated against `schema` before `messages.resolve` accepts it—invalid input rejects with `AgentError("invalid_request")` (`400`) while keeping the interrupt paused.
 
+A single directly invoked tool can ask several questions in order. Each has its own interrupt ID, even when schemas match. On each response the tool runs again from the beginning. Keep prompts, schemas and question order stable, and put side effects **after** all questions. The runtime checks each saved answer against its original position, prompt and schema before returning it. A changed question or another pause in a parallel tool round produces a tool error. No JavaScript stack is restored.
+
 ## 3. Combine `codemode` fan-out reads with top-level HITL gates
 
 Use [`codemode`](tools.md#single-turn-tool-batching-codemode) to batch non-interactive lookups. The runtime does not infer whether an arbitrary tool changes external state. Gate sensitive actions explicitly and enforce authorization in the tool or destination.

@@ -78,6 +78,7 @@ function toStoredItem(
       createdAt: staged.createdAt,
     },
     rawArgs: staged.rawArgs,
+    priorAnswers: staged.priorAnswers,
     ...(placeholderEntryId === undefined ? {} : { placeholderEntryId }),
     state: { status: "pending" },
   };
@@ -237,7 +238,7 @@ export function transitionToReparked(params: {
   const { currentState, messageId, sessionId, parkedItem, now } = params;
   const curMsg = currentState.messages[messageId];
   if (curMsg === undefined) return undefined;
-  const nextItem = toStoredItem(sessionId, messageId, parkedItem);
+  const nextItem = toStoredItem(sessionId, messageId, parkedItem, curMsg.items[0]?.placeholderEntryId);
   const reParked: StoredInterruptMessage = {
     ...curMsg,
     phase: "parked",
