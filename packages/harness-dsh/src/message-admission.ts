@@ -19,6 +19,7 @@ import {
   type DshRuntimeState,
   type LiveSession,
   type Waiter,
+  checkReceipt,
   getStoredMessage,
   persistMessage,
   persistSessionMeta,
@@ -38,22 +39,21 @@ export async function waitForMessage(
 ): Promise<Message> {
   const current = getStoredMessage(state, live.meta.id, messageId);
   if (current === undefined) throw agentError("not_found", `message "${messageId}" not found`);
-  if (hasEnded(current) || waitSeconds === undefined || waitSeconds <= 0) {
-    return toPublicMessage(current);
-  }
   if (signal?.aborted) throw signal.reason;
+  const checking = checkReceipt(state, live, messageId);
+  const wait = waitSeconds !== undefined && waitSeconds > 0;
+  if (!checking && (hasEnded(current) || !wait)) return toPublicMessage(current);
 
   return new Promise<Message>((resolve, reject) => {
-    let waiterSet = live.waiters.get(messageId);
-    if (waiterSet === undefined) {
-      waiterSet = new Set();
-      live.waiters.set(messageId, waiterSet);
-    }
+    let left = false;
+    let verified = !checking;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const cleanup = () => {
       if (timer !== undefined) clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
-      waiterSet?.delete(waiter);
+      left = true;
+      checking?.leave();
+      live.waiters.get(messageId)?.delete(waiter);
     };
     const waiter: Waiter = {
       resolve: (msg) => {
@@ -69,15 +69,32 @@ export async function waitForMessage(
       cleanup();
       reject(signal?.reason);
     };
-    if (Number.isFinite(waitSeconds)) {
+    if (wait && Number.isFinite(waitSeconds)) {
       timer = setTimeout(() => {
-        cleanup();
-        const latest = getStoredMessage(state, live.meta.id, messageId);
-        resolve(toPublicMessage(latest ?? current));
+        if (!verified) {
+          waiter.reject(
+            agentError("unconfirmed", "The message receipt could not be verified in time", {
+              sessionId: live.meta.id,
+              messageId,
+            }),
+          );
+          return;
+        }
+        waiter.resolve(toPublicMessage(getStoredMessage(state, live.meta.id, messageId) ?? current));
       }, waitSeconds * 1000);
     }
-    waiterSet.add(waiter);
     signal?.addEventListener("abort", onAbort, { once: true });
+    const observe = () => {
+      if (left) return;
+      verified = true;
+      const latest = getStoredMessage(state, live.meta.id, messageId) ?? current;
+      if (hasEnded(latest) || !wait) return waiter.resolve(toPublicMessage(latest));
+      const waiters = live.waiters.get(messageId) ?? new Set<Waiter>();
+      waiters.add(waiter);
+      live.waiters.set(messageId, waiters);
+    };
+    if (checking) void checking.checked.then(observe, waiter.reject);
+    else observe();
   });
 }
 
@@ -85,6 +102,8 @@ export async function admitMessage(
   state: DshRuntimeState,
   rawRequest: SendRequest,
   commands: readonly AgentCommand[],
+  wait?: number,
+  signal?: AbortSignal,
 ): Promise<{ message: Message; replayed: boolean }> {
   const request = decodeRequest(SendRequest, rawRequest, "messages.send");
   const live = requireSession(state, request.sessionId);
@@ -94,14 +113,11 @@ export async function admitMessage(
   const whenBusy = request.whenBusy ?? "queue";
   const { rawParts, expandedParts } = normalizeSendContent(request.content, commands);
 
-  return withAdmission(state, live, async () => {
+  const admitted = await withAdmission(state, live, async () => {
     if (idempotencyKey !== undefined) {
       const existingId = state.messagesByKey.get(live.meta.id)?.get(idempotencyKey);
       if (existingId !== undefined) {
-        const existing = getStoredMessage(state, live.meta.id, existingId);
-        if (existing !== undefined) {
-          return { message: toPublicMessage(existing), replayed: true };
-        }
+        return { id: existingId, replayed: true };
       }
     }
 
@@ -222,6 +238,10 @@ export async function admitMessage(
       dshAgent.followup(dshUser);
     }
 
-    return { message: toPublicMessage(stored), replayed: false };
+    return { id: stored.id, replayed: false };
   });
+
+  // Replays and direct reads verify the same receipt outside the admission lock.
+  const message = await waitForMessage(state, live, admitted.id, wait, signal);
+  return { message, replayed: admitted.replayed };
 }

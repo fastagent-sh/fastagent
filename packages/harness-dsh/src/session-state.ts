@@ -61,7 +61,6 @@ export interface LiveSession {
   compacting: boolean;
   readonly failedSettlements: Set<string>;
   admitChain?: Promise<void> | undefined;
-  deleteLock?: Promise<void>;
 }
 
 /** Shared mutable runtime state owned by `openDshAgent` and passed to sibling runtime modules. */
@@ -103,8 +102,12 @@ export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandl
   };
 }
 
-export async function withAdmission<T>(state: DshRuntimeState, live: LiveSession, work: () => Promise<T>): Promise<T> {
+export function requireOpen(state: DshRuntimeState) {
   if (state.closing) throw agentError("unavailable", "The agent is closing");
+}
+
+export async function withAdmission<T>(state: DshRuntimeState, live: LiveSession, work: () => Promise<T>): Promise<T> {
+  requireOpen(state);
   const previous = live.admitChain;
   const gate = Promise.withResolvers<void>();
   live.admitChain = gate.promise;
@@ -175,26 +178,45 @@ export function confirmStop(state: DshRuntimeState, live: LiveSession, rows: rea
   publishTerminal(state, live, rows.slice(running));
 }
 
-export async function verifySettlements(state: DshRuntimeState, live: LiveSession, ids = [...live.failedSettlements]) {
-  if (!ids.length) return;
-  const sessionId = live.meta.id;
-  const saved = await readLedger(state.store, sessionId, ids);
+function confirmSettlements(state: DshRuntimeState, live: LiveSession, saved: readonly DshStoredMessage[]) {
   const ended = saved.filter(hasEnded);
   for (const row of ended) live.failedSettlements.delete(row.id);
   publishTerminal(state, live, ended);
-  const missing = ids.find((id) => live.failedSettlements.has(id));
-  if (missing !== undefined)
-    throw agentError("unconfirmed", "Could not verify earlier message settlement", { sessionId, messageId: missing });
+  const missing = saved.find((row) => !hasEnded(row));
+  if (missing)
+    throw agentError("unconfirmed", "Could not verify earlier message settlement", {
+      sessionId: live.meta.id,
+      messageId: missing.id,
+    });
 }
 
-export async function checkReceipt(state: DshRuntimeState, live: LiveSession, id: string) {
-  if (!live.unresolvedStop?.includes(id) && !live.failedSettlements.has(id)) return;
-  await withAdmission(state, live, async () => {
-    if (live.failedSettlements.has(id)) await verifySettlements(state, live, [id]);
-    if (!live.unresolvedStop?.includes(id)) return;
-    const saved = await readStop(state.store, live.meta.id, live.unresolvedStop);
-    if (saved) confirmStop(state, live, saved);
+export async function verifySettlements(state: DshRuntimeState, live: LiveSession) {
+  if (!live.failedSettlements.size) return;
+  confirmSettlements(state, live, await readLedger(state.store, live.meta.id, [...live.failedSettlements]));
+}
+
+export function checkReceipt(state: DshRuntimeState, live: LiveSession, id: string) {
+  if (!live.unresolvedStop?.includes(id) && !live.failedSettlements.has(id)) return undefined;
+  // A detached reader releases its queue slot. A late store reply must not publish stale state.
+  const detached = Promise.withResolvers<void>();
+  let left = false;
+  const checked = withAdmission(state, live, async () => {
+    if (left) return;
+    if (live.failedSettlements.has(id)) {
+      const saved = await Promise.race([readLedger(state.store, live.meta.id, [id]), detached.promise]);
+      if (saved && !left) confirmSettlements(state, live, saved);
+    } else if (live.unresolvedStop?.includes(id)) {
+      const saved = await Promise.race([readStop(state.store, live.meta.id, live.unresolvedStop), detached.promise]);
+      if (saved && !left) confirmStop(state, live, saved);
+    }
   });
+  return {
+    checked,
+    leave() {
+      left = true;
+      detached.resolve();
+    },
+  };
 }
 
 // Check capability before signaling the native driver. A failed write may have lost only its reply.
@@ -315,7 +337,6 @@ export async function readSessionRawEvents(
 
 export function hasSessionWork(live: LiveSession): boolean {
   return (
-    live.admitChain !== undefined ||
     live.unresolvedStop !== undefined ||
     live.failedSettlements.size > 0 ||
     live.dshAgent?.status === "running" ||

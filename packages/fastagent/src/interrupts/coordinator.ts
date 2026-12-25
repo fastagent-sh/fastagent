@@ -408,7 +408,31 @@ export async function createInterruptCoordinator(options: {
     }
   };
 
-  const dispatchAdmittedSendLocked = async (request: SendRequest): Promise<{ message: Message; replayed: boolean }> => {
+  // Bound verification without long-polling the inner message before checking for an interrupt.
+  const readReceipt = async (key: MessageKey, options?: WaitOptions): Promise<Message> => {
+    const { signal, wait } = options ?? {};
+    signal?.throwIfAborted();
+    const inner = requireInner();
+    if (!wait) return inner.messages.get(key, signal ? { signal } : undefined);
+    const deadline = new AbortController();
+    const timer = setTimeout(() => {
+      deadline.abort(
+        agentError("unconfirmed", "The message receipt could not be verified in time", { sessionId: key.sessionId }),
+      );
+    }, wait * 1000);
+    try {
+      return await inner.messages.get(key, {
+        signal: signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const dispatchAdmittedSendLocked = async (
+    request: SendRequest,
+    options?: WaitOptions,
+  ): Promise<{ message: Message; replayed: boolean }> => {
     const agent = requireInner();
     const sessionId = SessionId.make(request.sessionId);
     const existingState = states.get(sessionId);
@@ -431,12 +455,13 @@ export async function createInterruptCoordinator(options: {
     }
 
     if (request.idempotencyKey !== undefined) {
-      const innerExisting = await agent.messages
-        .get({ sessionId, idempotencyKey: IdempotencyKey.make(request.idempotencyKey) })
-        .catch((err: unknown) => {
+      const innerExisting = await readReceipt({ sessionId, idempotencyKey: request.idempotencyKey }, options).catch(
+        (err: unknown) => {
+          options?.signal?.throwIfAborted();
           if ((err as { code?: unknown } | null)?.code === "not_found") return undefined;
           throw err;
-        });
+        },
+      );
       if (innerExisting !== undefined) return { message: innerExisting, replayed: true };
     }
 
@@ -724,7 +749,7 @@ export async function createInterruptCoordinator(options: {
     const signal = waitOptions?.signal;
     if (signal?.aborted) throw signal.reason;
 
-    const resolveCurrent = async (): Promise<Message> => {
+    const resolveCurrent = async (options?: WaitOptions): Promise<Message> => {
       const state = states.get(key.sessionId);
       if (state !== undefined) {
         if (key.messageId !== undefined && state.messages[key.messageId] !== undefined) {
@@ -735,20 +760,21 @@ export async function createInterruptCoordinator(options: {
           if (byKey !== undefined) return toPublicInterruptMessage(byKey);
         }
       }
-      if (key.messageId !== undefined) {
-        return requireInner().messages.get({ sessionId: key.sessionId, messageId: key.messageId });
-      }
-      return requireInner().messages.get({
-        sessionId: key.sessionId,
-        idempotencyKey: key.idempotencyKey as IdempotencyKey,
-      });
+      const ref =
+        key.messageId !== undefined
+          ? { sessionId: key.sessionId, messageId: key.messageId }
+          : { sessionId: key.sessionId, idempotencyKey: key.idempotencyKey as IdempotencyKey };
+      return readReceipt(ref, options);
     };
 
-    const initial = await resolveCurrent();
+    const started = performance.now();
+    const initial = await resolveCurrent(waitOptions);
+    if (signal?.aborted) throw signal.reason;
     if (hasEnded(initial) || isAwaitingAction(initial) || waitSeconds === undefined || waitSeconds <= 0) {
       return initial;
     }
-    if (signal?.aborted) throw signal.reason;
+    const remaining = Math.max(0, waitSeconds * 1000 - (performance.now() - started));
+    if (remaining === 0) return initial;
 
     return new Promise<Message>((resolve, reject) => {
       let waiterSet = waiters.get(initial.id);
@@ -780,7 +806,7 @@ export async function createInterruptCoordinator(options: {
         timer = setTimeout(() => {
           cleanup();
           void resolveCurrent().then(resolve, reject);
-        }, waitSeconds * 1000);
+        }, remaining);
       }
       waiterSet.add(waiter);
       signal?.addEventListener("abort", onAbort, { once: true });
@@ -789,7 +815,7 @@ export async function createInterruptCoordinator(options: {
         void requireInner()
           .messages.get(
             { sessionId: key.sessionId, messageId: initial.id },
-            { wait: waitSeconds, ...(signal ? { signal } : {}) },
+            { wait: remaining / 1000, ...(signal ? { signal } : {}) },
           )
           .then((innerMsg) => {
             const doneAttempt = attemptsByInnerId.get(initial.id) ?? activeAttempts.get(key.sessionId);
@@ -1042,10 +1068,20 @@ export async function createInterruptCoordinator(options: {
             const decoded = decodeRequest(SendRequest, rawRequest, "messages.send");
             if (sendOptions?.wait !== undefined) decodeRequest(Wait, sendOptions.wait, "wait");
             if (sendOptions?.signal?.aborted) throw sendOptions.signal.reason;
-            const { message } = await withSessionLock(decoded.sessionId, () => dispatchAdmittedSendLocked(rawRequest));
-            if (sendOptions?.wait === undefined) return message;
+            const started = performance.now();
+            const { message, replayed } = await withSessionLock(decoded.sessionId, () =>
+              dispatchAdmittedSendLocked(rawRequest, sendOptions),
+            );
+            if (sendOptions?.wait === undefined || hasEnded(message)) return message;
+            const wait = replayed
+              ? Math.max(0, sendOptions.wait - (performance.now() - started) / 1000)
+              : sendOptions.wait;
+            if (wait === 0) return message;
             try {
-              return await waitForOuterMessage({ sessionId: message.sessionId, messageId: message.id }, sendOptions);
+              return await waitForOuterMessage(
+                { sessionId: message.sessionId, messageId: message.id },
+                { ...sendOptions, wait },
+              );
             } catch (error) {
               if (sendOptions.signal?.aborted) throw sendOptions.signal.reason;
               if ((error as { code?: unknown } | null)?.code === "unconfirmed") throw error;
@@ -1072,7 +1108,8 @@ export async function createInterruptCoordinator(options: {
             return messageStream(
               {
                 events: (sid, after) => eventsOf(sid, after === undefined ? {} : { after }),
-                admit: (req) => withSessionLock(decoded.sessionId, () => dispatchAdmittedSendLocked(req)),
+                admit: (req) =>
+                  withSessionLock(decoded.sessionId, () => dispatchAdmittedSendLocked(req, streamOptions)),
                 get: (sid, mid) => getOuterMessage(SessionId.make(sid), MessageId.make(mid)),
                 entry: async (sid, eid) => {
                   let cursor: string | undefined;

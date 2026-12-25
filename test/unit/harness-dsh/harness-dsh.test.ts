@@ -104,6 +104,10 @@ describe("DSH stop durability", () => {
       expect(agent.busy()).toBe(true);
       const closing = [agent.close(), agent.close()];
       await expect(agent.sessions.cancel(sessionId)).rejects.toMatchObject({ code: "unavailable" });
+      await expect(agent.sessions.create()).rejects.toMatchObject({ code: "unavailable" });
+      await expect(agent.sessions.update(sessionId, { title: "late" })).rejects.toMatchObject({ code: "unavailable" });
+      await expect(agent.sessions.compact(sessionId)).rejects.toMatchObject({ code: "unavailable" });
+      await expect(agent.sessions.delete(sessionId)).rejects.toMatchObject({ code: "unavailable" });
       await expect(agent.messages.send({ sessionId, content: "C" })).rejects.toMatchObject({ code: "unavailable" });
       const first = await Promise.race([
         Promise.race(closing).then(() => "closed"),
@@ -123,6 +127,156 @@ describe("DSH stop durability", () => {
       gate.resolve();
       release();
       await agent.close();
+    }
+  });
+
+  it("drains a delete queued behind a stop before releasing the worker", async () => {
+    const { agent, store, start, sessionId, release, open } = await heldTurn();
+    const stopped = Promise.withResolvers<void>();
+    const stopping = Promise.withResolvers<void>();
+    const deleting = Promise.withResolvers<void>();
+    const deleted = Promise.withResolvers<void>();
+    const save = store.putMessages.bind(store);
+    const saveMeta = store.putSessionMeta.bind(store);
+    store.putMessages = async (rows) => {
+      stopping.resolve();
+      await stopped.promise;
+      await save(rows);
+    };
+    store.putSessionMeta = async (meta) => {
+      if (meta.deleted) {
+        deleting.resolve();
+        await deleted.promise;
+      }
+      await saveMeta(meta);
+    };
+    try {
+      await start();
+      const stop = agent.sessions.cancel(sessionId);
+      await stopping.promise;
+      release();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const remove = agent.sessions.delete(sessionId);
+      const lateUpdate = agent.sessions.update(sessionId, { title: "after delete" }).catch((error: unknown) => error);
+      const close = agent.close();
+      stopped.resolve();
+      await stop;
+      await deleting.promise;
+      const first = await Promise.race([
+        close.then(() => "closed"),
+        new Promise<string>((r) => setImmediate(() => r("pending"))),
+      ]);
+      expect(first).toBe("pending");
+      expect(agent.busy()).toBe(true);
+      deleted.resolve();
+      await Promise.all([remove, close]);
+      expect(await lateUpdate).toMatchObject({ code: "not_found" });
+      const replacement = await open();
+      try {
+        await expect(replacement.sessions.get(sessionId)).rejects.toMatchObject({ code: "not_found" });
+      } finally {
+        await replacement.close();
+      }
+    } finally {
+      stopped.resolve();
+      deleted.resolve();
+      release();
+      await agent.close();
+    }
+  });
+
+  it.each(["direct", "wrapped"])("bounds %s receipt checks without canceling the stop", async (binding) => {
+    const { agent, store, start, sessionId, release } = await heldTurn();
+    const { createInterruptCoordinator, memoryInterruptStore } = await import(
+      "../../../packages/fastagent/src/interrupts/index.ts"
+    );
+    const coordinator = await createInterruptCoordinator({ store: memoryInterruptStore() });
+    const reader = binding === "direct" ? agent : coordinator.wrapAgent(agent);
+    const writing = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    const save = store.putMessages.bind(store);
+    store.putMessages = async (rows) => {
+      writing.resolve();
+      await gate.promise;
+      await save(rows);
+    };
+    try {
+      const a = await start();
+      const stop = agent.sessions.cancel(sessionId);
+      await writing.promise;
+      release();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const ctrl = new AbortController();
+      const reason = new Error("reader left");
+      const reading = reader.messages.get(a, { wait: 10, signal: ctrl.signal }).catch((error: unknown) => error);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      ctrl.abort(reason);
+      expect(await Promise.race([reading, new Promise<void>((r) => setImmediate(r))])).toBe(reason);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      const timed = reader.messages.get(a, { wait: 1 }).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await Promise.race([timed, Promise.resolve("pending")])).toMatchObject({ code: "unconfirmed" });
+      vi.useRealTimers();
+      gate.resolve();
+      expect(await stop).toEqual({ stopped: [a.messageId] });
+      expect((await reader.messages.get(a)).status).toBe("canceled");
+    } finally {
+      vi.useRealTimers();
+      release();
+      gate.resolve();
+      await reader.close();
+    }
+  });
+
+  it.each(["get", "retry"])("detaches a stalled %s without blocking another reader", async (operation) => {
+    const { agent, store, start, sessionId, release } = await heldTurn();
+    const { createInterruptCoordinator, memoryInterruptStore } = await import(
+      "../../../packages/fastagent/src/interrupts/index.ts"
+    );
+    const coordinator = await createInterruptCoordinator({ store: memoryInterruptStore() });
+    const reader = coordinator.wrapAgent(agent);
+    const gate = Promise.withResolvers<void>();
+    const reading = Promise.withResolvers<void>();
+    try {
+      const a = await start();
+      const request = { sessionId, content: "B", idempotencyKey: "queued" };
+      await agent.messages.send(request);
+      const save = store.putMessages.bind(store);
+      const read = store.getMessage.bind(store);
+      store.putMessages = async (rows) => {
+        await save(rows);
+        throw new Error("reply lost");
+      };
+      store.getMessage = async () => {
+        throw new Error("read unavailable");
+      };
+      await expect(agent.sessions.cancel(sessionId)).rejects.toMatchObject({ code: "unconfirmed" });
+      release();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      store.getMessage = async (...args) => {
+        reading.resolve();
+        await gate.promise;
+        return read(...args);
+      };
+      const ctrl = new AbortController();
+      const reason = new Error("reader left");
+      const first = (
+        operation === "get"
+          ? reader.messages.get(a, { signal: ctrl.signal })
+          : reader.messages.send(request, { signal: ctrl.signal })
+      ).catch((error: unknown) => error);
+      await reading.promise;
+      ctrl.abort(reason);
+      expect(await Promise.race([first, new Promise<void>((r) => setImmediate(r))])).toBe(reason);
+      store.getMessage = read;
+      const second = agent.messages.get(a);
+      expect(await Promise.race([second, new Promise<void>((r) => setImmediate(r))])).toMatchObject({
+        status: "canceled",
+      });
+    } finally {
+      release();
+      gate.resolve();
+      await reader.close();
     }
   });
 
@@ -180,12 +334,17 @@ describe("DSH stop durability", () => {
       await expect(agent.sessions.cancel(sessionId)).rejects.toMatchObject({ code: "unconfirmed" });
       release();
       await expect(agent.messages.get(a)).rejects.toMatchObject({ code: "unconfirmed" });
+      await expect(agent.messages.send({ sessionId, content: "B", idempotencyKey: "queued" })).rejects.toMatchObject({
+        code: "unconfirmed",
+      });
       store.getMessage = async (session, id) => (id === b.id ? undefined : read(session, id));
       await expect(agent.messages.get(a)).rejects.toMatchObject({ code: "unconfirmed" });
       store.getMessage = read;
       const replay = vi.fn(save);
       store.putMessages = replay;
-      expect((await agent.messages.get({ sessionId, idempotencyKey: "queued" })).id).toBe(b.id);
+      const retried = await agent.messages.send({ sessionId, content: "B", idempotencyKey: "queued" });
+      expect(retried).toMatchObject({ id: b.id, status: "canceled" });
+      expect(await agent.messages.get({ sessionId, idempotencyKey: "queued" })).toEqual(retried);
       expect(replay).not.toHaveBeenCalled();
       expect((await agent.messages.get(a, { wait: 5 })).status).toBe("canceled");
       expect((await agent.messages.get({ sessionId, messageId: b.id })).status).toBe("canceled");

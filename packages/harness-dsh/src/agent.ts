@@ -80,7 +80,6 @@ import {
   failSessionWatchersAndWaiters,
   getStoredMessage,
   hasSessionWork,
-  checkReceipt,
   confirmStop,
   verifySettlements,
   prepareStopWrite,
@@ -88,6 +87,7 @@ import {
   withAdmission,
   pushStateSnapshot,
   readSessionRawEvents,
+  requireOpen,
   requireSession,
 } from "./session-state.ts";
 import { leavableIterator, messageStream } from "@fastagent-sh/client/stream";
@@ -272,6 +272,28 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     return projectSessionLog(rawEvents, live.costBySeq).map((item) => item.entry);
   };
 
+  // Creation has no live session to serialize against yet.
+  const creations = new Set<Promise<Session>>();
+  function trackCreation(create: DshAgent["sessions"]["create"]): DshAgent["sessions"]["create"] {
+    return async (options) => {
+      requireOpen(state);
+      const pending = create(options);
+      creations.add(pending);
+      try {
+        return await pending;
+      } finally {
+        creations.delete(pending);
+      }
+    };
+  }
+
+  function sessionChange<Args extends unknown[], T>(change: (live: LiveSession, ...args: Args) => Promise<T>) {
+    return async (sessionId: string, ...args: Args) => {
+      const live = requireSession(state, sessionId);
+      return withAdmission(state, live, () => change(live, ...args));
+    };
+  }
+
   const agent: DshAgent = {
     async info(): Promise<AgentInfo> {
       const availableModels = options.models !== undefined ? await options.models.getAvailable() : [];
@@ -309,7 +331,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     },
 
     sessions: {
-      async create(createOptions: CreateSessionOptions = {}): Promise<Session> {
+      create: trackCreation(async (createOptions: CreateSessionOptions = {}): Promise<Session> => {
         const decoded = decodeRequest(CreateSessionOptions, createOptions, "sessions.create");
         const { title, thinkingLevel } = decoded;
         if (decoded.tools !== undefined) {
@@ -393,7 +415,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
         applyScopedSettings(state, live);
         await persistSessionMeta(state, meta);
         return buildSessionSnapshot(state, live);
-      },
+      }),
 
       async get(sessionId: string): Promise<Session> {
         return buildSessionSnapshot(state, requireSession(state, sessionId));
@@ -420,9 +442,8 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
         };
       },
 
-      async update(sessionId: string, changes: SessionChanges): Promise<Session> {
+      update: sessionChange(async (live, changes: SessionChanges) => {
         const decoded = decodeRequest(SessionChanges, changes, "sessions.update");
-        const live = requireSession(state, sessionId);
         const keys = Object.keys(decoded).filter((k) => decoded[k as keyof SessionChanges] !== undefined);
         if (keys.length === 0) {
           throw agentError("invalid_request", "update requires at least one field");
@@ -488,16 +509,12 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
         const snapshot = await buildSessionSnapshot(state, live);
         broadcast(live, { type: "state", session: snapshot });
         return snapshot;
-      },
+      }),
 
       async delete(sessionId: string): Promise<void> {
-        const live = state.liveSessions.get(sessionId);
-        if (live === undefined || live.meta.deleted || live.deleteLock !== undefined) {
-          throw agentError("not_found", `session "${sessionId}" not found`);
-        }
-        live.meta = { ...live.meta, deleted: true, updatedAt: Date.now() };
-        live.deleteLock = (async () => {
-          await live.admitChain;
+        const live = requireSession(state, sessionId);
+        return withAdmission(state, live, async () => {
+          live.meta = { ...live.meta, deleted: true, updatedAt: Date.now() };
           live.dshAgent?.cancel({ kind: "user" });
           const deletedError: AgentErrorData = {
             code: "not_found",
@@ -519,10 +536,11 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
           live.instructionsDisposer?.();
           live.toolsDisposer?.();
           await persistSessionMeta(state, live.meta);
+          await live.dshHandle?.dispose();
+          await Promise.all(live.runningWrites);
+          await live.pendingSettlement;
           state.liveSessions.delete(sessionId);
-          await live.dshHandle?.dispose().catch(() => {});
-        })();
-        await live.deleteLock;
+        });
       },
 
       async entries(sessionId: string, entriesOptions?: EntriesOptions): Promise<Page<Entry>> {
@@ -583,9 +601,8 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
         });
       },
 
-      async compact(sessionId: string, compactOptions?: { instructions?: string }): Promise<void> {
+      compact: sessionChange(async (live, compactOptions?: { instructions?: string }) => {
         const decoded = decodeRequest(CompactOptions, compactOptions ?? {}, "sessions.compact");
-        const live = requireSession(state, sessionId);
         const dshAgent = await ensureDshAgent(state, live);
         live.compacting = true;
         broadcast(live, { type: "compaction_started", trigger: "manual" });
@@ -633,7 +650,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
           live.compacting = false;
           await pushStateSnapshot(state, live);
         }
-      },
+      }),
 
       events(sessionId: string, eventOptions?: { after?: string; signal?: AbortSignal }): AsyncIterable<SessionEvent> {
         let cleanup = () => {};
@@ -702,17 +719,15 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
       async send(request: SendRequest, sendOptions?: { wait?: number; signal?: AbortSignal }): Promise<Message> {
         const wait = sendOptions?.wait === undefined ? undefined : decodeRequest(Wait, sendOptions.wait, "wait");
         if (sendOptions?.signal?.aborted) throw sendOptions.signal.reason;
-        const { message } = await admitMessage(state, request, commandsOf());
-        const live = state.liveSessions.get(message.sessionId);
-        if (live === undefined) return message;
-        return waitForMessage(state, live, message.id, wait, sendOptions?.signal);
+        const { message } = await admitMessage(state, request, commandsOf(), wait, sendOptions?.signal);
+        return message;
       },
 
       stream(request: SendRequest, streamOptions?: { signal?: AbortSignal }): AsyncIterable<MessageStreamEvent> {
         return messageStream(
           {
             events: (sessionId, after) => agent.sessions.events(sessionId, after === undefined ? undefined : { after }),
-            admit: (req) => admitMessage(state, req, commandsOf()),
+            admit: (req) => admitMessage(state, req, commandsOf(), undefined, streamOptions?.signal),
             get: (sessionId, messageId) => agent.messages.get({ sessionId, messageId }),
             entry: async (sessionId, entryId) => {
               const live = requireSession(state, sessionId);
@@ -740,7 +755,6 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
         if (messageId === undefined || getStoredMessage(state, live.meta.id, messageId) === undefined) {
           throw agentError("not_found", "message not found");
         }
-        await checkReceipt(state, live, messageId);
         return waitForMessage(state, live, messageId, wait, getOptions?.signal);
       },
 
@@ -752,14 +766,20 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     },
 
     busy(): boolean {
-      return state.liveSessions.values().some((live) => hasSessionWork(live) || live.pendingSettlement !== undefined);
+      return (
+        creations.size > 0 ||
+        state.liveSessions
+          .values()
+          .some((live) => live.admitChain !== undefined || hasSessionWork(live) || live.pendingSettlement !== undefined)
+      );
     },
 
     close: () => (state.closing ??= shutdown()),
   };
 
   async function shutdown(): Promise<void> {
-    await Promise.all([...state.liveSessions.values()].map((live) => live.admitChain));
+    // Each caller receives its own write failure; shutdown waits for every writer before disposal.
+    await Promise.allSettled([...creations, ...state.liveSessions.values().map((live) => live.admitChain)]);
     for (const live of state.liveSessions.values()) {
       for (const watcher of [...live.watchers]) watcher.end();
       live.watchers.clear();
