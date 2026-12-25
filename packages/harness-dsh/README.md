@@ -63,6 +63,12 @@ If storage cannot open a writer, the new message is not accepted. Retry with the
 
 If the final flush or message write fails, a waiting caller can receive `unconfirmed`. Restore storage and check the original message ID or key before submitting more work. The adapter checks uncertain writes before saving a result again. On reopen it can recover a missing result from a durable turn ending tied to that message. An in-memory result alone cannot survive worker loss.
 
-A recorded tool call without a recorded result means the tool may have run. Check the destination before repeating an action with side effects. The checkpoint cannot undo an action, guarantee exactly-once execution, or reconstruct missing evidence from an older worker.
+A recorded tool call without a recorded result means the tool may have run. Check the destination before repeating an action with side effects. The checkpoint cannot undo an action or guarantee exactly-once execution.
+
+### Upgrading with unfinished work
+
+Drain unfinished work before upgrading where possible. A previous worker could run a tool before saving its call. When the original request survives but dispatch cannot be ruled out, both the model and session history report an unknown outcome. FastAgent preserves the native log.
+
+If the interrupted work cannot be identified safely, automatic recovery stops for that session's outstanding messages. Check `messages.get()` for `status: "failed"` and `error.code: "unconfirmed"`. Verify external state before submitting new work. Other sessions remain available. A newer worker cannot enforce these checks on a worker running older code.
 
 This adapter pins DSH packages at `0.2.2-rc.5`. See [Configuration](https://github.com/fastagent-sh/fastagent/blob/main/docs/configuration.md) and [Moving an agent between hosts](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md#moving-an-agent-between-hosts).

@@ -5,10 +5,17 @@ import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import type { SessionEvent } from "@deepseek-ai/dsh-session";
 import { MessageId } from "@fastagent-sh/client/agent-api";
 import { ensureDshAgent, wakePendingInput } from "./event-bridge.ts";
-import { recordedTurnResults } from "./projection.ts";
+import { dispatchEvidence, recordedTurnResults } from "./projection.ts";
 import { type DshRuntimeState, commitFlushedResults, createLiveSession, indexMessage } from "./session-state.ts";
 import type { DshStoredMessage } from "./types.ts";
 import { toDshBlocks } from "./validation.ts";
+
+function userInput(row: DshStoredMessage) {
+  return createUserMessage({
+    content: toDshBlocks(row.modelContent),
+    source: { kind: "fastagent-user", messageId: row.id, displayContent: row.displayContent },
+  });
+}
 
 export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise<void> {
   const { store, options, liveSessions, allMessages } = state;
@@ -42,76 +49,65 @@ export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise
       await commitFlushedResults(state, live);
     }
     const remaining = unfinished.filter((m) => !confirmed.has(m.id));
-    const runningMsgs = remaining.filter((m) => m.status === "running");
-    const queuedMsgs = remaining.filter((m) => m.status === "queued");
+    if (!remaining.length) continue;
+    const { inputs, unsafeStep, undispatched } = dispatchEvidence(events);
+    const groups = Map.groupBy(remaining, (m) => m.status === "running" || inputs.has(m.id));
+    const runningMsgs = groups.get(true) ?? [];
+    const queuedMsgs = groups.get(false) ?? [];
+    if (unsafeStep || runningMsgs.some((m) => !inputs.has(m.id) && m.id !== undispatched)) {
+      // A later submission must not wake an older copy of the refused work.
+      const ids = new Set(remaining.map((m) => m.id));
+      for (const item of [...dshAgent.inbox.nextStep, ...dshAgent.inbox.nextTurn]) {
+        const { source } = item;
+        if ((source.kind === "fastagent-user" || source.kind === "fastagent-recovery") && ids.has(source.messageId)) {
+          dshAgent.inbox.remove(item.id);
+        }
+      }
+      await state.ctx.sessions.flush(dshAgent.session);
+      for (const row of remaining) {
+        live.pendingResults.set(row.id, {
+          ...row,
+          status: "failed",
+          updatedAt: Date.now(),
+          error: {
+            code: "unconfirmed",
+            message:
+              "Recovery stopped because earlier actions may have run. Check external state before submitting new work.",
+            retryable: false,
+          },
+        });
+      }
+      await commitFlushedResults(state, live);
+      continue;
+    }
     for (const q of queuedMsgs) {
       live.queuedMessages.push({ id: MessageId.make(q.id), mode: q.whenBusy === "steer" ? "steer" : "queue" });
     }
 
-    const pendingInDsh = new Set<string>();
-    for (const item of [...dshAgent.inbox.nextStep, ...dshAgent.inbox.nextTurn]) {
-      if (item.source.kind === "fastagent-user") pendingInDsh.add(item.source.messageId);
-    }
-
-    if (runningMsgs.length > 0) {
-      const target = runningMsgs[0] as DshStoredMessage;
+    const target = runningMsgs[0];
+    if (target) {
       live.activeTurnMessageIds.push(...runningMsgs.map((m) => m.id));
-      // Clear any inbox items that survived SIGKILL so the recovery turn runs strictly
-      // BEFORE queued follow-up turns (DSH claims `next-turn` before `next-step` at turn start).
-      if (dshAgent.inbox.nextStep.length > 0 || dshAgent.inbox.nextTurn.length > 0) {
-        dshAgent.inbox.clear();
-      }
-      const loggedMessageIds = new Set<string>();
-      for (const ev of events) {
-        if (ev.type === "user/message" && ev.data.source.kind === "fastagent-user") {
-          loggedMessageIds.add(ev.data.source.messageId);
-        }
-      }
-      const unloggedRunning = runningMsgs.filter((m) => !loggedMessageIds.has(m.id));
-      if (unloggedRunning.length === 0) {
-        const recoveryMsg = createUserMessage({
-          content: [{ type: "text", text: "" }],
-          source: { kind: "fastagent-recovery", messageId: target.id },
-        });
-        dshAgent.followup(recoveryMsg);
+      // Resume the interrupted turn before pending inbox items.
+      dshAgent.inbox.clear();
+      if (target.id === undispatched && !target.entryId) {
+        dshAgent.followup(userInput(target));
       } else {
-        for (const msg of unloggedRunning) {
-          const dshUser = createUserMessage({
-            content: toDshBlocks(msg.modelContent),
-            source: {
-              kind: "fastagent-user",
-              messageId: msg.id,
-              displayContent: msg.displayContent,
-            },
-          });
-          dshAgent.followup(dshUser);
-        }
+        dshAgent.followup(
+          createUserMessage({
+            content: [{ type: "text", text: "" }],
+            source: { kind: "fastagent-recovery", messageId: target.id },
+          }),
+        );
       }
-      for (const q of queuedMsgs) {
-        const dshUser = createUserMessage({
-          content: toDshBlocks(q.modelContent),
-          source: {
-            kind: "fastagent-user",
-            messageId: q.id,
-            displayContent: q.displayContent,
-          },
-        });
-        dshAgent.followup(dshUser);
-      }
-    } else if (queuedMsgs.length > 0) {
-      if (pendingInDsh.size) wakePendingInput(dshAgent);
-      const missingQueued = queuedMsgs.filter((q) => !pendingInDsh.has(q.id));
-      for (const q of missingQueued) {
-        const dshUser = createUserMessage({
-          content: toDshBlocks(q.modelContent),
-          source: {
-            kind: "fastagent-user",
-            messageId: q.id,
-            displayContent: q.displayContent,
-          },
-        });
-        dshAgent.followup(dshUser);
-      }
+    }
+    const pending = new Set(
+      [...dshAgent.inbox.nextStep, ...dshAgent.inbox.nextTurn].flatMap(({ source }) =>
+        source.kind === "fastagent-user" ? [source.messageId] : [],
+      ),
+    );
+    if (!target && pending.size) wakePendingInput(dshAgent);
+    for (const q of queuedMsgs) {
+      if (!pending.has(q.id)) dshAgent.followup(userInput(q));
     }
   }
 }

@@ -6,7 +6,7 @@ import type { Agent as DshLoopAgent, AssistantStreamFrame } from "@deepseek-ai/d
 import type { ReasoningEffortId } from "@deepseek-ai/dsh-llm";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { type Json, hasEnded } from "@fastagent-sh/client/agent-api";
-import { addTokens, isRetryableLlmFailure, projectSessionEvent, turnResult } from "./projection.ts";
+import { addTokens, dispatchEvidence, isRetryableLlmFailure, projectSessionEvent, turnResult } from "./projection.ts";
 import {
   type DshRuntimeState,
   type LiveSession,
@@ -70,7 +70,9 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
   const agentCtx = dshAgent.ctx;
   const fail = (error: unknown) => failSessionWatchersAndWaiters(state.liveSessions, live.meta.id, error);
 
-  for (const event of dshAgent.session.snapshotEvents()) {
+  const history = dshAgent.session.snapshotEvents();
+  live.uncertainToolResults = dispatchEvidence(history).uncertain;
+  for (const event of history) {
     if (event.type === "assistant/message") {
       for (const block of event.data.message.content) {
         if (block.type === "tool-call") live.toolNamesByCallId.set(block.id, block.name);
@@ -97,7 +99,18 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
       }
       return { kind: "reject" as const };
     }
-    return next();
+    // Mark delivery, not enqueue: a different worker can claim a persisted inbox item.
+    const decision = await next();
+    if (decision.kind === "reject") return decision;
+    return {
+      ...decision,
+      messages: decision.messages.map((message) => {
+        const { source } = message;
+        return source.kind === "fastagent-user" || source.kind === "fastagent-recovery"
+          ? { ...message, source: { ...source, dispatchCheckpoint: true as const } }
+          : message;
+      }),
+    };
   });
 
   agentCtx.on("agent/request-error", async (payload, next) => {

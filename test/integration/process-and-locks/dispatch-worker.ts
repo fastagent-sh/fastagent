@@ -34,7 +34,23 @@ const outer = defineTool({
 const faux = fauxProvider({ provider: "fixture", models: [{ id: "m" }] });
 const call = () =>
   fauxAssistantMessage([fauxToolCall(phase === "nested" ? "outer" : "mark", {})], { stopReason: "toolUse" });
-if (phase === "recover") {
+if (phase === "model") {
+  faux.setResponses([
+    () => {
+      process.kill(process.pid, "SIGKILL");
+      throw new Error("SIGKILL failed");
+    },
+  ]);
+} else if (phase === "resume-model") {
+  faux.setResponses([fauxAssistantMessage("resumed")]);
+} else if (phase === "blocked") {
+  faux.setResponses([
+    ({ messages }) => {
+      appendFileSync(join(dir, "observed"), `${JSON.stringify(messages.at(-1)?.content)}\n`);
+      return fauxAssistantMessage("independent");
+    },
+  ]);
+} else if (phase === "recover") {
   faux.setResponses([
     ({ messages }) => {
       const result = messages.find((message) => message.role === "toolResult");
@@ -93,7 +109,7 @@ const service = binding === "http" ? await local.serve({ apiKeys: [apiKey] }) : 
 const agent = service ? connectAgent(`http://127.0.0.1:${await service.listen(0, "127.0.0.1")}`, { apiKey }) : local;
 const session = join(dir, "session");
 const idempotencyKey = "original";
-if (phase !== "recover") {
+if (phase !== "recover" && phase !== "blocked" && phase !== "resume-model") {
   const { id } = await agent.sessions.create();
   writeFileSync(session, id);
   await agent.messages.send({ sessionId: id, content: "mark", idempotencyKey }, { wait: 10 });
@@ -101,6 +117,22 @@ if (phase !== "recover") {
 }
 const sessionId = readFileSync(session, "utf8");
 const message = await agent.messages.get({ sessionId, idempotencyKey }, { wait: 10 });
-assert.equal(message.status, "completed");
+if (phase === "blocked") {
+  assert.equal(message.status, "failed");
+  assert.equal(message.error?.code, "unconfirmed");
+  assert.equal(message.error.retryable, false);
+  const replay = await agent.messages.send({ sessionId, idempotencyKey, content: "mark" });
+  assert.deepEqual(replay, message);
+  const other = await agent.sessions.create();
+  assert.equal(
+    (await agent.messages.send({ sessionId: other.id, content: "other" }, { wait: 10 })).answer?.text,
+    "independent",
+  );
+} else {
+  assert.equal(message.status, "completed");
+  if (phase === "resume-model") assert.equal(message.answer?.text, "resumed");
+  const entries = await agent.sessions.entries(sessionId);
+  writeFileSync(join(dir, "history"), JSON.stringify(entries.data.filter((entry) => entry.kind === "tool_result")));
+}
 await service?.close();
 await local.close();

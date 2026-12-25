@@ -3,7 +3,7 @@
  * `Usage` / `ContextUsage` derivation, and `AgentErrorData` classification.
  */
 import type { ContentBlock, LlmFailure, TokenUsage } from "@deepseek-ai/dsh-llm";
-import type { SessionEvent, TurnEndReason } from "@deepseek-ai/dsh-session";
+import { TOOL_NOT_STARTED, type SessionEvent, type TurnEndReason } from "@deepseek-ai/dsh-session";
 import type { Models } from "@earendil-works/pi-ai";
 import {
   type AgentErrorData,
@@ -29,6 +29,7 @@ declare module "@deepseek-ai/dsh-llm" {
   interface MessageSourceMap {
     "fastagent-user": {
       readonly kind: "fastagent-user";
+      readonly dispatchCheckpoint?: true;
       readonly messageId: string;
       readonly displayContent: readonly ContentPart[];
     };
@@ -38,6 +39,7 @@ declare module "@deepseek-ai/dsh-llm" {
     };
     "fastagent-recovery": {
       readonly kind: "fastagent-recovery";
+      readonly dispatchCheckpoint?: true;
       readonly messageId: string;
     };
   }
@@ -137,13 +139,85 @@ export interface ProjectedEntryResult {
   readonly tokens?: Tokens;
 }
 
-/**
- * Project one DSH `SessionEvent` into a FastAgent `Entry`, or `undefined` for internal lifecycle events.
- */
+export const unknownDispatch =
+  "The tool may have run, but its outcome is unknown. Verify external state or ask the user before repeating an action with side effects.";
+
+// A writer can lose a call start, or even the entire response. Only an incorporated
+// input identifies the policy of the worker that actually ran that turn.
+export function dispatchEvidence(events: readonly SessionEvent[]) {
+  const uncertain = new Set<string>();
+  const inputs = new Set<string>();
+  let guarded = false;
+  let advertised = false;
+  let stepped = false;
+  let queuedHead: string | undefined;
+  let proposed: string | undefined;
+  let undispatched: string | undefined;
+  let interrupted = false;
+  for (const event of events) {
+    switch (event.type) {
+      case "agent/inbox/spliced": {
+        if (event.data.target !== "next-turn" || event.data.start !== 0) break;
+        const source = event.data.inserted[0]?.source;
+        queuedHead =
+          source?.kind === "fastagent-user" || source?.kind === "fastagent-recovery" ? source.messageId : undefined;
+        break;
+      }
+      case "turn/start":
+        proposed = queuedHead;
+        guarded = false;
+        stepped = false;
+        undispatched = undefined;
+        interrupted = false;
+        inputs.clear();
+        advertised = false;
+        break;
+      case "step/start":
+        stepped = true;
+        advertised = false;
+        break;
+      case "user/message": {
+        const source = event.data.source;
+        if (source.kind === "fastagent-user" || source.kind === "fastagent-recovery") {
+          inputs.add(source.messageId);
+          guarded ||= source.dispatchCheckpoint === true;
+        }
+        break;
+      }
+      case "assistant/message":
+        advertised = event.data.message.content.some((block) => block.type === "tool-call");
+        break;
+      case "tool/result":
+        if (
+          !guarded &&
+          event.data.error?.code === TOOL_NOT_STARTED &&
+          event.data.error.name === "ToolNotStartedError"
+        ) {
+          uncertain.add(event.data.message.id);
+        }
+        break;
+      case "turn/end": {
+        const { reason } = event.data;
+        const disposed = reason.kind === "aborted" && reason.reason.kind === "disposed";
+        if (disposed && !stepped) undispatched = proposed;
+        interrupted = (disposed && stepped) || reason.kind === "interrupted";
+        break;
+      }
+    }
+  }
+  return {
+    uncertain,
+    inputs,
+    undispatched,
+    unsafeStep: interrupted && !guarded && !advertised,
+  };
+}
+
 export function projectSessionEvent(
   event: SessionEvent,
   toolNamesByCallId: Map<string, string>,
   costBySeq?: ReadonlyMap<number, number>,
+  uncertain?: ReadonlySet<string>,
 ): ProjectedEntryResult | undefined {
   const id = entryIdForSeq(event.seq);
   const timestamp = event.time;
@@ -227,7 +301,7 @@ export function projectSessionEvent(
     const payload = event.data;
     const toolCallId = payload.message.toolCallId;
     const toolName = toolNamesByCallId.get(toolCallId) ?? "tool";
-    const text = blocksToText(payload.message.content);
+    const text = uncertain?.has(payload.message.id) ? unknownDispatch : blocksToText(payload.message.content);
     const hasDetails = payload.meta !== undefined && payload.meta !== null;
     const data: Record<string, unknown> = {
       toolCallId,
@@ -259,8 +333,9 @@ export function projectSessionLog(
 ): ProjectedEntryResult[] {
   const toolNamesByCallId = new Map<string, string>();
   const out: ProjectedEntryResult[] = [];
+  const { uncertain } = dispatchEvidence(events);
   for (const event of events) {
-    const projected = projectSessionEvent(event, toolNamesByCallId, costBySeq);
+    const projected = projectSessionEvent(event, toolNamesByCallId, costBySeq, uncertain);
     if (projected !== undefined) out.push(projected);
   }
   return out;

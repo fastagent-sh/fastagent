@@ -60,6 +60,22 @@ describe("DSH dispatch checkpoints", () => {
     return { store, agent, sessionId, writer: await created.promise, execute, faux, open };
   }
 
+  it("resumes an accepted input when shutdown closed its turn before the first step", async () => {
+    const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
+    const { agent, sessionId, faux, open } = await checkpointSession();
+    const key = { sessionId, idempotencyKey: "before-step" };
+    faux.setResponses([fauxAssistantMessage("once")]);
+    await agent.messages.send({ ...key, content: "A" });
+    await agent.close();
+    const next = await open();
+    try {
+      expect((await next.messages.get(key, { wait: 3 })).answer?.text).toBe("once");
+      expect(faux.state.callCount).toBe(1);
+    } finally {
+      await next.close();
+    }
+  });
+
   it("refuses new input on a broken writer and recovers only the accepted work", async () => {
     const { fauxAssistantMessage, fauxToolCall } = await import("@earendil-works/pi-ai");
     const { store, agent, sessionId, writer, execute, faux, open } = await checkpointSession();

@@ -48,6 +48,7 @@ export interface LiveSession {
   pendingResults: Map<string, DshStoredMessage>;
   bufferedEvents: SessionEvent[];
   storageStatus: "ready" | "unconfirmed" | "broken";
+  uncertainToolResults?: ReadonlySet<string>;
   toolNamesByCallId: Map<string, string>;
   costBySeq: Map<number, number>;
   pendingCosts: number[];

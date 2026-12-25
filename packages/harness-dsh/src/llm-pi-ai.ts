@@ -35,6 +35,7 @@ import {
   type HarnessTelemetryContext,
   type HarnessTelemetrySpan,
 } from "@fastagent-sh/fastagent/harness";
+import { unknownDispatch } from "./projection.ts";
 import type { DshStoredAttachment } from "./types.ts";
 
 /** Inline image marker embedded in DSH user messages so adapters can supply raw bytes to pi-ai. */
@@ -47,6 +48,7 @@ interface PiAiCostRecord {
 }
 
 export interface PiAiAdapterHooks {
+  uncertainToolResults?: (sessionId: string) => ReadonlySet<string> | undefined;
   /** Resolve a durable attachment ref for a session so image blocks reach pi-ai as base64. */
   resolveAttachment?: (sessionId: string, ref: string) => Promise<DshStoredAttachment | undefined>;
   /** Report the exact cost of a completed model call. */
@@ -65,6 +67,7 @@ async function toPiMessages(
   system: string | undefined,
   sessionId: string | undefined,
   resolveAttachment: PiAiAdapterHooks["resolveAttachment"],
+  uncertain: ReadonlySet<string> | undefined,
 ): Promise<PiMessage[]> {
   const out: PiMessage[] = [];
   if (system !== undefined && system.length > 0) {
@@ -163,7 +166,7 @@ async function toPiMessages(
     }
     if (msg.role === "tool") {
       const toolCallId = msg.toolCallId;
-      const text = extractText(msg.content);
+      const text = uncertain?.has(msg.id) ? unknownDispatch : extractText(msg.content);
       const toolResult: PiToolResultMessage = {
         role: "toolResult",
         toolCallId,
@@ -238,6 +241,7 @@ export class PiAiModelsAdapter extends LlmAdapter {
       options.system,
       options.sessionId,
       this.hooks.resolveAttachment,
+      options.sessionId === undefined ? undefined : this.hooks.uncertainToolResults?.(options.sessionId),
     );
     const piTools: PiTool[] | undefined = options.tools?.map((tool) => ({
       name: tool.name,

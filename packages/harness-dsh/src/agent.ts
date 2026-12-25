@@ -229,6 +229,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
       const providerIds = options.models.getProviders().map((provider) => provider.id);
       if (providerIds.length > 0) {
         const adapter = new PiAiModelsAdapter(options.models, {
+          uncertainToolResults: (id) => state.liveSessions.get(id)?.uncertainToolResults,
           resolveAttachment: async (sessionId, ref) => store.getAttachment?.(sessionId, ref),
           onCallCost: (sessionId, record) => {
             if (sessionId === undefined) return;

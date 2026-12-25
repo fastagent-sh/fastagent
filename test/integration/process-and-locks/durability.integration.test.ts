@@ -152,6 +152,55 @@ describe("openLockedStorage: exclusive SQLite locking across processes", () => {
 });
 
 describe("@fastagent-sh/harness-dsh SIGKILL crash recovery on SQLite", () => {
+  const worker = fileURLToPath(new URL("./dispatch-worker.ts", import.meta.url));
+  const runDispatch = (dir: string, transport: string, cut: string) =>
+    promisify(execFile)(process.execPath, ["--conditions=@fastagent-sh/source", worker, dir, transport, cut], {
+      timeout: 12_000,
+    });
+
+  it("resumes a checkpointed model request without an assistant response", async () => {
+    const dir = freshDir("fa-dsh-model-");
+    await expect(runDispatch(dir, "embedded", "model")).rejects.toMatchObject({ signal: "SIGKILL" });
+    await runDispatch(dir, "http", "resume-model");
+  });
+
+  it.each(["tool/call", "assistant/message", "user/message"])(
+    "handles an older writer missing %s and its suffix",
+    async (cut) => {
+      const dir = freshDir("fa-dsh-legacy-");
+      await expect(runDispatch(dir, "embedded", "pending")).rejects.toMatchObject({ signal: "SIGKILL" });
+      const receipts = join(dir, "receipts");
+      expect(readFileSync(receipts, "utf8")).toBe("entered\n");
+      // Reproduce the durable prefix left by a writer without a dispatch barrier.
+      const db = new DatabaseSync(join(dir, ".state", "agent.sqlite"));
+      try {
+        db.prepare(
+          "DELETE FROM dsh_events WHERE seq >= (SELECT MIN(seq) FROM dsh_events WHERE json_extract(event_json, '$.type') = ?)",
+        ).run(cut);
+        db.exec(
+          "UPDATE dsh_events SET event_json = json_remove(event_json, '$.data.source.dispatchCheckpoint') WHERE json_extract(event_json, '$.type') = 'user/message'",
+        );
+      } finally {
+        db.close();
+      }
+      if (cut === "tool/call") {
+        await runDispatch(dir, "http", "recover");
+        for (const file of ["observed", "history"]) {
+          const view = readFileSync(join(dir, file), "utf8");
+          expect(view).toContain("outcome is unknown");
+          expect(view).not.toContain("Retry it if it is still needed");
+        }
+        await runDispatch(dir, "embedded", "recover");
+        expect(readFileSync(join(dir, "history"), "utf8")).toContain("outcome is unknown");
+      } else {
+        await runDispatch(dir, "http", "blocked");
+        await runDispatch(dir, "embedded", "blocked");
+        expect(readFileSync(join(dir, "observed"), "utf8").trim().split("\n")).toEqual(['"other"', '"other"']);
+      }
+      expect(readFileSync(receipts, "utf8")).toBe("entered\n");
+    },
+  );
+
   it.each([
     ["missing", "embedded", "TOOL_NOT_STARTED"],
     ["pending", "embedded", "TOOL_OUTCOME_UNKNOWN"],
@@ -160,11 +209,7 @@ describe("@fastagent-sh/harness-dsh SIGKILL crash recovery on SQLite", () => {
     ["committed", "http", null],
   ] as const)("preserves %s dispatch evidence across %s worker loss", async (phase, binding, code) => {
     const dir = freshDir("fa-dsh-dispatch-");
-    const worker = fileURLToPath(new URL("./dispatch-worker.ts", import.meta.url));
-    const run = (transport: string, cut: string) =>
-      promisify(execFile)(process.execPath, ["--conditions=@fastagent-sh/source", worker, dir, transport, cut], {
-        timeout: 12_000,
-      });
+    const run = (transport: string, cut: string) => runDispatch(dir, transport, cut);
     const evidence = () => {
       const db = new DatabaseSync(join(dir, ".state", "agent.sqlite"), { readOnly: true });
       try {
