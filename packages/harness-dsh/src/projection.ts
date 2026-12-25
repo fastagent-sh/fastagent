@@ -383,6 +383,9 @@ export function isRetryableLlmFailure(failure: LlmFailure): boolean {
 
 /** Classify a DSH `LlmFailure` into FastAgent's `AgentErrorData`. */
 export function classifyLlmFailure(failure: LlmFailure): AgentErrorData {
+  if (failure.code === "DSH_CHECKPOINT_FAILED") {
+    return { code: "unavailable", message: failure.message, retryable: false };
+  }
   if (failure.code === "AUTH") {
     return { code: "auth_required", message: failure.message, retryable: false };
   }

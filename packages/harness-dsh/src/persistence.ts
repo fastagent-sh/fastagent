@@ -4,6 +4,7 @@
  * FastAgent's session metadata, message ledger, and attachments alongside the event log.
  */
 import type { Context } from "@deepseek-ai/cordis";
+import { LlmError } from "@deepseek-ai/dsh-llm";
 import {
   SESSION_FORMAT_VERSION,
   type SessionEvent,
@@ -322,7 +323,7 @@ function wrapHandle(id: SessionId, inner: DshSessionHandle, onStorageError?: (er
  */
 export function createDshPersistencePlugin(
   backend: DshEventStoreBackend,
-  onStorageError?: (sessionId: string | undefined, error: unknown) => void,
+  onStorageError?: (sessionId: string | undefined, error: unknown, status?: "broken") => void,
 ): new (
   ctx: Context,
 ) => SessionPersistence {
@@ -335,9 +336,13 @@ export function createDshPersistencePlugin(
     constructor(ctx: Context) {
       super(ctx);
       // DSH can turn a rejected checkpoint into model-visible tool output.
-      const checkpointError = (sessionId: string, error: unknown) => {
-        onStorageError?.(sessionId, error);
-        return new Error("Could not confirm the DSH session checkpoint");
+      const checkpointError = (sessionId: string, error: unknown, status?: "broken") => {
+        onStorageError?.(sessionId, error, status);
+        // AgentLoop preserves structured failure codes only for LlmError.
+        return LlmError.fromFailure({
+          code: "DSH_CHECKPOINT_FAILED",
+          message: "Could not confirm the DSH session checkpoint",
+        });
       };
       ctx.on("session/event", (session, event) => {
         const entry = this.activeWriters.get(session.id);
@@ -349,7 +354,8 @@ export function createDshPersistencePlugin(
           try {
             await entry.handle.append([event as unknown as DshSessionEvent]);
           } catch (error) {
-            throw checkpointError(session.id, error);
+            // The rejected chain must not skip a missing sequence on the next append.
+            throw checkpointError(session.id, error, "broken");
           }
         });
         // Prevent unhandled rejection; callers observe failures on session/flush or via onStorageError.
@@ -358,11 +364,13 @@ export function createDshPersistencePlugin(
       ctx.on("session/flush", async (session) => {
         const entry = this.activeWriters.get(session.id);
         await entry?.chain;
+        if (!entry || entry.handle.closed) {
+          throw checkpointError(session.id, new SessionHandleClosedError(session.id, "flush"), "broken");
+        }
         try {
-          if (!entry || entry.handle.closed) throw new SessionHandleClosedError(session.id, "flush");
           await entry.handle.flush();
         } catch (error) {
-          throw checkpointError(session.id, error);
+          throw checkpointError(session.id, error, entry.handle.closed ? "broken" : undefined);
         }
       });
     }

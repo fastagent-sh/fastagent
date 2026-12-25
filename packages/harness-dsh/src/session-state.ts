@@ -43,7 +43,7 @@ export interface LiveSession {
   eventSeq: number;
   pendingSettlement?: Promise<void> | undefined;
   bufferedEvents: SessionEvent[];
-  storageErrored: boolean;
+  storageStatus: "ready" | "unconfirmed" | "broken";
   toolNamesByCallId: Map<string, string>;
   costBySeq: Map<number, number>;
   pendingCosts: number[];
@@ -83,7 +83,7 @@ export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandl
     waiters: new Map(),
     eventSeq: 0,
     bufferedEvents: [],
-    storageErrored: false,
+    storageStatus: "ready",
     toolNamesByCallId: new Map(),
     costBySeq: new Map(),
     pendingCosts: [],
@@ -118,13 +118,14 @@ export function failSessionWatchersAndWaiters(
   liveSessions: ReadonlyMap<string, LiveSession>,
   sessionId: string | undefined,
   error: unknown,
+  status: "unconfirmed" | "broken" = "unconfirmed",
 ): void {
   storageFailures.publish({ sessionId, error });
   const message = "Could not confirm session storage. Check the original messages before taking further action.";
   const errData: AgentErrorData = { code: "unavailable", message, retryable: true };
   const targets = sessionId !== undefined ? [liveSessions.get(sessionId)].filter(Boolean) : [...liveSessions.values()];
   for (const live of targets as LiveSession[]) {
-    live.storageErrored = true;
+    if (live.storageStatus !== "broken") live.storageStatus = status;
     live.bufferedEvents.length = 0;
     const seq = ++live.eventSeq;
     for (const watcher of [...live.watchers]) {

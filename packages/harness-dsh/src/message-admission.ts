@@ -80,6 +80,14 @@ export async function waitForMessage(
   });
 }
 
+function requireWritable(live: LiveSession) {
+  if (live.storageStatus !== "ready") {
+    throw agentError("unavailable", "Session storage is unavailable. Reopen the agent before sending new work.", {
+      sessionId: live.meta.id,
+    });
+  }
+}
+
 export async function admitMessage(
   state: DshRuntimeState,
   rawRequest: SendRequest,
@@ -142,7 +150,7 @@ export async function admitMessage(
       }
     }
 
-    live.storageErrored = false;
+    requireWritable(live);
     const dshAgent = await ensureDshAgent(state, live);
     const busy = dshAgent.status === "running" || live.activeTurnMessageIds.length > 0;
     if (busy && whenBusy === "reject") {
@@ -193,6 +201,8 @@ export async function admitMessage(
       createdAt: now,
       updatedAt: now,
     };
+    // The active turn can lose its writer while this input's attachments are being stored.
+    requireWritable(live);
     await persistMessage(state, stored);
 
     if (busy) {

@@ -181,8 +181,8 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     ctx.plugin(SessionStore);
     ctx.plugin(SessionProjectionRegistry);
     ctx.plugin(
-      createDshPersistencePlugin(store, (sessionId, error) =>
-        failSessionWatchersAndWaiters(state.liveSessions, sessionId, error),
+      createDshPersistencePlugin(store, (sessionId, error, status) =>
+        failSessionWatchersAndWaiters(state.liveSessions, sessionId, error, status),
       ),
     );
     ctx.plugin(LlmRuntime);

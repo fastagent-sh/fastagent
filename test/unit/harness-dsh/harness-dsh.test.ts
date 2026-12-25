@@ -21,46 +21,163 @@ import { loadSourceDefinition } from "../../../packages/fastagent/src/harnesses/
 import { resolveHarnessProvider } from "../../../packages/fastagent/src/harnesses/harness-loader.ts";
 import { openAgent } from "../../../packages/fastagent/src/harnesses/local-agent.ts";
 import { type ServedPostgres, freshInstance, servedPostgres } from "../../doubles/postgres-double.ts";
-import { agentApiConformance } from "../../harnesses/agent-api-conformance.ts";
+import { agentApiConformance, attach } from "../../harnesses/agent-api-conformance.ts";
 import { dshSubject } from "../../harnesses/dsh-subject.ts";
 
 describe("DSH dispatch checkpoints", () => {
-  it.each(["model flush failure", "tool flush failure", "cancel", "closed writer"])(
-    "blocks dispatch on %s",
-    async (fault) => {
-      const { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } = await import("@earendil-works/pi-ai");
-      const store = new MemoryDshEventStore();
-      const create = store.create.bind(store);
-      const entered = Promise.withResolvers<void>();
-      const release = Promise.withResolvers<void>();
-      const created = Promise.withResolvers<Awaited<ReturnType<typeof create>>>();
-      store.create = async (...args) => {
-        const writer = await create(...args);
-        created.resolve(writer);
-        return writer;
-      };
-      const execute = vi.fn(async () => "ran");
-      const tool = defineTool({
-        name: "mark",
-        description: "Record entry",
-        parameters: { type: "object", properties: {} } as const,
-        execute,
-      });
-      const faux = fauxProvider({ provider: "checkpoint", models: [{ id: "m" }] });
-      const models = createModels();
-      models.setProvider(faux.provider);
-      const agent = await openDshAgent({
+  async function checkpointSession() {
+    const { createModels, fauxProvider } = await import("@earendil-works/pi-ai");
+    const store = new MemoryDshEventStore();
+    const create = store.create.bind(store);
+    const created = Promise.withResolvers<Awaited<ReturnType<typeof create>>>();
+    store.create = async (...args) => {
+      const writer = await create(...args);
+      created.resolve(writer);
+      return writer;
+    };
+    const execute = vi.fn(async () => "ran");
+    const mark = defineTool({
+      name: "mark",
+      description: "Record entry",
+      parameters: { type: "object", properties: {} } as const,
+      execute,
+    });
+    const faux = fauxProvider({ provider: "checkpoint", models: [{ id: "m" }] });
+    const models = createModels();
+    models.setProvider(faux.provider);
+    const open = () =>
+      openDshAgent({
         name: "checkpoint",
         workdir: process.cwd(),
         storage: store,
         models,
         model: { provider: "checkpoint", modelId: "m" },
-        tools: [tool],
+        tools: [mark],
         sandbox: "off",
       });
+    const agent = await open();
+    const { id: sessionId } = await agent.sessions.create();
+    return { store, agent, sessionId, writer: await created.promise, execute, faux, open };
+  }
+
+  it("refuses new input on a broken writer and recovers only the accepted work", async () => {
+    const { fauxAssistantMessage, fauxToolCall } = await import("@earendil-works/pi-ai");
+    const { store, agent, sessionId, writer, execute, faux, open } = await checkpointSession();
+    const append = writer.append.bind(writer);
+    writer.append = async (events) => {
+      if (events.some((event) => event.type === "tool/call")) {
+        writer.append = append;
+        throw new Error("lost append");
+      }
+      await append(events);
+    };
+    faux.setResponses([
+      fauxAssistantMessage([fauxToolCall("mark", {})], { stopReason: "toolUse" }),
+      fauxAssistantMessage("independent"),
+      fauxAssistantMessage("recovered A"),
+    ]);
+    const key = { sessionId, idempotencyKey: "a" };
+    const later = { sessionId, content: "B", idempotencyKey: "b" };
+    try {
+      await expect(agent.messages.send({ ...key, content: "A" }, { wait: 3 })).rejects.toMatchObject({
+        code: "unconfirmed",
+      });
+      await expect(agent.messages.send(later)).rejects.toMatchObject({ code: "unavailable" });
+      expect(await store.getMessageByKey(sessionId, "b")).toBeUndefined();
+      const other = await agent.sessions.create();
+      expect((await agent.messages.send({ sessionId: other.id, content: "other" }, { wait: 3 })).answer?.text).toBe(
+        "independent",
+      );
+      expect(execute).not.toHaveBeenCalled();
+    } finally {
+      await agent.close();
+    }
+    const next = await open();
+    try {
+      expect((await next.messages.get(key, { wait: 3 })).answer?.text).toBe("recovered A");
+      await expect(next.messages.get({ sessionId, idempotencyKey: "b" })).rejects.toMatchObject({ code: "not_found" });
+      faux.appendResponses([fauxAssistantMessage("answer B")]);
+      expect((await next.messages.send(later, { wait: 3 })).answer?.text).toBe("answer B");
+      expect((await next.messages.get(key)).answer?.text).toBe("recovered A");
+    } finally {
+      await next.close();
+    }
+  });
+
+  it("settles the claimed follow-up when its pre-step checkpoint fails", async () => {
+    const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
+    const { agent, sessionId, writer, faux, open } = await checkpointSession();
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const failed = Promise.withResolvers<void>();
+    faux.setResponses([
+      async () => {
+        entered.resolve();
+        await release.promise;
+        return fauxAssistantMessage("answer A");
+      },
+      ({ messages }) => {
+        const last = messages.at(-1);
+        return fauxAssistantMessage(`answer ${last?.role === "user" ? last.content : "unexpected"}`);
+      },
+    ]);
+    const ref = { sessionId, idempotencyKey: "b" };
+    try {
+      const a = await agent.messages.send({ sessionId, content: "A" });
+      await entered.promise;
+      expect((await agent.messages.send({ ...ref, content: "B" })).status).toBe("queued");
+      const c = await agent.messages.send({ sessionId, content: "C" });
+      expect(c.status).toBe("queued");
+      const flush = writer.flush.bind(writer);
+      // A's final flush and B's pre-step flush can cover the same log prefix.
+      let checkpointedClaim = false;
+      writer.flush = async () => {
+        const events = (await writer.read()).events;
+        if (
+          events.at(-1)?.type === "agent/inbox/spliced" &&
+          events.filter((e) => e.type === "turn/start").length === 2
+        ) {
+          if (checkpointedClaim) {
+            writer.flush = flush;
+            failed.resolve();
+            throw new Error("B checkpoint failed");
+          }
+          checkpointedClaim = true;
+        }
+        await flush();
+      };
+      release.resolve();
+      await failed.promise;
+      await vi.waitFor(async () =>
+        expect(await agent.messages.get(ref)).toMatchObject({ status: "failed", error: { code: "unavailable" } }),
+      );
+      expect((await agent.messages.get({ sessionId, messageId: a.id })).answer?.text).toBe("answer A");
+      const next = await agent.messages.get({ sessionId, messageId: c.id }, { wait: 1 });
+      expect(next.answer?.text).toBe("answer C");
+      expect((await agent.sessions.get(sessionId)).status).toBe("idle");
+    } finally {
+      release.resolve();
+      await agent.close();
+    }
+    const next = await open();
+    try {
+      expect((await next.messages.get(ref)).status).toBe("failed");
+      expect(faux.state.callCount).toBe(2);
+    } finally {
+      await next.close();
+    }
+  });
+
+  it.each(["model flush failure", "tool flush failure", "cancel", "closed writer"])(
+    "blocks dispatch on %s",
+    async (fault) => {
+      const { fauxAssistantMessage, fauxToolCall } = await import("@earendil-works/pi-ai");
+      const { store, agent, sessionId, writer, execute, faux } = await checkpointSession();
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const watching = attach(agent, sessionId);
       try {
-        const { id: sessionId } = await agent.sessions.create();
-        const writer = await created.promise;
+        await watching.next();
         const flush = writer.flush.bind(writer);
         const target = fault === "model flush failure" ? "request/context" : "tool/call";
         writer.flush = async () => {
@@ -80,6 +197,7 @@ describe("DSH dispatch checkpoints", () => {
         ]);
         const outcome = agent.messages.send({ sessionId, content: "mark" }, { wait: 3 });
         if (fault !== "closed writer") await Promise.race([entered.promise, outcome]);
+        const waiting = await agent.sessions.get(sessionId);
         if (fault === "cancel") await agent.sessions.cancel(sessionId);
         release.resolve();
         if (fault === "cancel") await expect(outcome).resolves.toMatchObject({ status: "canceled" });
@@ -89,12 +207,18 @@ describe("DSH dispatch checkpoints", () => {
             message: expect.not.stringContaining("fixture-private-storage-detail"),
           });
         if (fault === "model flush failure") expect(faux.state.callCount).toBe(0);
+        if (fault === "cancel" || fault === "tool flush failure") {
+          expect(waiting.activeTools).toEqual([expect.objectContaining({ name: "mark", status: "pending" })]);
+        }
+        const observed = await watching.until((event) => event.type === "done" || event.type === "stream_error");
+        expect(observed.some((event) => event.type === "tool_started")).toBe(false);
       } finally {
         release.resolve();
+        await watching.close();
         await agent.close();
       }
       expect(execute).not.toHaveBeenCalled();
-      const reader = await store.open((await created.promise).id, "read");
+      const reader = await store.open(sessionId, "read");
       try {
         expect(JSON.stringify((await reader.read()).events)).not.toContain("fixture-private-storage-detail");
       } finally {

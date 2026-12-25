@@ -5,7 +5,7 @@
 import type { Agent as DshLoopAgent, AssistantStreamFrame } from "@deepseek-ai/dsh-agent";
 import type { ReasoningEffortId } from "@deepseek-ai/dsh-llm";
 import { SessionId } from "@deepseek-ai/dsh-session";
-import { type SessionEvent, hasEnded } from "@fastagent-sh/client/agent-api";
+import { type Json, hasEnded } from "@fastagent-sh/client/agent-api";
 import {
   addTokens,
   classifyLlmFailure,
@@ -75,6 +75,12 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
     }
   }
 
+  // A failed pre-step can end the turn after claim but before user/message.
+  const claimed = new Set<string>();
+  agentCtx.on("agent/inbox/claimed", ({ message }) => {
+    if (message.source.kind === "fastagent-user") claimed.add(message.source.messageId);
+  });
+
   agentCtx.on("agent/pre-step", async (payload, next) => {
     const effectiveMaxSteps = live.meta.maxSteps ?? state.options.maxSteps;
     if (effectiveMaxSteps !== undefined && payload.step > effectiveMaxSteps) {
@@ -119,13 +125,17 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
     return { kind: "retry" as const };
   });
 
-  agentCtx.on("agent/status", ({ status }: { status: "idle" | "running" }) => {
-    if (status !== "idle" || state.closing || live.storageErrored || live.meta.deleted) return;
-    if (dshAgent.inbox.nextTurn.length > 0 && live.activeTurnMessageIds.length === 0) {
-      const pending = [...dshAgent.inbox.nextTurn];
-      dshAgent.inbox.clear();
-      for (const item of pending) dshAgent.followup(item);
-    }
+  agentCtx.on("agent/status", ({ status }) => {
+    if (status !== "idle") return;
+    // The driver can go idle before the failed turn has finished recording its outcome.
+    void (live.pendingSettlement ?? Promise.resolve())
+      .then(() => {
+        if (state.closing || live.storageStatus !== "ready" || live.meta.deleted || dshAgent.status !== "idle") return;
+        // This DSH version has no wake(). Resubmit just the tail to preserve queue order.
+        const tail = dshAgent.inbox.nextTurn.at(-1);
+        if (tail && live.activeTurnMessageIds.length === 0 && dshAgent.inbox.remove(tail.id)) dshAgent.followup(tail);
+      })
+      .catch(fail);
   });
 
   agentCtx.on("agent/assistant-stream", ({ frame }: { frame: AssistantStreamFrame }) => {
@@ -150,6 +160,16 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
     }
   });
 
+  agentCtx.on("tools/execute", (exec, next) => {
+    const active = live.activeTools.get(exec.callId);
+    if (active?.status === "pending" && !exec.parent && !exec.signal.aborted) {
+      live.activeTools.set(exec.callId, { ...active, status: "running" });
+      // DSH materializes lossless JSON before the tools/execute waterfall.
+      broadcast(live, { type: "tool_started", toolCallId: exec.callId, name: exec.name, args: exec.arguments as Json });
+    }
+    return next();
+  });
+
   agentCtx.on("session/event", (_session, event) => {
     if (event.type === "turn/start") {
       live.lastAnswerInTurn = undefined;
@@ -161,23 +181,7 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
     if (event.type === "tool/call") {
       const callId = String(event.data.callId);
       live.toolNamesByCallId.set(callId, event.data.name);
-      let parsedArgs: unknown = {};
-      try {
-        parsedArgs = JSON.parse(event.data.arguments || "{}");
-      } catch {
-        parsedArgs = {};
-      }
-      live.activeTools.set(callId, {
-        toolCallId: callId,
-        name: event.data.name,
-        status: "running",
-      });
-      broadcast(live, {
-        type: "tool_started",
-        toolCallId: callId,
-        name: event.data.name,
-        args: parsedArgs as SessionEvent extends { type: "tool_started"; args: infer A } ? A : never,
-      });
+      live.activeTools.set(callId, { toolCallId: callId, name: event.data.name, status: "pending" });
       return;
     }
 
@@ -240,6 +244,12 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
     if (event.type === "turn/end") {
       const reason = event.data.reason;
       const turnMessageIds = live.activeTurnMessageIds.splice(0);
+      if (reason.kind === "error" && claimed.size) {
+        const groups = Map.groupBy(live.queuedMessages, ({ id }) => claimed.has(id));
+        live.queuedMessages = groups.get(false) ?? [];
+        turnMessageIds.push(...(groups.get(true) ?? []).map(({ id }) => id));
+      }
+      claimed.clear();
       const answer = live.lastAnswerInTurn;
       const hitStepLimit = live.hitStepLimit;
       live.lastAnswerInTurn = undefined;
@@ -308,7 +318,7 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
           }
           live.meta = { ...live.meta, updatedAt: Date.now() };
           await persistSessionMeta(state, live.meta);
-          live.storageErrored = false;
+          if (live.pendingSettlement === settleTask && live.storageStatus !== "broken") live.storageStatus = "ready";
           for (const next of settled) {
             let bySession = state.allMessages.get(next.sessionId);
             if (bySession === undefined) {
@@ -326,7 +336,7 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
           if (live.pendingSettlement === settleTask) {
             live.pendingSettlement = undefined;
             const buffered = live.bufferedEvents.splice(0);
-            if (!live.storageErrored) {
+            if (live.storageStatus === "ready") {
               for (const ev of buffered) emitNow(live, ev);
             }
           }
