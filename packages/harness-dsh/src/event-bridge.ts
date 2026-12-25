@@ -6,7 +6,7 @@ import type { Agent as DshLoopAgent, AgentSetup, AssistantStreamFrame } from "@d
 import type { ReasoningEffortId } from "@deepseek-ai/dsh-llm";
 import { SessionId } from "@deepseek-ai/dsh-session";
 import { type Json, hasEnded } from "@fastagent-sh/client/agent-api";
-import { addTokens, classifyLlmFailure, isRetryableLlmFailure, projectSessionEvent } from "./projection.ts";
+import { addTokens, outcome, isRetryableLlmFailure, projectSessionEvent } from "./projection.ts";
 import {
   type DshRuntimeState,
   type LiveSession,
@@ -58,16 +58,18 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
     }
   }
 
+  agentCtx.on("agent/inbox/claimed", ({ message }) => {
+    if (message.source.kind === "fastagent-user") live.claimed.add(message.id);
+  });
   agentCtx.on("agent/pre-step", async (payload, next) => {
+    if (live.pendingSettlement) await live.pendingSettlement;
     if (live.admission) await live.admission.ready;
     if (live.writerLost || live.meta.deleted) throw new Error("Session is no longer writable");
     const effectiveMaxSteps = live.meta.maxSteps ?? state.options.maxSteps;
-    if (effectiveMaxSteps !== undefined && payload.step > effectiveMaxSteps) {
-      for (let i = payload.messages.length - 1; i >= 0; i--) {
-        const msg = payload.messages[i];
-        if (msg !== undefined) dshAgent.inbox.prepend("next-turn", msg);
-      }
-      live.hitStepLimit = true;
+    if (effectiveMaxSteps !== undefined && live.consumedSteps + payload.step > effectiveMaxSteps) {
+      // Rejecting a proposed step consumes its claim. v1 keeps these inputs for the next turn.
+      const pending = payload.messages.filter((m) => m.source.kind !== "fastagent-recovery");
+      if (pending.length) dshAgent.inbox.splice("next-turn", 0, 0, pending);
       return { kind: "reject" as const };
     }
     return next();
@@ -106,10 +108,19 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
   });
 
   agentCtx.on("agent/status", ({ status }: { status: "idle" | "running" }) => {
-    if (status !== "idle" || state.closing || live.storageErrored || live.meta.deleted) return;
-    if (dshAgent.inbox.nextTurn.length > 0 && live.activeTurnMessageIds.length === 0) {
-      dshAgent.wake();
-    }
+    if (status !== "idle") return;
+    void (live.pendingSettlement ?? Promise.resolve())
+      .then(() => {
+        if (
+          !state.closing &&
+          !live.writerLost &&
+          !live.meta.deleted &&
+          dshAgent.status === "idle" &&
+          live.queuedMessages.length
+        )
+          dshAgent.wake();
+      })
+      .catch(fail);
   });
 
   agentCtx.on("agent/assistant-stream", ({ frame }: { frame: AssistantStreamFrame }) => {
@@ -147,7 +158,6 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
   agentCtx.on("session/event", (_session, event) => {
     if (event.type === "turn/start") {
       live.lastAnswerInTurn = undefined;
-      live.hitStepLimit = false;
       return;
     }
 
@@ -215,76 +225,41 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
       return;
     }
 
-    if (event.type === "user/message" && event.data.source.kind === "fastagent-recovery") {
-      const msgId = event.data.source.messageId;
-      if (!live.activeTurnMessageIds.includes(msgId)) {
-        live.activeTurnMessageIds.push(msgId);
-      }
-      return;
-    }
-
     if (event.type === "turn/end") {
       const reason = event.data.reason;
-      const turnMessageIds = live.activeTurnMessageIds.splice(0);
+      const stopping = live.stopping;
+      const ids = live.activeTurnMessageIds.splice(0);
       const answer = live.lastAnswerInTurn;
-      const hitStepLimit = live.hitStepLimit;
+      live.stopping = undefined;
       live.lastAnswerInTurn = undefined;
       live.activeTools.clear();
       live.liveReply = { active: false, text: "", thinking: "" };
-      const stopping = live.stopping;
-      live.stopping = undefined;
-      live.hitStepLimit = false;
-
-      if (reason.kind === "aborted" && reason.reason.kind === "disposed") {
-        return;
-      }
-      if (reason.kind === "interrupted") {
-        return;
-      }
-
+      live.consumedSteps = 0;
+      const claimed = live.claimed;
+      live.claimed = new Set();
+      if (reason.kind === "interrupted" || (reason.kind === "aborted" && reason.reason.kind === "disposed")) return;
       const settled: DshStoredMessage[] = [];
-      for (const msgId of stopping ? [] : turnMessageIds) {
-        const stored = getStoredMessage(state, live.meta.id, msgId);
-        if (stored === undefined || hasEnded(stored)) continue;
-        let next: DshStoredMessage;
-        if (reason.kind === "completed" || (reason.kind === "blocked" && hitStepLimit && answer !== undefined)) {
-          next = {
-            ...stored,
-            status: "completed",
-            ...(answer !== undefined ? { answer } : {}),
-            updatedAt: Date.now(),
-          };
-        } else if (reason.kind === "max-tokens" || (reason.kind === "blocked" && hitStepLimit)) {
-          next = {
-            ...stored,
-            status: "incomplete",
-            ...(answer !== undefined ? { answer } : {}),
-            updatedAt: Date.now(),
-          };
-        } else if (reason.kind === "aborted") {
-          next = {
-            ...stored,
-            status: "canceled",
-            updatedAt: Date.now(),
-          };
-        } else if (reason.kind === "error") {
-          next = {
-            ...stored,
-            status: "failed",
-            error: classifyLlmFailure(reason.error),
-            updatedAt: Date.now(),
-          };
-        } else {
-          next = {
-            ...stored,
-            status: "failed",
-            error: { code: "model_error", message: `turn ended with ${reason.kind}`, retryable: false },
-            updatedAt: Date.now(),
-          };
+      if (!stopping) {
+        for (const id of ids) {
+          const row = getStoredMessage(state, live.meta.id, id);
+          if (!row || hasEnded(row)) continue;
+          const result = outcome(row, reason, answer, event.time);
+          if (result) settled.push(result);
         }
-        settled.push(next);
+        // DSH can return an unopened claim. A failed input must not wake again.
+        live.queuedMessages = live.queuedMessages.filter(({ id }) => {
+          const row = getStoredMessage(state, live.meta.id, id);
+          if (!row) return true;
+          if (!claimed.has(id) || reason.kind !== "error") return true;
+          const result = outcome(row, reason, undefined, event.time);
+          if (result) settled.push(result);
+          return false;
+        });
+        const finished = new Set(settled.map((row) => row.id));
+        for (const item of [...dshAgent.inbox.nextTurn, ...dshAgent.inbox.nextStep])
+          if (finished.has(item.id)) dshAgent.inbox.remove(item.id);
       }
-
+      if (!stopping && !settled.length) return;
       const prevSettlement = live.pendingSettlement ?? Promise.resolve();
       const settleTask = prevSettlement
         .catch(() => {})

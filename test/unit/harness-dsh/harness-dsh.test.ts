@@ -346,6 +346,68 @@ describe("DSH native lifecycle", () => {
       await agent.close();
     }
   });
+  it("retains both steering inputs before a follow-up across repeated pre-step interruptions", async () => {
+    const { agent, sessionId, storage, open, writer, answer, faux } = await nativeFixture();
+    const flush = writer.flush.bind(writer);
+    const claimed = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    writer.flush = async () => {
+      if (
+        (await writer.read()).events.at(-1)?.type === "agent/inbox/spliced" &&
+        (await writer.read()).events.some((e) => e.type === "turn/start")
+      ) {
+        writer.flush = flush;
+        claimed.resolve();
+        await release.promise;
+      }
+      await flush();
+    };
+    const messages = ["A", "B", "S1", "S2"];
+    const seen: unknown[] = [];
+    faux.setResponses(
+      Array.from({ length: 9 }, () => ({ messages }) => {
+        const users = messages.filter((m) => m.role === "user").map((m) => m.content);
+        seen.push(users);
+        return answer(String(users.at(-1)));
+      }),
+    );
+    try {
+      for (const content of messages) {
+        await agent.messages.send({
+          sessionId,
+          content,
+          idempotencyKey: content,
+          whenBusy: content.startsWith("S") ? "steer" : "queue",
+        });
+        if (content === "A") await claimed.promise;
+      }
+      const snapshot = await writer.read();
+      const rows = await storage.listMessages(sessionId);
+      const independent = new MemoryDshEventStore();
+      const h = await independent.create(writer.header);
+      for (const meta of await storage.listSessionMetas()) await independent.putSessionMeta(meta);
+      for (const e of snapshot.events) {
+        const row = rows.find((r) => r.inputSeq === e.seq);
+        if (row) await h.accept(e, row);
+        else await h.append([e]);
+      }
+      await h.close();
+      for (let i = 0; i < 2; i++) await (await open(independent)).close();
+      const last = await open(independent);
+      try {
+        for (const key of messages) {
+          const result = await last.messages.get({ sessionId, idempotencyKey: key }, { wait: 3 });
+          expect(result.answer?.text).toBe(key === "B" ? "B" : "S2");
+        }
+        expect(seen).toEqual([["A"], ["A", "S1", "S2"], ["A", "S1", "S2", "B"]]);
+      } finally {
+        await last.close();
+      }
+    } finally {
+      release.resolve();
+      await agent.close();
+    }
+  });
   it("does not dispatch a stopped claim restored before setup", async () => {
     const { agent, sessionId, storage, writer, open, faux, answer } = await nativeFixture();
     const replacement = new MemoryDshEventStore();

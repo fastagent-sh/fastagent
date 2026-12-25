@@ -19,7 +19,7 @@ const mark = defineTool({
   parameters: { type: "object", properties: {} } as const,
   execute: async () => {
     appendFileSync(receipts, "entered\n");
-    if (phase === "cancel") {
+    if (phase === "cancel" || phase === "batch-cut") {
       entered.resolve();
       return new Promise<never>(() => {});
     }
@@ -39,7 +39,33 @@ const outer = defineTool({
 const faux = fauxProvider({ provider: "fixture", models: [{ id: "m" }] });
 const call = () =>
   fauxAssistantMessage([fauxToolCall(phase === "nested" ? "outer" : "mark", {})], { stopReason: "toolUse" });
-if (phase === "model") {
+if (phase === "batch-again" || phase === "batch-answer" || phase === "batch-check") {
+  faux.setResponses([
+    ({ messages }) => {
+      const users = messages.filter((m) => m.role === "user").map((m) => m.content);
+      appendFileSync(join(dir, "observed"), `${JSON.stringify(users)}\n`);
+      if (phase === "batch-again") process.kill(process.pid, "SIGKILL");
+      return fauxAssistantMessage(phase === "batch-answer" ? "shared" : "separate");
+    },
+  ]);
+} else if (phase === "answer-cut") {
+  faux.setResponses([fauxAssistantMessage("saved answer")]);
+} else if (phase === "answer-check") {
+  faux.setResponses([
+    () => {
+      appendFileSync(receipts, "regenerated");
+      return fauxAssistantMessage("wrong");
+    },
+  ]);
+} else if (phase === "budget-cut" || phase === "budget-again") {
+  const kill = () => {
+    process.kill(process.pid, "SIGKILL");
+    throw new Error("SIGKILL failed");
+  };
+  faux.setResponses(phase === "budget-cut" ? [call(), kill] : [kill]);
+} else if (phase === "budget-check") {
+  faux.setResponses([call(), call(), fauxAssistantMessage("over budget")]);
+} else if (phase === "model") {
   faux.setResponses([
     () => {
       process.kill(process.pid, "SIGKILL");
@@ -92,6 +118,11 @@ const beforeDispatch = {
   ...harnessProvider,
   async openStorage(ctx: HarnessStorageOpenContext) {
     const storage = await harnessProvider.openStorage(ctx);
+    if (phase === "answer-cut" || phase === "batch-answer")
+      storage.store.settleMessages = async () => {
+        process.kill(process.pid, "SIGKILL");
+        throw new Error("SIGKILL failed");
+      };
     const create = storage.store.create.bind(storage.store);
     storage.store.create = async (...args) => {
       const writer = await create(...args);
@@ -108,16 +139,40 @@ const beforeDispatch = {
 const local = await openAgent(definition, {
   root: dir,
   secrets: {},
-  ...(phase === "missing" ? { harness: beforeDispatch } : {}),
+  ...(phase === "missing" || phase === "answer-cut" || phase === "batch-answer" ? { harness: beforeDispatch } : {}),
 });
 const apiKey = "dispatch-fixture";
 const service = binding === "http" ? await local.serve({ apiKeys: [apiKey] }) : undefined;
 const agent = service ? connectAgent(`http://127.0.0.1:${await service.listen(0, "127.0.0.1")}`, { apiKey }) : local;
 const session = join(dir, "session");
 const idempotencyKey = "original";
-if (phase !== "recover" && phase !== "resume-model" && phase !== "verify-stop") {
-  const { id } = await agent.sessions.create();
+if (
+  ![
+    "recover",
+    "resume-model",
+    "verify-stop",
+    "answer-check",
+    "budget-again",
+    "budget-check",
+    "batch-again",
+    "batch-answer",
+    "batch-check",
+  ].includes(phase)
+) {
+  const { id } = await agent.sessions.create(phase === "budget-cut" ? { maxSteps: 2 } : {});
   writeFileSync(session, id);
+  if (phase === "batch-cut") {
+    await agent.messages.send({ sessionId: id, content: "A", idempotencyKey });
+    await entered.promise;
+    for (const content of ["B", "S1", "S2"])
+      await agent.messages.send({
+        sessionId: id,
+        content,
+        idempotencyKey: content,
+        whenBusy: content === "B" ? "queue" : "steer",
+      });
+    process.kill(process.pid, "SIGKILL");
+  }
   if (phase === "cancel") {
     const active = await agent.messages.send({ sessionId: id, content: "mark", idempotencyKey });
     await entered.promise;
@@ -134,7 +189,20 @@ if (phase === "verify-stop") {
   assert.equal(message.status, "canceled");
   assert.equal((await agent.messages.get({ sessionId, idempotencyKey: "queued" })).status, "canceled");
   assert.equal((await agent.messages.send({ sessionId, content: "C" }, { wait: 10 })).answer?.text, "new work");
-} else assert.equal(message.status, "completed");
+} else if (phase === "budget-check") assert.equal(message.status, "incomplete");
+else assert.equal(message.status, "completed");
+if (phase === "batch-check") {
+  assert.equal(message.answer?.text, "shared");
+  for (const key of ["S1", "S2", "B"]) {
+    const row = await agent.messages.get({ sessionId, idempotencyKey: key }, { wait: 5 });
+    assert.equal(row.answer?.text, key === "B" ? "separate" : "shared");
+    assert.notEqual(row.id, message.id);
+    if (key !== "B") assert.equal(row.answer?.entryId, message.answer?.entryId);
+  }
+  const users = (await agent.sessions.entries(sessionId)).data.filter((e) => e.kind === "user");
+  assert.equal(users.length, 4);
+}
+if (phase === "answer-check") assert.equal(message.answer?.text, "saved answer");
 if (phase === "resume-model") assert.equal(message.answer?.text, "resumed");
 await service?.close();
 await local.close();

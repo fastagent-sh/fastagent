@@ -177,6 +177,10 @@ export async function admitMessage(
       }
     }
 
+    const steerTarget =
+      whenBusy === "steer" && !live.stopping
+        ? (live.activeTurnMessageIds[0] ?? live.claimed.values().next().value)
+        : undefined;
     const input = createUserMessage({
       content: toDshBlocks(modelContent),
       source: { kind: "fastagent-user", displayContent },
@@ -192,13 +196,14 @@ export async function admitMessage(
       status: initialStatus,
       whenBusy,
       inputSeq: dshAgent.session.seq,
+      ...(steerTarget !== undefined && { steerTarget }),
       createdAt: now,
       updatedAt: now,
     };
     const ready = Promise.withResolvers<void>();
     live.admission = { row: stored, ready: ready.promise };
     try {
-      dshAgent.inbox.append(busy && whenBusy === "steer" ? "next-step" : "next-turn", input);
+      dshAgent.inbox.append(steerTarget !== undefined ? "next-step" : "next-turn", input);
       if (!(await state.ctx.sessions.flush(dshAgent.session))) throw new Error("No DSH checkpoint participant");
       indexMessage(state, stored);
     } catch (error) {

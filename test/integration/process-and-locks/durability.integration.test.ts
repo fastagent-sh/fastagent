@@ -178,6 +178,41 @@ describe("@fastagent-sh/harness-dsh SIGKILL crash recovery on SQLite", () => {
     },
   );
 
+  it("keeps two steers on their original turn across tool, request and settlement cuts", async () => {
+    const dir = freshDir("fa-dsh-batch-");
+    for (const cut of ["batch-cut", "batch-again", "batch-answer"])
+      await expect(runDispatch(dir, cut === "batch-again" ? "http" : "embedded", cut)).rejects.toMatchObject({
+        signal: "SIGKILL",
+      });
+    await runDispatch(dir, "http", "batch-check");
+    expect(readFileSync(join(dir, "receipts"), "utf8")).toBe("entered\n");
+    expect(
+      readFileSync(join(dir, "observed"), "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line)),
+    ).toEqual([
+      ["A", "S1", "S2"],
+      ["A", "S1", "S2"],
+      ["A", "S1", "S2", "B"],
+    ]);
+  });
+
+  it("reuses a native answer committed before the receipt update", async () => {
+    const dir = freshDir("fa-dsh-answer-");
+    await expect(runDispatch(dir, "embedded", "answer-cut")).rejects.toMatchObject({ signal: "SIGKILL" });
+    await runDispatch(dir, "http", "answer-check");
+    expect(existsSync(join(dir, "receipts"))).toBe(false);
+  });
+
+  it("charges a tool round once across two interrupted model requests", async () => {
+    const dir = freshDir("fa-dsh-budget-");
+    for (const cut of ["budget-cut", "budget-again"])
+      await expect(runDispatch(dir, "embedded", cut)).rejects.toMatchObject({ signal: "SIGKILL" });
+    await runDispatch(dir, "http", "budget-check");
+    expect(readFileSync(join(dir, "receipts"), "utf8")).toBe("entered\nentered\n");
+  });
+
   it("resumes a checkpointed model request without an assistant response", async () => {
     const dir = freshDir("fa-dsh-model-");
     await expect(runDispatch(dir, "embedded", "model")).rejects.toMatchObject({ signal: "SIGKILL" });

@@ -1,100 +1,163 @@
-/**
- * Cold-boot session/message restoration and SIGKILL crash recovery for `@fastagent-sh/harness-dsh`.
- */
-import { createUserMessage } from "@deepseek-ai/dsh-llm";
-import { MessageId } from "@fastagent-sh/client/agent-api";
+import type { Agent as NativeAgent } from "@deepseek-ai/dsh-agent";
+import { createUserMessage, type UserMessage } from "@deepseek-ai/dsh-llm";
+import { SessionId, SessionSeq, type SessionEvent } from "@deepseek-ai/dsh-session";
+import { MessageId, agentError, hasEnded } from "@fastagent-sh/client/agent-api";
 import { ensureDshAgent } from "./event-bridge.ts";
-import { type DshRuntimeState, createLiveSession } from "./session-state.ts";
+import { entryIdForSeq, outcome, projectSessionEvent } from "./projection.ts";
+import {
+  type DshRuntimeState,
+  type LiveSession,
+  createLiveSession,
+  indexMessage,
+  commitResults,
+} from "./session-state.ts";
 import type { DshStoredMessage } from "./types.ts";
-import { SessionSeq } from "@deepseek-ai/dsh-session";
+
+function progress(events: readonly SessionEvent[], open: readonly DshStoredMessage[]) {
+  const candidates = new Map(open.map((row) => [row.id, row]));
+  const delivered = new Map<string, DshStoredMessage>();
+  const confirmed = new Map<string, DshStoredMessage>();
+  let owners = new Set<string>();
+  let answer: DshStoredMessage["answer"];
+  let steps = 0;
+  let awaitingFirstResponse = false;
+  for (const event of events) {
+    switch (event.type) {
+      case "turn/start":
+        owners = new Set();
+        answer = undefined;
+        break;
+      case "user/message": {
+        const { id, source } = event.data;
+        if (source.kind === "fastagent-recovery") {
+          for (const original of source.messageIds) if (delivered.has(original)) owners.add(original);
+          break;
+        }
+        const row = candidates.get(id);
+        if (source.kind !== "fastagent-user" || !row) break;
+        owners.add(id);
+        if (!row.steerTarget && !steps) awaitingFirstResponse = true;
+        delivered.set(id, { ...row, status: "running", entryId: entryIdForSeq(event.seq), updatedAt: event.time });
+        break;
+      }
+      case "assistant/message": {
+        if (!owners.size || event.data.interrupted) break;
+        // A retry without a committed response is still the same logical step.
+        steps++;
+        awaitingFirstResponse = false;
+        const projected = projectSessionEvent(event, new Map());
+        answer =
+          projected && !projected.hasToolCalls
+            ? { entryId: projected.entry.id, text: projected.assistantText ?? "" }
+            : undefined;
+        break;
+      }
+      case "turn/end": {
+        for (const id of owners) {
+          const row = delivered.get(id);
+          if (!row) continue;
+          const result = outcome(row, event.data.reason, answer, event.time);
+          if (!result) continue;
+          confirmed.set(id, result);
+          candidates.delete(id);
+          delivered.delete(id);
+        }
+        if (!delivered.size) steps = 0;
+        break;
+      }
+    }
+  }
+  return { confirmed, delivered, steps, awaitingFirstResponse };
+}
+
+// Preserve the untouched suffix, including follow-ups behind an interrupted claim.
+function align(agent: NativeAgent, lane: "next-step" | "next-turn", wanted: readonly UserMessage[]) {
+  const actual = lane === "next-step" ? agent.inbox.nextStep : agent.inbox.nextTurn;
+  if (actual.some((m) => m.source.kind !== "fastagent-user" && m.source.kind !== "fastagent-recovery"))
+    throw agentError("unavailable", "Cannot reconcile an input owned by another integration.");
+  let end = 0;
+  while (end < Math.min(actual.length, wanted.length) && actual.at(-1 - end)?.id === wanted.at(-1 - end)?.id) end++;
+  if (end !== actual.length || end !== wanted.length)
+    agent.inbox.splice(lane, 0, actual.length - end, wanted.slice(0, wanted.length - end));
+}
+
+async function recover(state: DshRuntimeState, live: LiveSession, open: readonly DshStoredMessage[]) {
+  const view = await state.ctx.sessionData.open(SessionId(live.meta.id), { mode: "read" });
+  const inbox = view.getState("inbox");
+  if (!inbox?.meta.registered || inbox.meta.error || view.persistedEventCount === undefined)
+    throw agentError("unavailable", "Cannot verify the native Inbox.");
+  const { confirmed, delivered, steps, awaitingFirstResponse } = progress(
+    await view.readEvents(view.inheritedEventCount, view.persistedEventCount),
+    open,
+  );
+  const hold = state.options.unfinished === "hold";
+  if (!hold && confirmed.size) await commitResults(state, live, [...confirmed.values()]);
+  for (const row of [...confirmed.values(), ...delivered.values()]) indexMessage(state, row);
+  const remaining = open.filter((row) => !confirmed.has(row.id));
+  if (hold || !remaining.length) return;
+  const agent = await ensureDshAgent(state, live);
+  const original = (row: DshStoredMessage) => {
+    const event = agent.session.eventAt(SessionSeq(row.inputSeq));
+    const input = event?.type === "agent/inbox/spliced" ? event.data.inserted[0] : undefined;
+    if (input?.id !== row.id || input.source.kind !== "fastagent-user")
+      throw agentError("unavailable", "Cannot verify the original DSH input.");
+    return input;
+  };
+  const pending = remaining.filter((row) => !delivered.has(row.id));
+  // A steer left at the v1 step cap belongs to the next turn.
+  const eligible = new Set(remaining.map((row) => row.id));
+  const isSteering = (row: DshStoredMessage) => row.steerTarget !== undefined && eligible.has(row.steerTarget);
+  const turns = pending.filter((row) => !isSteering(row)).map(original);
+  const steering = pending.filter(isSteering);
+  const target = turns[0]?.id;
+  if (steering.some((row) => (delivered.size ? !delivered.has(row.steerTarget ?? "") : row.steerTarget !== target)))
+    throw agentError("unavailable", "Cannot verify the original steering destination.");
+  live.consumedSteps = steps;
+  live.activeTurnMessageIds = [...delivered.keys()];
+  live.queuedMessages = pending.map((row) => ({
+    id: MessageId.make(row.id),
+    mode: isSteering(row) ? "steer" : "queue",
+  }));
+  const deferred = steering.map(original);
+  if (delivered.size) {
+    turns.unshift(
+      createUserMessage({ content: [], source: { kind: "fastagent-recovery", messageIds: [...delivered.keys()] } }),
+    );
+  }
+  const defer = !delivered.size || awaitingFirstResponse;
+  const first = turns[0]?.id;
+  if (defer && first && deferred.length) {
+    // DSH claims next-step before next-turn. Restore later steering only after its target is claimed.
+    const remove = agent.ctx.on("agent/pre-step", async (payload, next) => {
+      if (!payload.signal.aborted && payload.messages.some((m) => m.id === first)) {
+        remove();
+        agent.inbox.splice("next-step", 0, 0, deferred);
+      }
+      return next();
+    });
+  }
+  align(agent, "next-step", defer ? [] : deferred);
+  align(agent, "next-turn", turns);
+  await state.ctx.sessions.flush(agent.session);
+  agent.wake();
+}
 
 export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise<void> {
-  const { store, options, liveSessions, allMessages, messagesByKey } = state;
-
-  const storedMetas = (await store.listSessionMetas?.()) ?? [];
-  for (const meta of storedMetas) {
-    if (meta.order >= state.nextSessionOrder) state.nextSessionOrder = meta.order + 1;
-    if (meta.deleted) continue;
-    liveSessions.set(meta.id, createLiveSession(structuredClone(meta)));
+  for (const meta of await state.store.listSessionMetas()) {
+    state.nextSessionOrder = Math.max(state.nextSessionOrder, meta.order + 1);
+    if (!meta.deleted) state.liveSessions.set(meta.id, createLiveSession(meta));
   }
-
-  const storedMessages = (await store.listMessages?.()) ?? [];
-  for (const msg of storedMessages) {
-    let bySession = allMessages.get(msg.sessionId);
-    if (bySession === undefined) {
-      bySession = new Map();
-      allMessages.set(msg.sessionId, bySession);
-    }
-    bySession.set(msg.id, structuredClone(msg));
-    if (msg.idempotencyKey !== undefined) {
-      let keys = messagesByKey.get(msg.sessionId);
-      if (keys === undefined) {
-        keys = new Map();
-        messagesByKey.set(msg.sessionId, keys);
-      }
-      keys.set(msg.idempotencyKey, msg.id);
-    }
-  }
-
-  for (const live of liveSessions.values()) {
-    const sessionMsgs = [...(allMessages.get(live.meta.id)?.values() ?? [])].sort((a, b) => a.inputSeq - b.inputSeq);
-    const runningMsgs = sessionMsgs.filter((m) => m.status === "running");
-    const queuedMsgs = sessionMsgs.filter((m) => m.status === "queued");
-    if (runningMsgs.length === 0 && queuedMsgs.length === 0) continue;
-    if (options.unfinished === "refuse") {
-      await state.ctx.fiber.dispose().catch(() => {});
+  for (const row of await state.store.listMessages())
+    if (state.liveSessions.has(row.sessionId)) indexMessage(state, row);
+  for (const live of state.liveSessions.values()) {
+    const open = [...(state.allMessages.get(live.meta.id)?.values() ?? [])]
+      .filter((row) => !hasEnded(row))
+      .toSorted((a, b) => a.inputSeq - b.inputSeq);
+    if (!open.length) continue;
+    if (state.options.unfinished === "refuse")
       throw new Error(
-        `this instance has ${runningMsgs.length + queuedMsgs.length} unfinished message(s) from a stopped serve; start the serve (\`fastagent dev\` or \`fastagent start\`) to finish them`,
+        `this instance has ${open.length} unfinished message(s) from a stopped serve; start the serve (\`fastagent dev\` or \`fastagent start\`) to finish them`,
       );
-    }
-    if (options.unfinished === "hold") continue;
-
-    const dshAgent = await ensureDshAgent(state, live);
-    for (const q of queuedMsgs) {
-      live.queuedMessages.push({ id: MessageId.make(q.id), mode: q.whenBusy === "steer" ? "steer" : "queue" });
-    }
-
-    const original = (row: DshStoredMessage) => {
-      const event = dshAgent.session.eventAt(SessionSeq(row.inputSeq));
-      const message = event?.type === "agent/inbox/spliced" ? event.data.inserted[0] : undefined;
-      if (!message || message.id !== row.id) throw new Error("Missing original DSH input");
-      return message;
-    };
-    const pendingInDsh = new Set<string>();
-    for (const item of [...dshAgent.inbox.nextStep, ...dshAgent.inbox.nextTurn]) {
-      if (item.source.kind === "fastagent-user") pendingInDsh.add(item.id);
-    }
-
-    if (runningMsgs.length > 0) {
-      const target = runningMsgs[0] as DshStoredMessage;
-      live.activeTurnMessageIds.push(...runningMsgs.map((m) => m.id));
-      // Clear any inbox items that survived SIGKILL so the recovery turn runs strictly
-      // BEFORE queued follow-up turns (DSH claims `next-turn` before `next-step` at turn start).
-      if (dshAgent.inbox.nextStep.length > 0 || dshAgent.inbox.nextTurn.length > 0) {
-        dshAgent.inbox.clear();
-      }
-      const loggedMessageIds = new Set<string>();
-      for (const ev of dshAgent.session.snapshotEvents()) {
-        if (ev.type === "user/message" && ev.data.source.kind === "fastagent-user") {
-          loggedMessageIds.add(ev.data.id);
-        }
-      }
-      const unloggedRunning = runningMsgs.filter((m) => !loggedMessageIds.has(m.id));
-      if (unloggedRunning.length === 0) {
-        const recoveryMsg = createUserMessage({
-          content: [{ type: "text", text: "" }],
-          source: { kind: "fastagent-recovery", messageId: target.id },
-        });
-        dshAgent.followup(recoveryMsg);
-      } else {
-        for (const msg of unloggedRunning) dshAgent.followup(original(msg));
-      }
-      for (const q of queuedMsgs) dshAgent.followup(original(q));
-    } else if (queuedMsgs.length > 0) {
-      for (const q of queuedMsgs)
-        if (!pendingInDsh.has(q.id))
-          dshAgent.inbox.append(q.whenBusy === "steer" ? "next-step" : "next-turn", original(q));
-      dshAgent.wake();
-    }
+    await recover(state, live, open);
   }
 }

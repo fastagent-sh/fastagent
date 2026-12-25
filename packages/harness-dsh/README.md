@@ -57,6 +57,8 @@ Selecting DSH does not convert Pi Durable history or pending work. Use a separat
 
 A DSH input and its receipt are stored together before dispatch. A lost response is checked against the original ID and request key. If acceptance is uncertain, reopen the agent and check that same ID or key before retrying. Custom backends must implement `DshSessionHandle.accept` as one atomic insertion and `updateSessionMeta` against the latest non-deleted session under write ownership. Retired sessions cannot be recreated by a late write.
 
+On restart, the adapter reads the persisted event prefix before activating a session. A completed turn can repair its outstanding receipts without another model call. Otherwise it preserves the original inputs and carries completed model rounds into the remaining step limit. A provider retry of an unfinished round does not spend a second step. Session steering left over at the step limit is queued for the next turn.
+
 Before acknowledging a DSH stop, FastAgent records the affected native message receipts together. A running tool can still finish; cancellation cannot undo an external action. If a stop is unconfirmed, reopen and check the original IDs rather than resending a session-wide stop. Custom backends must implement `settleMessages` as an atomic transition of open receipts only.
 
 The official DSH checkpoint policy waits for durable session events before a model request or top-level tool dispatch. Nested tools share their outer call's checkpoint. A recorded call without a result may have run. Check the destination before repeating a side effect. Custom storage must make all prior appends durable when the session handle's `flush()` resolves. If the writer is lost, reopen the agent before submitting new work.
