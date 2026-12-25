@@ -72,7 +72,7 @@ Keep observations independent. Ignore late updates from a connection the caller 
 | Execution | Did the harness retry a model request, record a tool error, reach a limit or settle the message as failed? | The harness owns attempts within the [remaining budget](execution-model.md#step-budget). A program may handle a tool error and still answer. A recognized retry retrieves a terminal outcome without restarting work. |
 | Control | Did the intended decision, update or stop commit, and what was its scope? | The authorized caller checks that target. A lost acknowledgment does not establish that the control failed. |
 
-**Did the write commit?** On a write error, `commit` describes only this attempt at the requested runtime operation. Preserve authorized receipt IDs, the key and the original target when known.
+**Did the write commit?** On a write error, `commit` describes only this attempt at the requested runtime operation. Keep the original selector separate from any resolved session ID. For example, an automatic submission can return a session ID without changing its key-only lookup scope. Preserve the supplied key and authorized receipt IDs.
 
 | `commit` | What to do |
 | --- | --- |

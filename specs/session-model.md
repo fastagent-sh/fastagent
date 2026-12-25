@@ -5,7 +5,7 @@ status: proposed
 
 # Agent session model
 
-> **Proposed contract.** See the [released Agent API](../docs/agent-api.md) for current behavior. This document defines target selection and retry scope. The [draft SDK interface](agent-api.md#shared-typescript-interface) does not yet include named input or automatic and named receipt lookup.
+> **Proposed contract.** See the [released Agent API](../docs/agent-api.md) for current behavior. See the [Agent API proposal](agent-api.md#submit-wait-and-reconnect) for caller operations.
 
 A **session** groups messages that share a conversation history and a scope for control within one agent instance. Reuse a session when the next message should continue the same thread. Start a fresh one when it needs independent history, steering, or cancellation.
 
@@ -69,7 +69,7 @@ An unrelated follow-up queued behind a decision stays `queued`. See [when the ca
 
 Scope a request key to the instance, the stable caller namespace authorized by the host, the operation and the original target. Credential rotation alone does not change that namespace. Check current access on every read and retry.
 
-- **Ordinary input:** `invoke` and `stream` share a scope. Preserve the original selector: neither selector, one `conversation`, or one `sessionId`. The same key in independent sessions is valid. While a key is recognized, reject switching from automatic or named targeting to the resulting session ID with that key.
+- **Ordinary input:** `invoke` and `stream` share a scope. Preserve the original selector: neither selector, one `conversation`, or one `sessionId`. Within the retry window and caller namespace, a key can identify only one ordinary input in a given session. If a different selector resolves to that same session with the same key, refuse the write as a conflict in either order, even for identical content. Independent sessions can use the same key.
 - **Other operations:** session creation has its own scope. A steer targets its original message. A decision targets the owning message and a specific [interrupt](harness-contract.md#matching-a-response).
 - **Equivalence:** refuse a changed request under the same scoped key. For ordinary input, compare validated content in order, attachment identity, metadata by field and effective busy policy. A string and a single equivalent text part match. Compare the original request before applying current settings or expanding prompts. Observation options, transport and subsequent changes to the program do not change the request.
 
@@ -99,7 +99,7 @@ Retire the session ID and any external thread binding. Reject reuse even after r
 
 Apply the [capability rules](harness-contract.md#capability-requirements) with equivalent embedded and HTTP callers. Inspect IDs, entries, settings, and an independent tool log.
 
-1. Send two independent jobs without selectors. Verify distinct sessions. Retry the first with its original key after reopening. Recover the original submission without another tool call. Refuse changed content and a switch to its generated session ID with that key. Repeat the scope checks for a named thread.
+1. Send two independent jobs without selectors. Verify distinct sessions. Retry the first with its original key after reopening. Recover the original submission without another tool call. Refuse changed content and a switch to its generated session ID with that key. For an existing thread, submit the same key by name and by session ID in both orders and concurrently. Expect one admission, one conflict and one tool call. Only the winning selector finds the receipt by key. Repeat in independent sessions and verify both inputs run.
 2. Race two creates with the same requested ID and distinct keys. Verify one creation and one conflict. Rename the title and reopen. Verify the original ID and isolation from another instance using the same ID.
 3. Pause A for input and queue a follow-up. Submit to B. Cancel A and verify both stopped IDs, no change to B, and successful subsequent work in A. Do not require B to run concurrently.
 4. Fork a waiting session at an earlier entry after changing its settings. Verify the exact prefix, current explicit overrides and child changes. Advance the source and retry the same creation. Verify the original fork and no inherited pending work, authority or usage. The fork cannot claim the source message or resolve its interrupt. Shared files remain current.

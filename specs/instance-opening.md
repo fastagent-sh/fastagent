@@ -20,6 +20,8 @@ Create a **new instance**, start **an existing instance on this host**, or conne
 
 The host calls top-level `createAgent()` or `startAgent()` with a definition it constructs, [loads from a directory](authoring.md#choose-the-source-explicitly) or imports from a package. The definition can contain executable tools and factories, but it has no lifecycle methods. The host selects the runtime. A service client needs only `connectAgent()` and no access to storage. Creation and startup are not remote Agent API operations.
 
+Validate `createAgent` and `startAgent` options at runtime before applying defaults, allocating resources or touching instance state. Reject unknown fields, invalid values and incompatible combinations, including options passed through variables or spreads. Only omission selects a default. For example, `activate` belongs to creation only; a misspelled flag must never start a worker.
+
 ## Creation contract
 
 1. Verify that the host is authorized to create an instance for the selected program and that the target is unused. A store that cannot be read is not an empty store. An instance with no messages is still an existing instance.
@@ -112,7 +114,7 @@ Exercise local and shared backends where applicable. Inspect durable state and e
 
 1. Create two independent agents from one definition. Both handles are immediately usable, with different identities and no work submitted by creation itself.
 2. Close and reopen an unused agent. Its identity is unchanged. A second create fails. An empty replacement volume or unknown database key cannot be opened.
-3. Initialize without activation while execution credentials and plugin services are unavailable. Verify the identity receipt, no factory or plugin startup and no dispatch. Supply the prerequisites, start the instance, interrupt accepted work and replace the worker. Verify that startup can resume it without a new submission. Constructing a remote client must not start a local worker.
+3. Initialize without activation while execution credentials and plugin services are unavailable. Verify the identity receipt, no factory or plugin startup and no dispatch. Pass a variable with `actviate: false` (misspelled) to creation, then pass `activate: false` to startup. Both must fail before allocation, state changes or activation. Supply the prerequisites, start the instance, interrupt accepted work and replace the worker. Verify that startup can resume it without a new submission. Constructing a remote client must not start a local worker.
 4. Point A at B's valid state. Strict opening cannot expose B's work. Repeat with missing and invalid verification evidence. Swap the target after a successful preflight but before acquiring ownership. Verify no native repair or dispatch.
 5. Race two creators for one target. Only one creation commits. The loser does not acquire a handle.
 6. Interrupt creation before commit, fail activation after commit, and lose the response. Verify each [recovery path](#interrupted-creation) without duplicate initialization.
