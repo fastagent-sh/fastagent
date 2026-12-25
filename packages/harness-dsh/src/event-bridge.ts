@@ -26,12 +26,8 @@ export function applyScopedSettings(state: DshRuntimeState, live: LiveSession): 
   live.toolsDisposer?.();
   live.toolsDisposer = undefined;
   if (live.meta.tools !== undefined) {
-    const allowed = live.meta.tools.filter((name) => state.toolsByName.has(name));
-    if (allowed.length > 0) {
-      live.toolsDisposer = dshAgent.ctx.tools.restrict({ allow: allowed });
-    } else if (state.toolsByName.size > 0) {
-      live.toolsDisposer = dshAgent.ctx.tools.restrict({ deny: [...state.toolsByName.keys()] });
-    }
+    const allow = live.meta.tools.filter((name) => state.ctx.tools.get(name) !== undefined);
+    live.toolsDisposer = dshAgent.ctx.tools.restrict({ allow });
   }
   const effectiveModel = live.meta.model ?? state.options.model;
   const effectiveThinking = live.meta.thinkingLevel ?? state.options.thinkingLevel;

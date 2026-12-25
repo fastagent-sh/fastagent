@@ -58,31 +58,16 @@ export default defineAgent({
 
 ## 单轮工具批处理（`codemode`）
 
-当 Agent 需要跨多个只读工具或 MCP 服务器并发查询（例如拉取 25 条记录后筛出前 3 条）时，传统工具调用会消耗 N+1 轮模型往返并把海量原始 JSON 写入会话历史。
-
-在 `fastagent.config.ts` 中启用 `codemode: true`，即可按需加载受隔离的 QuickJS-WASM 批处理工具（未启用时零冷启动损耗）：
+[Pi `piCodemode` · DSH `dshPtc`](../tools.md#single-turn-tool-batching-codemode)
 
 ```ts
 import { defineAgent } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
-  model: "anthropic/claude-opus-5-5",
-  codemode: {
-    timeoutMs: 60_000,
-    memoryLimitBytes: 64 * 1024 * 1024,
-    maxOutputTokens: 10_000,
-    inlineBudget: 3_000,
-  },
+  harness: "pi-durable",
+  piCodemode: ["lookup_order"],
 });
 ```
-
-`codemode` 沙箱内无 Node.js API、文件系统、网络或环境变量权限：
-- **并发扇出：** `await Promise.all(ids.map((id) => tools.lookup_order({ orderId: id })))` 在宿主机执行并只把过滤后的摘要返回给模型。
-- **渐进发现：** 支持 `ALL_TOOLS`、`await searchTools(query, { limit?, namespace? })`、`await describeTool(name)` 与 `await describeNamespace(server)`。
-- **持久暂存：** `store(key, value)` / `load(key)` 跨重启持久保存，并在会话分叉时精确回溯。
-
-> [!WARNING]
-> 带有 `requiresApproval` 或 `api.requestInput()` 的工具、递归调用 `tools.codemode()` 以及未列入 `session.tools` 的工具在 QuickJS 内全部默认拒绝执行，确保写操作始终走顶层 [HITL 人类在环](human-in-the-loop.md) 审批门禁。
 
 ## 下一步
 

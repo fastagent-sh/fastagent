@@ -20,7 +20,7 @@ export default defineAgent({
   harness: "dsh",
   sandbox: "workspace", // "off" (default) | "workspace" | "read-only" | "e2b" | "vercel" | ...
   codingTools: true,
-  codemode: true,
+  // dshPtc: ["lookup"], // optional: bind an authored, non-interactive tool
 });
 ```
 
@@ -48,6 +48,12 @@ try {
   await agent.close();
 }
 ```
+
+## Native program calls
+
+With `harness: "dsh"` and `dshPtc: ["lookup"]`, the model can call `lookup` directly or call `batch` with TypeScript such as `inspect(await tools.lookup({}))`. The DSH adapter includes a named PTC registry beside ordinary tools. Bind only trusted, non-interactive authored tools. A session allow-list must include both `batch` and the requested binding. Built-ins, MCP tools and approval gates are not program bindings.
+
+PTC requires Node.js, not Bun. Programs run in a fresh local Node VM process with DSH's read-only file policy and Node APIs disabled. The VM is not an isolation boundary. Use a trusted host with a supported OS sandbox. Remote sandbox providers are not supported for PTC. A program has no durable variable store or automatic script replay. After interruption, check tool evidence before repeating work. Pi's QuickJS scripts and saved values are not interchangeable with PTC.
 
 ## Compatibility and storage
 

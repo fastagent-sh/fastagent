@@ -16,7 +16,7 @@ FastAgent separates **immutable agent code** committed to Git (`fastagent.config
 | What you configure | Where it lives | Guide |
 | --- | --- | --- |
 | Standing instructions, skills, slash templates | `AGENTS.md`, `SYSTEM.md`, `skills/`, `prompts/` | [Prompts, Rules & Skills](prompts-and-skills.md) |
-| Typed TypeScript tools & single-turn batching | `src/tools/` (`defineTool`), `codemode` | [Tools & Codemode](tools.md) |
+| Typed TypeScript tools & single-turn batching | `src/tools/` (`defineTool`), `piCodemode`, `dshPtc` | [Tools & Codemode](tools.md) |
 | External MCP tool servers | `.mcp.json` / `mcp.json` or `mcpServers` | [MCP Servers](mcp.md) |
 | Models, harnesses, sandboxes, custom gateways | `fastagent.config.ts` | [Models & Providers](models.md) · [Sandboxes](sandboxes.md) |
 | Secrets, context overlays, storage, OTLP traces | `.env`, CLI flags, `FASTAGENT_*` / `OTEL_*`, `openAgent()` | [Secrets & Layers](secrets.md) · [Storage](sessions-and-storage.md) |
@@ -34,7 +34,6 @@ export default defineAgent({
   harness: "pi-durable",
   sandbox: "off",
   codingTools: true,
-  codemode: false,
   maxSteps: 40,
   starters: ["Summarize today's open incidents"],
 });
@@ -47,7 +46,8 @@ export default defineAgent({
 | `harness` | `"pi-durable"` | `"pi-durable"` or `"dsh"` (requires `@fastagent-sh/harness-dsh`) |
 | `sandbox` | `"off"` | `"off"`, `"workspace"`, `"read-only"`, `"e2b"`, `"vercel:read-only"`, `{ provider, mode, options }`, or a `SandboxProvider` ([Sandboxes](sandboxes.md)) |
 | `codingTools` | `true` | Built-in `read`, `write`, `edit`, `bash`: `true`, `false`, or a subset like `["read"]` |
-| `codemode` | `false` | QuickJS-WASM tool batching (`true`, `false`, or `CodemodeOptions`; see [Tools & Codemode](tools.md)) |
+| `piCodemode` | unset | Names of non-interactive authored tools exposed to Pi Durable's QuickJS `codemode` |
+| `dshPtc` | unset | Names of non-interactive authored tools exposed to DSH's local TypeScript `batch` (Node.js only) |
 | `maxSteps` | unlimited | Maximum model steps (tool rounds) per message turn before stopping `incomplete` |
 | `starters` | none | Up to 6 example prompts (≤ 200 chars each) exposed in `info().starters` |
 | `providers` | `[]` | Custom OpenAI-compatible gateways (`defineOpenAICompatibleProvider()`, optionally wrapped in `needs()`) |
@@ -79,7 +79,7 @@ This precedence applies when starting a local worker. `fastagent invoke` can for
 
 ## `codemode` tool aggregation
 
-Enabling `codemode: true` (or passing `{ timeoutMs, memoryLimitBytes, maxOutputTokens, inlineBudget }`) registers a lazy-loaded QuickJS-WASM tool that batches read-only tool and MCP calls in a single turn while failing closed on `requiresApproval` tools. See [Tools & Tool Batching (Codemode)](tools.md) for examples and safety rules.
+Use `piCodemode: ["lookup"]` with Pi Durable or `dshPtc: ["lookup"]` with DSH. These are program requirements, not deployment overrides. A conflicting harness selection is refused. See [native tool batching](tools.md#single-turn-tool-batching-codemode).
 
 ## Runtime context layers
 

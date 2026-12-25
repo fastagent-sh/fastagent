@@ -16,7 +16,6 @@ import { defineAgent } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
   model: "anthropic/claude-opus-5-5",
-  codemode: true, // optional: batch read-only MCP calls in a single turn
   mcpServers: {
     catalog: {
       type: "http", // "streamable-http" is also accepted
@@ -63,7 +62,7 @@ export default defineAgent({
 ## 3. HITL approvals & `codemode` interaction
 
 - **`requiresApproval`:** Set `requiresApproval: true` (all tools on that server) or `requiresApproval: ["tool_a", "tool_b"]` to pause turns at `$0` idle until resolved via `messages.resolve` ([Human-in-the-Loop Governance](human-in-the-loop.md)).
-- **`codemode` grouping:** When [`codemode`](tools.md#single-turn-tool-batching-codemode) is enabled, read-only MCP tools group under `<server>` (`await describeNamespace("catalog")`), while approval-gated MCP tools are excluded from scripts and enforced as top-level calls.
+- **Program calls:** MCP tools are exposed directly. Only explicitly selected authored tools can be called inside a [native program](tools.md#single-turn-tool-batching-codemode).
 
 ## 4. Protocol support, timeouts & scope
 
@@ -73,6 +72,5 @@ export default defineAgent({
 
 ## Next steps
 
-- Batch read-only MCP calls in a single turn with [Tools & Tool Batching (Codemode)](tools.md).
 - Gate mutating MCP tools with [Human-in-the-Loop (HITL) Governance](human-in-the-loop.md).
 - Manage `${VAR}` secrets and live rotation in [Secrets & Context Layers](secrets.md).

@@ -58,31 +58,16 @@ export default defineAgent({
 
 ## 1 ターン・ツールバッチ実行（`codemode`）
 
-多数の読み取り専用ツールや MCP サーバーへファンアウトする場合（例：25 件のレコードを取得して上位 3 件に絞り込む）、通常のツール呼び出しでは N+1 回のモデルターンがかかり、巨大な生ペイロードがセッション履歴に蓄積します。
-
-`fastagent.config.ts` で `codemode: true` を有効にすると、サンドボックス化された QuickJS-WASM ツールが登録されます（遅延ロードのため無効時のコールドスタート負荷はゼロです）。
+[Pi `piCodemode` · DSH `dshPtc`](../tools.md#single-turn-tool-batching-codemode)
 
 ```ts
 import { defineAgent } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
-  model: "anthropic/claude-opus-5-5",
-  codemode: {
-    timeoutMs: 60_000,
-    memoryLimitBytes: 64 * 1024 * 1024,
-    maxOutputTokens: 10_000,
-    inlineBudget: 3_000,
-  },
+  harness: "pi-durable",
+  piCodemode: ["lookup_order"],
 });
 ```
-
-`codemode` 内でモデルは、Node.js・ファイルシステム・ネットワーク・環境変数に一切アクセスできない環境下で 1 つの非同期 JavaScript スニペットを実行します。
-- **並列ファンアウト：** `await Promise.all(ids.map((id) => tools.lookup_order({ orderId: id })))` をホスト側で実行し、絞り込んだ結果だけを返します。
-- **段階的ディスカバリ：** `ALL_TOOLS`、`await searchTools(query, { limit?, namespace? })`、`await describeTool(name)`、`await describeNamespace(server)` を利用できます。
-- **永続スクラッチパッド：** `store(key, value)` と `load(key)` は再起動やセッションフォークをまたいで永続化されます。
-
-> [!WARNING]
-> `requiresApproval` または `api.requestInput()` を持つツール、再帰的な `tools.codemode()`、`session.tools` 外のツールは QuickJS 内でフェイルクローズします。状態を変更する操作は必ず [Human-in-the-Loop（HITL）](human-in-the-loop.md) 承認ゲート配下のトップレベルツール呼び出しとして実行されます。
 
 ## 次のステップ
 

@@ -102,6 +102,7 @@ export const harnessProvider: HarnessProvider<DshStorageHandle> = {
       ...(effectiveMaxSteps === undefined ? {} : { maxSteps: effectiveMaxSteps }),
       ...(ctx.layers === undefined ? {} : { layers: ctx.layers }),
       tools: [...(ctx.skillTools ?? []), ...ctx.code.tools, ...ctx.mcpTools],
+      ...(config.dshPtc && { ptc: config.dshPtc }),
       codingTools: ctx.codingTools,
       protectedPaths: [ctx.stateRoot, join(ctx.workdir, ".fastagent"), join(ctx.workdir, ".env")],
       ...(extraReadablePaths.length > 0 ? { extraReadablePaths } : {}),

@@ -28,7 +28,7 @@ my-agent/
 ├── AGENTS.md             # AAIF open-standard standing rules (re-read on every message)
 ├── SYSTEM.md             # optional system prompt (re-read on every message)
 ├── .mcp.json             # optional AAIF MCP servers (stdio or Streamable HTTP with ${VAR} secrets)
-├── fastagent.config.ts   # optional defineAgent({ model, harness, sandbox, codingTools, codemode, providers, mcpServers, starters })
+├── fastagent.config.ts   # optional defineAgent({ model, harness, sandbox, codingTools, piCodemode, dshPtc, providers, mcpServers, starters })
 ├── package.json          # required when compiling TypeScript in fastagent.config.ts or src/tools/
 ├── skills/               # optional AAIF Agent Skills (skills/<name>/SKILL.md), loaded progressively or via /skill:<name>
 ├── prompts/              # optional prompt templates (prompts/<name>.md), callable via /<name>

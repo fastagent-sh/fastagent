@@ -256,6 +256,15 @@ try {
   }
   console.error("[bun-smoke] 3/6 node:sqlite exclusive lock ok");
 
+  const ptc = makeDefinition(join(work, "ptc"), "bun-ptc", { harness: "dsh", dshPtc: ["lookup"] });
+  await openAgent(ptc, { root: join(work, "ptc-root") }).then(
+    async (agent) => {
+      await agent.close();
+      throw new Error("Bun unexpectedly accepted DSH PTC");
+    },
+    (error: unknown) => assert(error instanceof Error && /dshPtc requires Node/.test(error.message), String(error)),
+  );
+
   // 4. Embedded openAgent + serve + connectAgent + durable reopen on both harnesses
   for (const harness of ["pi-durable", "dsh"] as const) {
     const faux = fauxProvider({ provider: `bun-${harness}`, models: [{ id: "m1" }] });

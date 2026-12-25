@@ -37,7 +37,6 @@ const agent = await openAgent(copilot, {
     LINEAR_API_KEY: vault.read("linear"),
   },
   env: baseEnv(process.env),
-  codemode: true,
 });
 
 // シャットダウン時: 公開中の HTTP エンドポイントをドレインし、ストレージロック/リースを解放
@@ -50,7 +49,7 @@ await agent.close();
 - **`name`：** インスタンス名（共有 PostgreSQL 利用時は必須）。
 - **`secrets`：** `needs()`、MCP `${VAR}`、環境変数ベースのモデルキー、クラウドサンドボックスプロバイダーキー、`OTEL_*` 変数の唯一の供給元。`openAgent` はホストの `process.env`、`.env`、`.fastagent/`、`~/.fastagent` を暗黙に読み込みません。
 - **`env`：** 子プロセス（`bash`、スキルスクリプト、`stdio` MCP）用のサニタイズ済みベース環境。デフォルトは `{}`。`PATH`、`HOME`、locale、プロキシ変数を渡す場合は `baseEnv(process.env)` を使用します。
-- **`model` / `harness` / `sandbox` / `codemode`：** `fastagent.config.ts` に対する実行時上書き。
+- **`model` / `harness` / `sandbox`：** `fastagent.config.ts` に対する実行時上書き。
 - **`database`：** `{ url }` または共有 `openPostgresDatabase(...)` ハンドル。
 - **`layers`：** 成果物の上へ広域から狭域の順で重ねる読み取り専用[実行時コンテキストレイヤー](secrets.md#実行時コンテキストレイヤーlayers)（`instructions`、`skills`、`hideSkills`、`defaults`、`mcpServers`）。
 - **`verifyApproval`：** 一時停止中の `awaiting_approval` 呼び出しを再開する前に実行されるホスト側の承認者権限コールバック（[HITL ガバナンス](human-in-the-loop.md#5-承認者権限と再開前再検証の強制verifyapproval)）。

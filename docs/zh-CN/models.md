@@ -74,7 +74,7 @@ export default defineAgent({
 
 ## 可插拔运行时引擎
 
-FastAgent 默认使用持久化 Pi 运行时（`harness: "pi-durable"`）。如需切换到 DeepSeek 原生引擎，安装 `@fastagent-sh/harness-dsh` 并设置 `--harness dsh` 或 `harness: "dsh"`，两套引擎保持 100% 一致的 Agent API、HITL、沙箱与 `codemode` 行为。
+FastAgent 默认使用持久化 Pi 运行时（`harness: "pi-durable"`）。如需切换到 DeepSeek 原生引擎，安装 `@fastagent-sh/harness-dsh` 并设置 `--harness dsh` 或 `harness: "dsh"`。
 
 ## 下一步
 

@@ -74,8 +74,6 @@ export {
   defineOpenAICompatibleProvider,
   type ActiveSandboxMode,
   type AgentConfig,
-  type CodemodeOptions,
-  type CodemodeSetting,
   type CodingToolName,
   type CodingToolsConfig,
   type HarnessName,

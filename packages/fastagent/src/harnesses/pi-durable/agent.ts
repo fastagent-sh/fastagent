@@ -139,7 +139,7 @@ export async function openDurableAgent(options: DurableAgentOptions): Promise<Du
       );
     }
     if (unfinished === "resume") {
-      await warnRemovedWork(harness, inspection, options.registry, ids, sessions, context);
+      await checkResumableWork(harness, inspection, options.registry, ids, sessions, context);
       // What an earlier process accepted and did not settle runs on in this one: it is this process's work now.
       for (const record of unsettled) {
         const submission = await harness.submission(record.id, context);
@@ -157,10 +157,10 @@ export async function openDurableAgent(options: DurableAgentOptions): Promise<Du
 }
 
 /**
- * Warn on startup when resumed in-flight work references a tool or task definition the current version no longer has.
+ * Check outstanding native calls before the scheduler can start their child tasks.
  * Reads only conversations with unsettled submissions or live tasks, so idle opens pay nothing.
  */
-async function warnRemovedWork(
+async function checkResumableWork(
   harness: Harness,
   inspection: HarnessInspection,
   registry: RegistryReader,
@@ -183,12 +183,8 @@ async function warnRemovedWork(
   for (const { record } of inspection.tasks) activeConversations.add(record.conversationId);
   if (activeConversations.size === 0) return;
 
-  const registered = new Set(
-    registry
-      .snapshot()
-      .tools()
-      .map(({ tool }) => tool.name),
-  );
+  const snapshot = registry.snapshot();
+  const registered = new Set(snapshot.tools().map(({ tool }) => tool.name));
   for (const conversationId of activeConversations) {
     const [agentDoc, liveDoc] = await Promise.all([
       harness.snapshot(AgentDoc, conversationId, context),
@@ -199,7 +195,11 @@ async function warnRemovedWork(
       for (const name of agentDoc.tools) if (!registered.has(name)) missing.add(name);
     }
     for (const slot of liveDoc?.tools ?? []) {
-      if (slot.status !== "done" && !slot.unoffered && !registered.has(slot.name)) missing.add(slot.name);
+      if (slot.status === "done" || slot.unoffered) continue;
+      // Without the extension, ordinary tool-to-tool permissions cannot authorize a program's children.
+      if (slot.name === "codemode" && !snapshot.extension("codemode"))
+        throw new Error(`Session ${label(conversationId)} requires Pi Code Mode to resume its unfinished program.`);
+      if (!registered.has(slot.name)) missing.add(slot.name);
     }
     for (const slot of liveDoc?.nestedTools ?? []) {
       if (slot.status !== "done" && !registered.has(slot.name)) missing.add(slot.name);

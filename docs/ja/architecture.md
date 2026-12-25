@@ -26,7 +26,7 @@ FastAgent は、サーバーグレードの AI エージェントに求められ
 ┌──────────────────────────────────────▼───────────────────────────────────────┐
 │ Shared Serving Layer (@fastagent-sh/fastagent)                               │
 │  Build & Layers · needs() & Live updateSecrets() · Durable Auth · MCP        │
-│  HITL Coordinator (verifyApproval) · codemode · Privacy-safe OpenTelemetry   │
+│  HITL Coordinator (verifyApproval)           · Privacy-safe OpenTelemetry   │
 │  Pluggable SandboxProvider (off | Local OS | Cloud Sandboxes | Custom)       │
 └────────────────────┬────────────────────────────────────┬────────────────────┘
                      │ (lazy)                             │ (optional, lazy)
@@ -52,7 +52,7 @@ FastAgent は、サーバーグレードの AI エージェントに求められ
 | プロンプト、AAIF `skills/`、`prompts/`、`fastagent.config.ts`、実行時 `layers`、`fastagent build` | ✓ | — |
 | `defineTool`（Standard JSON Schema v1）、`needs()`、ライブ `updateSecrets()`、`.mcp.json` と MCP クライアント | ✓ | — |
 | 永続 [HITL 割り込み](human-in-the-loop.md)（`requiresApproval`、`requestInput`、`verifyApproval`、ネイティブ `toolResult` 再開） | ✓ | — |
-| [`codemode`](configuration.md#codemode-ツール集約)（フォーク整合性のある `store`/`load` を備えたサンドボックス化 1 ターン読み取り・フィルタ実行） | ✓ | — |
+| [Pi `piCodemode` · DSH `dshPtc`](../tools.md#single-turn-tool-batching-codemode) | — | ✓ |
 | 差し替え可能な [`SandboxProvider`](sandboxes.md)（ローカル OS、クラウド・カスタムアダプター） | ✓ | — |
 | モデルプロバイダー（OpenAI、Anthropic、Gemini、DeepSeek、ローカル OpenAI 互換ゲートウェイ）、永続 `/v1/auth/*`（`AES-256-GCM`）、OpenTelemetry トレース | ✓ | — |
 | ターン実行ループと分離されたセッションイベントストレージ | — | `pi-durable` または `dsh` |
@@ -63,13 +63,13 @@ FastAgent は、サーバーグレードの AI エージェントに求められ
 
 受理されたすべてのメッセージと HITL 割り込みは、応答を返す前に永続ストレージへコミットされるため、クラッシュ・再起動・ゼロスケール休止をまたいで生き残ります。現在 2 つの組み込みストレージバックエンドを提供しています。
 - **ローカル SQLite（`<root>/.state/`）：** WAL モードの排他シングルライターロックを用いる設定不要の組み込みストレージ。
-- **共有 PostgreSQL（`FASTAGENT_DATABASE_URL` / `openPostgresDatabase`）：** インスタンス `name` でパーティション化されたマルチテナントストレージ。アクティブライターは期限付きリース（共有プール上でバッチ更新）を保持し、ローリングデプロイ時のアイドル状態では速やかに所有権を引き継ぎ、リース喪失時には古いワークスペースフラッシュやサイドカー書き込み（`interrupts`、`conversations`、`codemode`）を即座にブロックします。
+- **共有 PostgreSQL（`FASTAGENT_DATABASE_URL` / `openPostgresDatabase`）：** インスタンス `name` でパーティション化されたマルチテナントストレージ。アクティブライターは期限付きリース（共有プール上でバッチ更新）を保持し、ローリングデプロイ時のアイドル状態では速やかに所有権を引き継ぎ、リース喪失時には古いワークスペースフラッシュやサイドカー書き込み（`interrupts`、`conversations`）を即座にブロックします。
 
 ## 4. 多層防御セキュリティ境界
 
 1. **成果物と環境の分離：** `dist/` やコンテナイメージには `~/.pi/agent`、`.env*`、`.fastagent/`、`.state/` が一切混入しません（`fastagent deploy check`）。
 2. **明示的シークレットとサニタイズ済み子プロセス：** `bash`、スキルスクリプト、`stdio` MCP サーバー、リモートクラウドサンドボックスはホスト `process.env` を継承しません。クラウド `SandboxProvider` アダプターは `openAgent({ secrets })` でシークレットが省略された場合、ホスト認証情報へフォールバックせず `SandboxError("unavailable")` で起動を拒否します。
-3. **`codemode` 内での HITL・セッションスコープ強制：** サンドボックス化された `codemode` スクリプト（現行はホスト I/O ゼロの QuickJS-WASM）は `requiresApproval` ツール、`api.requestInput()`、再帰 `codemode`、`session.tools` 外のツールを厳格に拒否します。
+3. [Pi Code Mode / DSH PTC](../tools.md#single-turn-tool-batching-codemode)
 4. **プライバシー安全なオブザーバビリティ：** OpenTelemetry スパン（`fastagent.*`、`gen_ai.*`）はレイテンシ、トークン、コスト、`traceparent` リンクのみを出力し、プロンプト本文・応答・ツール引数・スクリプトソースを記録しません。
 
 ## 5. バージョン同期された 4 つの npm パッケージ

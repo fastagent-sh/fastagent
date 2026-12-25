@@ -15,7 +15,7 @@ FastAgent publishes four version-locked npm packages with isolated dependency tr
 | Package / entry | When to install | Key exports |
 | --- | --- | --- |
 | **`create-fastagent`** | One-command project scaffolding (`npm create fastagent@latest`) | CLI binary (`create-fastagent`) |
-| **`@fastagent-sh/fastagent`** | Writing an agent, packaging it, running the CLI, or embedding in Node/Bun | `defineAgent`, `defineOpenAICompatibleProvider`, `defineTool`, `needs`, `sessionIdOf`, `openAgent`, `openPostgresDatabase`, `baseEnv`, `AgentError`, `LIMITS`, `hasEnded`, `McpError`, `SecretInput`, `SecretValuesInput`, `SandboxProvider`, `CodemodeOptions`, `CodemodeSetting`, plus all core Agent API types (`Agent`, `LocalAgent`, `RemoteAgent`, `Session`, `Message`, `Entry`, `InvokeRequest`, …) |
+| **`@fastagent-sh/fastagent`** | Writing an agent, packaging it, running the CLI, or embedding in Node/Bun | `defineAgent`, `defineOpenAICompatibleProvider`, `defineTool`, `needs`, `sessionIdOf`, `openAgent`, `openPostgresDatabase`, `baseEnv`, `AgentError`, `LIMITS`, `hasEnded`, `McpError`, `SecretInput`, `SecretValuesInput`, `SandboxProvider`, plus all core Agent API types (`Agent`, `LocalAgent`, `RemoteAgent`, `Session`, `Message`, `Entry`, `InvokeRequest`, …) |
 | **`@fastagent-sh/fastagent/agentcore`** | Serving a compiled agent inside Amazon Bedrock AgentCore MicroVMs backed by PostgreSQL (zero AWS SDK/CDK deps) | `serveAgentCore`, `agentCoreHandler`, `SESSION_HEADER`, `AgentCoreOptions`, `AgentCoreHandler` |
 | **`@fastagent-sh/fastagent/sandboxes/e2b`** | Offloading `read`/`write`/`edit`/`bash` to E2B Firecracker MicroVMs (`e2b` optional peer dependency) | `createE2bSandboxProvider`, `E2bSandboxProviderOptions`, `E2bSandboxLike` |
 | **`@fastagent-sh/fastagent/sandboxes/vercel`** | Offloading `read`/`write`/`edit`/`bash` to Vercel Sandbox Linux MicroVMs (`@vercel/sandbox` optional peer dependency) | `createVercelSandboxProvider`, `VercelSandboxProviderOptions`, `VercelSandboxLike` |
@@ -54,7 +54,7 @@ FastAgent publishes four version-locked npm packages with isolated dependency tr
 | Isolate `read`/`write`/`edit`/`bash` in OS sandboxes, cloud sandboxes, or custom `SandboxProvider` adapters | [Sandboxes & isolation](sandboxes.md) |
 | Connect `useChat()`, `AG-UI 1.0`, or `A2A 1.0` clients | [Frontend & multi-agent protocols](protocols.md) |
 | Package as a versioned npm artifact & gate releases in CI | [Packaging, Distribution & CI/CD](packaging-and-ci.md) |
-| Configure models, `codemode`, `needs`, `layers` (`layer.json`), shared databases, and OpenTelemetry traces | [Configuration](configuration.md) |
+| Configure models, `piCodemode`, `dshPtc`, `needs`, `layers` (`layer.json`), shared databases, and OpenTelemetry traces | [Configuration](configuration.md) |
 | Embed `openAgent`, `openPostgresDatabase`, and `service.fetch` | [Embedding](embedding.md) |
 | Manage saved remotes, remote login, and client SDKs | [Remotes & clients](remotes.md) |
 | Deploy stateless containers, Fly.io / Railway, or AWS Bedrock AgentCore | [Deploy](deploy.md) |

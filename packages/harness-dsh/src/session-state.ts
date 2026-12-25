@@ -19,7 +19,7 @@ import {
   SessionId,
   agentError,
 } from "@fastagent-sh/client/agent-api";
-import type { EventChannelWatcher, PortableTool } from "@fastagent-sh/fastagent/harness";
+import type { EventChannelWatcher } from "@fastagent-sh/fastagent/harness";
 import { accountForEvent, emptyUsage, deriveContextUsage, toPublicMessage } from "./projection.ts";
 import type { DshEventStoreBackend, DshHarnessOptions, DshStoredMessage, DshStoredSession } from "./types.ts";
 
@@ -68,7 +68,6 @@ export interface DshRuntimeState {
   readonly options: DshHarnessOptions;
   readonly ctx: Context;
   readonly store: DshEventStoreBackend;
-  readonly toolsByName: Map<string, PortableTool>;
   readonly liveSessions: Map<string, LiveSession>;
   readonly allMessages: Map<string, Map<string, DshStoredMessage>>;
   readonly messagesByKey: Map<string, Map<string, string>>;

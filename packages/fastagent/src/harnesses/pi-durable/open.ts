@@ -85,6 +85,14 @@ const nodeImageProcessor: ImageProcessor = {
   },
 };
 
+async function installCodemode(registry: ReturnType<typeof createRegistry>) {
+  const { createCodemodeExtension } = await import("@earendil-works/pi-durable/codemode");
+  const { CodemodeSandbox } = await import("@earendil-works/pi-codemode");
+  const sandbox = new CodemodeSandbox({ memoryLimitBytes: 64 * 1024 * 1024 });
+  registry.install(createCodemodeExtension({ sandbox, models: false }));
+  return sandbox;
+}
+
 async function codingToolsExtension(selected: readonly CodingToolName[]): Promise<Extension | undefined> {
   if (selected.length === 0) return undefined;
   const { CodingTools, createBashTool, createCodingTools, createEditTool, createReadTool, createWriteTool } =
@@ -116,7 +124,13 @@ export async function assembleAgent(definition: AgentDefinition, options: Assemb
   assertNoSkillToolConflicts(resolvedSkillTools, code.tools, options.mcpTools ?? []);
   const builtinCoding = await codingToolsExtension(selectedCodingTools);
   const registry = createRegistry();
-  if (builtinCoding !== undefined) registry.install(builtinCoding);
+  const bindings = config.piCodemode;
+  const scopeTools = (tools: readonly ToolRegistration[]) =>
+    bindings
+      ? tools.map((tool) => (bindings.includes(tool.name) ? tool : { ...tool, callers: ["model"] as const }))
+      : tools;
+  if (builtinCoding !== undefined) registry.install({ ...builtinCoding, tools: scopeTools(builtinCoding.tools ?? []) });
+  const sandbox = bindings ? await installCodemode(registry) : undefined;
   const rawSections =
     options.promptSections !== undefined
       ? options.promptSections()
@@ -134,7 +148,7 @@ export async function assembleAgent(definition: AgentDefinition, options: Assemb
     defineExtension({
       name: DEFINITION_EXTENSION,
       sections,
-      tools: [...resolvedSkillTools, ...code.tools, ...(options.mcpTools ?? [])] as ToolRegistration[],
+      tools: scopeTools([...resolvedSkillTools, ...code.tools, ...(options.mcpTools ?? [])] as ToolRegistration[]),
     }),
   );
   const effectiveName = options.name ?? instanceName(definition.name);
@@ -180,13 +194,14 @@ export async function assembleAgent(definition: AgentDefinition, options: Assemb
     });
   } catch (error) {
     try {
+      await sandbox?.close();
       await ownedSandboxSession?.close();
     } catch (closeError) {
       log.warn(`[fastagent] closing fallback sandbox after assembleAgent failure failed: ${String(closeError)}`);
     }
     throw error;
   }
-  if (ownedSandboxSession === undefined) return agent;
+  if (ownedSandboxSession === undefined && !sandbox) return agent;
   return {
     ...agent,
     async close() {
@@ -194,7 +209,8 @@ export async function assembleAgent(definition: AgentDefinition, options: Assemb
         await agent.close();
       } finally {
         try {
-          await ownedSandboxSession.close();
+          await sandbox?.close();
+          await ownedSandboxSession?.close();
         } catch (closeError) {
           log.warn(`[fastagent] closing fallback sandbox failed: ${String(closeError)}`);
         }

@@ -121,9 +121,9 @@ export default defineTool({
 
 ## 3. Combine `codemode` fan-out reads with top-level HITL gates
 
-Use [`codemode`](tools.md#single-turn-tool-batching-codemode) to batch non-interactive lookups. The runtime does not infer whether an arbitrary tool changes external state. Gate sensitive actions explicitly and enforce authorization in the tool or destination.
+Use [native program calls](tools.md#single-turn-tool-batching-codemode) to batch non-interactive lookups. The runtime does not infer whether an arbitrary tool changes external state. Gate sensitive actions explicitly and enforce authorization in the tool or destination.
 
-Tools declaring `requiresApproval` are excluded from the script's callable declarations. A tool that asks for input dynamically can still appear there. A script cannot collect a response through `api.requestInput()`. Invoke interactive tools directly instead.
+Do not list approval or interactive tools in `piCodemode` or `dshPtc`. A tool with `requiresApproval` is refused at binding time. A selected tool cannot collect a response through `api.requestInput()`.
 
 ## 4. Resolve interrupts from callers, CLI, or AG-UI 1.0
 

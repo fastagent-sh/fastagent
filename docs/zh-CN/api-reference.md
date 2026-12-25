@@ -15,7 +15,7 @@ FastAgent 发布 4 个版本号同步锁定、依赖树彼此独立的 npm 包�
 | 包名 / 子入口 | 何时安装 | 核心导出 |
 | --- | --- | --- |
 | **`create-fastagent`** | 单命令项目初始化脚手架（`npm create fastagent@latest`） | CLI 可执行文件（`create-fastagent`） |
-| **`@fastagent-sh/fastagent`** | 编写 Agent、打包制品、运行 CLI 或在 Node/Bun 后端中嵌入 | `defineAgent`、`defineOpenAICompatibleProvider`、`defineTool`、`needs`、`sessionIdOf`、`openAgent`、`openPostgresDatabase`、`baseEnv`、`AgentError`、`LIMITS`、`hasEnded`、`McpError`、`SecretInput`、`SecretValuesInput`、`SandboxProvider`、`CodemodeOptions`、`CodemodeSetting`，以及全部核心 Agent API 类型（`Agent`、`LocalAgent`、`RemoteAgent`、`Session`、`Message`、`Entry`、`InvokeRequest` 等） |
+| **`@fastagent-sh/fastagent`** | 编写 Agent、打包制品、运行 CLI 或在 Node/Bun 后端中嵌入 | `defineAgent`、`defineOpenAICompatibleProvider`、`defineTool`、`needs`、`sessionIdOf`、`openAgent`、`openPostgresDatabase`、`baseEnv`、`AgentError`、`LIMITS`、`hasEnded`、`McpError`、`SecretInput`、`SecretValuesInput`、`SandboxProvider`，以及全部核心 Agent API 类型（`Agent`、`LocalAgent`、`RemoteAgent`、`Session`、`Message`、`Entry`、`InvokeRequest` 等） |
 | **`@fastagent-sh/fastagent/agentcore`** | 在 Amazon Bedrock AgentCore MicroVM 中运行编译后的 Agent 并对接 PostgreSQL（零 AWS SDK/CDK 依赖） | `serveAgentCore`、`agentCoreHandler`、`SESSION_HEADER`、`AgentCoreOptions`、`AgentCoreHandler` |
 | **`@fastagent-sh/fastagent/sandboxes/e2b`** | 将 `read`/`write`/`edit`/`bash` 卸载至 E2B Firecracker MicroVM（`e2b` 为可选 `peerDependency`） | `createE2bSandboxProvider`、`E2bSandboxProviderOptions`、`E2bSandboxLike` |
 | **`@fastagent-sh/fastagent/sandboxes/vercel`** | 将 `read`/`write`/`edit`/`bash` 卸载至 Vercel Sandbox Linux MicroVM（`@vercel/sandbox` 为可选 `peerDependency`） | `createVercelSandboxProvider`、`VercelSandboxProviderOptions`、`VercelSandboxLike` |
@@ -54,7 +54,7 @@ FastAgent 发布 4 个版本号同步锁定、依赖树彼此独立的 npm 包�
 | 在本地 OS 沙箱、云端沙箱或自定义 `SandboxProvider` 中隔离工具执行 | [沙箱与执行隔离](sandboxes.md) |
 | 对接 `useChat()`、`AG-UI 1.0` 或 `A2A 1.0` 客户端 | [前端与多智能体协议](protocols.md) |
 | 打包为版本化 npm 制品并在 CI 中设置门禁 | [打包、分发与 CI/CD](packaging-and-ci.md) |
-| 配置模型、`codemode`、`needs`、`layers`（`layer.json`）、共享数据库与 OpenTelemetry 追踪 | [配置指南](configuration.md) |
+| 配置模型、`piCodemode` / `dshPtc`、`needs`、`layers`（`layer.json`）、共享数据库与 OpenTelemetry 追踪 | [配置指南](configuration.md) |
 | 使用 `openAgent`、`openPostgresDatabase` 与 `service.fetch` 嵌入应用 | [嵌入指南](embedding.md) |
 | 管理远程端点、远程登录与客户端 SDK | [远端与客户端](remotes.md) |
 | 部署无状态容器、Fly.io / Railway 或 AWS Bedrock AgentCore | [部署指南](deploy.md) |

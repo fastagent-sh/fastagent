@@ -25,9 +25,9 @@ Exclude tweet IDs already in `seenTweetIds` / `repliedTweetIds`, spam, giveaways
 
 Prioritize fresh, un-crowded conversations (`< 12–24h`, `replies < 35`, `views >= 500`, especially active 5K–150K builders) across the whole AI & dev community—NOT just FastAgent keywords. Target at least 2 pure community replies (zero FastAgent mention) out of 3.
 
-In ONE `codemode` turn:
-- Call `x_get_thread` on the top 3 reply targets so you read existing comments and add something fresh;
-- Call `x_growth_ledger({ action: "mark_seen", tweetIds })` for surfaced candidates;
+Call `x_growth_ledger({ action: "mark_seen", tweetIds })` directly for surfaced candidates. Keep ledger updates outside `codemode`.
+
+- Batch `x_get_thread` on the top 3 reply targets so you read existing comments and add something fresh;
 - Write **varied, genuinely human replies** following `skills/brand-voice/SKILL.md` (vary tone across the 3: e.g. one short punchy observation, one quick lived-experience note, one casual curious question—NEVER make all 3 end with `"How are you handling...?"`!);
 - Write 1 casual, conversation-starting standalone post (real bug story, surprising number, or honest dev observation);
 - Call `x_compose_link` for all 4 items.

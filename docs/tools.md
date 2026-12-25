@@ -1,6 +1,6 @@
 ---
 title: Tools & Tool Batching (Codemode)
-description: "Write typed TypeScript tools with defineTool(), JSON Schema or Zod v4, bounded output limits, and opt-in QuickJS-WASM codemode batching."
+description: "Write typed TypeScript tools with defineTool(), JSON Schema or Zod v4, bounded output limits, and native program calls for Pi Durable and DSH."
 status: current
 ---
 
@@ -61,31 +61,33 @@ Pass `codingTools: ["read"]` to expose a read-only subset, or keep `codingTools:
 
 ## Single-turn tool batching (`codemode`)
 
-When an agent fans out across many read-only tools or MCP servers (for example: fetching 25 records and filtering to the top 3), standard tool calling costs N+1 model turns and dumps large raw payloads into session history.
-
-Enable `codemode: true` in `fastagent.config.ts` to register a sandboxed QuickJS-WASM tool (lazy-loaded; zero cold-start overhead when disabled):
+To filter intermediate results before the next model request, select non-interactive **authored** tools in `fastagent.config.ts`. For example, if your program declares a `lookup_order` tool, choose **one** of these configurations:
 
 ```ts
 import { defineAgent } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
-  model: "anthropic/claude-opus-5-5",
-  codemode: {
-    timeoutMs: 60_000,
-    memoryLimitBytes: 64 * 1024 * 1024,
-    maxOutputTokens: 10_000,
-    inlineBudget: 3_000,
-  },
+  harness: "pi-durable",
+  piCodemode: ["lookup_order"],
 });
 ```
 
-Inside `codemode`, the model runs one async JavaScript snippet with zero Node.js, filesystem, network, or env access:
-- **Parallel fan-out:** `await Promise.all(ids.map((id) => tools.lookup_order({ orderId: id })))` runs on the host and returns only the distilled result.
-- **Progressive discovery:** `ALL_TOOLS`, `await searchTools(query, { limit?, namespace? })`, `await describeTool(name)`, and `await describeNamespace(server)`.
-- **Session scratchpad:** `store(key, value)` stages a JSON value for a successful script. `load(key)` reads it in the same session. See [storage and fork limitations](sessions-and-storage.md) before relying on it across restarts or forks.
+Pi's native `codemode` runs JavaScript in QuickJS. A script can call `text(await tools.lookup_order({ orderId: "42" }))`. The model helpers are off. Pi commits successful `store(key, value)` changes with the script result; `load(key)` reads committed session values. A compatible program can replay with recorded results. An interrupted nested tool still follows its own replay policy. If a session has an unfinished `codemode` call, keep the Pi extension available on replacement workers. Otherwise startup refuses to resume that work. See [forks](sessions-and-storage.md).
 
-> [!WARNING]
-> Tool discovery does not classify a tool as read-only. Call [approval and input tools](human-in-the-loop.md#3-combine-codemode-fan-out-reads-with-top-level-hitl-gates) directly. Declare approval requirements explicitly and enforce access at the operation itself.
+```ts
+import { defineAgent } from "@fastagent-sh/fastagent";
+
+export default defineAgent({
+  harness: "dsh",
+  dshPtc: ["lookup_order"],
+});
+```
+
+DSH's native `batch` runs TypeScript in a fresh local Node process. Use `inspect(await tools.lookup_order({ orderId: "42" }))`. The adapter disables Node APIs and requests DSH's read-only OS file policy. This requires Node.js (not Bun), a local workspace and a supported OS sandbox. Remote sandbox providers are refused. The VM alone does not isolate untrusted code. Variables do not survive the call. An interruption can leave an unknown tool result; check the destination before repeating work.
+
+Both options are off when omitted. Each list must be nonempty and unique. The listed tools remain directly callable. A session tool allow-list must include both the program entry and each binding. A harness override cannot translate a program to the other language.
+
+Choose safe lookups explicitly. The runtime does not infer whether a tool changes external state. Built-ins, skills, MCP tools and tools with `requiresApproval` cannot be selected. A selected tool cannot park for `api.requestInput()`. Keep [interactive tools](human-in-the-loop.md#3-combine-codemode-fan-out-reads-with-top-level-hitl-gates) outside the list and enforce access at the destination.
 
 ## Next steps
 

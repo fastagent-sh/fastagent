@@ -324,16 +324,23 @@ export async function acquirePgInstanceLease<TTake = void>(
   for (;;) {
     const attempt = await db
       .transaction(async (tx) => {
-        const [leased] = await tx.query(
+        const [leased] = await tx.query<{ separate_store: boolean }>(
           `UPDATE ${table}
             SET owner = $2,
                 lease_until = now() + make_interval(secs => $3::double precision / 1000),
                 handoff_requested_at = NULL
             WHERE instance = $1 AND (owner IS NULL OR lease_until < now())
-            RETURNING instance`,
+            RETURNING to_regclass('fastagent_codemode_store') IS NOT NULL AS separate_store`,
           [instance, owner, leaseMs],
         );
         if (leased === undefined) return { acquired: false as const };
+        if (
+          leased.separate_store &&
+          (await tx.query("SELECT 1 FROM fastagent_codemode_store WHERE instance = $1 LIMIT 1", [instance])).length
+        )
+          throw new Error(
+            "This instance has a separate Code Mode store. Preserve the original state and choose a different instance name.",
+          );
         const value = options.onTake === undefined ? (undefined as TTake) : await options.onTake(tx, owner);
         return { acquired: true as const, value };
       })

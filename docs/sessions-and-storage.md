@@ -10,7 +10,9 @@ status: current
 
 **Zero-config SQLite locally. Bring Your Own PostgreSQL in production.**
 
-Local SQLite storage can span several databases under `<root>/.state/`. For example, `codemode` saves session values in `codemode.sqlite`. Copying only `agent.sqlite` can lose those values, pending approvals or request mappings. Before copying state, [review stored logins](#provider-logins-during-a-move) and close all writers cleanly. Keep the work databases together. Committed changes can still be in the write-ahead log (`-wal`); an integrity check on the main file alone cannot show whether it includes them. Protect the directory as sensitive data, back up workspace files separately and do not mix snapshots.
+Local SQLite storage can span several databases under `<root>/.state/`. Copying only `agent.sqlite` can lose pending approvals or request mappings.
+
+An instance with a separate Code Mode store (`codemode.sqlite` or PostgreSQL rows in `fastagent_codemode_store`) cannot be opened. Preserve that instance and choose a different root or database instance name. FastAgent does not import or erase separate program state. Before copying state, [review stored logins](#provider-logins-during-a-move) and close all writers cleanly. Keep the work databases together. Committed changes can still be in the write-ahead log (`-wal`); an integrity check on the main file alone cannot show whether it includes them. Protect the directory as sensitive data, back up workspace files separately and do not mix snapshots.
 
 > [!WARNING]
 > Restoring an older backup is different from restarting with current state. Keep clients disconnected until you reconcile later work and external effects. With `pi-durable`, session and message IDs issued after the backup can be reused for different work. Do not replay saved requests or controls against the restored copy based on those IDs alone.
@@ -55,7 +57,7 @@ Before transferring data or starting a replacement, verify the intended provider
 
 ## Bring Your Own PostgreSQL (Neon, Supabase, AWS RDS)
 
-For PostgreSQL, conversation bindings, human decisions and Code Mode state use the same writer authority as the selected harness. After takeover a previous worker cannot commit these writes. Custom PostgreSQL harnesses must expose `workWriter` on their storage handle. This does not coordinate different harnesses or protect external files.
+For PostgreSQL, conversation bindings and human decisions use the same writer authority as the selected harness. After takeover a previous worker cannot commit these writes. Custom PostgreSQL harnesses must expose `workWriter` on their storage handle. This does not coordinate different harnesses or protect external files.
 
 FastAgent uses a standard `pg` pool. Configure `FASTAGENT_DATABASE_URL` for your PostgreSQL service and verify connectivity, permissions and TLS settings from the deployed worker:
 
@@ -96,7 +98,7 @@ FastAgent reuses the existing session mapped to `"ticket:SUP-4821"`, or creates 
 
 ## Forking & context compaction
 
-- **Branching (`forkFrom`):** Call `agent.sessions.create({ forkFrom: { sessionId, entryId } })` to branch a conversation from any historical entry. For `codemode`, omitting `entryId` copies current scratchpad values. Specifying it rebuilds values from recorded tool results. A crash between a scratchpad write and its result, or a missing scratchpad database, can make these paths disagree even at the same entry.
+- **Branching (`forkFrom`):** Call `agent.sessions.create({ forkFrom: { sessionId, entryId } })` to branch at a historical entry. Pi Durable stores Code Mode values in its native conversation history. The child sees committed values at the selected cut. DSH program variables are not saved or forked.
 - **Compaction (`sessions.compact`):** Compact long conversations with optional `instructions` (`"Preserve all open PR numbers and pending approvals"`) to emit a durable `compaction` entry and reclaim context window space. DSH uses a model call and can decline when there is no answered history or the checkpoint would not shrink the context. In that case, the original context stays available. A summary can omit details. Check the original entries when exact wording matters.
 
 ## Clean shutdown

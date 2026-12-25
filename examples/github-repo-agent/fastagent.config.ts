@@ -7,7 +7,11 @@ export default defineAgent({
   sandbox: "read-only",
   codingTools: ["read", "bash"],
   // Batch read-only GitHub API lookups in one turn while keeping mutating approval-gated tools outside codemode.
-  codemode: true,
+  piCodemode: [
+    "github_get_ci_failures",
+    "github_get_thread",
+    "github_list_stale_issues",
+  ],
   starters: [
     "/review-pr fastagent-sh/fastagent#1299",
     "/diagnose-ci fastagent-sh/fastagent main",

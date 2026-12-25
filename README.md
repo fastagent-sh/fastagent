@@ -210,7 +210,7 @@ You can also use [HTTP/SSE](https://github.com/fastagent-sh/fastagent/blob/main/
 | [Embedding](https://github.com/fastagent-sh/fastagent/blob/main/docs/embedding.md) | Shared PostgreSQL pools and per-instance configuration |
 | [Observability](https://github.com/fastagent-sh/fastagent/blob/main/docs/observability.md) | OpenTelemetry traces, token usage, and cost reporting |
 
-A [harness](https://github.com/fastagent-sh/fastagent/blob/main/docs/architecture.md) runs the model and tool loop. Both harnesses support [`codemode`](https://github.com/fastagent-sh/fastagent/blob/main/docs/tools.md) for batching reads and filtering results in sandboxed JavaScript.
+A [harness](https://github.com/fastagent-sh/fastagent/blob/main/docs/architecture.md) runs the model and tool loop. For [batching tool calls](https://github.com/fastagent-sh/fastagent/blob/main/docs/tools.md), Pi Durable offers QuickJS Code Mode and DSH offers TypeScript program calls. Each uses its own execution and recovery rules.
 
 Reuse the same `idempotencyKey` when retrying a request. Tools that write to external systems need their own safeguards against duplicate writes.
 
