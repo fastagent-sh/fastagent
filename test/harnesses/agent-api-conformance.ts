@@ -1258,6 +1258,40 @@ export function agentApiConformance(name: string, subject: AgentApiSubject): voi
         expect(result.answer?.text).not.toContain("red");
       });
 
+      it("rejects conflicting uses of a decision key even across replacement", async () => {
+        const sessionId = await newSession(agent);
+        const parked = await send({ sessionId, content: "ask_input" }, { wait: WAIT });
+        const question = parked.interrupts?.[0];
+        if (!question) throw new Error("Missing question");
+        const submit = (region: string, responder = "alice") =>
+          agent.messages.resolve(
+            {
+              sessionId,
+              interruptId: question.id,
+              idempotencyKey: "decision",
+              responder,
+              resolution: { action: "submit", input: { region } },
+            },
+            { wait: WAIT },
+          );
+        const regions = ["us-east-1", "eu-west-1"];
+        const results = await Promise.allSettled(regions.map((region) => submit(region)));
+        expect(results.filter((r) => r.status === "rejected")).toMatchObject([{ reason: { code: "conflict" } }]);
+        const winner = results.findIndex((r) => r.status === "fulfilled");
+        const region = regions.at(winner);
+        if (!region) throw new Error("Missing winning input");
+        agent = await subject.restart();
+        expect(await submit(region)).toMatchObject({
+          id: parked.id,
+          answer: { text: `answer: ask_input:ok:region:${region}:1` },
+        });
+        await expect(submit(region, "bob")).rejects.toMatchObject({ code: "conflict" });
+        await expect(submit(region === "us-east-1" ? "eu-west-1" : "us-east-1")).rejects.toMatchObject({
+          code: "conflict",
+        });
+        expect(subject.effects()).toBe(1);
+      });
+
       it("parks for tool approval with busy() === false, survives process restart, deduplicates Idempotency-Key, flips busy() === true while running, and projects clean tool_result entries", async () => {
         const sessionId = await newSession(agent);
         const initialWatching = attach(agent, sessionId);
@@ -1340,6 +1374,15 @@ export function agentApiConformance(name: string, subject: AgentApiSubject): voi
         });
         expect(dupMsg.id).toBe(parked.id);
         expect(subject.effects()).toBe(1);
+
+        await expect(
+          agent.messages.resolve({
+            sessionId,
+            interruptId: interrupt.id,
+            resolution: { action: "deny" },
+            idempotencyKey: "k-res-approve",
+          }),
+        ).rejects.toMatchObject({ code: "conflict" });
 
         // Conflicting resolution with a DIFFERENT Idempotency-Key rejects with conflict (409).
         await expect(

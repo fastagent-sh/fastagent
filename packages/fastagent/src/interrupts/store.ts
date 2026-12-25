@@ -93,7 +93,7 @@ export const isApprovalItem = (item: StoredInterruptItem): item is StoredApprova
   item.interrupt.kind === "approval";
 
 export interface StoredResolvedRecord {
-  readonly key?: IdempotencyKey;
+  readonly retryHash?: string;
   readonly messageId: MessageId;
   readonly outcome: InterruptOutcome;
 }
@@ -239,18 +239,18 @@ export type StagedInterruptItem = StagedApprovalInterruptItem | StagedInputInter
 function canonicalizeJson(value: unknown): unknown {
   if (Array.isArray(value)) return value.map((item) => canonicalizeJson(item));
   if (typeof value === "object" && value !== null) {
-    const out: Record<string, unknown> = {};
-    for (const key of Object.keys(value as Record<string, unknown>).toSorted()) {
-      const entry = (value as Record<string, unknown>)[key];
-      if (entry !== undefined) out[key] = canonicalizeJson(entry);
-    }
+    const out = Object.fromEntries(
+      Object.entries(value)
+        .filter(([, entry]) => entry !== undefined)
+        .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([key, entry]) => [key, canonicalizeJson(entry)]),
+    );
     return out;
   }
   return value;
 }
 
-/** Compute a deterministic SHA-256 hex digest of normalized tool arguments (object key order independent). */
-export function hashNormalizedArgs(value: unknown): string {
+export function hashJson(value: unknown): string {
   const serialized = JSON.stringify(canonicalizeJson(value)) ?? "null";
   return createHash("sha256").update(serialized).digest("hex");
 }
