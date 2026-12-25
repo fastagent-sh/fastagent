@@ -293,7 +293,10 @@ function wrapHandle(id: SessionId, inner: DshSessionHandle, onStorageError?: (er
           eventState: "detached" as const,
         };
       } catch (error) {
-        throw handleFailure("read", error);
+        const mapped = mapPersistenceError(id, "read", error);
+        if (isContractPersistenceError(mapped)) throw mapped;
+        storageFailures.publish({ sessionId: id, error });
+        throw agentError("unavailable", "Could not read session storage.", { sessionId: id });
       }
     },
     async append(events: readonly SessionEvent[]) {

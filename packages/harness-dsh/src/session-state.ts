@@ -16,6 +16,7 @@ import {
   type SessionEvent,
   SessionId,
   agentError,
+  hasEnded,
 } from "@fastagent-sh/client/agent-api";
 import type { EventChannelWatcher, PortableTool } from "@fastagent-sh/fastagent/harness";
 import { deriveContextUsage, toPublicMessage } from "./projection.ts";
@@ -43,7 +44,8 @@ export interface LiveSession {
   waiters: Map<string, Set<Waiter>>;
   eventSeq: number;
   pendingSettlement?: Promise<void> | undefined;
-  unflushedResults: DshStoredMessage[];
+  progressWrites: Promise<void>;
+  pendingResults: Map<string, DshStoredMessage>;
   bufferedEvents: SessionEvent[];
   storageStatus: "ready" | "unconfirmed" | "broken";
   toolNamesByCallId: Map<string, string>;
@@ -56,7 +58,6 @@ export interface LiveSession {
   lastAnswerInTurn?: { readonly entryId: string; readonly text: string } | undefined;
   retryCounts: Map<string, number>;
   cancelRequested: boolean;
-  hitStepLimit: boolean;
   compacting: boolean;
   admitChain: Promise<void>;
   deleteLock?: Promise<void>;
@@ -84,7 +85,8 @@ export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandl
     watchers: new Set(),
     waiters: new Map(),
     eventSeq: 0,
-    unflushedResults: [],
+    progressWrites: Promise.resolve(),
+    pendingResults: new Map(),
     bufferedEvents: [],
     storageStatus: "ready",
     toolNamesByCallId: new Map(),
@@ -96,7 +98,6 @@ export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandl
     queuedMessages: [],
     retryCounts: new Map(),
     cancelRequested: false,
-    hitStepLimit: false,
     compacting: false,
     admitChain: Promise.resolve(),
   };
@@ -150,25 +151,55 @@ export async function persistSessionMeta(state: DshRuntimeState, meta: DshStored
   }
 }
 
-// Only a confirmed log prefix can release its original turn results. Never replay an uncertain ledger write.
+async function saveResult(
+  state: DshRuntimeState,
+  live: LiveSession,
+  result: DshStoredMessage,
+): Promise<DshStoredMessage> {
+  const { store } = state;
+  try {
+    await store.putMessage?.(result);
+    return result;
+  } catch (error) {
+    // A lost reply is not permission to repeat a write. Only a confirmed open row can be retried.
+    failSessionWatchersAndWaiters(state.liveSessions, live.meta.id, error);
+    const row = await store.getMessage?.(result.sessionId, result.id).catch((readError: unknown) => {
+      storageFailures.publish({ sessionId: result.sessionId, error: readError });
+      return undefined;
+    });
+    if (!row || row.id !== result.id || row.sessionId !== result.sessionId) {
+      live.storageStatus = "broken";
+      throw checkpointFailure();
+    }
+    if (!hasEnded(row)) throw checkpointFailure();
+    return row;
+  }
+}
+
 export async function commitFlushedResults(
   state: DshRuntimeState,
   live: LiveSession,
   settlement?: Promise<void>,
 ): Promise<void> {
-  const results = live.unflushedResults.splice(0);
-  if (!results.length) return;
+  if (live.pendingResults.size === 0) return;
+  await live.progressWrites;
+  if (live.storageStatus === "broken") throw checkpointFailure();
+  const committed: DshStoredMessage[] = [];
+  for (const result of live.pendingResults.values()) {
+    const confirmed = await saveResult(state, live, result);
+    indexMessage(state, confirmed);
+    live.pendingResults.delete(confirmed.id);
+    committed.push(confirmed);
+  }
+  live.meta = { ...live.meta, updatedAt: Date.now() };
   try {
-    for (const result of results) await state.store.putMessage?.(result);
-    live.meta = { ...live.meta, updatedAt: Date.now() };
     await persistSessionMeta(state, live.meta);
   } catch (error) {
-    failSessionWatchersAndWaiters(state.liveSessions, live.meta.id, error, "broken");
+    failSessionWatchersAndWaiters(state.liveSessions, live.meta.id, error);
     throw checkpointFailure();
   }
-  if (live.pendingSettlement === settlement && live.storageStatus !== "broken") live.storageStatus = "ready";
-  for (const result of results) {
-    indexMessage(state, result);
+  if (live.pendingSettlement === settlement && live.storageStatus === "unconfirmed") live.storageStatus = "ready";
+  for (const result of committed) {
     const message = toPublicMessage(result);
     emitNow(live, { type: "done", message });
     notifyMessageSettled(live, message);
@@ -183,7 +214,7 @@ export function checkpointFailure(): LlmError {
   });
 }
 
-function indexMessage(state: DshRuntimeState, stored: DshStoredMessage): void {
+export function indexMessage(state: DshRuntimeState, stored: DshStoredMessage): void {
   let bySession = state.allMessages.get(stored.sessionId);
   if (bySession === undefined) {
     bySession = new Map();
@@ -253,7 +284,7 @@ export function sessionBusy(live: LiveSession): boolean {
     live.dshAgent?.status === "running" ||
     live.activeTurnMessageIds.length > 0 ||
     live.queuedMessages.length > 0 ||
-    live.unflushedResults.length > 0 ||
+    live.pendingResults.size > 0 ||
     live.pendingSettlement !== undefined
   );
 }

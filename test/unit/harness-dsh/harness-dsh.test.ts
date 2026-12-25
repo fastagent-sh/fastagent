@@ -104,6 +104,178 @@ describe("DSH dispatch checkpoints", () => {
     }
   });
 
+  it.each(["close", "next step"])("drains the running write before settlement at %s", async (boundary) => {
+    const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
+    const { store, agent, sessionId, faux, writer, open } = await checkpointSession();
+    const first = Promise.withResolvers<void>();
+    const writing = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const put = store.putMessage.bind(store);
+    store.putMessage = async (row) => {
+      if (row.status === "running" && row.entryId) {
+        writing.resolve();
+        await release.promise;
+      }
+      await put(row);
+    };
+    const flush = writer.flush.bind(writer);
+    writer.flush = async () => {
+      const events = (await writer.read()).events;
+      if (boundary === "next step" && events.some((e) => e.type === "turn/end") && writer.flush !== flush) {
+        writer.flush = flush;
+        throw new Error("final flush failed");
+      }
+      await flush();
+    };
+    faux.setResponses([
+      async () => {
+        await first.promise;
+        return fauxAssistantMessage("original");
+      },
+      fauxAssistantMessage("answer B"),
+    ]);
+    const key = { sessionId, idempotencyKey: "a" };
+    try {
+      await agent.messages.send({ ...key, content: "A" });
+      await writing.promise;
+      if (boundary === "next step") await agent.messages.send({ sessionId, content: "B", idempotencyKey: "b" });
+      first.resolve();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect((await agent.messages.get(key)).status).toBe("running");
+      if (boundary === "close") {
+        const closing = agent.close();
+        release.resolve();
+        await closing;
+      } else {
+        release.resolve();
+        expect((await agent.messages.get({ sessionId, idempotencyKey: "b" }, { wait: 3 })).answer?.text).toBe(
+          "answer B",
+        );
+      }
+    } finally {
+      first.resolve();
+      release.resolve();
+      await agent.close();
+    }
+    expect((await store.getMessageByKey(sessionId, "a"))?.answer?.text).toBe("original");
+    const next = await open();
+    try {
+      expect((await next.messages.get(key)).answer?.text).toBe("original");
+      expect(faux.state.callCount).toBe(boundary === "close" ? 1 : 2);
+    } finally {
+      await next.close();
+    }
+  });
+
+  it.each(["rollback", "lost reply", "metadata", "offline"])(
+    "preserves the confirmed turn across %s",
+    async (fault) => {
+      const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
+      const { store, agent, sessionId, faux, open } = await checkpointSession();
+      const put = store.putMessage.bind(store);
+      const meta = store.putSessionMeta.bind(store);
+      let writes = 0;
+      store.putMessage = async (row) => {
+        if (row.status !== "completed") return put(row);
+        writes++;
+        if (fault === "offline" || (fault === "rollback" && writes === 1)) throw new Error("not applied");
+        await put(row);
+        if (fault === "lost reply") throw new Error("no reply");
+      };
+      store.putSessionMeta = async (row) => {
+        if (fault === "metadata" && writes) throw new Error("metadata unavailable");
+        await meta(row);
+      };
+      faux.setResponses([fauxAssistantMessage("original"), fauxAssistantMessage("wrong")]);
+      const key = { sessionId, idempotencyKey: "a" };
+      try {
+        await expect(agent.messages.send({ ...key, content: "A" }, { wait: 3 })).rejects.toMatchObject({
+          code: "unconfirmed",
+        });
+        if (fault === "metadata" || fault === "lost reply") {
+          await vi.waitFor(async () => expect((await agent.messages.get(key)).answer?.text).toBe("original"));
+        } else expect(agent.busy()).toBe(true);
+      } finally {
+        await agent.close();
+        store.putMessage = put;
+        store.putSessionMeta = meta;
+      }
+      if (fault === "lost reply" || fault === "metadata") expect(writes).toBe(1);
+      const next = await open();
+      try {
+        expect((await next.messages.get(key, { wait: 3 })).answer?.text).toBe("original");
+        expect((await store.getMessageByKey(sessionId, "a"))?.answer?.text).toBe("original");
+        expect(faux.state.callCount).toBe(1);
+      } finally {
+        await next.close();
+      }
+    },
+  );
+
+  it("wakes steering left alone when the model checkpoint fails", async () => {
+    const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
+    const { agent, sessionId, writer, faux } = await checkpointSession();
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const flush = writer.flush.bind(writer);
+    writer.flush = async () => {
+      if ((await writer.read()).events.at(-1)?.type === "request/context") {
+        writer.flush = flush;
+        entered.resolve();
+        await release.promise;
+        throw new Error("model checkpoint failed");
+      }
+      await flush();
+    };
+    faux.setResponses([fauxAssistantMessage("answer S")]);
+    try {
+      const a = await agent.messages.send({ sessionId, content: "A" });
+      await entered.promise;
+      const s = await agent.messages.send({ sessionId, content: "S", whenBusy: "steer" });
+      release.resolve();
+      await vi.waitFor(async () =>
+        expect((await agent.messages.get({ sessionId, messageId: a.id })).status).toBe("failed"),
+      );
+      const result = await agent.messages.get({ sessionId, messageId: s.id }, { wait: 1 });
+      expect(result.answer?.text).toBe("answer S");
+      expect(faux.state.callCount).toBe(1);
+    } finally {
+      release.resolve();
+      await agent.close();
+    }
+  });
+
+  it("reports a final flush failure during the initial event snapshot", async () => {
+    const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
+    const { agent, sessionId, writer, faux } = await checkpointSession();
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const flush = writer.flush.bind(writer);
+    writer.flush = async () => {
+      if ((await writer.read()).events.at(-1)?.type === "turn/end") {
+        writer.flush = flush;
+        entered.resolve();
+        await release.promise;
+        throw new Error("final checkpoint failed");
+      }
+      await flush();
+    };
+    faux.setResponses([fauxAssistantMessage("original")]);
+    const watching = attach(agent, sessionId);
+    try {
+      await agent.messages.send({ sessionId, content: "A" });
+      await entered.promise;
+      const events = watching.rest();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      release.resolve();
+      expect((await events).at(-1)).toMatchObject({ type: "stream_error", error: { code: "unavailable" } });
+    } finally {
+      release.resolve();
+      await watching.close();
+      await agent.close();
+    }
+  });
+
   it("keeps queued answers separate while a failed turn is settling", async () => {
     const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
     const { store, agent, sessionId, faux } = await checkpointSession();
@@ -201,14 +373,22 @@ describe("DSH dispatch checkpoints", () => {
     }
   });
 
-  it.each(["open", "stat"])("allows another admission after writer acquisition fails at %s", async (fault) => {
+  it.each(["open", "stat", "read"])("allows another admission after writer acquisition fails at %s", async (fault) => {
     const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
     const { store, agent, sessionId, faux, open } = await checkpointSession();
     await agent.close();
     const next = await open();
     const error = new Error("private writer failure");
     if (fault === "open") vi.spyOn(store, "open").mockRejectedValueOnce(error);
-    else vi.spyOn(store, "stat").mockRejectedValueOnce(error);
+    else if (fault === "stat") vi.spyOn(store, "stat").mockRejectedValueOnce(error);
+    else {
+      const acquire = store.open.bind(store);
+      vi.spyOn(store, "open").mockImplementationOnce(async (...args) => {
+        const handle = await acquire(...args);
+        vi.spyOn(handle, "read").mockRejectedValueOnce(error);
+        return handle;
+      });
+    }
     faux.setResponses([fauxAssistantMessage("recovered")]);
     const request = { sessionId, content: "A", idempotencyKey: "a" };
     try {

@@ -2,14 +2,16 @@
  * Cold-boot session/message restoration and SIGKILL crash recovery for `@fastagent-sh/harness-dsh`.
  */
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
+import type { SessionEvent } from "@deepseek-ai/dsh-session";
 import { MessageId } from "@fastagent-sh/client/agent-api";
-import { ensureDshAgent } from "./event-bridge.ts";
-import { type DshRuntimeState, createLiveSession } from "./session-state.ts";
+import { ensureDshAgent, wakePendingInput } from "./event-bridge.ts";
+import { recordedTurnResults } from "./projection.ts";
+import { type DshRuntimeState, commitFlushedResults, createLiveSession, indexMessage } from "./session-state.ts";
 import type { DshStoredMessage } from "./types.ts";
 import { toDshBlocks } from "./validation.ts";
 
 export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise<void> {
-  const { store, options, liveSessions, allMessages, messagesByKey } = state;
+  const { store, options, liveSessions, allMessages } = state;
 
   const storedMetas = (await store.listSessionMetas?.()) ?? [];
   for (const meta of storedMetas) {
@@ -18,38 +20,30 @@ export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise
     liveSessions.set(meta.id, createLiveSession(structuredClone(meta)));
   }
 
-  const storedMessages = (await store.listMessages?.()) ?? [];
-  for (const msg of storedMessages) {
-    let bySession = allMessages.get(msg.sessionId);
-    if (bySession === undefined) {
-      bySession = new Map();
-      allMessages.set(msg.sessionId, bySession);
-    }
-    bySession.set(msg.id, structuredClone(msg));
-    if (msg.idempotencyKey !== undefined) {
-      let keys = messagesByKey.get(msg.sessionId);
-      if (keys === undefined) {
-        keys = new Map();
-        messagesByKey.set(msg.sessionId, keys);
-      }
-      keys.set(msg.idempotencyKey, msg.id);
-    }
-  }
+  for (const msg of (await store.listMessages?.()) ?? []) indexMessage(state, structuredClone(msg));
 
   for (const live of liveSessions.values()) {
     const sessionMsgs = [...(allMessages.get(live.meta.id)?.values() ?? [])].sort((a, b) => a.createdAt - b.createdAt);
-    const runningMsgs = sessionMsgs.filter((m) => m.status === "running");
-    const queuedMsgs = sessionMsgs.filter((m) => m.status === "queued");
-    if (runningMsgs.length === 0 && queuedMsgs.length === 0) continue;
+    const unfinished = sessionMsgs.filter((m) => m.status === "running" || m.status === "queued");
+    if (!unfinished.length) continue;
     if (options.unfinished === "refuse") {
       await state.ctx.fiber.dispose().catch(() => {});
       throw new Error(
-        `this instance has ${runningMsgs.length + queuedMsgs.length} unfinished message(s) from a stopped serve; start the serve (\`fastagent dev\` or \`fastagent start\`) to finish them`,
+        `this instance has ${unfinished.length} unfinished message(s) from a stopped serve; start the serve (\`fastagent dev\` or \`fastagent start\`) to finish them`,
       );
     }
     if (options.unfinished === "hold") continue;
 
     const dshAgent = await ensureDshAgent(state, live);
+    const events: readonly SessionEvent[] = dshAgent.session.snapshotEvents();
+    const confirmed = recordedTurnResults(events, unfinished);
+    if (confirmed.size) {
+      live.pendingResults = new Map(confirmed);
+      await commitFlushedResults(state, live);
+    }
+    const remaining = unfinished.filter((m) => !confirmed.has(m.id));
+    const runningMsgs = remaining.filter((m) => m.status === "running");
+    const queuedMsgs = remaining.filter((m) => m.status === "queued");
     for (const q of queuedMsgs) {
       live.queuedMessages.push({ id: MessageId.make(q.id), mode: q.whenBusy === "steer" ? "steer" : "queue" });
     }
@@ -68,7 +62,7 @@ export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise
         dshAgent.inbox.clear();
       }
       const loggedMessageIds = new Set<string>();
-      for (const ev of dshAgent.session.snapshotEvents()) {
+      for (const ev of events) {
         if (ev.type === "user/message" && ev.data.source.kind === "fastagent-user") {
           loggedMessageIds.add(ev.data.source.messageId);
         }
@@ -105,11 +99,7 @@ export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise
         dshAgent.followup(dshUser);
       }
     } else if (queuedMsgs.length > 0) {
-      if (dshAgent.inbox.nextTurn.length > 0) {
-        const existing = [...dshAgent.inbox.nextTurn];
-        dshAgent.inbox.clear();
-        for (const item of existing) dshAgent.followup(item);
-      }
+      if (pendingInDsh.size) wakePendingInput(dshAgent);
       const missingQueued = queuedMsgs.filter((q) => !pendingInDsh.has(q.id));
       for (const q of missingQueued) {
         const dshUser = createUserMessage({

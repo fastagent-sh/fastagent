@@ -3,7 +3,7 @@
  * `Usage` / `ContextUsage` derivation, and `AgentErrorData` classification.
  */
 import type { ContentBlock, LlmFailure, TokenUsage } from "@deepseek-ai/dsh-llm";
-import type { SessionEvent } from "@deepseek-ai/dsh-session";
+import type { SessionEvent, TurnEndReason } from "@deepseek-ai/dsh-session";
 import type { Models } from "@earendil-works/pi-ai";
 import {
   type AgentErrorData,
@@ -131,8 +131,7 @@ export interface ProjectedEntryResult {
   readonly entry: Entry;
   readonly seq: number;
   readonly messageId?: string;
-  readonly hasToolCalls?: boolean;
-  readonly assistantText?: string;
+  readonly answer?: DshStoredMessage["answer"];
   readonly stop?: "max_tokens" | "failed" | "aborted";
   readonly modelKey?: string;
   readonly tokens?: Tokens;
@@ -211,8 +210,7 @@ export function projectSessionEvent(
     };
     return {
       seq: event.seq,
-      hasToolCalls: toolCalls.length > 0,
-      assistantText: text,
+      ...(toolCalls.length ? {} : { answer: { entryId: id, text } }),
       ...(stop !== undefined ? { stop } : {}),
       modelKey,
       tokens,
@@ -356,7 +354,64 @@ export function paginateEntries(entries: readonly Entry[], rawOptions: EntriesOp
   };
 }
 
-/** Convert a durable ledger message into the public Agent API `Message`. */
+// A durable turn can outlive its ledger write. Match only inputs incorporated in that same turn.
+export function recordedTurnResults(
+  events: readonly SessionEvent[],
+  unfinished: readonly DshStoredMessage[],
+): ReadonlyMap<string, DshStoredMessage> {
+  const candidates = new Map(unfinished.map((m) => [m.id, m]));
+  const results = new Map<string, DshStoredMessage>();
+  const inputs = new Map<string, DshStoredMessage>();
+  let turn: number | undefined;
+  let answer: DshStoredMessage["answer"];
+  for (const event of events) {
+    if (event.type === "turn/start") {
+      turn = event.data.turn;
+      inputs.clear();
+      answer = undefined;
+    } else if (turn !== undefined && event.type === "user/message") {
+      const source = event.data.source;
+      if (source.kind !== "fastagent-user" && source.kind !== "fastagent-recovery") continue;
+      const row = candidates.get(source.messageId);
+      if (row)
+        inputs.set(row.id, source.kind === "fastagent-user" ? { ...row, entryId: entryIdForSeq(event.seq) } : row);
+    } else if (event.type === "assistant/message" && inputs.size && event.data.turn === turn) {
+      answer = projectSessionEvent(event, new Map())?.answer;
+    } else if (event.type === "turn/end" && event.data.turn === turn) {
+      for (const row of inputs.values()) {
+        const result = turnResult(row, event.data.reason, answer, event.time);
+        if (result) results.set(row.id, result);
+      }
+      turn = undefined;
+    }
+  }
+  return results;
+}
+
+export function turnResult(
+  stored: DshStoredMessage,
+  reason: TurnEndReason,
+  answer: DshStoredMessage["answer"],
+  updatedAt: number,
+): DshStoredMessage | undefined {
+  const base = { ...stored, updatedAt };
+  switch (reason.kind) {
+    case "interrupted":
+    case "forked":
+      return undefined;
+    case "aborted":
+      return reason.reason.kind === "disposed" ? undefined : { ...base, status: "canceled" };
+    case "error":
+      return { ...base, status: "failed", error: classifyLlmFailure(reason.error) };
+    case "blocked":
+      // The adapter's step limit is the only pre-step rejection in this composition.
+      return answer ? { ...base, status: "completed", answer } : { ...base, status: "incomplete" };
+    case "max-tokens":
+    case "completed":
+      return { ...base, status: reason.kind === "completed" ? "completed" : "incomplete", ...(answer && { answer }) };
+  }
+}
+
 export function toPublicMessage(stored: DshStoredMessage): Message {
   return {
     id: MessageId.make(stored.id),

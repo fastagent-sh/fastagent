@@ -57,11 +57,11 @@ Selecting DSH does not convert Pi Durable history or pending work. Use a separat
 
 The adapter loads DSH's `session-checkpoint-policy` to flush session events before model requests and top-level tool execution. A failed checkpoint blocks that dispatch. Custom storage must make every accepted append durable when the session handle's `flush()` resolves. In-memory storage does not survive process loss.
 
-While a tool waits for its checkpoint, `sessions.get()` shows it as `pending`. Only dispatch changes it to `running` and emits `tool_started`. A queued message whose step fails before the model sees it ends as `failed` once that outcome is saved.
+While a tool waits for its checkpoint, `sessions.get()` shows it as `pending`. Only dispatch changes it to `running` and emits `tool_started`. A queued message whose step fails before the model sees it ends as `failed` once that outcome is saved. Unclaimed steering can still reach the next turn, even without another submission.
 
 If storage cannot open a writer, the new message is not accepted. Retry with the same key once storage is available. If an event append fails or the writer is lost, the affected session refuses new input with `unavailable` until reopened. Other sessions can continue.
 
-If the final flush fails, a waiting caller receives `unconfirmed`. The live adapter keeps the original result until a successful checkpoint before the next step or a successful flush on close. This in-memory result cannot survive worker loss. Restore storage and check the original message ID or key before submitting more work.
+If the final flush or message write fails, a waiting caller can receive `unconfirmed`. Restore storage and check the original message ID or key before submitting more work. The adapter checks uncertain writes before saving a result again. On reopen it can recover a missing result from a durable turn ending tied to that message. An in-memory result alone cannot survive worker loss.
 
 A recorded tool call without a recorded result means the tool may have run. Check the destination before repeating an action with side effects. The checkpoint cannot undo an action, guarantee exactly-once execution, or reconstruct missing evidence from an older worker.
 

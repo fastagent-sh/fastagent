@@ -671,7 +671,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
             yield { type: "state", session: snapshot };
 
             for await (const item of iterable) {
-              if (item.seq <= watermark) continue;
+              if (item.event.type !== "stream_error" && item.seq <= watermark) continue;
               if (item.event.type === "entry" && replayedIds.has(item.event.entry.id)) continue;
               yield item.event;
             }
@@ -753,7 +753,8 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
             live.dshAgent.cancel({ kind: "disposed" }, { keepInbox: true });
           }
           await live.dshAgent.whenIdle().catch(() => {});
-          await live.pendingSettlement?.catch(() => {});
+          await live.pendingSettlement;
+          await live.progressWrites;
           try {
             await ctx.sessions.flush(live.dshAgent.session);
             await commitFlushedResults(state, live);
