@@ -90,7 +90,7 @@ export interface DshStoredSession {
   readonly maxSteps?: number;
   readonly inheritedEntryCount: number;
   readonly inheritedContextUsage?: { readonly tokens: number; readonly contextWindow?: number };
-  readonly usage: Usage;
+  readonly retiredUsage?: Usage;
 }
 
 /** Durable message ledger row tracking FastAgent's per-message lifecycle. */

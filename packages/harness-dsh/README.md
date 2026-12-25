@@ -57,6 +57,8 @@ Selecting DSH does not convert Pi Durable history or pending work. Use a separat
 
 A DSH input and its receipt are stored together before dispatch. A lost response is checked against the original ID and request key. If acceptance is uncertain, reopen the agent and check that same ID or key before retrying. Custom backends must implement `DshSessionHandle.accept` as one atomic insertion and `updateSessionMeta` against the latest non-deleted session under write ownership. Retired sessions cannot be recreated by a late write.
 
+Usage is derived from the native attempt stream. Custom backends must preserve the full usage chunk, including the adapter's `modelKey` and optional `cost`. Session retirement saves `retiredUsage` with the deletion decision. Reading instance totals can scan inactive sessions.
+
 DSH handles bounded retries for transient rate-limit and server failures. By default it retries once. The adapter option `retry.baseDelayMs` sets the positive initial delay for exponential backoff (1 ms by default). Set `retry.maxRetries` to zero to disable retries.
 
 On restart, the adapter reads the persisted event prefix before activating a session. A completed turn can repair its outstanding receipts without another model call. Otherwise it preserves the original inputs and carries completed model rounds into the remaining step limit. A provider retry of an unfinished round does not spend a second step. Session steering left over at the step limit is queued for the next turn.
