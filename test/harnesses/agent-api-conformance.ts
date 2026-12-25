@@ -1026,7 +1026,8 @@ export function agentApiConformance(name: string, subject: AgentApiSubject): voi
 
       it("compacts a session on request, emits compaction_started, and lands a compaction entry", async () => {
         const sessionId = await newSession(agent);
-        for (const word of ["one", "two", "three"]) await ended(agent, await send({ sessionId, content: word }));
+        for (const word of ["one ".repeat(500), "two", "three"])
+          await ended(agent, await send({ sessionId, content: word }));
         const watching = attach(agent, sessionId);
         await watching.until(isState);
         await agent.sessions.compact(sessionId, { instructions: "Keep the numbers." });
@@ -1147,7 +1148,7 @@ export function agentApiConformance(name: string, subject: AgentApiSubject): voi
         expect((await agent.sessions.get(sessionId)).contextUsage?.tokens).toBe(afterOne.contextUsage?.tokens);
         expect((await agent.sessions.get(fork.id)).contextUsage?.tokens).toBe(afterOne.contextUsage?.tokens);
 
-        for (const word of ["two", "three"]) await ended(agent, await send({ sessionId, content: word }));
+        for (const word of ["two ".repeat(500), "three"]) await ended(agent, await send({ sessionId, content: word }));
         await agent.sessions.compact(sessionId);
         await vi.waitFor(
           async () => expect((await history(agent, sessionId)).some((entry) => entry.kind === "compaction")).toBe(true),

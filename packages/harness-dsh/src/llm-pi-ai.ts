@@ -43,6 +43,7 @@ export const IMAGE_REF_PREFIX = "__fastagent_image_ref__:";
 
 export interface PiAiAdapterHooks {
   retry?: DshHarnessOptions["retry"];
+  compactionInstructions?: (sessionId: string, provider: string, model: string) => string | undefined;
   instructions?: (sessionId: string) => string | undefined;
   /** Resolve a durable attachment ref for a session so image blocks reach pi-ai as base64. */
   resolveAttachment?: (sessionId: string, ref: string) => Promise<DshStoredAttachment | undefined>;
@@ -249,11 +250,19 @@ export class PiAiModelsAdapter extends LlmAdapter {
       options.sessionId,
       this.hooks.resolveAttachment,
     );
-    const piTools: PiTool[] | undefined = options.tools?.map((tool) => ({
-      name: tool.name,
-      description: tool.description,
-      parameters: tool.parameters as PiTool["parameters"],
-    }));
+    if (options.purpose === "compaction" && options.sessionId) {
+      const focus = this.hooks.compactionInstructions?.(options.sessionId, options.provider, options.model);
+      if (focus)
+        piMessages.push({ role: "user", content: `Additional summary instructions: ${focus}`, timestamp: Date.now() });
+    }
+    const piTools: PiTool[] | undefined =
+      options.purpose === "compaction"
+        ? undefined
+        : options.tools?.map((tool) => ({
+            name: tool.name,
+            description: tool.description,
+            parameters: tool.parameters as PiTool["parameters"],
+          }));
     const context: PiContext = {
       messages: piMessages,
       ...(piTools !== undefined && piTools.length > 0 ? { tools: piTools } : {}),

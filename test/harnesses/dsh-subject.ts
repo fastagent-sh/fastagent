@@ -69,6 +69,8 @@ function responder() {
       return fauxAssistantMessage(`answer: ${last.toolName}`);
     }
     const text = lastUserText(context.messages);
+    if (text.includes("CONTEXT CHECKPOINT COMPACTION") || text.startsWith("Additional summary instructions:"))
+      return fauxAssistantMessage("one, two, three");
     if (text === "flaky" && !flaked) {
       flaked = true;
       return fauxAssistantMessage("", { stopReason: "error", errorMessage: "503 the model is overloaded" });

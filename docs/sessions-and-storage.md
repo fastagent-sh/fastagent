@@ -97,7 +97,7 @@ FastAgent reuses the existing session mapped to `"ticket:SUP-4821"`, or creates 
 ## Forking & context compaction
 
 - **Branching (`forkFrom`):** Call `agent.sessions.create({ forkFrom: { sessionId, entryId } })` to branch a conversation from any historical entry. For `codemode`, omitting `entryId` copies current scratchpad values. Specifying it rebuilds values from recorded tool results. A crash between a scratchpad write and its result, or a missing scratchpad database, can make these paths disagree even at the same entry.
-- **Compaction (`sessions.compact`):** Compact long conversations with optional `instructions` (`"Preserve all open PR numbers and pending approvals"`) to emit a durable `compaction` entry and reclaim context window space.
+- **Compaction (`sessions.compact`):** Compact long conversations with optional `instructions` (`"Preserve all open PR numbers and pending approvals"`) to emit a durable `compaction` entry and reclaim context window space. DSH uses a model call and can decline when there is no answered history or the checkpoint would not shrink the context. In that case, the original context stays available. A summary can omit details. Check the original entries when exact wording matters.
 
 ## Clean shutdown
 

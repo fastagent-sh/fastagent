@@ -2,6 +2,7 @@
  * Pure projection from DSH `SessionEvent` logs to FastAgent `Entry`, cursor pagination,
  * `Usage` / `ContextUsage` derivation, and `AgentErrorData` classification.
  */
+import { isCompactCheckpointSource } from "@deepseek-ai/dsh-compaction/checkpoint";
 import type { ContentBlock, LlmFailure, TokenUsage } from "@deepseek-ai/dsh-llm";
 import type { SessionEvent, TurnEndReason } from "@deepseek-ai/dsh-session";
 import type { Models } from "@earendil-works/pi-ai";
@@ -30,10 +31,6 @@ declare module "@deepseek-ai/dsh-llm" {
     "fastagent-user": {
       readonly kind: "fastagent-user";
       readonly displayContent: readonly ContentPart[];
-    };
-    "fastagent-compaction": {
-      readonly kind: "fastagent-compaction";
-      readonly summary: string;
     };
     "fastagent-recovery": {
       readonly kind: "fastagent-recovery";
@@ -98,11 +95,14 @@ function toFastAgentTokens(usage: TokenUsage | undefined): Tokens {
 
 export function accountForEvent(total: Usage, event: SessionEvent): Usage {
   if (event.type === "session/end-seed" && event.data.inherited) return emptyUsage();
+  if (event.type === "compaction/summary") return accountForReport(total, event.data.usage);
   if (event.type !== "assistant/message" && event.type !== "assistant/attempt") return total;
   const report = event.data.stream.findLast((record) => record.type === "chunk" && record.chunk.type === "usage");
   if (report?.type !== "chunk" || report.chunk.type !== "usage") return total;
-  const usage = report.chunk.usage;
-  if (!("modelKey" in usage) || typeof usage.modelKey !== "string") return total;
+  return accountForReport(total, report.chunk.usage);
+}
+function accountForReport(total: Usage, usage: TokenUsage | undefined): Usage {
+  if (!usage || !("modelKey" in usage) || typeof usage.modelKey !== "string") return total;
   const models = { ...total.models };
   addTokens(models, usage.modelKey, toFastAgentTokens(usage));
   return { ...total, models };
@@ -161,14 +161,14 @@ export function projectSessionEvent(
   if (event.type === "user/message") {
     const msg = event.data;
     if (msg.source.kind === "fastagent-recovery") return undefined;
-    if (msg.source.kind === "fastagent-compaction") {
+    if (isCompactCheckpointSource(msg.source)) {
       return {
         seq: event.seq,
         entry: {
           id,
           timestamp,
           kind: "compaction",
-          data: { summary: msg.source.summary },
+          data: { summary: blocksToText(msg.content) },
         },
       };
     }
@@ -286,7 +286,7 @@ export function deriveContextUsage(
   for (let i = 0; i < events.length; i++) {
     const event = events[i];
     if (event === undefined) continue;
-    if (event.type === "user/message" && event.data.source.kind === "fastagent-compaction") {
+    if (event.type === "user/message" && isCompactCheckpointSource(event.data.source)) {
       lastCompactionIdx = i;
     } else if (event.type === "assistant/message" && event.data.usage !== undefined) {
       lastAssistantIdx = i;

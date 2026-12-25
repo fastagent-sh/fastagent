@@ -127,6 +127,70 @@ async function checkAdmissionTransaction(store: DshEventStoreBackend) {
 }
 
 describe("DSH native lifecycle", () => {
+  it("summarizes actual context with scoped instructions and restores the checkpoint after reopening", async () => {
+    const { agent, sessionId, open, answer, faux } = await nativeFixture();
+    const observed: string[] = [];
+    const fact = "FACT=cedar-42";
+    const old = "obsolete ".repeat(500);
+    const instructions = "Keep the exact FACT value.";
+    faux.setResponses([
+      answer("noted"),
+      ({ messages }) => {
+        observed.push(JSON.stringify(messages));
+        return answer(fact);
+      },
+      ({ messages }) => {
+        observed.push(JSON.stringify(messages));
+        return answer("read back");
+      },
+    ]);
+    try {
+      await agent.messages.send({ sessionId, content: fact + old }, { wait: 5 });
+      const before = await agent.usage();
+      await agent.sessions.compact(sessionId, { instructions });
+      expect(observed[0]).toContain(fact);
+      expect(observed[0]).toContain(instructions);
+      expect((await agent.usage()).models["p/m"]?.outputTokens).toBeGreaterThan(
+        before.models["p/m"]?.outputTokens ?? 0,
+      );
+    } finally {
+      await agent.close();
+    }
+    const next = await open();
+    try {
+      const history = (await next.sessions.entries(sessionId)).data;
+      expect(JSON.stringify(history.find((e) => e.kind === "user"))).toContain(old);
+      expect(JSON.stringify(history.find((e) => e.kind === "compaction"))).toContain(fact);
+      await next.messages.send({ sessionId, content: "recall" }, { wait: 5 });
+      expect(observed[1]).toContain(fact);
+      expect(observed[1]).not.toContain(old);
+      expect(observed[1]).not.toContain(instructions);
+    } finally {
+      await next.close();
+    }
+  });
+  it("refuses a non-shrinking checkpoint without replacing the original context", async () => {
+    const { agent, sessionId, faux, answer } = await nativeFixture();
+    const observed: string[] = [];
+    faux.setResponses([
+      answer("saved"),
+      answer("too large ".repeat(50)),
+      ({ messages }) => {
+        observed.push(JSON.stringify(messages));
+        return answer("recalled");
+      },
+    ]);
+    try {
+      await agent.messages.send({ sessionId, content: "FACT=cedar-42" }, { wait: 5 });
+      const before = await agent.sessions.entries(sessionId);
+      await expect(agent.sessions.compact(sessionId)).rejects.toMatchObject({ code: "model_error" });
+      expect(await agent.sessions.entries(sessionId)).toEqual(before);
+      await agent.messages.send({ sessionId, content: "recall" }, { wait: 5 });
+      expect(observed[0]).toContain("FACT=cedar-42");
+    } finally {
+      await agent.close();
+    }
+  });
   it.each(["retry", "failed", "aborted"] as const)(
     "preserves reported %s usage across replay, fork and retirement",
     async (mode) => {
