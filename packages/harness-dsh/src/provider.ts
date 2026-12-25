@@ -74,7 +74,7 @@ export const harnessProvider: HarnessProvider<DshStorageHandle> = {
         closeOnRace: (opened) => opened.close(),
         isTransientError: isTransientPgError,
       });
-      return { store, close: () => store.close() };
+      return { store, workWriter: store.workWriter, close: () => store.close() };
     }
     return openSqliteHandle(join(ctx.place.stateRoot, "agent.sqlite"));
   },

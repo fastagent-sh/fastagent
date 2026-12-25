@@ -28,6 +28,7 @@ import {
 import type { RedactedSecrets, SecretValuesInput } from "../declared-secrets.ts";
 import type { AgentDefinition } from "../definition/definition.ts";
 import type {
+  FencedPgWriter,
   HarnessProvider,
   HarnessRuntimeAgent,
   HarnessStorageHandle,
@@ -397,46 +398,6 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
     }
     yield* fromPromise(() => awaitInFlightCloses(storageKey));
 
-    const openSidecarStore = <T>(
-      nameSuffix: string,
-      factories: {
-        readonly memory: () => T;
-        readonly sqlite: (filePath: string) => T;
-        readonly postgres: (db: SharedPostgresDatabase, instance: string) => T;
-      },
-    ): T => {
-      if (chosen === "memory") return factories.memory();
-      if (chosen !== "instance") return factories.sqlite(`${chosen.file}.${nameSuffix}.sqlite`);
-      if (database !== undefined) return factories.postgres(database, place.name as string);
-      return factories.sqlite(join(stateRoot, `${nameSuffix}.sqlite`));
-    };
-
-    // Both conversations and credentials are lazy-open (never creating files or running DDL until first write),
-    // so acquiring them ahead of harness storage preserves clean LIFO teardown without touching disk on lock refusal.
-    const conversations = yield* Effect.acquireRelease(
-      Effect.try({
-        try: () =>
-          openSidecarStore("conversations", {
-            memory: memoryConversationStore,
-            sqlite: sqliteConversationStore,
-            postgres: postgresConversationStore,
-          }),
-        catch: (cause) => new PromiseFailure(cause),
-      }),
-      (store) => release(() => store.close()),
-    );
-    const interrupts = yield* Effect.acquireRelease(
-      Effect.try({
-        try: () =>
-          openSidecarStore("interrupts", {
-            memory: memoryInterruptStore,
-            sqlite: sqliteInterruptStore,
-            postgres: postgresInterruptStore,
-          }),
-        catch: (cause) => new PromiseFailure(cause),
-      }),
-      (store) => release(() => store.close()),
-    );
     const credentialsKey = readCredentialsKeyEnv(env);
     const durableCreds: ManagedDurableCredentialStore | undefined =
       chosen === "instance"
@@ -531,6 +492,47 @@ const openServingEffect = Effect.fn("serving.openServing")(function* (
       log.info(`[fastagent] storage: ${storageDescription}`);
     }
 
+    const openSidecarStore = <T>(
+      nameSuffix: string,
+      factories: {
+        readonly memory: () => T;
+        readonly sqlite: (filePath: string) => T;
+        readonly postgres: (db: SharedPostgresDatabase, instance: string, writer: FencedPgWriter) => T;
+      },
+    ): T => {
+      if (chosen === "memory") return factories.memory();
+      if (chosen !== "instance") return factories.sqlite(`${chosen.file}.${nameSuffix}.sqlite`);
+      if (database !== undefined) {
+        if (!storage.workWriter) throw new Error("PostgreSQL work storage requires a fenced writer");
+        return factories.postgres(database, place.name as string, storage.workWriter);
+      }
+      return factories.sqlite(join(stateRoot, `${nameSuffix}.sqlite`));
+    };
+
+    const conversations = yield* Effect.acquireRelease(
+      Effect.try({
+        try: () =>
+          openSidecarStore("conversations", {
+            memory: memoryConversationStore,
+            sqlite: sqliteConversationStore,
+            postgres: (db, id, writer) => postgresConversationStore(db, id, { writer }),
+          }),
+        catch: (cause) => new PromiseFailure(cause),
+      }),
+      (store) => release(() => store.close()),
+    );
+    const interrupts = yield* Effect.acquireRelease(
+      Effect.try({
+        try: () =>
+          openSidecarStore("interrupts", {
+            memory: memoryInterruptStore,
+            sqlite: sqliteInterruptStore,
+            postgres: postgresInterruptStore,
+          }),
+        catch: (cause) => new PromiseFailure(cause),
+      }),
+      (store) => release(() => store.close()),
+    );
     const workspaceCtx: WorkspaceContext = { name, workdir, stateRoot };
     const workspaceHooks = options.workspace;
     let flushChain: Promise<void> = Promise.resolve();

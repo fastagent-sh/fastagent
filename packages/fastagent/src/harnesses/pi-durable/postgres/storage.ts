@@ -63,6 +63,8 @@ import {
   DEFAULT_LEASE_WAIT_MS,
   InstanceHeld,
   type PgInstanceLease,
+  type FencedPgWriter,
+  createFencedPgWriter,
   type PgLeaseHandoff,
   acquirePgInstanceLease,
   isPgConflict,
@@ -142,12 +144,20 @@ export class PostgresStorage implements Storage {
   private readonly instance: string;
   private nextId: number;
   private readonly lease: PgInstanceLease<number>;
+  readonly workWriter: FencedPgWriter;
 
   private constructor(db: PgDatabase, instance: string, lease: PgInstanceLease<number>) {
     this.db = db;
     this.instance = instance;
     this.nextId = lease.taken;
     this.lease = lease;
+    this.workWriter = createFencedPgWriter({
+      db,
+      instance,
+      lease,
+      metadataTable: "durable_metadata",
+      assertOpen: () => this.assertOpen(),
+    });
   }
 
   static async open(db: PgDatabase, instance: string, options: OpenOptions = {}): Promise<PostgresStorage> {
@@ -593,6 +603,7 @@ export class PostgresStorage implements Storage {
       this.closing = (async () => {
         if (this.admittedReads > 0) await new Promise<void>((resolve) => (this.readsDrained = resolve));
         try {
+          await this.workWriter.drain();
           await this.lease.release();
         } finally {
           await this.db.close();

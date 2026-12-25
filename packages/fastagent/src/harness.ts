@@ -15,7 +15,7 @@ import type { AgentCommand, DefinitionSection } from "./harnesses/text.ts";
 import type { SandboxSession } from "./harnesses/sandbox.ts";
 import type { PortableTool } from "./harnesses/tool.ts";
 import type { PostgresDatabase, SharedPostgresDatabase } from "./postgres.ts";
-import type { PgLeaseHandoff } from "./storage/postgres-kit.ts";
+import type { FencedPgWriter, PgLeaseHandoff } from "./storage/postgres-kit.ts";
 import type { RunsAs } from "./serving-command.ts";
 
 export { INSTANCE_NAME_ENV } from "./instance-name.ts";
@@ -113,6 +113,8 @@ export type { AgentCommand, DefinitionSection } from "./harnesses/text.ts";
 
 /** Closable storage handle opened in phase 1 before MCP clients start. */
 export interface HarnessStorageHandle {
+  /** For PostgreSQL, order work sidecars against takeover inside the owner's transaction. */
+  readonly workWriter?: FencedPgWriter;
   close(): Promise<void> | void;
 }
 

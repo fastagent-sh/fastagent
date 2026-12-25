@@ -6,6 +6,7 @@ import { chmodSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { agentError } from "@fastagent-sh/client/agent-api";
+import type { FencedPgWriter } from "./postgres-kit.ts";
 import { type PostgresDatabase, acquirePgDatabase, isTransientPgError } from "../postgres.ts";
 import { PG_CONCURRENT_DDL } from "./postgres-kit.ts";
 import { openDatabaseSync } from "./sqlite.ts";
@@ -61,7 +62,8 @@ export function openSqliteStore(
 const PG_UNDEFINED_TABLE = "42P01";
 
 export interface PostgresStoreHandle {
-  query<T extends object = Record<string, unknown>>(text: string, params?: readonly unknown[]): Promise<T[]>;
+  write<T extends object = Record<string, unknown>>(text: string, params?: readonly unknown[]): Promise<T[]>;
+  deleteIfExists(text: string, params: readonly unknown[]): Promise<void>;
   /** Query without running DDL first; returns `undefined` when the table does not exist yet (PG SQLSTATE `42P01`). */
   queryIfExists<T extends object = Record<string, unknown>>(
     text: string,
@@ -74,7 +76,12 @@ export interface PostgresStoreHandle {
  * Open an instance-scoped PostgreSQL store handle with single-flight idempotent DDL migration and transient error
  * classification (`unavailable`).
  */
-export function openPostgresStore(database: PostgresDatabase, schema: string, label: string): PostgresStoreHandle {
+export function openPostgresStore(
+  database: PostgresDatabase,
+  schema: string,
+  label: string,
+  writer?: FencedPgWriter,
+): PostgresStoreHandle {
   const { db, owned } = acquirePgDatabase(database);
   let migrated: Promise<void> | undefined;
   let closed = false;
@@ -97,11 +104,20 @@ export function openPostgresStore(database: PostgresDatabase, schema: string, la
     return migrated;
   };
 
+  const write = <T extends object>(text: string, params?: readonly unknown[]) =>
+    writer ? writer.run((tx) => tx.query<T>(text, params)) : db.query<T>(text, params);
   return {
-    async query<T extends object = Record<string, unknown>>(text: string, params?: readonly unknown[]) {
+    async deleteIfExists(text, params) {
+      try {
+        await write(text, params);
+      } catch (error) {
+        if ((error as { code?: string } | null)?.code !== PG_UNDEFINED_TABLE) throw mapError(error);
+      }
+    },
+    async write<T extends object = Record<string, unknown>>(text: string, params?: readonly unknown[]) {
       await ensureSchema();
       try {
-        return await db.query<T>(text, params);
+        return await write<T>(text, params);
       } catch (error) {
         throw mapError(error);
       }

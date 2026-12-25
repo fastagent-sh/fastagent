@@ -7,7 +7,10 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Storage, StorageWrite } from "@earendil-works/pi-durable";
 import { registerStorageConformance } from "@earendil-works/pi-durable/testing";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { SessionId } from "@fastagent-sh/client/agent-api";
+import { openPostgresDshStore } from "../../../packages/harness-dsh/src/postgres-store.ts";
+import { postgresInterruptStore, emptySessionState } from "../../../packages/fastagent/src/interrupts/store.ts";
 import { openPgDatabase } from "../../../packages/fastagent/src/postgres.ts";
 import { migrate } from "../../../packages/fastagent/src/harnesses/pi-durable/postgres/schema.ts";
 import {
@@ -89,6 +92,72 @@ describe.runIf(SERVER !== undefined)("PostgreSQL, the double against a real serv
   afterAll(async () => {
     await double?.close();
     await database?.drop();
+  });
+
+  it.each(["dsh", "durable"])("orders interrupt writes with %s takeover in the mutation transaction", async (name) => {
+    const instance = freshInstance();
+    const { url } = database;
+    const control = openPgDatabase(url);
+    const open = async () => {
+      if (name === "durable") {
+        const store = await openPostgresStorage(url, instance);
+        return { writer: store.workWriter, close: () => store.close(BACKGROUND_CONTEXT) };
+      }
+      const store = await openPostgresDshStore(control, instance);
+      return { writer: store.workWriter, close: () => store.close() };
+    };
+    const first = await open();
+    const old = postgresInterruptStore({ url }, instance, first.writer);
+    const id = SessionId.make("session");
+    const initial = emptySessionState(id);
+    const late = { ...initial, hiddenEntryIds: ["old"] };
+    try {
+      await old.put(initial);
+      let pending: Promise<void> | undefined;
+      await control.transaction(async (tx) => {
+        const [lock] = await tx.query<{ pid: number }>(
+          "SELECT pg_backend_pid() AS pid FROM fastagent_interrupts WHERE instance=$1 FOR UPDATE",
+          [instance],
+        );
+        if (!lock) throw new Error("Missing interrupt row");
+        pending = old.put(late);
+        await vi.waitFor(async () => {
+          const blockers = await control.query("SELECT pid FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))", [
+            lock.pid,
+          ]);
+          expect(blockers.length).toBeGreaterThan(0);
+        });
+        // The mutation is still waiting on its data row. Takeover must be excluded until it commits.
+        await expect(
+          control.query(`SELECT instance FROM ${name}_metadata WHERE instance=$1 FOR UPDATE NOWAIT`, [instance]),
+        ).rejects.toMatchObject({ code: "55P03" });
+      });
+      await pending;
+      await control.query(`UPDATE ${name}_leases SET lease_until=now()-interval '1 second' WHERE instance=$1`, [
+        instance,
+      ]);
+      const next = await open();
+      const current = postgresInterruptStore({ url }, instance, next.writer);
+      try {
+        expect(await current.get(id)).toEqual(late);
+        await current.put(initial);
+        await expect(old.put(late)).rejects.toThrow(/taken over/);
+        await expect(old.delete(id)).rejects.toThrow(/taken over/);
+        const fresh = postgresInterruptStore({ url }, instance, next.writer);
+        try {
+          expect(await fresh.get(id)).toEqual(initial);
+        } finally {
+          await fresh.close();
+        }
+      } finally {
+        await current.close();
+        await next.close();
+      }
+    } finally {
+      await old.close();
+      await first.close();
+      await control.close();
+    }
   });
 
   registerStorageConformance({ describe, expect, it }, "pi-durable's storage contract, on the server", async (use) => {

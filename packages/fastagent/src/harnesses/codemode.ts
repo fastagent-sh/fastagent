@@ -13,6 +13,7 @@ import type {
   CodemodeWasmModule,
 } from "@earendil-works/pi-codemode";
 import type { HarnessRuntimeAgent, HarnessTelemetryContext, SandboxSession } from "../harness.ts";
+import type { FencedPgWriter } from "../storage/postgres-kit.ts";
 import type { PostgresDatabase } from "../postgres.ts";
 import {
   type KvTableSpec,
@@ -66,8 +67,12 @@ export function sqliteCodemodeStore(filePath: string): ScopedKvStore {
   return openSqliteKvStore(filePath, { ...CODEMODE_KV_SPEC, journalMode: "WAL" });
 }
 
-export function postgresCodemodeStore(database: PostgresDatabase, instance: string): ScopedKvStore {
-  return openPostgresKvStore(database, instance, CODEMODE_KV_SPEC);
+export function postgresCodemodeStore(
+  database: PostgresDatabase,
+  instance: string,
+  writer: FencedPgWriter,
+): ScopedKvStore {
+  return openPostgresKvStore(database, instance, CODEMODE_KV_SPEC, writer);
 }
 
 const CODEMODE_DESCRIPTION = [
