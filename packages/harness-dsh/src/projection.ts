@@ -370,6 +370,8 @@ export function recoveryEvidence(events: readonly SessionEvent[], unfinished: re
   const candidates = new Map(unfinished.map((m) => [m.id, m]));
   const confirmed = new Map<string, DshStoredMessage>();
   const applySplice = inboxIdentities();
+  const turnClaims = new Set<string>();
+  // A new turn can start during recovery before it reclaims the interrupted inputs.
   const claimed = new Set<string>();
   const delivered = new Map<string, DshStoredMessage>();
   let answer: DshStoredMessage["answer"];
@@ -377,15 +379,20 @@ export function recoveryEvidence(events: readonly SessionEvent[], unfinished: re
   for (const event of events) {
     switch (event.type) {
       case "agent/inbox/spliced":
-        for (const id of applySplice(event.data)) claimed.add(id);
+        for (const id of applySplice(event.data)) {
+          if (!candidates.has(id)) continue;
+          turnClaims.add(id);
+          if (!delivered.has(id)) claimed.add(id);
+        }
         break;
       case "turn/start":
-        claimed.clear();
+        turnClaims.clear();
         answer = undefined;
         break;
       case "user/message": {
         const { source } = event.data;
         if (source.kind !== "fastagent-user") break;
+        claimed.delete(source.messageId);
         const row = candidates.get(source.messageId);
         if (row) delivered.set(row.id, incorporated(row, entryIdForSeq(event.seq), event.time));
         break;
@@ -396,7 +403,7 @@ export function recoveryEvidence(events: readonly SessionEvent[], unfinished: re
       case "turn/end": {
         const { reason } = event.data;
         // A continuation claims the original batch. Never attach an unrelated turn's answer.
-        for (const id of claimed) {
+        for (const id of turnClaims) {
           const row =
             delivered.get(id) ??
             (reason.kind === "error" || reason.kind === "aborted" ? candidates.get(id) : undefined);
@@ -406,6 +413,7 @@ export function recoveryEvidence(events: readonly SessionEvent[], unfinished: re
           confirmed.set(id, result);
           delivered.delete(id);
           candidates.delete(id);
+          claimed.delete(id);
         }
         break;
       }

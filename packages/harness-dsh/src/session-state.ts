@@ -43,9 +43,11 @@ export interface LiveSession {
   watchers: Set<Watcher>;
   waiters: Map<string, Set<Waiter>>;
   eventSeq: number;
+  flushedCount: number;
   pendingSettlement?: Promise<void> | undefined;
   usageWrites: Promise<void>;
-  stopping?: Promise<void> | undefined;
+  stopping?: Promise<readonly DshStoredMessage[]> | undefined;
+  uncertainAdmission?: Pick<DshStoredMessage, "id" | "idempotencyKey">;
   bufferedEvents: SessionEvent[];
   storageStatus: "ready" | "unconfirmed" | "broken";
   toolNamesByCallId: Map<string, string>;
@@ -84,6 +86,7 @@ export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandl
     watchers: new Set(),
     waiters: new Map(),
     eventSeq: 0,
+    flushedCount: 0,
     usageWrites: Promise.resolve(),
     bufferedEvents: [],
     storageStatus: "ready",
@@ -276,9 +279,53 @@ export function indexMessage(state: DshRuntimeState, stored: DshStoredMessage): 
   }
 }
 
-export async function persistMessage(state: DshRuntimeState, stored: DshStoredMessage): Promise<void> {
-  await state.store.putMessage?.(stored);
-  indexMessage(state, stored);
+async function confirmAdmission(store: DshEventStoreBackend, row: DshStoredMessage): Promise<boolean> {
+  const { sessionId, id, idempotencyKey } = row;
+  const matches = (m: DshStoredMessage | undefined) =>
+    m?.sessionId === sessionId &&
+    m.id === id &&
+    m.idempotencyKey === idempotencyKey &&
+    m.order === row.order &&
+    m.status === row.status;
+  if (!matches(await store.getMessage?.(sessionId, id))) return false;
+  return (
+    idempotencyKey === undefined ||
+    !store.getMessageByKey ||
+    matches(await store.getMessageByKey(sessionId, idempotencyKey))
+  );
+}
+
+export async function persistAdmission(
+  state: DshRuntimeState,
+  live: LiveSession,
+  row: DshStoredMessage,
+): Promise<void> {
+  const { store } = state;
+  const { sessionId, id, idempotencyKey } = row;
+  try {
+    await store.putMessage?.(row);
+  } catch (error) {
+    // A failed acknowledgment can hide a committed admission. Never allocate a second ID for it.
+    const confirmed = await confirmAdmission(store, row).catch((cause: unknown) => {
+      storageFailures.publish({ sessionId, error: cause });
+      return false;
+    });
+    if (!confirmed) {
+      live.uncertainAdmission = { id, ...(idempotencyKey !== undefined && { idempotencyKey }) };
+      failSessionWatchersAndWaiters(state.liveSessions, sessionId, error, "broken");
+      throw agentError(
+        "unconfirmed",
+        "Could not confirm message acceptance. Reopen the agent and check the original message.",
+        {
+          sessionId,
+          messageId: id,
+          ...(idempotencyKey !== undefined && { idempotencyKey }),
+        },
+      );
+    }
+    storageFailures.publish({ sessionId, error });
+  }
+  indexMessage(state, row);
 }
 
 export function getStoredMessage(

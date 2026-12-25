@@ -90,6 +90,60 @@ describe("DSH dispatch checkpoints", () => {
     return { store, agent, sessionId, writer, execute, faux, open, reopenPrefix, echoInputs };
   }
 
+  it.each(["confirmed", "unreadable", "wrong key", "rollback"])(
+    "checks admission after a failed write: %s",
+    async (fault) => {
+      const { fauxAssistantMessage, fauxToolCall } = await import("@earendil-works/pi-ai");
+      const { store, agent, sessionId, faux, open, execute } = await checkpointSession();
+      const key = { sessionId, idempotencyKey: "once" };
+      const request = { ...key, content: "mark" };
+      const put = store.putMessage.bind(store);
+      vi.spyOn(store, "putMessage").mockImplementationOnce(async (row) => {
+        if (fault !== "rollback") await put(row);
+        throw new Error("privateLostAck");
+      });
+      if (fault === "unreadable") vi.spyOn(store, "getMessage").mockRejectedValueOnce(new Error("privateRead"));
+      if (fault === "wrong key") vi.spyOn(store, "getMessageByKey").mockResolvedValueOnce(undefined);
+      faux.setResponses([
+        fauxAssistantMessage([fauxToolCall("mark", {})], { stopReason: "toolUse" }),
+        fauxAssistantMessage("done"),
+      ]);
+      try {
+        const send = agent.messages.send(request, { wait: 3 });
+        if (fault === "confirmed") {
+          const result = await send;
+          expect(result.answer?.text).toBe("done");
+          expect(await agent.messages.get(key)).toEqual(result);
+          expect(await agent.messages.send(request)).toEqual(result);
+        } else {
+          await expect(send).rejects.toMatchObject({
+            code: "unconfirmed",
+            message: expect.not.stringContaining("private"),
+            details: { ...key, messageId: expect.any(String) },
+          });
+          await expect(agent.messages.get(key)).rejects.toMatchObject({ code: "unconfirmed" });
+          await expect(agent.messages.send(request)).rejects.toMatchObject({ code: "unavailable" });
+          expect(execute).not.toHaveBeenCalled();
+        }
+      } finally {
+        await agent.close();
+      }
+      const rows = await store.listMessages(sessionId);
+      expect(rows).toHaveLength(fault === "rollback" ? 0 : 1);
+      const next = await open();
+      try {
+        if (fault === "rollback") await expect(next.messages.get(key)).rejects.toMatchObject({ code: "not_found" });
+        const result = await next.messages.send(request, { wait: 3 });
+        expect(result.status).toBe("completed");
+        if (fault !== "rollback") expect(result.id).toBe(rows[0]?.id);
+        expect(await store.listMessages(sessionId)).toMatchObject([{ id: result.id, order: 0 }]);
+        expect(execute).toHaveBeenCalledTimes(1);
+      } finally {
+        await next.close();
+      }
+    },
+  );
+
   it.each(["resume", "hold"] as const)(
     "projects native delivery without duplicating the first input: %s",
     async (mode) => {
@@ -122,8 +176,53 @@ describe("DSH dispatch checkpoints", () => {
     },
   );
 
-  it.each(["interrupted", "canceled"])(
-    "does not wake canceled inbox entries when the active turn is %s",
+  it.each(["pending", "confirmed"])("only links a canceled receipt to a durable user entry: %s", async (phase) => {
+    const { agent, sessionId, store, writer, faux, reopenPrefix } = await checkpointSession();
+    const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
+    const blocked = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const append = writer.append.bind(writer);
+    writer.append = async (events) => {
+      if (phase === "pending" && events.some((e) => e.type === "user/message")) {
+        blocked.resolve();
+        await release.promise;
+      }
+      await append(events);
+    };
+    faux.setResponses([
+      async () => {
+        blocked.resolve();
+        await release.promise;
+        return fauxAssistantMessage("late");
+      },
+    ]);
+    const request = { sessionId, idempotencyKey: "A", content: "A" };
+    try {
+      const a = await agent.messages.send(request);
+      await blocked.promise;
+      expect(await agent.sessions.cancel(sessionId)).toEqual({ stopped: [a.id] });
+      const { next } = await reopenPrefix((await writer.read()).events, await store.listMessages(sessionId));
+      try {
+        const receipt = await next.messages.get({ sessionId, messageId: a.id });
+        expect(receipt.status).toBe("canceled");
+        const entries = await next.sessions.entries(sessionId);
+        expect(receipt.entryId).toBe(entries.data.find((e) => e.kind === "user")?.id);
+        const frames = [];
+        for await (const event of next.messages.stream(request)) frames.push(event.type);
+        expect(frames).toEqual(phase === "pending" ? ["message", "done"] : ["message", "entry", "done"]);
+        release.resolve();
+        expect(await agent.messages.get({ sessionId, messageId: a.id }, { wait: 3 })).toEqual(receipt);
+      } finally {
+        await next.close();
+      }
+    } finally {
+      release.resolve();
+      await agent.close();
+    }
+  });
+
+  it.each(["interrupted", "canceled", "remove failure", "flush failure", "release failure"])(
+    "does not wake canceled inbox entries on reopen: %s",
     async (ending) => {
       const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
       const { agent, sessionId, store, writer, faux, reopenPrefix, echoInputs } = await checkpointSession();
@@ -151,10 +250,42 @@ describe("DSH dispatch checkpoints", () => {
           expect((await agent.messages.get({ sessionId, idempotencyKey: "A" }, { wait: 3 })).status).toBe("canceled");
         }
         const observed = echoInputs();
-        const { next } = await reopenPrefix(events, await store.listMessages(sessionId));
+        const { next, replacement } = await reopenPrefix(events, await store.listMessages(sessionId));
         try {
           expect((await next.messages.get({ sessionId, idempotencyKey: "A" }, { wait: 3 })).status).toBe("canceled");
-          const c = await next.messages.send({ sessionId, content: "C" }, { wait: 3 });
+          const request = { sessionId, content: "C", idempotencyKey: "C" };
+          if (ending.endsWith("failure")) {
+            const acquire = replacement.open.bind(replacement);
+            vi.spyOn(replacement, "open").mockImplementationOnce(async (...args) => {
+              const h = await acquire(...args);
+              const append = h.append.bind(h);
+              if (ending === "remove failure")
+                h.append = async (items) => {
+                  if (items.some((e) => e.type === "agent/inbox/spliced")) throw new Error("private cleanup");
+                  await append(items);
+                };
+              else vi.spyOn(h, "flush").mockRejectedValueOnce(new Error("private cleanup"));
+              if (ending === "release failure") {
+                const close = h.close.bind(h);
+                h.close = async () => {
+                  await close();
+                  throw new Error("private release");
+                };
+              }
+              return h;
+            });
+            await expect(next.messages.send(request)).rejects.toMatchObject({
+              code: "unavailable",
+              message: expect.not.stringContaining("private"),
+            });
+            expect(await replacement.getMessageByKey(sessionId, "C")).toBeUndefined();
+            if (ending === "release failure") {
+              await expect(next.messages.send(request)).rejects.toMatchObject({ code: "unavailable" });
+              expect(observed).toEqual([]);
+              return;
+            }
+          }
+          const c = await next.messages.send(request, { wait: 3 });
           expect(c.answer?.text).toBe("reply:C");
           expect(observed).toEqual(["C"]);
           expect((await next.messages.get({ sessionId, messageId: b.id })).status).toBe("canceled");
@@ -219,7 +350,7 @@ describe("DSH dispatch checkpoints", () => {
     }
   });
 
-  it("delivers a claimed follow-up before steering accepted during its checkpoint", async () => {
+  it("delivers a claimed follow-up before later steering across repeated interruptions", async () => {
     const { agent, sessionId, store, writer, reopenPrefix, echoInputs } = await checkpointSession();
     const claim = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
@@ -247,13 +378,31 @@ describe("DSH dispatch checkpoints", () => {
       release.resolve();
       await agent.messages.get({ sessionId, messageId: s.id }, { wait: 3 });
       const observed = echoInputs();
-      const { next } = await reopenPrefix(events, rows);
+      const { next, replacement } = await reopenPrefix(events, rows);
       try {
         for (const m of [b, s])
           expect((await next.messages.get({ sessionId, messageId: m.id }, { wait: 3 })).answer?.text).toBe("reply:S");
         expect(observed).toEqual(["B", "S"]);
       } finally {
         await next.close();
+      }
+      const h = await replacement.open(sessionId, "read");
+      const resumed = (await h.read()).events;
+      await h.close();
+      const step = resumed.findIndex((e, i) => i >= events.length && e.type === "step/start");
+      expect(step).toBeGreaterThan(events.length);
+      for (let end = events.length + 1; end <= step + 1; end++) {
+        const inputs = echoInputs();
+        const last = await reopenPrefix(resumed.slice(0, end), rows);
+        try {
+          for (const m of [b, s])
+            expect((await last.next.messages.get({ sessionId, messageId: m.id }, { wait: 3 })).answer?.text).toBe(
+              "reply:S",
+            );
+          expect(inputs).toEqual(["B", "S"]);
+        } finally {
+          await last.next.close();
+        }
       }
     } finally {
       release.resolve();

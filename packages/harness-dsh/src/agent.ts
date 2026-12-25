@@ -79,7 +79,6 @@ import {
   buildSessionSnapshotFromEvents,
   commitStop,
   createLiveSession,
-  failSessionWatchersAndWaiters,
   getStoredMessage,
   publishResult,
   persistSessionMeta,
@@ -181,11 +180,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
   try {
     ctx.plugin(SessionStore);
     ctx.plugin(SessionProjectionRegistry);
-    ctx.plugin(
-      createDshPersistencePlugin(store, (sessionId, error, status) =>
-        failSessionWatchersAndWaiters(state.liveSessions, sessionId, error, status),
-      ),
-    );
+    ctx.plugin(createDshPersistencePlugin(store, state.liveSessions));
     ctx.plugin(LlmRuntime);
     ctx.plugin(ToolsService);
     ctx.plugin(SystemPrompt);
@@ -555,7 +550,15 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
             const row = getStoredMessage(state, sessionId, id);
             if (!row || hasEnded(row))
               throw agentError("conflict", "The message is no longer active.", { sessionId, messageId: id });
-            return { ...row, status: "canceled", updatedAt };
+            const { entryId, ...message } = row;
+            // Cancellation must not wait for a stalled append or persist a speculative cursor.
+            const seq = entryId === undefined ? undefined : seqForEntryId(entryId);
+            return {
+              ...message,
+              status: "canceled",
+              updatedAt,
+              ...(seq !== undefined && seq < live.flushedCount && { entryId }),
+            };
           });
           if (!store.putMessages && (rows.length > 1 || !store.putMessage)) {
             throw agentError("unavailable", "The store cannot record this stop atomically.", {
@@ -565,7 +568,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
           if (!live.dshAgent) throw agentError("unavailable", "The session is not active.", { sessionId });
           live.dshAgent.cancel({ kind: "user" });
           live.queuedMessages = [];
-          const stop = commitStop(state, live, rows);
+          const stop = commitStop(state, live, rows).then(() => rows.slice(0, rows.length - queued.length));
           if (active.length && !live.stopping) live.stopping = stop;
           await stop;
           for (const row of rows.slice(rows.length - queued.length)) publishResult(state, live, row);
@@ -732,6 +735,14 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
             ? decodedKey.messageId
             : state.messagesByKey.get(live.meta.id)?.get(decodedKey.idempotencyKey);
         if (messageId === undefined || getStoredMessage(state, live.meta.id, messageId) === undefined) {
+          const pending = live.uncertainAdmission;
+          if (
+            pending &&
+            ("messageId" in decodedKey
+              ? pending.id === messageId
+              : pending.idempotencyKey === decodedKey.idempotencyKey)
+          )
+            throw agentError("unconfirmed", storageError.message, { sessionId: live.meta.id, messageId: pending.id });
           throw agentError("not_found", "message not found");
         }
         return waitForMessage(state, live, messageId, wait, getOptions?.signal);

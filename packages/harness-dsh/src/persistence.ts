@@ -24,7 +24,12 @@ import {
   SessionReadOnlyError,
 } from "@deepseek-ai/dsh-session-persistence";
 import { agentError } from "@fastagent-sh/client/agent-api";
-import { checkpointFailure, storageFailures } from "./session-state.ts";
+import {
+  type LiveSession,
+  checkpointFailure,
+  failSessionWatchersAndWaiters,
+  storageFailures,
+} from "./session-state.ts";
 import type {
   DshEventStoreBackend,
   DshSessionEvent,
@@ -328,16 +333,14 @@ function wrapHandle(id: SessionId, inner: DshSessionHandle): SessionHandle {
   return wrapped;
 }
 
-/**
- * Create a Cordis `SessionPersistence` plugin class backed by `backend`.
- * Reports storage failures through `onStorageError` so active watchers receive `stream_error`.
- */
 export function createDshPersistencePlugin(
   backend: DshEventStoreBackend,
-  onStorageError?: (sessionId: string | undefined, error: unknown, status?: "broken") => void,
+  sessions: ReadonlyMap<string, LiveSession>,
 ): new (
   ctx: Context,
 ) => SessionPersistence {
+  const onStorageError = (id: string | undefined, error: unknown, status?: "broken") =>
+    failSessionWatchersAndWaiters(sessions, id, error, status);
   return class BackendSessionPersistence extends SessionPersistence {
     private readonly activeWriters = new Map<
       string,
@@ -348,7 +351,12 @@ export function createDshPersistencePlugin(
       super(ctx);
       // DSH can turn a rejected checkpoint into model-visible tool output.
       const checkpointError = (sessionId: string, error: unknown, status?: "broken") => {
-        onStorageError?.(sessionId, error, status);
+        // DSH tears down an unpublished writer on setup failure. Only a failed release poisons it.
+        if (!sessions.get(sessionId)?.dshAgent) {
+          storageFailures.publish({ sessionId, error });
+          return agentError("unavailable", "Could not prepare session storage.", { sessionId });
+        }
+        onStorageError(sessionId, error, status);
         return checkpointFailure();
       };
       ctx.on("session/event", (session, event) => {
@@ -370,12 +378,15 @@ export function createDshPersistencePlugin(
       });
       ctx.on("session/flush", async (session) => {
         const entry = this.activeWriters.get(session.id);
+        const count = entry?.nextSeq ?? 0;
         await entry?.chain;
         if (!entry || entry.handle.closed) {
           throw checkpointError(session.id, new SessionHandleClosedError(session.id, "flush"), "broken");
         }
         try {
           await entry.handle.flush();
+          const live = sessions.get(session.id);
+          if (live?.dshAgent) live.flushedCount = Math.max(live.flushedCount, count);
         } catch (error) {
           throw checkpointError(session.id, error, entry.handle.closed ? "broken" : undefined);
         }
@@ -395,7 +406,7 @@ export function createDshPersistencePlugin(
         try {
           await wrapped.close();
         } catch (error) {
-          onStorageError?.(id, error, "broken");
+          onStorageError(id, error, "broken");
           throw agentError("unavailable", "Could not release session storage.", { sessionId: id });
         }
       };
@@ -425,7 +436,7 @@ export function createDshPersistencePlugin(
         return this.trackWriter(header.id, handle, 0);
       } catch (error) {
         const mapped = mapPersistenceError(header.id, "create", error);
-        if (!isContractPersistenceError(mapped)) onStorageError?.(header.id, error);
+        if (!isContractPersistenceError(mapped)) onStorageError(header.id, error);
         throw mapped;
       }
     }
@@ -442,7 +453,7 @@ export function createDshPersistencePlugin(
         try {
           await handle?.close();
         } catch (releaseError) {
-          onStorageError?.(id, new AggregateError([error, releaseError]), "broken");
+          onStorageError(id, new AggregateError([error, releaseError]), "broken");
           throw agentError("unavailable", "Could not release session storage.", { sessionId: id });
         }
         const mapped = mapPersistenceError(id, "open", error);
@@ -456,7 +467,7 @@ export function createDshPersistencePlugin(
       try {
         await backend.flush();
       } catch (error) {
-        onStorageError?.(undefined, error);
+        onStorageError(undefined, error);
         throw error;
       }
     }
@@ -472,7 +483,7 @@ export function createDshPersistencePlugin(
           eventCount: snapshot.eventCount,
         };
       } catch (error) {
-        onStorageError?.(id, error);
+        onStorageError(id, error);
         throw error;
       }
     }
@@ -487,7 +498,7 @@ export function createDshPersistencePlugin(
           eventCount: snapshot.eventCount,
         }));
       } catch (error) {
-        onStorageError?.(undefined, error);
+        onStorageError(undefined, error);
         throw error;
       }
     }

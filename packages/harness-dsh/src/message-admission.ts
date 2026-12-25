@@ -20,7 +20,7 @@ import {
   type LiveSession,
   type Waiter,
   getStoredMessage,
-  persistMessage,
+  persistAdmission,
   persistSessionMeta,
   requireSession,
   sessionBusy,
@@ -220,7 +220,7 @@ export async function admitMessage(
     };
     // The active turn can lose its writer while this input's attachments are being stored.
     requireWritable(live);
-    await persistMessage(state, stored);
+    await persistAdmission(state, live, stored);
 
     if (busy) {
       live.queuedMessages.push({ id: MessageId.make(messageId), mode: whenBusy === "steer" ? "steer" : "queue" });

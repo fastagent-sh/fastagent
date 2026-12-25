@@ -239,20 +239,21 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
       live.activeTools.clear();
       live.liveReply = { active: false, text: "", thinking: "" };
 
-      const settled = turnMessageIds.flatMap((id) => {
-        const stored = getStoredMessage(state, live.meta.id, id);
-        if (!stored || hasEnded(stored)) return [];
-        return turnResult(stored, reason, answer, event.time) ?? [];
-      });
-      if (!settled.length) return;
+      const settled = stopping
+        ? []
+        : turnMessageIds.flatMap((id) => {
+            const stored = getStoredMessage(state, live.meta.id, id);
+            if (!stored || hasEnded(stored)) return [];
+            return turnResult(stored, reason, answer, event.time) ?? [];
+          });
+      if (!stopping && !settled.length) return;
 
       const prevSettlement = live.pendingSettlement ?? Promise.resolve();
       const settleTask = prevSettlement
         .then(async () => {
           if (!stopping) return settleTurn(state, live, settled);
           // The stop owns the durable decision. Keep the active receipt running until the tool exits.
-          await stopping;
-          for (const row of settled) publishResult(state, live, row);
+          for (const row of await stopping) publishResult(state, live, row);
         })
         .catch(fail)
         .finally(() => {
@@ -288,6 +289,7 @@ export async function ensureDshAgent(state: DshRuntimeState, live: LiveSession):
     },
     agentOptions: makeAgentOptions(effectiveModel, effectiveThinking),
   });
+  live.flushedCount = handle.agent.session.firstLiveSeq;
   live.dshHandle = handle;
   live.dshAgent = handle.agent;
   bindDshAgentEvents(state, live, handle.agent);
