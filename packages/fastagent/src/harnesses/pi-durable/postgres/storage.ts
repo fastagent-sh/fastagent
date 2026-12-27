@@ -65,6 +65,7 @@ import {
   type PgInstanceLease,
   type FencedPgWriter,
   createFencedPgWriter,
+  createPgWriteQueue,
   type PgLeaseHandoff,
   acquirePgInstanceLease,
   isPgConflict,
@@ -144,6 +145,8 @@ export class PostgresStorage implements Storage {
   private readonly instance: string;
   private nextId: number;
   private readonly lease: PgInstanceLease<number>;
+  // Native commits and auxiliary fences update the same metadata row under REPEATABLE READ.
+  private readonly writes = createPgWriteQueue();
   readonly workWriter: FencedPgWriter;
 
   private constructor(db: PgDatabase, instance: string, lease: PgInstanceLease<number>) {
@@ -151,13 +154,16 @@ export class PostgresStorage implements Storage {
     this.instance = instance;
     this.nextId = lease.taken;
     this.lease = lease;
-    this.workWriter = createFencedPgWriter({
-      db,
-      instance,
-      lease,
-      metadataTable: "durable_metadata",
-      assertOpen: () => this.assertOpen(),
-    });
+    this.workWriter = createFencedPgWriter(
+      {
+        db,
+        instance,
+        lease,
+        metadataTable: "durable_metadata",
+        assertOpen: () => this.assertOpen(),
+      },
+      this.writes,
+    );
   }
 
   static async open(db: PgDatabase, instance: string, options: OpenOptions = {}): Promise<PostgresStorage> {
@@ -205,31 +211,33 @@ export class PostgresStorage implements Storage {
     let candidateNextId = this.nextId;
     const pending = new PendingWrites();
 
-    await this.db
-      .transaction(async (tx) => {
-        const { metadata, state } = await CommitState.readWithMetadata(tx, this.instance, batches);
-        if (metadata === undefined) throw new Error(`the instance "${this.instance}" has no metadata row`);
-        let next = metadata.next_seq;
-        for (const writes of batches) {
-          const checked = await this.checkBatch(tx, state, pending, writes);
-          if ("refused" in checked) {
-            refused = { error: checked.refused };
-            break;
+    await this.writes
+      .run(() =>
+        this.db.transaction(async (tx) => {
+          const { metadata, state } = await CommitState.readWithMetadata(tx, this.instance, batches);
+          if (metadata === undefined) throw new Error(`the instance "${this.instance}" has no metadata row`);
+          let next = metadata.next_seq;
+          for (const writes of batches) {
+            const checked = await this.checkBatch(tx, state, pending, writes);
+            if ("refused" in checked) {
+              refused = { error: checked.refused };
+              break;
+            }
+            const seq = next++ as Seq;
+            state.apply(writes, checked.actions, seq);
+            pending.add(writes, checked.actions, seq, state);
+            seqs.push(seq);
+            candidateNextId = Math.max(candidateNextId, this.candidateNextId(writes));
           }
-          const seq = next++ as Seq;
-          state.apply(writes, checked.actions, seq);
-          pending.add(writes, checked.actions, seq, state);
-          seqs.push(seq);
-          candidateNextId = Math.max(candidateNextId, this.candidateNextId(writes));
-        }
-        if (seqs.length === 0) return;
-        const fenced = await pending.flush(tx, this.instance, {
-          nextId: Math.max(metadata.next_id, candidateNextId),
-          nextSeq: next,
-          owner: this.lease.owner,
-        });
-        if (!fenced) throw this.lease.lose();
-      })
+          if (seqs.length === 0) return;
+          const fenced = await pending.flush(tx, this.instance, {
+            nextId: Math.max(metadata.next_id, candidateNextId),
+            nextSeq: next,
+            owner: this.lease.owner,
+          });
+          if (!fenced) throw this.lease.lose();
+        }),
+      )
       .catch((error: unknown) => {
         if (isPgConflict(error)) throw this.lease.lose();
         throw error;

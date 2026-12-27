@@ -16,7 +16,6 @@ import { defineAgent } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
   model: "anthropic/claude-opus-5-5",
-  codemode: true, // オプション: 読み取り専用 MCP 呼び出しを 1 ターンでバッチ実行
   mcpServers: {
     catalog: {
       type: "http", // "streamable-http" も指定可能
@@ -63,7 +62,6 @@ export default defineAgent({
 ## 3. HITL 承認と `codemode` の連携
 
 - **`requiresApproval`：** `requiresApproval: true`（そのサーバーの全ツール）または `requiresApproval: ["tool_a", "tool_b"]` を設定すると、`messages.resolve` で解決されるまで待機 `$0` でターンを一時停止します（[Human-in-the-Loop ガバナンス](human-in-the-loop.md)）。
-- **`codemode` グルーピング：** [`codemode`](tools.md#1-ターンツールバッチ実行codemode) が有効な場合、読み取り専用 MCP ツールは `<server>` 配下へグループ化され（`await describeNamespace("catalog")`）、承認必須 MCP ツールはスクリプトから除外されてトップレベル呼び出しとして強制されます。
 
 ## 4. プロトコル対応・タイムアウト・スコープ
 
@@ -73,6 +71,5 @@ export default defineAgent({
 
 ## 次のステップ
 
-- 読み取り専用 MCP 呼び出しを 1 ターンでバッチ実行するには [ツールとツールバッチ実行（Codemode）](tools.md) を参照してください。
 - 変更系 MCP ツールに承認ゲートを付けるには [Human-in-the-Loop（HITL）ガバナンス](human-in-the-loop.md) を確認してください。
 - `${VAR}` シークレット管理とライブローテーションは [シークレットとコンテキストレイヤー](secrets.md) を参照してください。

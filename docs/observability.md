@@ -24,7 +24,7 @@ const session = await agent.sessions.get(sessionId);
 console.log(totals, session.usage, session.contextUsage);
 ```
 
-- **Instance:** `agent.usage()` (`GET /v1/usage`) reports recorded usage by model and tool. Both harnesses retain recorded usage when a session is deleted. DSH saves the session aggregate at retirement.
+- **Instance:** `agent.usage()` (`GET /v1/usage`) reports recorded usage by model and tool. Both harnesses retain recorded usage when a session is deleted. DSH stops accepting new events at retirement and counts reports from the retained history. The first usage read after reopening can scan retired sessions.
 - **Session:** `session.usage` counts the session's own work. A fork inherits history but starts with empty usage. Two inputs can share one answer. Do not add a session total once per message or add it to the instance total.
 - **Context:** `session.contextUsage`, when present, estimates context size from a recent model response. A fork can inherit it. Compaction can clear it. After switching models, wait for a new response before comparing tokens with the new window. It is not an exact count of the next prompt.
 

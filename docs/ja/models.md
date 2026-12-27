@@ -74,7 +74,7 @@ API キー不要のローカル Ollama 開発では `needs()` を省き、`baseU
 
 ## 差し替え可能なランタイムハーネス
 
-デフォルトでは永続 Pi ランタイム（`harness: "pi-durable"`）を使用します。DeepSeek のネイティブハーネスで動かす場合は `@fastagent-sh/harness-dsh` をインストールし、`--harness dsh` または `harness: "dsh"` を指定してください。両ハーネスで Agent API・HITL・サンドボックス・`codemode` の挙動は完全に一致します。
+デフォルトでは永続 Pi ランタイム（`harness: "pi-durable"`）を使用します。DeepSeek のネイティブハーネスで動かす場合は `@fastagent-sh/harness-dsh` をインストールし、`--harness dsh` または `harness: "dsh"` を指定してください。
 
 ## 次のステップ
 

@@ -20,7 +20,7 @@ export default defineAgent({
   harness: "dsh",
   sandbox: "workspace", // "off" (default) | "workspace" | "read-only" | "e2b" | "vercel" | ...
   codingTools: true,
-  codemode: true,
+  // dshPtc: ["lookup"], // optional: bind an authored, non-interactive tool
 });
 ```
 
@@ -49,6 +49,12 @@ try {
 }
 ```
 
+## Native program calls
+
+With `harness: "dsh"` and `dshPtc: ["lookup"]`, the model can call `lookup` directly or call `batch` with TypeScript such as `inspect(await tools.lookup({}))`. The DSH adapter includes a named PTC registry beside ordinary tools. Bind only trusted, non-interactive authored tools. A session allow-list must include both `batch` and the requested binding. Built-ins, MCP tools and approval gates are not program bindings.
+
+PTC requires Node.js, not Bun. The named registry uses ownerless, single-call TypeScript execution. Programs run in a fresh local Node VM process with DSH's read-only file policy and Node APIs disabled. The VM is not an isolation boundary. Use a trusted host with a supported OS sandbox. Remote sandbox providers are not supported for PTC. A program has no durable variable store or automatic script replay. After interruption, check tool evidence before repeating work. Pi's QuickJS scripts and saved values are not interchangeable with PTC.
+
 ## Compatibility and storage
 
 Test the agent on a fresh instance before adopting DSH. You can reuse the FastAgent package format, skills, prompt templates and TypeScript tool interface. Check tools, model behavior, step limits and recovery with your actual workload.
@@ -59,7 +65,7 @@ A DSH input and its receipt are stored together before dispatch. A lost response
 
 Manual compaction uses DSH's token meter and basic compaction engine. It calls the model on the answered history and applies optional instructions only to that request. No tools are offered for summarization. A missing range or non-shrinking result is an error, not a successful context replacement. Original entries remain readable. Automatic compaction is off.
 
-Usage is derived from the native attempt stream. Custom backends must preserve the full usage chunk, including the adapter's `modelKey` and optional `cost`. Session retirement saves `retiredUsage` with the deletion decision. Reading instance totals can scan inactive sessions.
+Usage is derived from the native attempt stream. Custom backends must preserve the full usage chunk, including the adapter's `modelKey` and optional `cost`. A backend must reject event appends once the session is retired. Usage reads can scan inactive and retired sessions. Retired totals are cached only for the lifetime of the worker.
 
 DSH handles bounded retries for transient rate-limit and server failures. By default it retries once. The adapter option `retry.baseDelayMs` sets the positive initial delay for exponential backoff (1 ms by default). Set `retry.maxRetries` to zero to disable retries.
 
@@ -69,4 +75,4 @@ Before acknowledging a DSH stop, FastAgent records the affected native message r
 
 The official DSH checkpoint policy waits for durable session events before a model request or top-level tool dispatch. Nested tools share their outer call's checkpoint. A recorded call without a result may have run. Check the destination before repeating a side effect. Custom storage must make all prior appends durable when the session handle's `flush()` resolves. If the writer is lost, reopen the agent before submitting new work.
 
-This adapter targets only DSH `0.4.0-alpha.1` with Cordis `4.2.2-alpha.3`. Use fresh storage. Earlier session formats are not supported. See [Configuration](https://github.com/fastagent-sh/fastagent/blob/main/docs/configuration.md) and [Moving an agent between hosts](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md#moving-an-agent-between-hosts).
+This adapter targets only DSH `0.4.0-rc.1` with Cordis `4.3.0`. Use a fresh SQLite root (schema 2) or PostgreSQL database (schema 3). Earlier session formats are not supported. See [Configuration](https://github.com/fastagent-sh/fastagent/blob/main/docs/configuration.md) and [Moving an agent between hosts](https://github.com/fastagent-sh/fastagent/blob/main/docs/packaging-and-ci.md#moving-an-agent-between-hosts).

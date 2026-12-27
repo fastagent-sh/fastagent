@@ -28,7 +28,7 @@ my-agent/
 ├── AGENTS.md             # AAIF 开放标准常驻规则（每条消息实时重读）
 ├── SYSTEM.md             # 可选系统提示词（每条消息实时重读）
 ├── .mcp.json             # 可选 AAIF MCP 服务器声明（stdio 或 Streamable HTTP，支持 ${VAR} 密钥）
-├── fastagent.config.ts   # 可选 defineAgent({ model, harness, sandbox, codingTools, codemode, providers, mcpServers, starters })
+├── fastagent.config.ts   # 可选 defineAgent({ model, harness, sandbox, codingTools, piCodemode, dshPtc, providers, mcpServers, starters })
 ├── package.json          # 编译 fastagent.config.ts 或 src/tools/ 时需要
 ├── skills/               # 可选 AAIF Agent Skills（skills/<name>/SKILL.md），按需渐进加载或通过 /skill:<name> 调用
 ├── prompts/              # 可选提示词模板（prompts/<name>.md），通过 /<name> 调用
@@ -44,7 +44,7 @@ FastAgent 将通信协议、执行引擎、沙箱隔离与状态/托管解耦；
 | 层级 | 设计契约 | 当前内置选项 |
 | --- | --- | --- |
 | **1. 通信契约** | 统一 HTTP/SSE 与进程内契约，提供幂等发送、断点续传流（`?after=`）与持久化 HITL 中断 | [Agent API](agent-api.md)（`@fastagent-sh/client`）+ 零 Node 依赖协议适配器（[`useChat`、`AG-UI 1.0`、`A2A 1.0`](protocols.md)） |
-| **2. 运行时 Harness** | 可插拔的执行引擎层，100% 保持 Agent API、HITL、`codemode` 与沙箱行为一致 | `pi-durable` *（默认）* 或 `@fastagent-sh/harness-dsh`（`--harness dsh`） |
+| **2. 运行时 Harness** | 可插拔的执行引擎层 | `pi-durable` *（默认）* 或 `@fastagent-sh/harness-dsh`（`--harness dsh`） |
 | **3. 执行沙箱** | 统一 `SandboxProvider` 隔离边界，约束工具执行且运行时密钥绝不进入沙箱 | `"off"`、`codingTools: false`、本地 OS（`workspace` / `read-only`）、[云端沙箱](sandboxes.md)（`e2b`、`vercel`、`modal`、`opensandbox`、`cloudflare`）或自定义 `SandboxProvider` |
 | **4. 状态与宿主** | 独立持久化状态层与单写一致性保障，支持 `updateSecrets()` 在线轮换、上下文 [`layers`](configuration.md#运行时上下文层layers) 叠加与隐私安全的 OpenTelemetry 追踪 | 本地 SQLite 或共享 PostgreSQL；进程内 `openAgent()`、无状态容器、Fly.io / Railway 按需缩容或 [AWS Bedrock AgentCore](deploy.md#轨道-3amazon-bedrock-agentcore-微虚拟机) |
 
@@ -53,7 +53,7 @@ FastAgent 将通信协议、执行引擎、沙箱隔离与状态/托管解耦；
 | 业务场景 | 推荐组合 | 选型理由 |
 | --- | --- | --- |
 | **B2B SaaS 产品内嵌助手** | `openAgent()` + 共享持久化状态 + `codingTools: false` + [`ui-stream` / `AG-UI 1.0`](protocols.md) | 复用现有鉴权与数据库连接池，单进程服务多租户，零额外微服务 |
-| **后台运维 / GTM / 深度调研 Agent** | 按需缩容或无状态容器 + `POST /v1/invoke` + `codemode: true` + `requiresApproval` | 触发间隙与 HITL 等待期间 `$0` 算力休眠；多跳只读查询在单轮内批量聚合过滤 |
+| **后台运维 / GTM / 深度调研 Agent** | 按需缩容或无状态容器 + `POST /v1/invoke` + `piCodemode` / `dshPtc` + `requiresApproval` | 触发间隙与 HITL 等待期间 `$0` 算力休眠；多跳只读查询在单轮内批量聚合过滤 |
 | **多租户云端编码 / Shell 助手** | 无状态 `openAgent()` + 共享持久化状态 + 云端 `SandboxProvider`（`e2b` / `vercel` / `modal` 等） | 将 `read`/`write`/`edit`/`bash` 卸载至租户级隔离沙箱，无本地磁盘与宿主机密钥暴露 |
 | **强合规企业负载**（HIPAA / SOC 2 / FedRAMP） | `@fastagent-sh/fastagent/agentcore` + `@fastagent-sh/client/agentcore`（SigV4）+ 共享持久化状态 | 基于 AWS IAM SigV4 的会话级隔离环境，零业务代码重写 |
 

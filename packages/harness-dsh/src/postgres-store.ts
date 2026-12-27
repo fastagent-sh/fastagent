@@ -3,10 +3,10 @@
  * over `@fastagent-sh/fastagent/harness`.
  */
 import { randomUUID } from "node:crypto";
+import { agentError } from "@fastagent-sh/client/agent-api";
 import {
   acquirePgInstanceLease,
   createFencedPgWriter,
-  migratePgSchema,
   type FencedPgWriter,
   type PgDatabase,
   type PgExecutor,
@@ -48,7 +48,7 @@ export interface PostgresDshEventStore extends DshEventStoreBackend {
   close(): Promise<void>;
 }
 
-const DSH_SCHEMA_VERSION = 2;
+const DSH_SCHEMA_VERSION = 3;
 const DSH_LEASE_TABLE = "dsh_leases";
 const DSH_SCHEMA_TABLE = "dsh_schema";
 
@@ -104,9 +104,22 @@ const MIGRATION_STATEMENTS: readonly string[] = [
 const clone = <T>(value: T): T => structuredClone(value);
 
 export async function migratePostgresDshSchema(db: PgExecutor): Promise<void> {
-  await migratePgSchema(db, MIGRATION_STATEMENTS, {
-    version: { table: DSH_SCHEMA_TABLE, current: DSH_SCHEMA_VERSION, minimum: DSH_SCHEMA_VERSION },
-  });
+  // A single statement keeps creation and its marker atomic across concurrent first opens.
+  await db.query(`DO $bootstrap$
+    BEGIN
+      PERFORM pg_advisory_xact_lock(hashtext(current_schema()),hashtext('fastagent.dsh.schema'));
+      IF to_regclass('${DSH_SCHEMA_TABLE}') IS NOT NULL THEN
+        IF NOT EXISTS (SELECT 1 FROM ${DSH_SCHEMA_TABLE} WHERE version=${DSH_SCHEMA_VERSION})
+          OR EXISTS (SELECT 1 FROM ${DSH_SCHEMA_TABLE} WHERE version<>${DSH_SCHEMA_VERSION}) THEN
+          RAISE EXCEPTION 'Incompatible DSH storage. Expected schema version ${DSH_SCHEMA_VERSION}; use a fresh instance.';
+        END IF;
+      ELSIF EXISTS (SELECT 1 FROM pg_tables WHERE schemaname=current_schema() AND left(tablename,4)='dsh_') THEN
+        RAISE EXCEPTION 'Incompatible DSH storage. Missing schema version; use a fresh instance.';
+      ELSE
+        ${MIGRATION_STATEMENTS.join(";\n")};
+        INSERT INTO ${DSH_SCHEMA_TABLE} (version) VALUES (${DSH_SCHEMA_VERSION});
+      END IF;
+    END $bootstrap$`);
 }
 
 export async function openPostgresDshStore(
@@ -128,6 +141,7 @@ export async function openPostgresDshStore(
 
   const lease = await acquirePgInstanceLease<void>(database, {
     table: DSH_LEASE_TABLE,
+    formatLostError: (name) => agentError("unavailable", `the instance "${name}" was taken over by another process`),
     instance,
     ...(options.leaseMs === undefined ? {} : { leaseMs: options.leaseMs }),
     waitMs: options.waitMs ?? 0,
@@ -255,9 +269,11 @@ export async function openPostgresDshStore(
 
         await runFencedWrite(async (tx) => {
           const countRows = await tx.query<{ count: string | number }>(
-            "SELECT COUNT(*) AS count FROM dsh_events WHERE instance = $1 AND session_id = $2",
+            `SELECT (SELECT COUNT(*) FROM dsh_events WHERE instance=$1 AND session_id=$2) AS count
+             FROM dsh_sessions WHERE instance=$1 AND session_id=$2 AND (meta_json::json->>'deleted') IS DISTINCT FROM 'true'`,
             [instance, id],
           );
+          if (!countRows.length) throw new Error("Session is not writable");
           const expectedSeq = Number(countRows[0]?.count ?? 0);
           if (firstSeq !== expectedSeq) {
             throw new Error(`DSH session "${id}" expected contiguous seq ${expectedSeq}, got ${String(firstSeq)}`);

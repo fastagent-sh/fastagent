@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import * as EffectSchema from "effect/Schema";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -121,12 +122,97 @@ async function checkAdmissionTransaction(store: DshEventStoreBackend) {
       "Session is not writable",
     );
     expect((await store.getSessionMeta(id))?.deleted).toBe(true);
+    await expect(handle.append([next])).rejects.toThrow(/not writable|retired/);
   } finally {
     await handle.close();
   }
 }
 
 describe("DSH native lifecycle", () => {
+  it("refuses remote PTC before opening a sandbox or creating sessions", async () => {
+    const open = vi.fn(async () => {
+      throw Error("must not open");
+    });
+    const tool = defineTool({
+      name: "lookup",
+      description: "read",
+      parameters: { type: "object", properties: {} } as const,
+      execute: async () => "ok",
+    });
+    await expect(
+      openDshAgent({
+        name: "direct",
+        workdir: process.cwd(),
+        tools: [tool],
+        ptc: ["lookup"],
+        codingTools: false,
+        sandboxProvider: { name: "remote", open },
+      }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    expect(open).not.toHaveBeenCalled();
+  });
+  it.each(["rollback", "lost reply"])("publishes a new session only after confirmed creation: %s", async (fault) => {
+    const { agent, storage } = await nativeFixture();
+    const save = storage.putSessionMeta.bind(storage);
+    vi.spyOn(storage, "putSessionMeta").mockImplementationOnce(async (meta) => {
+      if (fault === "lost reply") await save(meta);
+      throw Error("private backend failure");
+    });
+    try {
+      const creation = agent.sessions.create();
+      if (fault === "rollback")
+        await expect(creation).rejects.toMatchObject({
+          code: "unconfirmed",
+          message: expect.not.stringContaining("private"),
+        });
+      else await expect(creation).resolves.toMatchObject({ status: "idle" });
+      expect((await agent.sessions.list()).data.map((s) => s.id).toSorted()).toEqual(
+        (await storage.listSessionMetas()).map((s) => s.id).toSorted(),
+      );
+    } finally {
+      await agent.close();
+    }
+  });
+  it("stops manual compaction even without a message in flight", async () => {
+    const { agent, sessionId, faux, answer } = await nativeFixture();
+    const entered = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    faux.setResponses([
+      answer("noted"),
+      async () => {
+        entered.resolve();
+        await release.promise;
+        return answer("short");
+      },
+    ]);
+    try {
+      await agent.messages.send({ sessionId, content: "source ".repeat(900) }, { wait: 3 });
+      const work = agent.sessions.compact(sessionId);
+      await entered.promise;
+      expect((await agent.sessions.get(sessionId)).compacting).toBe(true);
+      await agent.sessions.cancel(sessionId);
+      release.resolve();
+      await expect(work).rejects.toMatchObject({ code: "conflict" });
+      expect((await agent.sessions.entries(sessionId)).data.map((e) => e.kind)).not.toContain("compaction");
+    } finally {
+      release.resolve();
+      await agent.close();
+    }
+  });
+  it("preserves session activity time on reopen", async () => {
+    const { agent, sessionId, open, faux, answer, storage } = await nativeFixture();
+    faux.setResponses([answer("saved")]);
+    await agent.messages.send({ sessionId, content: "A" }, { wait: 2 });
+    const before = await agent.sessions.get(sessionId);
+    expect(before.updatedAt).toBe((await storage.listMessages(sessionId))[0]?.updatedAt);
+    await agent.close();
+    const next = await open();
+    try {
+      expect((await next.sessions.get(sessionId)).updatedAt).toBe(before.updatedAt);
+    } finally {
+      await next.close();
+    }
+  });
   it("summarizes actual context with scoped instructions and restores the checkpoint after reopening", async () => {
     const { agent, sessionId, open, answer, faux } = await nativeFixture();
     const observed: string[] = [];
@@ -365,6 +451,87 @@ describe("DSH native lifecycle", () => {
     }
   });
 
+  it("prevents dispatch after retirement even before the writer acknowledges deletion", async () => {
+    const { agent, sessionId, storage, execute, faux, call, answer } = await nativeFixture();
+    const started = Promise.withResolvers<void>(),
+      finish = Promise.withResolvers<void>(),
+      committed = Promise.withResolvers<void>(),
+      ack = Promise.withResolvers<void>();
+    faux.setResponses([
+      async () => {
+        started.resolve();
+        await finish.promise;
+        return answer([call("mark", {})], { stopReason: "toolUse" });
+      },
+      answer("wrong"),
+    ]);
+    try {
+      await agent.messages.send({ sessionId, content: "start" });
+      await started.promise;
+      const update = storage.updateSessionMeta.bind(storage);
+      vi.spyOn(storage, "updateSessionMeta").mockImplementationOnce(async (...args) => {
+        await update(...args);
+        committed.resolve();
+        await ack.promise;
+      });
+      const deletion = agent.sessions.delete(sessionId);
+      await committed.promise;
+      finish.resolve();
+      await vi.waitFor(() => expect(agent.busy()).toBe(false));
+      ack.resolve();
+      await deletion;
+      expect(execute).not.toHaveBeenCalled();
+      expect(faux.state.callCount).toBe(1);
+    } finally {
+      finish.resolve();
+      ack.resolve();
+      await agent.close();
+    }
+  });
+  it("retains usage committed while deletion is waiting for storage", async () => {
+    const { agent, sessionId, storage, open, faux, answer } = await nativeFixture();
+    const started = Promise.withResolvers<void>(),
+      finish = Promise.withResolvers<void>(),
+      held = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    faux.setResponses([
+      async () => {
+        started.resolve();
+        await finish.promise;
+        return answer("saved");
+      },
+    ]);
+    try {
+      const message = await agent.messages.send({ sessionId, content: "start" });
+      await started.promise;
+      const update = storage.updateSessionMeta.bind(storage);
+      vi.spyOn(storage, "updateSessionMeta").mockImplementationOnce(async (...args) => {
+        held.resolve();
+        await release.promise;
+        await update(...args);
+      });
+      const deletion = agent.sessions.delete(sessionId);
+      await held.promise;
+      finish.resolve();
+      expect((await agent.messages.get({ sessionId, messageId: message.id }, { wait: 2 })).status).toBe("completed");
+      const before = await agent.usage();
+      expect(before.models["p/m"]?.outputTokens).toBeGreaterThan(0);
+      release.resolve();
+      await deletion;
+      expect(await agent.usage()).toEqual(before);
+      await agent.close();
+      const next = await open();
+      try {
+        expect(await next.usage()).toEqual(before);
+      } finally {
+        await next.close();
+      }
+    } finally {
+      finish.resolve();
+      release.resolve();
+      await agent.close();
+    }
+  });
   it("does not let delayed settlement revive a retired session", async () => {
     const { agent, storage, sessionId, open, answer, faux } = await nativeFixture();
     const held = Promise.withResolvers<void>(),
@@ -437,7 +604,7 @@ describe("DSH native lifecycle", () => {
   it.each(["confirmed", "unreadable", "rollback"])(
     "checks all original IDs after losing a stop response: %s",
     async (fault) => {
-      const { agent, sessionId, storage, faux, answer } = await nativeFixture();
+      const { agent, sessionId, storage, faux, answer, open } = await nativeFixture();
       const started = Promise.withResolvers<void>(),
         release = Promise.withResolvers<void>();
       faux.setResponses([
@@ -476,6 +643,17 @@ describe("DSH native lifecycle", () => {
           expect((await agent.messages.get({ sessionId, messageId: a.id })).status).toBe("canceled");
         else await expect(agent.sessions.cancel(sessionId)).rejects.toMatchObject({ code: "unconfirmed" });
         expect(write).toHaveBeenCalledTimes(1);
+        await agent.close();
+        faux.setResponses([answer("resumed A"), answer("resumed B")]);
+        const next = await open();
+        try {
+          await vi.waitFor(() => expect(next.busy()).toBe(false));
+          expect((await storage.listMessages(sessionId)).map((m) => m.status)).toEqual(
+            fault === "rollback" ? ["completed", "completed"] : ["canceled", "canceled"],
+          );
+        } finally {
+          await next.close();
+        }
       } finally {
         release.resolve();
         await agent.close();
@@ -504,6 +682,138 @@ describe("DSH native lifecycle", () => {
       expect(stored?.entryId).toBeUndefined();
       release.resolve();
       expect((await agent.messages.get({ sessionId, messageId: a.id }, { wait: 2 })).entryId).toBeUndefined();
+    } finally {
+      release.resolve();
+      await agent.close();
+    }
+  });
+  it.each(["assistant/message", "turn/end"])(
+    "preserves the last answer and capped steering order after %s",
+    async (cut) => {
+      const { agent, sessionId, writer, storage, open, faux, answer } = await nativeFixture();
+      const started = Promise.withResolvers<void>(),
+        release = Promise.withResolvers<void>();
+      const nextStore = new MemoryDshEventStore();
+      const seen: string[] = [];
+      const replies = () =>
+        Array.from({ length: 5 }, () => ({ messages }: { messages: readonly { role: string; content: unknown }[] }) => {
+          const text = String(messages.findLast((m) => m.role === "user")?.content);
+          seen.push(text);
+          return answer(text);
+        });
+      try {
+        await agent.sessions.update(sessionId, { maxSteps: 1 });
+        faux.setResponses([
+          async () => {
+            started.resolve();
+            await release.promise;
+            return answer("saved");
+          },
+          ...replies(),
+        ]);
+        for (const content of ["A", "B", "S1", "S2"]) {
+          await agent.messages.send({
+            sessionId,
+            content,
+            idempotencyKey: content,
+            whenBusy: content.startsWith("S") ? "steer" : "queue",
+          });
+          if (content === "A") await started.promise;
+        }
+        release.resolve();
+        await vi.waitFor(() => expect(agent.busy()).toBe(false));
+        expect(seen).toEqual(["S1", "S2", "B"]);
+        const { events } = await writer.read();
+        const index = events.findIndex((e) => e.type === cut);
+        expect(index).toBeGreaterThan(0);
+        const h = await nextStore.create(writer.header);
+        for (const meta of await storage.listSessionMetas()) await nextStore.putSessionMeta(meta);
+        const rows = await storage.listMessages();
+        for (const event of events.slice(0, index + 1)) {
+          const row = rows.find((m) => m.inputSeq === event.seq);
+          if (row) {
+            const { entryId, answer, ...input } = row;
+            await h.accept(event, { ...input, status: row.idempotencyKey === "A" ? "running" : "queued" });
+          } else await h.append([event]);
+        }
+        await h.close();
+      } finally {
+        release.resolve();
+        await agent.close();
+      }
+      seen.length = 0;
+      faux.setResponses(replies());
+      const next = await open(nextStore);
+      try {
+        await vi.waitFor(() => expect(next.busy()).toBe(false));
+        expect(await next.messages.get({ sessionId, idempotencyKey: "A" })).toMatchObject({
+          status: "completed",
+          answer: { text: "saved" },
+        });
+        expect(seen).toEqual(["S1", "S2", "B"]);
+      } finally {
+        await next.close();
+      }
+    },
+  );
+  it("blocks new work if the final checkpoint cannot be confirmed", async () => {
+    const { agent, sessionId, writer, open, faux, answer } = await nativeFixture();
+    const flush = writer.flush.bind(writer);
+    writer.flush = async () => {
+      if ((await writer.read()).events.at(-1)?.type === "turn/end") {
+        writer.flush = flush;
+        throw Error("unconfirmed checkpoint");
+      }
+      await flush();
+    };
+    faux.setResponses([answer("saved"), answer("wrong")]);
+    try {
+      await expect(
+        agent.messages.send({ sessionId, content: "A", idempotencyKey: "A" }, { wait: 2 }),
+      ).rejects.toMatchObject({ code: "unconfirmed" });
+      await expect(agent.messages.send({ sessionId, content: "B" })).rejects.toMatchObject({ code: "unavailable" });
+    } finally {
+      await agent.close();
+    }
+    const next = await open();
+    try {
+      expect((await next.messages.get({ sessionId, idempotencyKey: "A" })).answer?.text).toBe("saved");
+      expect(faux.state.callCount).toBe(1);
+    } finally {
+      await next.close();
+    }
+  });
+  it("retries with the original instruction selection and applies updates on the next step", async () => {
+    const { agent, sessionId, faux, answer } = await nativeFixture();
+    const entered = Promise.withResolvers<void>(),
+      release = Promise.withResolvers<void>();
+    const seen: string[] = [];
+    faux.setResponses([
+      async () => {
+        entered.resolve();
+        await release.promise;
+        return answer("", { stopReason: "error", errorMessage: "503 overloaded" });
+      },
+      ({ messages }) => {
+        seen.push(JSON.stringify(messages));
+        return answer("retry");
+      },
+      ({ messages }) => {
+        seen.push(JSON.stringify(messages));
+        return answer("new");
+      },
+    ]);
+    try {
+      await agent.sessions.update(sessionId, { instructions: "original-selection" });
+      const run = agent.messages.send({ sessionId, content: "A" }, { wait: 3 });
+      await entered.promise;
+      await agent.sessions.update(sessionId, { tools: [], instructions: "updated-selection" });
+      release.resolve();
+      await run;
+      await agent.messages.send({ sessionId, content: "B" }, { wait: 3 });
+      expect(seen[0]).toContain("original-selection");
+      expect(seen[0]).not.toContain("updated-selection");
+      expect(seen[1]).toContain("updated-selection");
     } finally {
       release.resolve();
       await agent.close();
@@ -602,8 +912,33 @@ describe("DSH native lifecycle", () => {
         return answer("new");
       }),
     );
+    const reopen = replacement.open.bind(replacement);
+    let fail = true;
+    vi.spyOn(replacement, "open").mockImplementation(async (id, access) => {
+      const handle = await reopen(id, access);
+      if (access === "write" && fail) {
+        const flush = handle.flush.bind(handle);
+        handle.flush = async () => {
+          if (
+            fail &&
+            (await handle.read()).events.some(
+              (e) => e.type === "agent/inbox/spliced" && JSON.stringify(e.data).includes("canceled"),
+            )
+          ) {
+            fail = false;
+            throw Error("private setup error");
+          }
+          return flush();
+        };
+      }
+      return handle;
+    });
     const next = await open(replacement);
     try {
+      await expect(next.messages.send({ sessionId, content: "C" })).rejects.toMatchObject({
+        code: "unavailable",
+        message: expect.not.stringContaining("private"),
+      });
       expect((await next.messages.send({ sessionId, content: "C" }, { wait: 3 })).answer?.text).toBe("new");
       await vi.waitFor(() => expect(next.busy()).toBe(false));
       expect(seen).toEqual(["C"]);
@@ -874,6 +1209,26 @@ describe("@fastagent-sh/harness-dsh skeleton contracts", () => {
     }
   });
 
+  it.each(["1", "99", null])("refuses an incompatible SQLite marker %s without changing it", (version) => {
+    const dir = mkdtempSync(join(tmpdir(), "dsh-version-"));
+    try {
+      const path = join(dir, "agent.sqlite");
+      const db = new DatabaseSync(path);
+      db.exec("CREATE TABLE dsh_meta (key TEXT PRIMARY KEY,value TEXT)");
+      if (version) db.prepare("INSERT INTO dsh_meta VALUES ('schema_version',?)").run(version);
+      db.close();
+      expect(() => openSqliteDshStore(path)).toThrow(/Incompatible DSH storage/);
+      const check = new DatabaseSync(path, { readOnly: true });
+      try {
+        expect(check.prepare("SELECT value FROM dsh_meta").get()?.value ?? null).toBe(version);
+        expect(check.prepare("SELECT name FROM sqlite_master WHERE name='dsh_events'").get()).toBeUndefined();
+      } finally {
+        check.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   it("openSqliteDshStore enforces contiguous seqs atomically and survives reopen", async () => {
     const dir = mkdtempSync(join(tmpdir(), "dsh-sqlite-unit-"));
     const dbPath = join(dir, "dsh.sqlite");

@@ -37,7 +37,6 @@ const agent = await openAgent(copilot, {
     LINEAR_API_KEY: vault.read("linear"),
   },
   env: baseEnv(process.env),
-  codemode: true,
 });
 
 // 停机时排空 HTTP 端点并释放存储锁/租约
@@ -50,7 +49,7 @@ await agent.close();
 - **`name`：** 实例标识名（使用共享 PostgreSQL 时必填）。
 - **`secrets`：** `needs()`、MCP `${VAR}`、模型环境变量密钥、云沙箱厂商凭据及 `OTEL_*` 变量的唯一来源；`openAgent` **绝不**隐式读取宿主机 `process.env`、`.env`、`.fastagent/` 或 `~/.fastagent`。
 - **`env`：** 子进程（`bash`、技能脚本、`stdio` MCP）的清洗基础环境，默认为空；传 `baseEnv(process.env)` 注入标准 `PATH`、`HOME`、语言区域与代理变量。
-- **`model` / `harness` / `sandbox` / `codemode`：** 覆盖 `fastagent.config.ts` 中的对应配置。
+- **`model` / `harness` / `sandbox`：** 覆盖 `fastagent.config.ts` 中的对应配置。
 - **`database`：** `{ url }` 或 `openPostgresDatabase(...)` 共享池句柄。
 - **`layers`：** 按从宽到窄顺序叠加的只读[运行时上下文层](configuration.md#运行时上下文层layers)。
 - **`verifyApproval`：** 唤醒 `awaiting_approval` 工具调用前的宿主权限校验钩子（见 [HITL（人类在环）治理](human-in-the-loop.md#5-唤醒前权限与策略二次重检verifyapproval)）。

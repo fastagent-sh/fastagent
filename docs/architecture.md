@@ -19,7 +19,7 @@ FastAgent exposes one [Agent API](agent-api.md) to embedded and HTTP callers. Th
 ┌──────────────────────────────────────▼───────────────────────────────────────┐
 │ Shared Serving Layer (@fastagent-sh/fastagent)                               │
 │  Build & Layers · needs() & Live updateSecrets() · Durable Auth · MCP        │
-│  HITL Coordinator (verifyApproval) · codemode · Optional OpenTelemetry       │
+│  HITL Coordinator (verifyApproval) · Optional OpenTelemetry                  │
 │  Pluggable SandboxProvider (off | Local OS | Cloud Sandboxes | Custom)       │
 └────────────────────┬────────────────────────────────────┬────────────────────┘
                      │ (lazy)                             │ (optional, lazy)
@@ -45,7 +45,7 @@ The current serving layer supplies shared features. Each harness also has its ow
 | Prompts, AAIF `skills/`, `prompts/`, `fastagent.config.ts`, runtime `layers`, `fastagent build` | ✓ | — |
 | `defineTool` (Standard JSON Schema v1), `needs()`, live `updateSecrets()`, `.mcp.json` & MCP clients | ✓ | — |
 | [Human interaction](human-in-the-loop.md) (`requiresApproval`, `requestInput`, `verifyApproval`) | ✓ | — |
-| [`codemode`](configuration.md#codemode-tool-aggregation) batching and session scratchpad | ✓ | — |
+| [Program calls](configuration.md#codemode-tool-aggregation) | — | Pi Code Mode or DSH PTC |
 | Pluggable [`SandboxProvider`](sandboxes.md) (local OS, cloud adapters, or custom implementations) | ✓ | — |
 | Model providers, [remote authentication](remotes.md#remote-model-provider-authentication) and OpenTelemetry tracing | ✓ | — |
 | Turn execution loop & isolated session event storage | — | `pi-durable` or `dsh` |
@@ -63,7 +63,7 @@ Keep the same harness and complete [instance state](sessions-and-storage.md) whe
 
 1. **Artifact vs. environment:** `dist/` and container images never include `~/.pi/agent`, `.env*`, `.fastagent/`, or `.state/` (`fastagent deploy check`).
 2. **Explicit secrets & sanitized subprocesses:** `bash`, skill scripts, `stdio` MCP servers, and remote cloud sandboxes never inherit host `process.env`; cloud `SandboxProvider` adapters refuse to start (`SandboxError("unavailable")`) rather than falling back to host credentials when secrets are omitted under `openAgent({ secrets })`.
-3. **HITL & session-scope enforcement inside `codemode`:** Sandboxed `codemode` scripts (currently powered by QuickJS-WASM with zero host I/O) strictly refuse `requiresApproval` tools, `api.requestInput()`, recursive `codemode`, and tools outside `session.tools`.
+3. **Program calls:** Each harness owns its language, call dispatch and replay. Only explicitly bound non-interactive tools are available to programs. Session restrictions still apply.
 4. **[Observability](observability.md):** Optional OTLP traces show model requests and harness activity. Use message receipts to check outcomes when traces are missing or split across workers.
 
 ## 5. Four lockstep npm packages

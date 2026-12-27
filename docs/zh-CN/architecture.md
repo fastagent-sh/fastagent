@@ -26,7 +26,7 @@ FastAgent 围绕生产级 AI Agent 的六项核心工程需求进行分层设计
 ┌──────────────────────────────────────▼───────────────────────────────────────┐
 │ 统一共享服务层 (@fastagent-sh/fastagent)                                     │
 │  构建与 Layers · needs() 与 updateSecrets() · 持久化认证 · MCP 客户端        │
-│  HITL 协调器 (verifyApproval) · codemode · 隐私安全 OpenTelemetry 追踪       │
+│  HITL 协调器 (verifyApproval)           · 隐私安全 OpenTelemetry 追踪       │
 │  可插拔 SandboxProvider (off | 本地 OS | 云端沙箱 | 自定义适配器)            │
 └────────────────────┬────────────────────────────────────┬────────────────────┘
                      │ (按需懒加载)                        │ (可选按需懒加载)
@@ -50,7 +50,7 @@ FastAgent 围绕生产级 AI Agent 的六项核心工程需求进行分层设计
 | 提示词、AAIF `skills/`、`prompts/`、`fastagent.config.ts`、运行时 `layers`、`fastagent build` | ✓ | — |
 | `defineTool`、`needs()`、`updateSecrets()` 在线热轮换、`.mcp.json` 与 MCP 客户端 | ✓ | — |
 | 持久化 [HITL 中断](human-in-the-loop.md)（`requiresApproval`、`requestInput`、`verifyApproval`、原生 `toolResult` 唤醒） | ✓ | — |
-| [`codemode`](configuration.md#codemode-工具聚合)（沙箱内单轮并发查询与过滤，跨重启与分支一致的 `store`/`load`） | ✓ | — |
+| [Pi `piCodemode` · DSH `dshPtc`](../tools.md#single-turn-tool-batching-codemode) | — | ✓ |
 | 可插拔 [`SandboxProvider`](sandboxes.md)（本地 OS、云端适配器或自定义实现） | ✓ | — |
 | 模型提供商（OpenAI、Anthropic、Gemini、DeepSeek、本地 OpenAI 兼容网关）、`/v1/auth/*`（`AES-256-GCM`）、OpenTelemetry 追踪 | ✓ | — |
 | 推理循环与独立会话事件存储 | — | `pi-durable` 或 `dsh` |
@@ -61,13 +61,13 @@ FastAgent 围绕生产级 AI Agent 的六项核心工程需求进行分层设计
 
 每条已受理消息与 HITL 中断在向调用方确认前均已持久化，确保跨崩溃、重启与 Scale-to-Zero 休眠状态一致。当前内置两种存储后端：
 - **本地 SQLite（`<root>/.state/`）：** 零配置嵌入式存储，使用独占单写锁与 WAL。
-- **共享 PostgreSQL（`FASTAGENT_DATABASE_URL` / `openPostgresDatabase`）：** 按显式实例 `name` 分区，活跃写进程持有带限期单写租约（在共享连接池上批量续期），滚动发布时在空闲状态主动平滑移交，并在租约失效瞬间阻断旧进程的工作区 `flush` 与侧表持久化写入（`interrupts`、`conversations`、`codemode`）。
+- **共享 PostgreSQL（`FASTAGENT_DATABASE_URL` / `openPostgresDatabase`）：** 按显式实例 `name` 分区，活跃写进程持有带限期单写租约（在共享连接池上批量续期），滚动发布时在空闲状态主动平滑移交，并在租约失效瞬间阻断旧进程的工作区 `flush` 与侧表持久化写入（`interrupts`、`conversations`）。
 
 ## 4. 四重纵深安全边界
 
 1. **构建制品与运行环境彻底分离：** `dist/` 与容器镜像绝不包含 `~/.pi/agent`、`.env*`、`.fastagent/` 或 `.state/`（`fastagent deploy check`）。
 2. **显式密钥与子进程环境清洗：** 子进程与远程沙箱绝不继承宿主机原始 `process.env`；云端 `SandboxProvider` 在 `openAgent({ secrets })` 未显式提供密钥时直接拒绝启动（`SandboxError("unavailable")`），绝不回退读取宿主机全局凭据。
-3. **`codemode` 读写与会话权限硬隔离：** 沙箱化的 `codemode` 脚本（当前基于无宿主 I/O 的 QuickJS-WASM）强制拦截 `requiresApproval`、`api.requestInput()`、递归 `codemode` 与 `session.tools` 白名单外调用。
+3. [Pi Code Mode / DSH PTC](../tools.md#single-turn-tool-batching-codemode)
 4. **隐私安全的可观测性：** OpenTelemetry 追踪仅导出耗时、Token、费用与 `traceparent` 链路，绝不记录提示词、回答、工具参数或脚本源码。
 
 ## 5. 四个锁版本 npm 包

@@ -556,12 +556,14 @@ describe("cli: session list/export", () => {
 
   it("reports `codemode` in `fastagent info --json` and human output when enabled", async () => {
     const dir = await agentWorkspace("fa-info-codemode-", {
-      "fastagent.config.ts": "export default { codemode: true, codingTools: false };\n",
+      "fastagent.config.ts": "export default { piCodemode:['lookup'], codingTools: false };\n",
+      "src/tools/lookup.ts":
+        'export default {name:"lookup",description:"Read",parameters:{type:"object"},async execute(){return "ok"}};',
     });
     const asJson = await runInProcess(["-C", dir, "info", "--json"], undefined, withoutModel());
     expect(asJson.code, asJson.stderr).toBe(0);
-    const parsed = JSON.parse(asJson.stdout) as { codemode: boolean; tools: string[] };
-    expect(parsed.codemode).toBe(true);
-    expect(parsed.tools).toEqual(["codemode"]);
+    expect(JSON.parse(asJson.stdout)).toMatchObject({ piCodemode: ["lookup"], tools: ["lookup", "codemode"] });
+    const human = await runInProcess(["-C", dir, "info"], undefined, withoutModel());
+    expect(human.stdout).toContain("lookup, codemode");
   });
 });

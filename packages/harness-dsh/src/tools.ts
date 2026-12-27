@@ -107,6 +107,12 @@ export function bridgeDshRuntimeTool(tool: PortableTool, runtime: ToolBridgeRunt
         if (runtime.canExecute && (!sessionId || !runtime.canExecute(sessionId, name)))
           throw new Error(`Tool is not available: ${name}`);
       };
+      if (exec.parent) {
+        if (!exec.agent || !(await exec.agent.ctx.sessions.flush(exec.agent.session)))
+          throw new Error("Program dispatch was not checkpointed");
+        exec.signal.throwIfAborted();
+        checkTool("batch");
+      }
       checkTool(tool.name);
       const toolCallId = String(exec.callId);
       let streamedOutput = "";
@@ -136,6 +142,7 @@ export function bridgeDshRuntimeTool(tool: PortableTool, runtime: ToolBridgeRunt
           nestedArgs: unknown,
           context?: { readonly abortSignal?: AbortSignal; readonly sessionId?: string },
         ) {
+          if (exec.parent) throw new Error("Program bindings cannot dispatch another tool.");
           checkTool(nestedName);
           const target = runtime.toolsByName.get(nestedName);
           if (target === undefined) throw new Error(`Unknown tool: ${nestedName}`);

@@ -10,7 +10,6 @@ import type {
   Metadata,
   ModelRef,
   ThinkingLevel,
-  Usage,
 } from "@fastagent-sh/client/agent-api";
 import type {
   AgentCommand,
@@ -90,7 +89,6 @@ export interface DshStoredSession {
   readonly maxSteps?: number;
   readonly inheritedEntryCount: number;
   readonly inheritedContextUsage?: { readonly tokens: number; readonly contextWindow?: number };
-  readonly retiredUsage?: Usage;
 }
 
 /** Durable message ledger row tracking FastAgent's per-message lifecycle. */
@@ -185,6 +183,8 @@ export interface DshHarnessOptions {
   readonly layers?: readonly LayerInfo[];
   /** Portable FastAgent tools to bridge into DSH's `ToolsService`. */
   readonly tools?: readonly PortableTool[];
+  /** Non-interactive tools to expose inside the optional DSH batch program. */
+  readonly ptc?: readonly string[];
   /** Built-in sandboxed coding tools (`read`, `write`, `edit`, `bash`). Default: `false`. */
   readonly codingTools?: boolean | readonly DshCodingToolName[];
   /** Absolute paths inside `workdir` that `write` and `edit` must never modify (e.g. `.fastagent`). */

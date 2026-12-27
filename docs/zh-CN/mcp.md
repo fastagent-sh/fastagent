@@ -16,7 +16,6 @@ import { defineAgent } from "@fastagent-sh/fastagent";
 
 export default defineAgent({
   model: "anthropic/claude-opus-5-5",
-  codemode: true, // 可选：在单轮内并发批处理只读 MCP 工具调用
   mcpServers: {
     catalog: {
       type: "http", // 同样支持 "streamable-http"
@@ -63,7 +62,6 @@ export default defineAgent({
 ## 3. HITL 审批与 `codemode` 协同
 
 - **`requiresApproval`：** 设为 `true`（该服务器全部工具）或具体工具名数组，即可在 `$0` 闲置状态下暂停等待人工审批（详见[HITL 人类在环治理](human-in-the-loop.md)）。
-- **`codemode` 命名空间：** 开启 [`codemode`](tools.md#单轮工具批处理codemode) 后，只读 MCP 工具归入 `<server>` 命名空间（支持 `await describeNamespace("catalog")`），带审批门禁的工具自动从脚本中剔除并强制走顶层调用。
 
 ## 4. 协议支持、超时与范围
 
@@ -73,6 +71,5 @@ export default defineAgent({
 
 ## 下一步
 
-- 在单轮内批量编排只读 MCP 工具：[工具与单轮工具批处理（Codemode）](tools.md)。
 - 为写操作 MCP 工具配置审批门禁：[HITL 人类在环治理](human-in-the-loop.md)。
 - 管理 `${VAR}` 密钥与在线轮换：[密钥与运行时上下文层](secrets.md)。

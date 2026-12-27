@@ -11,10 +11,9 @@ import { type RemoteTargetFlags, resolveRemoteTarget } from "../deployment.ts";
 import { type InstanceFlags, enterInstance } from "../instance.ts";
 import { modelEnvironment } from "../../harnesses/models/environment.ts";
 import {
-  CODEMODE_TOOL_NAME,
   agentPresentation,
   applyHarnessCapabilities,
-  resolveCodemodeConfig,
+  nativeProgram,
   resolveCodingTools,
 } from "../../harnesses/config.ts";
 import { codeSecrets, groupDeclaredSecrets } from "../../definition/definition.ts";
@@ -161,11 +160,9 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
     databaseUrl === undefined ? configEnv : { ...configEnv, [DATABASE_URL_ENV]: Redacted.value(databaseUrl) };
   const storagePlace = { stateRoot, env: storageEnv, ...(entered === undefined ? {} : { name: entered }) };
   const codingTools = [...resolveCodingTools(config.codingTools)];
-  const codemodeEnabled = resolveCodemodeConfig(config.codemode) !== undefined;
+  const programTool = nativeProgram(config);
   const reportedTools =
-    code === undefined
-      ? null
-      : [...code.tools.map(({ name }) => name), ...(codemodeEnabled ? [CODEMODE_TOOL_NAME] : [])];
+    code === undefined ? null : [...code.tools.map(({ name }) => name), ...(programTool ? [programTool.name] : [])];
   const commands = readCommands(agentDir, { codingTools, layers: resolvedLayers }).map(({ name, description }) => ({
     name,
     description: description ?? null,
@@ -205,7 +202,7 @@ export async function runInfo(dirArg: string, opts: InfoOptions): Promise<void> 
           modelError: modelError ?? null,
           thinkingLevel: effectiveThinkingLevel ?? null,
           maxSteps: effectiveMaxSteps ?? null,
-          codemode: codemodeEnabled,
+          ...(programTool && { [programTool.setting]: programTool.tools }),
           codingTools,
           tools: reportedTools,
           mcp,

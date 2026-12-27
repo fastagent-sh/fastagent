@@ -94,6 +94,43 @@ describe.runIf(SERVER !== undefined)("PostgreSQL, the double against a real serv
     await database?.drop();
   });
 
+  it("refuses unmarked and incompatible DSH stores without initializing them", async () => {
+    const fresh = await freshDatabase(SERVER as string);
+    const db = openPgDatabase(fresh.url);
+    try {
+      await db.query("CREATE TABLE dsh_sessions (id text)");
+      await expect(openPostgresDshStore(db, "test")).rejects.toThrow(/Missing schema version/);
+      await db.query("CREATE TABLE dsh_schema (version integer PRIMARY KEY)");
+      await db.query("INSERT INTO dsh_schema VALUES (2)");
+      await expect(openPostgresDshStore(db, "test")).rejects.toThrow(/Incompatible DSH storage/);
+      expect(await db.query("SELECT version, to_regclass('dsh_events') AS events FROM dsh_schema")).toEqual([
+        { version: 2, events: null },
+      ]);
+    } finally {
+      await db.close();
+      await fresh.drop();
+    }
+  });
+
+  it("keeps the same Pi owner across overlapping native commits and interrupt writes", async () => {
+    const instance = freshInstance();
+    const storage = await openPostgresStorage(database.url, instance);
+    const sidecar = postgresInterruptStore({ url: database.url }, instance, storage.workWriter);
+    const id = SessionId.make("overlap");
+    try {
+      await sidecar.put(emptySessionState(id));
+      for (const index of [1, 2, 3, 4]) {
+        const value = { ...emptySessionState(id), hiddenEntryIds: [String(index)] };
+        const [conversation] = await Promise.all([newConversation(storage), sidecar.put(value)]);
+        expect(await sidecar.get(id)).toEqual(value);
+        expect(conversation).toBeGreaterThan(0);
+      }
+    } finally {
+      await sidecar.close();
+      await storage.close(BACKGROUND_CONTEXT);
+    }
+  });
+
   it.each(["dsh", "durable"])("orders interrupt writes with %s takeover in the mutation transaction", async (name) => {
     const instance = freshInstance();
     const { url } = database;

@@ -324,16 +324,23 @@ export async function acquirePgInstanceLease<TTake = void>(
   for (;;) {
     const attempt = await db
       .transaction(async (tx) => {
-        const [leased] = await tx.query(
+        const [leased] = await tx.query<{ separate_store: boolean }>(
           `UPDATE ${table}
             SET owner = $2,
                 lease_until = now() + make_interval(secs => $3::double precision / 1000),
                 handoff_requested_at = NULL
             WHERE instance = $1 AND (owner IS NULL OR lease_until < now())
-            RETURNING instance`,
+            RETURNING to_regclass('fastagent_codemode_store') IS NOT NULL AS separate_store`,
           [instance, owner, leaseMs],
         );
         if (leased === undefined) return { acquired: false as const };
+        if (
+          leased.separate_store &&
+          (await tx.query("SELECT 1 FROM fastagent_codemode_store WHERE instance = $1 LIMIT 1", [instance])).length
+        )
+          throw new Error(
+            "This instance has a separate Code Mode store. Preserve the original state and choose a different instance name.",
+          );
         const value = options.onTake === undefined ? (undefined as TTake) : await options.onTake(tx, owner);
         return { acquired: true as const, value };
       })
@@ -464,6 +471,21 @@ export async function acquirePgInstanceLease<TTake = void>(
   };
 }
 
+export function createPgWriteQueue() {
+  let tail = Promise.resolve();
+  return {
+    run<T>(work: () => Promise<T>): Promise<T> {
+      const task = tail.then(work);
+      tail = task.then(
+        () => undefined,
+        () => undefined,
+      );
+      return task;
+    },
+    drain: () => tail,
+  };
+}
+
 export interface FencedPgWriter {
   /** Execute `work` inside a serialized PostgreSQL transaction verified against `lease.owner`. */
   run<T>(work: (tx: PgExecutor) => Promise<T>): Promise<T>;
@@ -475,17 +497,19 @@ export interface FencedPgWriter {
  * Create a serialized single-writer PostgreSQL transaction runner that verifies `ownerColumn = lease.owner`
  * on `metadataTable` before running `work` and converts `40001` conflicts into lease loss.
  */
-export function createFencedPgWriter(options: {
-  readonly db: PgDatabase;
-  readonly metadataTable: string;
-  readonly instance: string;
-  readonly lease: PgInstanceLease<unknown>;
-  readonly assertOpen: () => void;
-}): FencedPgWriter {
+export function createFencedPgWriter(
+  options: {
+    readonly db: PgDatabase;
+    readonly metadataTable: string;
+    readonly instance: string;
+    readonly lease: PgInstanceLease<unknown>;
+    readonly assertOpen: () => void;
+  },
+  queue = createPgWriteQueue(),
+): FencedPgWriter {
   if (!SAFE_IDENTIFIER.test(options.metadataTable)) {
     throw new Error(`Invalid PostgreSQL metadata table name: ${JSON.stringify(options.metadataTable)}`);
   }
-  let writeChain: Promise<unknown> = Promise.resolve();
   const fenceSql = `UPDATE ${options.metadataTable} SET owner = $2 WHERE instance = $1 AND owner = $2 RETURNING instance`;
 
   return {
@@ -504,14 +528,9 @@ export function createFencedPgWriter(options: {
           throw error;
         }
       };
-      const next = writeChain.then(execute, execute);
-      writeChain = next.then(
-        () => undefined,
-        () => undefined,
-      );
-      return next;
+      return queue.run(execute);
     },
-    drain: () => writeChain.then(() => undefined),
+    drain: queue.drain,
   };
 }
 

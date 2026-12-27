@@ -28,7 +28,7 @@ my-agent/
 ├── AGENTS.md             # AAIF オープン標準の常駐ルール（毎メッセージ再読み込み）
 ├── SYSTEM.md             # オプションのシステムプロンプト（毎メッセージ再読み込み）
 ├── .mcp.json             # オプションの AAIF MCP サーバー（stdio / Streamable HTTP、${VAR} シークレット対応）
-├── fastagent.config.ts   # オプションの defineAgent({ model, harness, sandbox, codingTools, codemode, providers, mcpServers, starters })
+├── fastagent.config.ts   # オプションの defineAgent({ model, harness, sandbox, codingTools, piCodemode, dshPtc, providers, mcpServers, starters })
 ├── package.json          # fastagent.config.ts または src/tools/ の TypeScript をコンパイルする場合に必要
 ├── skills/               # オプションの AAIF Agent Skills（skills/<name>/SKILL.md）、段階ロードまたは /skill:<name>
 ├── prompts/              # オプションのプロンプトテンプレート（prompts/<name>.md）、/<name> で呼び出し
@@ -44,7 +44,7 @@ FastAgent はプロトコル、実行ループ、サンドボックス、状態�
 | レイヤー | 設計契約 | 標準の選択肢 |
 | --- | --- | --- |
 | **1. Wire Contract** | スキーマ検証付きの単一 HTTP/SSE・プロセス内契約。冪等送信、再開可能 SSE ストリーム（`?after=`）、永続 HITL 割り込みを提供 | [Agent API](agent-api.md)（`@fastagent-sh/client`）+ Edge 対応プロトコルアダプター（[`useChat`、`AG-UI 1.0`、`A2A 1.0`](protocols.md)） |
-| **2. Runtime Harness** | Agent API・HITL・`codemode`・サンドボックスに 100% 準拠する差し替え可能な実行ループ | `pi-durable` *（デフォルト）* または `@fastagent-sh/harness-dsh`（`--harness dsh`） |
+| **2. Runtime Harness** | 差し替え可能な実行ループ | `pi-durable` *（デフォルト）* または `@fastagent-sh/harness-dsh`（`--harness dsh`） |
 | **3. Execution Sandbox** | ツール実行を隔離し、ランタイムシークレットをサンドボックスへ渡さない統一 `SandboxProvider` 境界 | `"off"`、`codingTools: false`、ローカル OS（`workspace` / `read-only`）、[クラウドサンドボックス](sandboxes.md)（`e2b`、`vercel`、`modal`、`opensandbox`、`cloudflare`）、カスタム `SandboxProvider` |
 | **4. State & Hosting** | シングルライター整合性を持つ外部永続状態、シークレットのライブローテーション（`updateSecrets()`）、コンテキスト [`layers`](configuration.md#実行時コンテキスト-layers)、プライバシー配慮済み OpenTelemetry トレース | ローカル SQLite または共有 PostgreSQL；組み込み `openAgent()`、ステートレスコンテナ、Fly.io / Railway ゼロスケール、[AWS Bedrock AgentCore](deploy.md#トラック-3-amazon-bedrock-agentcore-microvm) |
 
@@ -53,7 +53,7 @@ FastAgent はプロトコル、実行ループ、サンドボックス、状態�
 | シナリオ | 推奨構成 | 適合理由 |
 | --- | --- | --- |
 | **B2B SaaS Copilot**（既存アプリへ組み込み） | `openAgent()` + 共有永続ストレージ + `codingTools: false` + [`ui-stream` / `AG-UI 1.0`](protocols.md) | 追加サービスなしで既存認証と DB プールを共有しつつ多数テナントを稼働可能 |
-| **バックグラウンド運用 / GTM / リサーチエージェント**（Webhook・Cron・HITL） | ゼロスケールまたはステートレスコンテナ + `POST /v1/invoke` + `codemode: true` + `requiresApproval` | トリガー間や HITL 承認待ちをコンピュート `$0` で待機し、複数読み取りを 1 ターンでバッチ処理 |
+| **バックグラウンド運用 / GTM / リサーチエージェント**（Webhook・Cron・HITL） | ゼロスケールまたはステートレスコンテナ + `POST /v1/invoke` + `piCodemode` / `dshPtc` + `requiresApproval` | トリガー間や HITL 承認待ちをコンピュート `$0` で待機し、複数読み取りを 1 ターンでバッチ処理 |
 | **マルチテナント・クラウドコーディング / シェルエージェント** | ステートレス `openAgent()` + 共有永続ストレージ + クラウド `SandboxProvider`（`e2b` / `vercel` / `modal` 等） | `read`/`write`/`edit`/`bash` をテナント別の隔離サンドボックスへ委譲し、ローカルディスクやホストシークレットを一切露出しない |
 | **厳格なコンプライアンス要件**（HIPAA / SOC 2 / FedRAMP） | `@fastagent-sh/fastagent/agentcore` + `@fastagent-sh/client/agentcore`（SigV4）+ 共有永続ストレージ | エージェントも呼び出し元も書き換えずに IAM SigV4 配下のセッション別 AWS 隔離を実現 |
 

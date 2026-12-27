@@ -20,7 +20,7 @@ import type { ServeProtocolsOptions, Service } from "../service.ts";
 import { NOT_HOSTED } from "../serving-command.ts";
 import type { HarnessProvider } from "../harness.ts";
 import { isRemoteSandboxSetting, resolveCodingTools } from "./config.ts";
-import type { CodemodeSetting, HarnessName, SandboxSetting } from "./define.ts";
+import type { HarnessName, SandboxSetting } from "./define.ts";
 import type { ContextLayersInput } from "./layers.ts";
 import type { VerifyApprovalHook } from "../interrupts/index.ts";
 import type { WorkspaceContext, WorkspaceHooks } from "./instance-lifecycle.ts";
@@ -93,8 +93,6 @@ export interface OpenAgentOptions {
    * `{ provider, mode, options }`, or a `SandboxProvider` instance).
    */
   sandbox?: SandboxSetting;
-  /** Opt-in QuickJS-WASM `codemode` override (`true`, `false`, or `CodemodeOptions`). */
-  codemode?: CodemodeSetting;
   /**
    * PostgreSQL database for instance sessions instead of `<root>/.state/agent.sqlite`, overriding
    * `secrets.FASTAGENT_DATABASE_URL`. Requires `name` to identify the instance.
@@ -139,6 +137,7 @@ function locationOf(definition: AgentDefinition, options: OpenAgentOptions): { w
   if (options.workspace !== undefined) {
     throw new Error("root is required when workspace hydrate/flush hooks are configured");
   }
+  if (definition.config.dshPtc) throw new Error("root is required for local dshPtc programs");
   const codingTools = resolveCodingTools(definition.config.codingTools);
   const effectiveSandbox = options.sandbox ?? definition.config.sandbox;
   const hasRemoteSandbox = isRemoteSandboxSetting(effectiveSandbox);
@@ -157,6 +156,8 @@ function locationOf(definition: AgentDefinition, options: OpenAgentOptions): { w
  * one process holds at a time. Nothing reaches the agent until `serve`.
  */
 export async function openAgent(definition: AgentDefinition, options: OpenAgentOptions): Promise<LocalAgent> {
+  if ("codemode" in options)
+    throw new Error("openAgent: unknown option codemode; configure piCodemode or dshPtc on the program");
   const checkedDefinition = assertDefinition(definition);
   const { workdir, stateRoot } = locationOf(checkedDefinition, options);
   const { openServing, runServingPromise, trackInFlightClose } = await import("./instance-lifecycle.ts");
@@ -173,7 +174,6 @@ export async function openAgent(definition: AgentDefinition, options: OpenAgentO
     ...(options.model === undefined ? {} : { model: options.model }),
     ...(options.harness === undefined ? {} : { harness: options.harness }),
     ...(options.sandbox === undefined ? {} : { sandbox: options.sandbox }),
-    ...(options.codemode === undefined ? {} : { codemode: options.codemode }),
     ...(options.database === undefined ? {} : { database: options.database }),
     ...(options.workspace === undefined ? {} : { workspace: options.workspace }),
     ...(options.layers === undefined ? {} : { layers: options.layers }),

@@ -15,7 +15,7 @@ FastAgent は依存ツリーを分離した 4 つのバージョン同期 npm �
 | パッケージ / エントリー | インストールする場面 | 主なエクスポート |
 | --- | --- | --- |
 | **`create-fastagent`** | 1 コマンドのプロジェクトスキャフォールド（`npm create fastagent@latest`） | CLI バイナリ（`create-fastagent`） |
-| **`@fastagent-sh/fastagent`** | エージェントの作成、パッケージ化、CLI 実行、Node / Bun への組み込み | `defineAgent`, `defineOpenAICompatibleProvider`, `defineTool`, `needs`, `sessionIdOf`, `openAgent`, `openPostgresDatabase`, `baseEnv`, `AgentError`, `LIMITS`, `hasEnded`, `McpError`, `SecretInput`, `SecretValuesInput`, `SandboxProvider`, `CodemodeOptions`, `CodemodeSetting` およびコア Agent API 型一式（`Agent`, `LocalAgent`, `RemoteAgent`, `Session`, `Message`, `Entry`, `InvokeRequest`, …） |
+| **`@fastagent-sh/fastagent`** | エージェントの作成、パッケージ化、CLI 実行、Node / Bun への組み込み | `defineAgent`, `defineOpenAICompatibleProvider`, `defineTool`, `needs`, `sessionIdOf`, `openAgent`, `openPostgresDatabase`, `baseEnv`, `AgentError`, `LIMITS`, `hasEnded`, `McpError`, `SecretInput`, `SecretValuesInput`, `SandboxProvider` およびコア Agent API 型一式（`Agent`, `LocalAgent`, `RemoteAgent`, `Session`, `Message`, `Entry`, `InvokeRequest`, …） |
 | **`@fastagent-sh/fastagent/agentcore`** | PostgreSQL バックエンドの Amazon Bedrock AgentCore MicroVM 上でコンパイル済みエージェントをサーブ（AWS SDK/CDK 依存ゼロ） | `serveAgentCore`, `agentCoreHandler`, `SESSION_HEADER`, `AgentCoreOptions`, `AgentCoreHandler` |
 | **`@fastagent-sh/fastagent/sandboxes/e2b`** | `read`/`write`/`edit`/`bash` を E2B Firecracker MicroVM へ委譲（`e2b` は任意ピア依存） | `createE2bSandboxProvider`, `E2bSandboxProviderOptions`, `E2bSandboxLike` |
 | **`@fastagent-sh/fastagent/sandboxes/vercel`** | `read`/`write`/`edit`/`bash` を Vercel Sandbox Linux MicroVM へ委譲（`@vercel/sandbox` は任意ピア依存） | `createVercelSandboxProvider`, `VercelSandboxProviderOptions`, `VercelSandboxLike` |
@@ -54,7 +54,7 @@ FastAgent は依存ツリーを分離した 4 つのバージョン同期 npm �
 | `read`/`write`/`edit`/`bash` を OS / クラウド / カスタム `SandboxProvider` 内に隔離する | [サンドボックスと分離](sandboxes.md) |
 | `useChat()`、`AG-UI 1.0`、`A2A 1.0` クライアントと接続する | [フロントエンド・マルチエージェントプロトコル](protocols.md) |
 | バージョン付き npm 成果物をビルドし、CI でリリースゲートを組む | [パッケージング・配布・CI/CD](packaging-and-ci.md) |
-| モデル、`codemode`、`needs`、`layers`（`layer.json`）、共有 DB、OpenTelemetry トレースを設定する | [設定ガイド](configuration.md) |
+| モデル、`piCodemode` / `dshPtc`、`needs`、`layers`（`layer.json`）、共有 DB、OpenTelemetry トレースを設定する | [設定ガイド](configuration.md) |
 | `openAgent`、`openPostgresDatabase`、`service.fetch` を組み込む | [組み込みガイド](embedding.md) |
 | 保存済みリモート、リモートログイン、クライアント SDK を運用する | [リモートとクライアント](remotes.md) |
 | ステートレスコンテナ、Fly.io / Railway、AWS Bedrock AgentCore へデプロイする | [デプロイガイド](deploy.md) |

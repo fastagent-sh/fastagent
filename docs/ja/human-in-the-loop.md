@@ -118,9 +118,7 @@ export default defineTool({
 
 ## 3. `codemode` 並列読み取りとトップレベル HITL ゲートの併用
 
-[`codemode`](tools.md#1-ターンツールバッチ実行codemode) が有効な場合、FastAgent は厳格な読み書き分離を強制します。
-- 非対話の読み取り・参照ツールはサンドボックス化された `codemode` ランタイム内で実行されます（1 ターン内での `Promise.all` ファンアウトとローカル JSON フィルタリング）。
-- `requiresApproval` または `api.requestInput()` を持つツールは `<codemode>` のインライン宣言から自動除外され、スクリプト内から呼ばれた場合もフェイルクローズします。これにより、変更系ツールは必ず `awaiting_approval`（待機 `$0`）と `verifyApproval` が効くトップレベルツール呼び出しとして実行されます。
+> [Pi `piCodemode` · DSH `dshPtc`](../tools.md#single-turn-tool-batching-codemode) · [HITL](../human-in-the-loop.md#3-combine-codemode-fan-out-reads-with-top-level-hitl-gates)
 
 ## 4. 呼び出し元・CLI・AG-UI 1.0 から割り込みを解決する
 

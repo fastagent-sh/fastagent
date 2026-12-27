@@ -1,6 +1,6 @@
 /**
  * Canonical `SandboxSession`-backed coding tools (`read`, `write`, `edit`, `bash`) shared across
- * `@fastagent-sh/harness-dsh`, third-party `HarnessProvider` adapters, and serving-layer `codemode`.
+ * `@fastagent-sh/harness-dsh` and third-party `HarnessProvider` adapters.
  */
 import { CODING_TOOL_NAMES, type CodingToolName } from "./define.ts";
 import { SandboxError, type SandboxSession } from "./sandbox.ts";

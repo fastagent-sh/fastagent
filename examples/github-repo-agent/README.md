@@ -94,4 +94,4 @@ Copy [`workflow.fastagent.yml`](./workflow.fastagent.yml) to `.github/workflows/
 
 - **Per-thread durability & steering:** Each Issue/PR maps to one named `conversation` (`gh-<owner>-<repo>-<number>`), deduplicates webhook retries with `Idempotency-Key`, and lets follow-up comments steer in-flight work (`whenBusy: "steer"`).
 - **Host-only secrets & sandboxing:** `GITHUB_TOKEN` is injected only into the trusted host tool callbacks via `needs()` and never enters the sandbox (`sandbox: "read-only"` locally, or swap to `"e2b"` / `"modal"` for isolated cloud test/patch MicroVMs).
-- **Batched read-only tool calls:** `codemode: true` lets models batch read-only GitHub API lookups in one turn while keeping mutating approval-gated tools strictly gated.
+- **Batched read-only tool calls:** `piCodemode` exposes GitHub thread, CI and stale-issue lookups to Pi scripts. Actions that require approval stay direct.

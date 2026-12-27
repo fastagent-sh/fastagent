@@ -36,7 +36,7 @@ Read locally from `node_modules/@fastagent-sh/fastagent/docs/<file>` when presen
 
 ## 1. Scope & layout
 
-Before editing, clarify only what is unspecified: model provider, `codingTools: false` vs `sandbox` mode, which actions require HITL (`requiresApproval` / `api.requestInput`), whether `codemode: true` helps read fan-out, and how callers connect (standalone HTTP with optional `--protocols all`, embedded `openAgent()`, or container deploy).
+Before editing, clarify only what is unspecified: model provider, `codingTools: false` vs `sandbox` mode, which actions require HITL (`requiresApproval` / `api.requestInput`), whether native program batching helps read fan-out, and how callers connect (standalone HTTP with optional `--protocols all`, embedded `openAgent()`, or container deploy).
 
 | Path | Role |
 | --- | --- |
@@ -45,7 +45,7 @@ Before editing, clarify only what is unspecified: model provider, `codingTools: 
 | `prompts/<name>.md` | Slash templates (`/name`) |
 | `src/tools/<name>.ts` | Default-export `defineTool(...)` (JSON Schema `as const` or Standard JSON Schema v1 like Zod v4); helpers in `lib/` |
 | `.mcp.json` | External MCP servers (`${VAR}` secrets, `requiresApproval`) |
-| `fastagent.config.ts` | Default-export `defineAgent({ model, harness, sandbox, codingTools, codemode, providers, mcpServers, starters })` |
+| `fastagent.config.ts` | Default-export `defineAgent({ model, harness, sandbox, codingTools, piCodemode, dshPtc, providers, mcpServers, starters })` |
 
 ## 2. Scaffold & minimal offline baseline
 

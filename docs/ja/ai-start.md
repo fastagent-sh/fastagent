@@ -36,7 +36,7 @@ Claude Code、Codex、Cursor、Pi などのコーディングエージェント�
 
 ## 1. スコープ確認と構成
 
-編集前に未確定項目のみ確認してください：モデルプロバイダー、`codingTools: false` か `sandbox` モードか、HITL（`requiresApproval` / `api.requestInput`）が必要な操作、読み取りファンアウトに `codemode: true` が有効か、接続形態（スタンドアロン HTTP + 任意で `--protocols all`、組み込み `openAgent()`、またはコンテナデプロイ）。
+編集前に未確定項目のみ確認してください：モデルプロバイダー、`codingTools: false` か `sandbox` モードか、HITL（`requiresApproval` / `api.requestInput`）が必要な操作、読み取りファンアウトに `piCodemode` / `dshPtc` が有効か、接続形態（スタンドアロン HTTP + 任意で `--protocols all`、組み込み `openAgent()`、またはコンテナデプロイ）。
 
 | パス | 役割 |
 | --- | --- |
@@ -45,7 +45,7 @@ Claude Code、Codex、Cursor、Pi などのコーディングエージェント�
 | `prompts/<name>.md` | スラッシュテンプレート（`/name`） |
 | `src/tools/<name>.ts` | `defineTool(...)` のデフォルトエクスポート（JSON Schema `as const` または Zod v4 などの Standard JSON Schema v1）；ヘルパーは `lib/` |
 | `.mcp.json` | 外部 MCP サーバー（`${VAR}` シークレット、`requiresApproval`） |
-| `fastagent.config.ts` | `defineAgent({ model, harness, sandbox, codingTools, codemode, providers, mcpServers, starters })` のデフォルトエクスポート |
+| `fastagent.config.ts` | `defineAgent({ model, harness, sandbox, codingTools, piCodemode, dshPtc, providers, mcpServers, starters })` のデフォルトエクスポート |
 
 ## 2. スキャフォールドと最小オフラインベースライン
 

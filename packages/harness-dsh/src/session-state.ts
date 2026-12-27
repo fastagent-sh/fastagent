@@ -19,7 +19,7 @@ import {
   SessionId,
   agentError,
 } from "@fastagent-sh/client/agent-api";
-import type { EventChannelWatcher, PortableTool } from "@fastagent-sh/fastagent/harness";
+import type { EventChannelWatcher } from "@fastagent-sh/fastagent/harness";
 import { accountForEvent, emptyUsage, deriveContextUsage, toPublicMessage } from "./projection.ts";
 import type { DshEventStoreBackend, DshHarnessOptions, DshStoredMessage, DshStoredSession } from "./types.ts";
 
@@ -47,6 +47,8 @@ export interface LiveSession {
   bufferedEvents: SessionEvent[];
   storageErrored: boolean;
   writerLost: boolean;
+  retiring?: boolean;
+  stepInstructions?: string | undefined;
   toolNamesByCallId: Map<string, string>;
   liveReply: { active: boolean; text: string; thinking: string };
   activeTools: Map<string, ActiveTool>;
@@ -68,14 +70,17 @@ export interface DshRuntimeState {
   readonly options: DshHarnessOptions;
   readonly ctx: Context;
   readonly store: DshEventStoreBackend;
-  readonly toolsByName: Map<string, PortableTool>;
   readonly liveSessions: Map<string, LiveSession>;
   readonly allMessages: Map<string, Map<string, DshStoredMessage>>;
   readonly messagesByKey: Map<string, Map<string, string>>;
-  retiredUsage: Usage;
+  readonly retired: Map<string, Usage | undefined>;
   readonly usageOf: (agent: DshLoopAgent) => Usage;
   nextSessionOrder: number;
   closing: boolean;
+}
+
+export function canDispatch(live: LiveSession | undefined): live is LiveSession {
+  return !!live && !live.retiring && !live.meta.deleted && !live.writerLost && !live.stopping;
 }
 
 export function createLiveSession(meta: DshStoredSession, dshHandle?: AgentHandle): LiveSession {
@@ -184,10 +189,13 @@ export async function commitSettings(
       throw agentError("unconfirmed", storageFailure.message, { sessionId });
     }
   }
-  live.meta = change(live.meta);
+  const next = change(live.meta);
+  live.meta = { ...next, updatedAt: Math.max(live.meta.updatedAt, next.updatedAt) };
 }
 
 export function indexMessage(state: DshRuntimeState, stored: DshStoredMessage): void {
+  const live = state.liveSessions.get(stored.sessionId);
+  if (live && stored.updatedAt > live.meta.updatedAt) live.meta = { ...live.meta, updatedAt: stored.updatedAt };
   let bySession = state.allMessages.get(stored.sessionId);
   if (bySession === undefined) {
     bySession = new Map();

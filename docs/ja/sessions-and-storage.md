@@ -10,7 +10,7 @@ status: current
 
 **ローカルでは設定不要の SQLite。本番では Bring Your Own PostgreSQL。**
 
-FastAgent はすべての会話ターン、ツール結果、承認割り込み、`codemode` スクラッチパッドをコンピュートプロセスの外、つまり自身の SQLite ファイルまたは既存の PostgreSQL データベースに保存します。別の専用 DB もベンダーロックインも不要で、セッションはクラッシュ・デプロイ・待機 `$0` のコンテナ停止をまたいで自動的に生き残ります。
+FastAgent はすべての会話ターン、ツール結果、承認割り込み、Pi Durable `codemode` スクラッチパッドをコンピュートプロセスの外、つまり自身の SQLite ファイルまたは既存の PostgreSQL データベースに保存します。別の専用 DB もベンダーロックインも不要で、セッションはクラッシュ・デプロイ・待機 `$0` のコンテナ停止をまたいで自動的に生き残ります。
 
 ```ts
 import { openAgent, openPostgresDatabase } from "@fastagent-sh/fastagent";
@@ -76,7 +76,7 @@ FastAgent は `"ticket:SUP-4821"` に紐づく既存セッションを自動再�
 
 ## フォークとコンテキストコンパクション
 
-- **分岐（`forkFrom`）：** `agent.sessions.create({ forkFrom: { sessionId, entryId } })` を呼ぶと、過去の任意エントリから会話を分岐できます。分岐点までのエントリは元の ID を保持し、`codemode` の key-value 状態もその時点の状態へ正確に復元されます。
+- **分岐（`forkFrom`）：** `agent.sessions.create({ forkFrom: { sessionId, entryId } })` を呼ぶと、過去の任意エントリから会話を分岐できます。分岐点までのエントリは元の ID を保持し、Pi Durable `codemode` の key-value 状態もその時点の状態へ正確に復元されます。
 - **コンパクション（`sessions.compact`）：** 長くなった会話を任意の `instructions`（例：`"Preserve all open PR numbers and pending approvals"`）付きで要約圧縮し、永続 `compaction` エントリを書き込んでコンテキストウィンドウの空きを確保できます。
 
 ## クリーンシャットダウン

@@ -36,7 +36,7 @@ status: current
 
 ## 1. 定界与文件约定
 
-动手前仅确认用户未明确的部分：模型提供商、纯工具（`codingTools: false`）还是文件/Shell 沙箱、哪些动作需要 HITL（`requiresApproval` / `api.requestInput`）、多跳只读查询是否开 `codemode: true`，以及接入形态（独立 HTTP 及 `--protocols all`、进程内 `openAgent()` 或容器部署）。
+动手前仅确认用户未明确的部分：模型提供商、纯工具（`codingTools: false`）还是文件/Shell 沙箱、哪些动作需要 HITL（`requiresApproval` / `api.requestInput`）、多跳只读查询是否开 `piCodemode` / `dshPtc`，以及接入形态（独立 HTTP 及 `--protocols all`、进程内 `openAgent()` 或容器部署）。
 
 | 路径 | 用途 |
 | --- | --- |
@@ -45,7 +45,7 @@ status: current
 | `prompts/<name>.md` | 斜杠模板（`/<name>`） |
 | `src/tools/<name>.ts` | 默认导出 `defineTool(...)`（JSON Schema `as const` 或 Zod v4 等 Standard JSON Schema v1）；公共代码放 `lib/` |
 | `.mcp.json` | 外部 MCP 服务器（`${VAR}` 密钥、`requiresApproval`） |
-| `fastagent.config.ts` | 默认导出 `defineAgent({ model, harness, sandbox, codingTools, codemode, providers, mcpServers, starters })` |
+| `fastagent.config.ts` | 默认导出 `defineAgent({ model, harness, sandbox, codingTools, piCodemode, dshPtc, providers, mcpServers, starters })` |
 
 ## 2. 初始化与最小离线基线
 

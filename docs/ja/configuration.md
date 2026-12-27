@@ -16,7 +16,7 @@ FastAgent は、Git にコミットする **イミュータブルなエージェ
 | 設定対象 | 配置場所 | ガイド |
 | --- | --- | --- |
 | 常駐指示、スキル、スラッシュテンプレート | `AGENTS.md`、`SYSTEM.md`、`skills/`、`prompts/` | [プロンプト・ルール・Skills](prompts-and-skills.md) |
-| 型付き TypeScript ツールと 1 ターンバッチ実行 | `src/tools/`（`defineTool`）、`codemode` | [ツールと Codemode](tools.md) |
+| 型付き TypeScript ツールと 1 ターンバッチ実行 | `src/tools/`（`defineTool`）、`piCodemode` / `dshPtc` | [ツールと Codemode](tools.md) |
 | 外部 MCP ツールサーバー | `.mcp.json` / `mcp.json` または `mcpServers` | [MCP サーバー](mcp.md) |
 | モデル、ハーネス、サンドボックス、カスタムゲートウェイ | `fastagent.config.ts` | [モデルとプロバイダー](models.md) · [サンドボックス](sandboxes.md) |
 | シークレット、コンテキストオーバーレイ、ストレージ、OTLP トレース | `.env`、CLI フラグ、`FASTAGENT_*` / `OTEL_*`、`openAgent()` | [シークレットとレイヤー](secrets.md) · [ストレージ](sessions-and-storage.md) |
@@ -34,7 +34,6 @@ export default defineAgent({
   harness: "pi-durable",
   sandbox: "off",
   codingTools: true,
-  codemode: false,
   maxSteps: 40,
   starters: ["Summarize today's open incidents"],
 });
@@ -47,7 +46,7 @@ export default defineAgent({
 | `harness` | `"pi-durable"` | `"pi-durable"` または `"dsh"`（`@fastagent-sh/harness-dsh` が必要） |
 | `sandbox` | `"off"` | `"off"`、`"workspace"`、`"read-only"`、`"e2b"`、`"vercel:read-only"`、`{ provider, mode, options }`、または `SandboxProvider`（[サンドボックス](sandboxes.md)） |
 | `codingTools` | `true` | 組み込みの `read`、`write`、`edit`、`bash`：`true`、`false`、または `["read"]` のようなサブセット |
-| `codemode` | `false` | QuickJS-WASM ツールバッチ実行（`true`、`false`、または `CodemodeOptions`。[ツールと Codemode](tools.md) 参照） |
+| `piCodemode` / `dshPtc` | — | [Pi `piCodemode` · DSH `dshPtc`](../tools.md#single-turn-tool-batching-codemode) |
 | `maxSteps` | 無制限 | `incomplete` で停止するまでの 1 メッセージターンあたり最大モデルステップ（ツールラウンド）数 |
 | `starters` | なし | `info().starters` で公開する最大 6 件のサンプルプロンプト（各 ≤ 200 文字） |
 | `providers` | `[]` | カスタム OpenAI 互換ゲートウェイ（`defineOpenAICompatibleProvider()`、必要に応じて `needs()` でラップ） |
@@ -72,11 +71,11 @@ export default defineAgent({
 --sandbox > FASTAGENT_SANDBOX > sandbox in fastagent.config.ts > "off"
 ```
 
-`pi-durable` と `@fastagent-sh/harness-dsh` はどちらも `SandboxProvider` を通じて `sandbox` を同一仕様で強制し、永続認証情報・割り込み状態・`codemode` ストア・会話マッピングを共有します。詳細は [サンドボックスと分離](sandboxes.md) を参照してください。
+組み込みのファイル・シェルツールには [SandboxProvider](sandboxes.md) を使います。`piCodemode` は QuickJS で実行されます。`dshPtc` にはローカルの Node.js と対応する OS サンドボックスが必要です。Bun とリモートサンドボックスは使用できません。
 
 ## `codemode` ツール集約
 
-`codemode: true`（または `{ timeoutMs, memoryLimitBytes, maxOutputTokens, inlineBudget }`）を有効にすると、遅延ロードされる QuickJS-WASM ツールが登録され、読み取り専用ツールおよび MCP 呼び出しを 1 ターンでバッチ実行できます（`requiresApproval` 付きツールはフェイルクローズ）。具体例と安全ルールは [ツールとツールバッチ実行（Codemode）](tools.md) を参照してください。
+[Pi `piCodemode` · DSH `dshPtc`](../tools.md#single-turn-tool-batching-codemode)
 
 ## 実行時コンテキスト `layers`
 

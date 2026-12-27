@@ -4,6 +4,7 @@
  * event bridging, and crash recovery to sibling modules, and exposes the `DshAgent` API.
  */
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { isAbsolute } from "node:path";
 import { Context } from "@deepseek-ai/cordis";
 import { type Agent as DshLoopAgent, AgentRegistry } from "@deepseek-ai/dsh-agent";
@@ -57,6 +58,7 @@ import {
 import {
   type PortableTool,
   type SandboxSession,
+  type HarnessSelection,
   buildSandboxCodingTools,
   createEventChannel,
   defaultSandboxProvider,
@@ -89,6 +91,7 @@ import {
   commitResults,
   publishResult,
   commitSettings,
+  canDispatch,
   changeSession,
   pushStateSnapshot,
   storageFailure,
@@ -107,6 +110,10 @@ import { makeAgentOptions } from "./validation.ts";
  * @public
  */
 export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent> {
+  return openBoundDshAgent(options);
+}
+
+export async function openBoundDshAgent(options: DshHarnessOptions, selection?: HarnessSelection): Promise<DshAgent> {
   if (!options.name || options.name.trim() === "") {
     throw new AgentError({ code: "invalid_request", message: "DSH agent name must be non-empty", retryable: false });
   }
@@ -119,6 +126,17 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
   }
   if (options.maxSteps !== undefined && (!Number.isInteger(options.maxSteps) || options.maxSteps < 1)) {
     throw agentError("invalid_request", `DSH maxSteps must be a positive integer, got ${String(options.maxSteps)}`);
+  }
+  if (options.ptc !== undefined) {
+    if ("bun" in process.versions) throw agentError("invalid_request", "dshPtc requires Node.js.");
+    if (
+      options.sandboxProvider ||
+      selection?.sandboxProvider ||
+      selection?.sandboxProviderInstance ||
+      (!selection && options.sandboxSession)
+    )
+      throw agentError("invalid_request", "DSH PTC requires a local workspace without a custom sandbox provider.");
+    if (!Array.isArray(options.ptc)) throw agentError("invalid_request", "DSH PTC requires a tool list.");
   }
   const sandboxMode = options.sandbox ?? (options.sandboxProvider !== undefined ? "workspace" : "off");
   if (sandboxMode !== "off" && sandboxMode !== "workspace" && sandboxMode !== "read-only") {
@@ -151,12 +169,11 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     ctx.sessionData.register({ key: "fastagent.usage", init: emptyUsage, apply: accountForEvent });
   let usage: Awaited<ReturnType<typeof registerUsage>>;
   const state: DshRuntimeState = {
-    retiredUsage: emptyUsage(),
+    retired: new Map(),
     usageOf: (agent) => usage.stateOf(agent.session),
     options,
     ctx,
     store,
-    toolsByName: new Map<string, PortableTool>(),
     liveSessions: new Map<string, LiveSession>(),
     allMessages: new Map<string, Map<string, DshStoredMessage>>(),
     messagesByKey: new Map<string, Map<string, string>>(),
@@ -165,7 +182,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
   };
 
   let ownedSandboxSession: SandboxSession | undefined;
-  let activeSandboxSession: SandboxSession | undefined = options.sandboxSession;
+  let activeSandboxSession = options.sandboxSession;
   if (activeSandboxSession === undefined && enabledCodingTools.length > 0) {
     ownedSandboxSession = await (options.sandboxProvider ?? defaultSandboxProvider()).open({
       instanceName: options.name,
@@ -186,7 +203,6 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
           ...(options.env !== undefined ? { env: options.env } : {}),
         });
   const toolsList: PortableTool[] = [...builtInCodingTools, ...userTools];
-  for (const tool of toolsList) state.toolsByName.set(tool.name, tool);
 
   try {
     await ctx.plugin(SessionStore);
@@ -246,15 +262,15 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
             const selected = live?.meta.model ?? options.model;
             if (
               !live?.compaction ||
-              live.meta.deleted ||
-              live.writerLost ||
+              !canDispatch(live) ||
               selected?.provider !== provider ||
               selected.modelId !== model
             )
               throw agentError("conflict", "The summary route is not current.");
             return live.compaction.instructions;
           },
-          instructions: (id) => state.liveSessions.get(id)?.meta.instructions,
+          canDispatch: (id) => canDispatch(state.liveSessions.get(id)),
+          instructions: (id) => state.liveSessions.get(id)?.stepInstructions,
           resolveAttachment: async (sessionId, ref) => store.getAttachment?.(sessionId, ref),
           ...(options.telemetry !== undefined ? { telemetry: options.telemetry } : {}),
         });
@@ -263,10 +279,10 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
     }
 
     const toolRuntime = {
-      toolsByName: state.toolsByName,
+      toolsByName: new Map(toolsList.map((tool) => [tool.name, tool])),
       canExecute: (sessionId: string, name: string) => {
         const session = state.liveSessions.get(sessionId);
-        return !!session && !session.meta.deleted && (session.meta.tools?.includes(name) ?? true);
+        return canDispatch(session) && (session.meta.tools?.includes(name) ?? true);
       },
       ...(options.telemetry !== undefined ? { telemetry: options.telemetry } : {}),
       onProgress: (progress: { sessionId: string; toolCallId: string; text: string; output?: string }) => {
@@ -284,8 +300,21 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
       },
     };
 
-    for (const tool of toolsList) {
-      ctx.tools.register(bridgeDshRuntimeTool(tool, toolRuntime));
+    const definitions = toolsList.map((tool) => bridgeDshRuntimeTool(tool, toolRuntime));
+    for (const definition of definitions) ctx.tools.register(definition);
+    if (options.ptc) {
+      const names = new Set(options.ptc);
+      const bindings = definitions.filter((t) => names.has(t.name) && !codingToolNames.has(t.name));
+      if (
+        !names.size ||
+        names.size !== options.ptc.length ||
+        ctx.tools.get("batch") !== undefined ||
+        names.size !== bindings.length ||
+        userTools.some((t) => names.has(t.name) && t.requiresApproval !== undefined)
+      )
+        throw agentError("invalid_request", "DSH PTC requires registered non-interactive tools.");
+      const { installPtc } = await import("./ptc.ts");
+      await installPtc(ctx, options.workdir, bindings);
     }
 
     await restoreAndRecoverSessions(state);
@@ -323,7 +352,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
           name: cmd.name,
           ...(cmd.description !== undefined ? { description: cmd.description } : {}),
         })),
-        tools: toolsList.map((tool) => ({
+        tools: ctx.tools.getAll().map((tool) => ({
           name: tool.name,
           ...(tool.description ? { description: tool.description } : {}),
         })),
@@ -336,7 +365,12 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
 
     async usage(): Promise<Usage> {
       const sessions = [...state.liveSessions.values()].filter((live) => !live.meta.deleted);
-      const totals = [state.retiredUsage];
+      const totals: Usage[] = [];
+      for (const [id, cached] of [...state.retired]) {
+        const value = cached ?? usage.stateOf(await ctx.sessionData.open(SessionId(id), { mode: "read" }));
+        state.retired.set(id, value);
+        totals.push(value);
+      }
       for (const live of sessions) totals.push(await sessionUsage(live));
       return mergeUsages(totals);
     },
@@ -346,7 +380,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
         const decoded = decodeRequest(CreateSessionOptions, createOptions, "sessions.create");
         const { title, thinkingLevel } = decoded;
         if (decoded.tools !== undefined) {
-          const invalid = decoded.tools.filter((name) => !state.toolsByName.has(name));
+          const invalid = decoded.tools.filter((name) => !ctx.tools.get(name));
           if (invalid.length > 0) {
             throw agentError("invalid_request", `unknown tools: ${invalid.join(", ")}`, { tools: invalid });
           }
@@ -407,29 +441,44 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
 
         const effectiveModel = meta.model ?? options.model;
         const effectiveThinking = meta.thinkingLevel ?? options.thinkingLevel;
-        const data = await ctx.sessionData.create(
-          SessionId(sessionId),
-          {
-            cwd: options.workdir,
-            ...(parentSession !== undefined ? { parentSession, isSeeded: true } : {}),
-          },
-          {
-            ...(seed !== undefined ? { seed } : {}),
-            ...(inheritedEventCount !== undefined ? { inheritedEventCount } : {}),
-          },
-        );
-        const handle = await ctx.agents.createFromData(data, {
-          setup: reconcileInbox(state),
-          agentOptions: makeAgentOptions(effectiveModel, effectiveThinking),
-        });
-        await ctx.sessions.flush(handle.agent.session);
-
-        const live = createLiveSession(meta, handle);
-        state.liveSessions.set(sessionId, live);
-        bindDshAgentEvents(state, live, handle.agent);
-        applyScopedSettings(state, live);
-        await store.putSessionMeta(meta);
-        return buildSessionSnapshot(state, live);
+        try {
+          const data = await ctx.sessionData.create(
+            SessionId(sessionId),
+            {
+              cwd: options.workdir,
+              ...(parentSession !== undefined ? { parentSession, isSeeded: true } : {}),
+            },
+            {
+              ...(seed !== undefined ? { seed } : {}),
+              ...(inheritedEventCount !== undefined ? { inheritedEventCount } : {}),
+            },
+          );
+          const handle = await ctx.agents.createFromData(data, {
+            setup: reconcileInbox(state),
+            agentOptions: makeAgentOptions(effectiveModel, effectiveThinking),
+          });
+          try {
+            const live = createLiveSession(meta, handle);
+            bindDshAgentEvents(state, live, handle.agent);
+            applyScopedSettings(state, live);
+            if (!(await ctx.sessions.flush(handle.agent.session))) throw new Error("No DSH checkpoint participant");
+            try {
+              await store.putSessionMeta(meta);
+            } catch (error) {
+              failures.publish({ sessionId, error });
+              if (!isDeepStrictEqual(await store.getSessionMeta(sessionId), meta)) throw error;
+            }
+            state.liveSessions.set(sessionId, live);
+            return buildSessionSnapshot(state, live);
+          } catch (error) {
+            await handle.dispose().catch((cause: unknown) => failures.publish({ sessionId, error: cause }));
+            throw error;
+          }
+        } catch (error) {
+          failures.publish({ sessionId, error });
+          if (error instanceof AgentError) throw error;
+          throw agentError("unconfirmed", storageFailure.message, { sessionId });
+        }
       },
 
       async get(sessionId: string): Promise<Session> {
@@ -464,7 +513,7 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
         if (keys.length === 0) {
           throw agentError("invalid_request", "update requires at least one field");
         }
-        const invalid = decoded.tools?.filter((name) => !state.toolsByName.has(name)) ?? [];
+        const invalid = decoded.tools?.filter((name) => !ctx.tools.get(name)) ?? [];
         if (invalid.length)
           throw agentError("invalid_request", `unknown tools: ${invalid.join(", ")}`, { tools: invalid });
         return changeSession(state, live, async () => {
@@ -496,9 +545,13 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
         const live = requireSession(state, sessionId);
         return changeSession(state, live, async () => {
           const updatedAt = Date.now();
-          const retiredUsage = await sessionUsage(live);
-          await commitSettings(state, live, (current) => ({ ...current, deleted: true, updatedAt, retiredUsage }));
-          state.retiredUsage = mergeUsages([state.retiredUsage, retiredUsage]);
+          live.retiring = true;
+          try {
+            await commitSettings(state, live, (current) => ({ ...current, deleted: true, updatedAt }));
+          } finally {
+            live.retiring = false;
+          }
+          state.retired.set(sessionId, undefined);
           live.dshAgent?.cancel({ kind: "user" });
           const deletedError: AgentErrorData = {
             code: "not_found",
@@ -547,7 +600,10 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
           const queued = live.queuedMessages.map((q) => q.id);
           const stopped = [...active, ...queued];
           const targets = live.stopping ? queued : stopped;
-          if (!targets.length) return { stopped };
+          if (!targets.length) {
+            if (live.compaction) live.dshAgent?.cancel({ kind: "user" });
+            return { stopped };
+          }
           const updatedAt = Date.now();
           const rows = targets.map((id): DshStoredMessage => {
             const row = getStoredMessage(state, sessionId, id);
@@ -563,10 +619,20 @@ export async function openDshAgent(options: DshHarnessOptions): Promise<DshAgent
             };
           });
           if (!live.dshAgent) throw agentError("unavailable", "The session is not active.", { sessionId });
-          live.dshAgent.cancel({ kind: "user" });
-          live.queuedMessages = [];
           const boundary = rows.length - queued.length;
-          const commit = commitResults(state, live, rows).then(() => rows.slice(0, boundary));
+          const agent = live.dshAgent;
+          // A native user abort is irreversible evidence. Only emit it after the whole stop commits.
+          const commit = commitResults(state, live, rows).then(
+            () => {
+              agent.cancel({ kind: "user" });
+              live.queuedMessages = [];
+              return rows.slice(0, boundary);
+            },
+            (error) => {
+              agent.cancel({ kind: "disposed" }, { keepInbox: true });
+              throw error;
+            },
+          );
           if (boundary) live.stopping = commit;
           await commit;
           for (const row of rows.slice(boundary)) publishResult(state, live, row);

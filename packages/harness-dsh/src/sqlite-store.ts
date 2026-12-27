@@ -73,16 +73,29 @@ const clone = <T>(value: T): T => structuredClone(value);
  * @public
  */
 export function openSqliteDshStore(filePath: string, options: SqliteDshStoreOptions = {}): SqliteDshEventStore {
-  const bootstrapSql =
-    filePath === ":memory:"
-      ? SCHEMA_SQL
-      : `${SCHEMA_SQL}\nBEGIN IMMEDIATE; INSERT OR REPLACE INTO dsh_meta (key, value) VALUES ('schema_version', '1'); COMMIT;`;
+  const version = "2";
   const db = openExclusiveSqliteDatabase(filePath, {
     busyTimeoutMs: options.busyTimeoutMs ?? 5000,
     synchronous: "FULL",
     ...(options.holders === undefined ? {} : { holders: options.holders }),
-    bootstrapSql,
+    bootstrapSql: "BEGIN IMMEDIATE",
   });
+  try {
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'dsh_*'").all();
+    if (!tables.length) {
+      db.exec(SCHEMA_SQL);
+      db.prepare("INSERT INTO dsh_meta (key,value) VALUES ('schema_version',?)").run(version);
+    } else if (
+      !tables.some((row) => row.name === "dsh_meta") ||
+      db.prepare("SELECT value FROM dsh_meta WHERE key='schema_version'").get()?.value !== version
+    ) {
+      throw new Error(`Incompatible DSH storage. Expected schema version ${version}; use a fresh instance.`);
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 
   const writers = new Set<string>();
   let dbClosed = false;
@@ -128,6 +141,7 @@ export function openSqliteDshStore(filePath: string, options: SqliteDshStoreOpti
     if (!meta || meta.deleted) throw new Error("Session is not writable");
     return meta;
   };
+  const retired = db.prepare("SELECT 1 FROM dsh_sessions WHERE session_id=? AND json_extract(meta_json,'$.deleted')=1");
   const stmtCountEvents = db.prepare("SELECT COUNT(*) AS count FROM dsh_events WHERE session_id = ?");
   const stmtSelectEventsFrom = db.prepare(
     "SELECT event_json FROM dsh_events WHERE session_id = ? AND seq >= ? ORDER BY seq ASC",
@@ -215,6 +229,7 @@ export function openSqliteDshStore(filePath: string, options: SqliteDshStoreOpti
         }
         if (events.length === 0) return;
         runInTransaction(() => {
+          if (retired.get(id)) throw new Error("Session is not writable");
           let expectedSeq = eventCountOf(id);
           for (const event of events) {
             if (event.seq !== expectedSeq) {

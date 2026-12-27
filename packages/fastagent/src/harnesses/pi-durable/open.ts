@@ -3,8 +3,10 @@
  * `DurableAgent` over `pi-durable` with its coding tools, authored tools, MCP tools, and execution env.
  */
 import { resolve } from "node:path";
+import * as Schema from "effect/Schema";
 import type { AgentInfo, LayerInfo, ModelRef, ThinkingLevel } from "@fastagent-sh/client/agent-api";
 import type { Models } from "@earendil-works/pi-ai";
+import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 import {
   type Extension,
   type HarnessSettings,
@@ -25,6 +27,7 @@ import {
   type BuiltDefinition,
   type Unfinished,
   assertNoMcpToolConflicts,
+  assertProgramName,
   assertNoSkillToolConflicts,
   resolveDefaultModel,
 } from "../assembly.ts";
@@ -85,6 +88,37 @@ const nodeImageProcessor: ImageProcessor = {
   },
 };
 
+const jsonArguments = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Json));
+
+function programTool(tool: ToolRegistration): ToolRegistration {
+  if (tool.replay !== "safe") return tool;
+  // Pi re-enters a committed intent without repeating its initial schema check.
+  return {
+    ...tool,
+    execute(args, api, context) {
+      try {
+        const checked: unknown = validateToolArguments(tool, {
+          type: "toolCall",
+          id: api.callId,
+          name: tool.name,
+          arguments: jsonArguments(args),
+        });
+        return tool.execute(checked, api, context);
+      } catch (cause) {
+        throw new Error(`Invalid arguments for the current tool "${tool.name}".`, { cause });
+      }
+    },
+  };
+}
+
+async function installCodemode(registry: ReturnType<typeof createRegistry>) {
+  const { createCodemodeExtension } = await import("@earendil-works/pi-durable/codemode");
+  const { CodemodeSandbox } = await import("@earendil-works/pi-codemode");
+  const sandbox = new CodemodeSandbox({ memoryLimitBytes: 64 * 1024 * 1024 });
+  registry.install(createCodemodeExtension({ sandbox, models: false }));
+  return sandbox;
+}
+
 async function codingToolsExtension(selected: readonly CodingToolName[]): Promise<Extension | undefined> {
   if (selected.length === 0) return undefined;
   const { CodingTools, createBashTool, createCodingTools, createEditTool, createReadTool, createWriteTool } =
@@ -114,9 +148,19 @@ export async function assembleAgent(definition: AgentDefinition, options: Assemb
   const resolvedSkillTools = options.skillTools ?? skillToolsFor(dir, selectedCodingTools);
   assertNoMcpToolConflicts(code, options.mcpTools ?? []);
   assertNoSkillToolConflicts(resolvedSkillTools, code.tools, options.mcpTools ?? []);
+  const definitionTools = [...resolvedSkillTools, ...code.tools, ...(options.mcpTools ?? [])];
+  assertProgramName({ ...config, harness: "pi-durable" }, definitionTools);
   const builtinCoding = await codingToolsExtension(selectedCodingTools);
   const registry = createRegistry();
-  if (builtinCoding !== undefined) registry.install(builtinCoding);
+  const bindings = config.piCodemode;
+  const scopeTools = (tools: readonly ToolRegistration[]) =>
+    bindings
+      ? tools.map((tool) =>
+          bindings.includes(tool.name) ? programTool(tool) : { ...tool, callers: ["model"] as const },
+        )
+      : tools;
+  if (builtinCoding !== undefined) registry.install({ ...builtinCoding, tools: scopeTools(builtinCoding.tools ?? []) });
+  const sandbox = bindings ? await installCodemode(registry) : undefined;
   const rawSections =
     options.promptSections !== undefined
       ? options.promptSections()
@@ -134,7 +178,7 @@ export async function assembleAgent(definition: AgentDefinition, options: Assemb
     defineExtension({
       name: DEFINITION_EXTENSION,
       sections,
-      tools: [...resolvedSkillTools, ...code.tools, ...(options.mcpTools ?? [])] as ToolRegistration[],
+      tools: scopeTools(definitionTools as ToolRegistration[]),
     }),
   );
   const effectiveName = options.name ?? instanceName(definition.name);
@@ -180,13 +224,14 @@ export async function assembleAgent(definition: AgentDefinition, options: Assemb
     });
   } catch (error) {
     try {
+      await sandbox?.close();
       await ownedSandboxSession?.close();
     } catch (closeError) {
       log.warn(`[fastagent] closing fallback sandbox after assembleAgent failure failed: ${String(closeError)}`);
     }
     throw error;
   }
-  if (ownedSandboxSession === undefined) return agent;
+  if (ownedSandboxSession === undefined && !sandbox) return agent;
   return {
     ...agent,
     async close() {
@@ -194,7 +239,8 @@ export async function assembleAgent(definition: AgentDefinition, options: Assemb
         await agent.close();
       } finally {
         try {
-          await ownedSandboxSession.close();
+          await sandbox?.close();
+          await ownedSandboxSession?.close();
         } catch (closeError) {
           log.warn(`[fastagent] closing fallback sandbox failed: ${String(closeError)}`);
         }

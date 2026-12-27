@@ -64,22 +64,21 @@ const MUTANTS = [
   },
   {
     id: "codemode-approval-gate",
-    description: "codemode QuickJS sandbox refuses to execute requiresApproval tools without top-level human approval",
-    file: "packages/fastagent/src/harnesses/codemode.ts",
-    find: 'function isApprovalGatedTool(tool: Pick<PortableTool, "requiresApproval">): boolean {\n  return tool.requiresApproval !== undefined;\n}',
-    replace:
-      'function isApprovalGatedTool(_tool: Pick<PortableTool, "requiresApproval">): boolean {\n  return false;\n}',
+    description: "program bindings refuse tools that require approval",
+    file: "packages/fastagent/src/harnesses/assembly.ts",
+    find: 'if (tool.requiresApproval !== undefined) throw new Error',
+    replace: 'if (false) throw new Error',
     testFile: "test/unit/embedding/embedding-host.test.ts",
-    testName: "QuickJS-WASM codemode",
+    testName: "refuses ambiguous program settings",
   },
   {
     id: "codemode-session-allowlist",
-    description: "codemode QuickJS sandbox enforces per-session settings.tools allowlist",
-    file: "packages/fastagent/src/harnesses/codemode.ts",
-    find: "        if (allowedToolSet !== undefined && !allowedToolSet.has(entry.name)) {",
-    replace: "        if (false && allowedToolSet !== undefined && !allowedToolSet.has(entry.name)) {",
-    testFile: "test/unit/embedding/embedding-host.test.ts",
-    testName: "QuickJS-WASM codemode",
+    description: "DSH checks the actual program binding against the session tool list",
+    file: "packages/harness-dsh/src/tools.ts",
+    find: "      checkTool(tool.name);",
+    replace: "      if (!exec.parent) checkTool(tool.name);",
+    testFile: "test/integration/process-and-locks/native-programs.integration.test.ts",
+    testName: "to dsh programs",
   },
 ];
 
@@ -118,7 +117,8 @@ function runMutant(mutant) {
   activeRestore = () => writeFileSync(fullPath, original, "utf8");
   try {
     writeFileSync(fullPath, mutated, "utf8");
-    const args = ["run", "--project", "unit", "--reporter=json", `--outputFile=${reportFile}`, mutant.testFile];
+    const project = mutant.testFile.startsWith("test/integration/") ? "integration" : "unit";
+    const args = ["run", "--project", project, "--reporter=json", `--outputFile=${reportFile}`, mutant.testFile];
     if (mutant.testName) args.push("-t", mutant.testName);
     const res = spawnSync(VITEST_BIN, args, {
       cwd: REPO,
