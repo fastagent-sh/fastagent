@@ -17,7 +17,7 @@ import {
   type HarnessStorageHandle,
   type HarnessStorageOpenContext,
 } from "@fastagent-sh/fastagent/harness";
-import { openDshAgent } from "./agent.ts";
+import { openBoundDshAgent } from "./agent.ts";
 import { MemoryDshEventStore } from "./persistence.ts";
 import { migratePostgresDshSchema, openPostgresDshStore } from "./postgres-store.ts";
 import { openSqliteDshStore } from "./sqlite-store.ts";
@@ -89,31 +89,34 @@ export const harnessProvider: HarnessProvider<DshStorageHandle> = {
         : resolve(ctx.workdir) !== resolve(ctx.definition.dir)
           ? [join(ctx.definition.dir, "skills")]
           : [];
-    const dshAgent = await openDshAgent({
-      name: ctx.name,
-      agent: ctx.presentation.agent,
-      ...(ctx.presentation.starters === undefined ? {} : { starters: ctx.presentation.starters }),
-      workdir: ctx.workdir,
-      systemPrompt: ctx.renderSystemPrompt,
-      models: ctx.models,
-      ...(ctx.model === undefined ? {} : { model: ctx.model }),
-      ...(ctx.unusableDefault === undefined ? {} : { unusableDefault: ctx.unusableDefault }),
-      ...(effectiveThinkingLevel === undefined ? {} : { thinkingLevel: effectiveThinkingLevel }),
-      ...(effectiveMaxSteps === undefined ? {} : { maxSteps: effectiveMaxSteps }),
-      ...(ctx.layers === undefined ? {} : { layers: ctx.layers }),
-      tools: [...(ctx.skillTools ?? []), ...ctx.code.tools, ...ctx.mcpTools],
-      ...(config.dshPtc && { ptc: config.dshPtc }),
-      codingTools: ctx.codingTools,
-      protectedPaths: [ctx.stateRoot, join(ctx.workdir, ".fastagent"), join(ctx.workdir, ".env")],
-      ...(extraReadablePaths.length > 0 ? { extraReadablePaths } : {}),
-      ...(ctx.sandboxSession === undefined ? {} : { sandboxSession: ctx.sandboxSession }),
-      env: ctx.processEnv,
-      commands: ctx.commands,
-      sandbox: ctx.selection.sandbox ?? "off",
-      ...(ctx.unfinished === undefined ? {} : { unfinished: ctx.unfinished }),
-      ...(ctx.telemetry === undefined ? {} : { telemetry: ctx.telemetry }),
-      storage: ctx.storage.store,
-    });
+    const dshAgent = await openBoundDshAgent(
+      {
+        name: ctx.name,
+        agent: ctx.presentation.agent,
+        ...(ctx.presentation.starters === undefined ? {} : { starters: ctx.presentation.starters }),
+        workdir: ctx.workdir,
+        systemPrompt: ctx.renderSystemPrompt,
+        models: ctx.models,
+        ...(ctx.model === undefined ? {} : { model: ctx.model }),
+        ...(ctx.unusableDefault === undefined ? {} : { unusableDefault: ctx.unusableDefault }),
+        ...(effectiveThinkingLevel === undefined ? {} : { thinkingLevel: effectiveThinkingLevel }),
+        ...(effectiveMaxSteps === undefined ? {} : { maxSteps: effectiveMaxSteps }),
+        ...(ctx.layers === undefined ? {} : { layers: ctx.layers }),
+        tools: [...(ctx.skillTools ?? []), ...ctx.code.tools, ...ctx.mcpTools],
+        ...(config.dshPtc && { ptc: config.dshPtc }),
+        codingTools: ctx.codingTools,
+        protectedPaths: [ctx.stateRoot, join(ctx.workdir, ".fastagent"), join(ctx.workdir, ".env")],
+        ...(extraReadablePaths.length > 0 ? { extraReadablePaths } : {}),
+        ...(ctx.sandboxSession === undefined ? {} : { sandboxSession: ctx.sandboxSession }),
+        env: ctx.processEnv,
+        commands: ctx.commands,
+        sandbox: ctx.selection.sandbox ?? "off",
+        ...(ctx.unfinished === undefined ? {} : { unfinished: ctx.unfinished }),
+        ...(ctx.telemetry === undefined ? {} : { telemetry: ctx.telemetry }),
+        storage: ctx.storage.store,
+      },
+      ctx.selection,
+    );
 
     return {
       info: dshAgent.info,

@@ -245,6 +245,7 @@ export class MemoryDshEventStore implements DshEventStoreBackend {
       this.writeMessage(receipt);
       record.events.push(copy);
     };
+    const metas = this.metas;
     const handle: DshSessionHandle = {
       async accept(event, row) {
         accept(event, row);
@@ -272,6 +273,7 @@ export class MemoryDshEventStore implements DshEventStoreBackend {
         if (access !== "write") {
           throw new Error(`DSH session handle for "${id}" is read-only`);
         }
+        if (metas.get(id)?.deleted) throw new Error("Session is not writable");
         let expectedSeq = record.events.length;
         for (const event of events) {
           if (event.seq !== expectedSeq) {
@@ -513,8 +515,14 @@ export function createDshPersistencePlugin(
       try {
         const handle = await backend.open(id, access);
         if (access === "write") {
-          const snap = await backend.stat(id);
-          return this.trackWriter(id, handle, snap?.eventCount ?? 0);
+          try {
+            const snap = await backend.stat(id);
+            if (!snap) throw new Error("Missing session snapshot");
+            return this.trackWriter(id, handle, snap.eventCount);
+          } catch (error) {
+            await handle.close().catch((cause: unknown) => failures.publish({ sessionId: id, error: cause }));
+            throw error;
+          }
         }
         return wrapHandle(id, handle, (err) => onStorageError?.(id, err));
       } catch (error) {

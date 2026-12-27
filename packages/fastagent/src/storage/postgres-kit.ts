@@ -471,6 +471,21 @@ export async function acquirePgInstanceLease<TTake = void>(
   };
 }
 
+export function createPgWriteQueue() {
+  let tail = Promise.resolve();
+  return {
+    run<T>(work: () => Promise<T>): Promise<T> {
+      const task = tail.then(work);
+      tail = task.then(
+        () => undefined,
+        () => undefined,
+      );
+      return task;
+    },
+    drain: () => tail,
+  };
+}
+
 export interface FencedPgWriter {
   /** Execute `work` inside a serialized PostgreSQL transaction verified against `lease.owner`. */
   run<T>(work: (tx: PgExecutor) => Promise<T>): Promise<T>;
@@ -482,17 +497,19 @@ export interface FencedPgWriter {
  * Create a serialized single-writer PostgreSQL transaction runner that verifies `ownerColumn = lease.owner`
  * on `metadataTable` before running `work` and converts `40001` conflicts into lease loss.
  */
-export function createFencedPgWriter(options: {
-  readonly db: PgDatabase;
-  readonly metadataTable: string;
-  readonly instance: string;
-  readonly lease: PgInstanceLease<unknown>;
-  readonly assertOpen: () => void;
-}): FencedPgWriter {
+export function createFencedPgWriter(
+  options: {
+    readonly db: PgDatabase;
+    readonly metadataTable: string;
+    readonly instance: string;
+    readonly lease: PgInstanceLease<unknown>;
+    readonly assertOpen: () => void;
+  },
+  queue = createPgWriteQueue(),
+): FencedPgWriter {
   if (!SAFE_IDENTIFIER.test(options.metadataTable)) {
     throw new Error(`Invalid PostgreSQL metadata table name: ${JSON.stringify(options.metadataTable)}`);
   }
-  let writeChain: Promise<unknown> = Promise.resolve();
   const fenceSql = `UPDATE ${options.metadataTable} SET owner = $2 WHERE instance = $1 AND owner = $2 RETURNING instance`;
 
   return {
@@ -511,14 +528,9 @@ export function createFencedPgWriter(options: {
           throw error;
         }
       };
-      const next = writeChain.then(execute, execute);
-      writeChain = next.then(
-        () => undefined,
-        () => undefined,
-      );
-      return next;
+      return queue.run(execute);
     },
-    drain: () => writeChain.then(() => undefined),
+    drain: queue.drain,
   };
 }
 

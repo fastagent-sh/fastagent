@@ -72,7 +72,9 @@ export default defineAgent({
 });
 ```
 
-Pi's native `codemode` runs JavaScript in QuickJS. A script can call `text(await tools.lookup_order({ orderId: "42" }))`. The model helpers are off. Pi commits successful `store(key, value)` changes with the script result; `load(key)` reads committed session values. A compatible program can replay with recorded results. An interrupted nested tool still follows its own replay policy. If a session has an unfinished `codemode` call, keep the Pi extension available on replacement workers. Otherwise startup refuses to resume that work. See [forks](sessions-and-storage.md).
+Pi reserves the name `codemode` even when the extension is off. Pi uses one permission for scripts and tool-to-tool calls. **Enabling `piCodemode` also restricts `api.executeTool()`**: if `outer` calls `inner`, `inner` must be on the list, which also makes it available to scripts. Leave Code Mode off if you cannot grant both callers access.
+
+Pi's native `codemode` runs JavaScript in QuickJS. A script can call `text(await tools.lookup_order({ orderId: "42" }))`. The model helpers are off. Pi commits successful `store(key, value)` changes with the script result; `load(key)` reads committed session values. A compatible program can replay with recorded results. An interrupted nested tool still follows its own replay policy. Before re-entering a replay-safe binding, FastAgent validates the saved arguments against the current tool schema. If a session has an unfinished `codemode` call, keep the Pi extension available on replacement workers. Otherwise startup refuses to resume that work. See [forks](sessions-and-storage.md).
 
 ```ts
 import { defineAgent } from "@fastagent-sh/fastagent";

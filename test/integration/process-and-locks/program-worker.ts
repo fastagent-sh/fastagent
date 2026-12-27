@@ -17,7 +17,10 @@ const tools = ["first", "second"].map((name) => ({
     name,
     description: name,
     replay,
-    parameters: { type: "object", properties: {} } as const,
+    parameters:
+      phase === "schema" && name === "second"
+        ? ({ type: "object", properties: { requiredToken: { type: "string" } }, required: ["requiredToken"] } as const)
+        : ({ type: "object", properties: {} } as const),
     execute: async () => {
       appendFileSync(join(root, "calls"), `${name}\n`);
       if (phase === "cut" && name === "second") process.kill(process.pid, "SIGKILL");

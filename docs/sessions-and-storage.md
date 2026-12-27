@@ -12,7 +12,11 @@ status: current
 
 Local SQLite storage can span several databases under `<root>/.state/`. Copying only `agent.sqlite` can lose pending approvals or request mappings.
 
-An instance with a separate Code Mode store (`codemode.sqlite` or PostgreSQL rows in `fastagent_codemode_store`) cannot be opened. Preserve that instance and choose a different root or database instance name. FastAgent does not import or erase separate program state. Before copying state, [review stored logins](#provider-logins-during-a-move) and close all writers cleanly. Keep the work databases together. Committed changes can still be in the write-ahead log (`-wal`); an integrity check on the main file alone cannot show whether it includes them. Protect the directory as sensitive data, back up workspace files separately and do not mix snapshots.
+An instance with a separate Code Mode store (`codemode.sqlite` or PostgreSQL rows in `fastagent_codemode_store`) cannot be opened. Preserve that instance and choose a different root or database instance name. FastAgent does not import or erase separate program state.
+
+DSH requires SQLite schema 2 or PostgreSQL schema 3. Do not open an older database with this adapter. Keep the original database intact and use a fresh SQLite root or a separate PostgreSQL database. A different instance name does not change a shared database's schema.
+
+Before copying state, [review stored logins](#provider-logins-during-a-move) and close all writers cleanly. Keep the work databases together. Committed changes can still be in the write-ahead log (`-wal`); an integrity check on the main file alone cannot show whether it includes them. Protect the directory as sensitive data, back up workspace files separately and do not mix snapshots.
 
 > [!WARNING]
 > Restoring an older backup is different from restarting with current state. Keep clients disconnected until you reconcile later work and external effects. With `pi-durable`, session and message IDs issued after the backup can be reused for different work. Do not replay saved requests or controls against the restored copy based on those IDs alone.
@@ -99,7 +103,7 @@ FastAgent reuses the existing session mapped to `"ticket:SUP-4821"`, or creates 
 ## Forking & context compaction
 
 - **Branching (`forkFrom`):** Call `agent.sessions.create({ forkFrom: { sessionId, entryId } })` to branch at a historical entry. Pi Durable stores Code Mode values in its native conversation history. The child sees committed values at the selected cut. DSH program variables are not saved or forked.
-- **Compaction (`sessions.compact`):** Compact long conversations with optional `instructions` (`"Preserve all open PR numbers and pending approvals"`) to emit a durable `compaction` entry and reclaim context window space. DSH uses a model call and can decline when there is no answered history or the checkpoint would not shrink the context. In that case, the original context stays available. A summary can omit details. Check the original entries when exact wording matters.
+- **Compaction (`sessions.compact`):** Compact long conversations with optional `instructions` (`"Preserve all open PR numbers and pending approvals"`) to emit a durable `compaction` entry and reclaim context window space. On DSH, `sessions.cancel` also stops active manual compaction, even if there are no message IDs to return. DSH uses a model call and can decline when there is no answered history or the checkpoint would not shrink the context. In that case, the original context stays available. A summary can omit details. Check the original entries when exact wording matters.
 
 ## Clean shutdown
 

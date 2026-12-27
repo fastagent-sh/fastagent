@@ -3,7 +3,7 @@ import { createUserMessage, type UserMessage } from "@deepseek-ai/dsh-llm";
 import { SessionId, SessionSeq, type SessionEvent } from "@deepseek-ai/dsh-session";
 import { MessageId, agentError, hasEnded } from "@fastagent-sh/client/agent-api";
 import { ensureDshAgent } from "./event-bridge.ts";
-import { entryIdForSeq, mergeUsages, outcome, projectSessionEvent } from "./projection.ts";
+import { entryIdForSeq, outcome, projectSessionEvent } from "./projection.ts";
 import {
   type DshRuntimeState,
   type LiveSession,
@@ -13,12 +13,13 @@ import {
 } from "./session-state.ts";
 import type { DshStoredMessage } from "./types.ts";
 
-function progress(events: readonly SessionEvent[], open: readonly DshStoredMessage[]) {
+function progress(events: readonly SessionEvent[], open: readonly DshStoredMessage[], limit: number | undefined) {
   const candidates = new Map(open.map((row) => [row.id, row]));
   const delivered = new Map<string, DshStoredMessage>();
   const confirmed = new Map<string, DshStoredMessage>();
   let owners = new Set<string>();
   let answer: DshStoredMessage["answer"];
+  let response: { time: number; truncated: boolean } | undefined;
   let steps = 0;
   let awaitingFirstResponse = false;
   for (const event of events) {
@@ -28,6 +29,7 @@ function progress(events: readonly SessionEvent[], open: readonly DshStoredMessa
         answer = undefined;
         break;
       case "user/message": {
+        answer = undefined;
         const { id, source } = event.data;
         if (source.kind === "fastagent-recovery") {
           for (const original of source.messageIds) if (delivered.has(original)) owners.add(original);
@@ -46,6 +48,7 @@ function progress(events: readonly SessionEvent[], open: readonly DshStoredMessa
         steps++;
         awaitingFirstResponse = false;
         const projected = projectSessionEvent(event, new Map());
+        response = { time: event.time, truncated: projected?.stop === "max_tokens" };
         answer =
           projected && !projected.hasToolCalls
             ? { entryId: projected.entry.id, text: projected.assistantText ?? "" }
@@ -66,6 +69,20 @@ function progress(events: readonly SessionEvent[], open: readonly DshStoredMessa
         break;
       }
     }
+  }
+  // DSH can lose the turn trailer after committing a final text response.
+  const pendingSteer = open.some((row) => row.steerTarget && delivered.has(row.steerTarget) && !delivered.has(row.id));
+  if (answer && response && (!pendingSteer || (limit !== undefined && steps >= limit))) {
+    for (const [id, row] of delivered) {
+      confirmed.set(id, {
+        ...row,
+        status: response.truncated ? "incomplete" : "completed",
+        answer,
+        updatedAt: response.time,
+      });
+    }
+    delivered.clear();
+    steps = 0;
   }
   return { confirmed, delivered, steps, awaitingFirstResponse };
 }
@@ -89,6 +106,7 @@ async function recover(state: DshRuntimeState, live: LiveSession, open: readonly
   const { confirmed, delivered, steps, awaitingFirstResponse } = progress(
     await view.readEvents(view.inheritedEventCount, view.persistedEventCount),
     open,
+    live.meta.maxSteps ?? state.options.maxSteps,
   );
   const hold = state.options.unfinished === "hold";
   if (!hold && confirmed.size) await commitResults(state, live, [...confirmed.values()]);
@@ -107,14 +125,22 @@ async function recover(state: DshRuntimeState, live: LiveSession, open: readonly
   // A steer left at the v1 step cap belongs to the next turn.
   const eligible = new Set(remaining.map((row) => row.id));
   const isSteering = (row: DshStoredMessage) => row.steerTarget !== undefined && eligible.has(row.steerTarget);
-  const turns = pending.filter((row) => !isSteering(row)).map(original);
+  const followups = pending.filter((row) => !isSteering(row));
+  const byId = new Map(followups.map((row) => [row.id, row]));
+  const nativeOrder = agent.inbox.nextTurn.flatMap((input) => byId.get(input.id) ?? []);
+  // Missing claims can precede an intact suffix. At the cap DSH prepends steers before follow-ups.
+  const ordered =
+    nativeOrder.length === followups.length
+      ? nativeOrder
+      : followups.toSorted((a, b) => Number(!!b.steerTarget) - Number(!!a.steerTarget));
+  const turns = ordered.map(original);
   const steering = pending.filter(isSteering);
   const target = turns[0]?.id;
   if (steering.some((row) => (delivered.size ? !delivered.has(row.steerTarget ?? "") : row.steerTarget !== target)))
     throw agentError("unavailable", "Cannot verify the original steering destination.");
   live.consumedSteps = steps;
   live.activeTurnMessageIds = [...delivered.keys()];
-  live.queuedMessages = pending.map((row) => ({
+  live.queuedMessages = [...ordered, ...steering].map((row) => ({
     id: MessageId.make(row.id),
     mode: isSteering(row) ? "steer" : "queue",
   }));
@@ -146,7 +172,7 @@ export async function restoreAndRecoverSessions(state: DshRuntimeState): Promise
   for (const meta of await state.store.listSessionMetas()) {
     state.nextSessionOrder = Math.max(state.nextSessionOrder, meta.order + 1);
     if (!meta.deleted) state.liveSessions.set(meta.id, createLiveSession(meta));
-    else if (meta.retiredUsage) state.retiredUsage = mergeUsages([state.retiredUsage, meta.retiredUsage]);
+    else state.retired.set(meta.id, undefined);
   }
   for (const row of await state.store.listMessages())
     if (state.liveSessions.has(row.sessionId)) indexMessage(state, row);

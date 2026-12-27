@@ -16,7 +16,7 @@ FastAgent は、Git にコミットする **イミュータブルなエージェ
 | 設定対象 | 配置場所 | ガイド |
 | --- | --- | --- |
 | 常駐指示、スキル、スラッシュテンプレート | `AGENTS.md`、`SYSTEM.md`、`skills/`、`prompts/` | [プロンプト・ルール・Skills](prompts-and-skills.md) |
-| 型付き TypeScript ツールと 1 ターンバッチ実行 | `src/tools/`（`defineTool`）、`codemode` | [ツールと Codemode](tools.md) |
+| 型付き TypeScript ツールと 1 ターンバッチ実行 | `src/tools/`（`defineTool`）、`piCodemode` / `dshPtc` | [ツールと Codemode](tools.md) |
 | 外部 MCP ツールサーバー | `.mcp.json` / `mcp.json` または `mcpServers` | [MCP サーバー](mcp.md) |
 | モデル、ハーネス、サンドボックス、カスタムゲートウェイ | `fastagent.config.ts` | [モデルとプロバイダー](models.md) · [サンドボックス](sandboxes.md) |
 | シークレット、コンテキストオーバーレイ、ストレージ、OTLP トレース | `.env`、CLI フラグ、`FASTAGENT_*` / `OTEL_*`、`openAgent()` | [シークレットとレイヤー](secrets.md) · [ストレージ](sessions-and-storage.md) |
@@ -71,7 +71,7 @@ export default defineAgent({
 --sandbox > FASTAGENT_SANDBOX > sandbox in fastagent.config.ts > "off"
 ```
 
-`pi-durable` と `@fastagent-sh/harness-dsh` はどちらも `SandboxProvider` を通じて `sandbox` を同一仕様で強制し、永続認証情報・割り込み状態・会話マッピングを共有します。詳細は [サンドボックスと分離](sandboxes.md) を参照してください。
+組み込みのファイル・シェルツールには [SandboxProvider](sandboxes.md) を使います。`piCodemode` は QuickJS で実行されます。`dshPtc` にはローカルの Node.js と対応する OS サンドボックスが必要です。Bun とリモートサンドボックスは使用できません。
 
 ## `codemode` ツール集約
 

@@ -44,6 +44,7 @@ export const IMAGE_REF_PREFIX = "__fastagent_image_ref__:";
 export interface PiAiAdapterHooks {
   retry?: DshHarnessOptions["retry"];
   compactionInstructions?: (sessionId: string, provider: string, model: string) => string | undefined;
+  canDispatch?: (sessionId: string) => boolean;
   instructions?: (sessionId: string) => string | undefined;
   /** Resolve a durable attachment ref for a session so image blocks reach pi-ai as base64. */
   resolveAttachment?: (sessionId: string, ref: string) => Promise<DshStoredAttachment | undefined>;
@@ -243,7 +244,10 @@ export class PiAiModelsAdapter extends LlmAdapter {
     }
 
     // Native prompt sections retain superseded text. Session overrides are replaceable per request.
-    const instructions = options.sessionId === undefined ? undefined : this.hooks.instructions?.(options.sessionId);
+    const instructions =
+      options.sessionId === undefined || options.purpose === "compaction"
+        ? undefined
+        : this.hooks.instructions?.(options.sessionId);
     const piMessages = await toPiMessages(
       options.messages,
       [options.system, instructions].filter(Boolean).join("\n\n"),
@@ -303,6 +307,9 @@ export class PiAiModelsAdapter extends LlmAdapter {
     let responseStatus: number | undefined;
     try {
       const reasoning = toPiThinkingLevel(options.reasoningEffort);
+      options.signal?.throwIfAborted();
+      if (options.sessionId && this.hooks.canDispatch?.(options.sessionId) === false)
+        throw LlmError.fromFailure({ message: "Session is no longer writable", code: "DSH_CHECKPOINT_FAILED" });
       const eventStream = this.models.streamSimple(model, context, {
         ...(options.signal !== undefined ? { signal: options.signal } : {}),
         ...(options.sessionId !== undefined ? { sessionId: options.sessionId } : {}),

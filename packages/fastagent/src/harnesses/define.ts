@@ -144,7 +144,7 @@ export interface AgentConfig {
   sandbox?: SandboxSetting;
   /** Built-in coding tools (`read`, `write`, `edit`, `bash`). Default `true`; pass `false` or a subset to restrict. */
   codingTools?: CodingToolsConfig;
-  /** Authored, non-interactive tools available to Pi Durable's native QuickJS codemode. */
+  /** Non-interactive authored tools callable by Pi scripts and by other tools via api.executeTool(). */
   piCodemode?: readonly string[];
   /** Authored, non-interactive tools bound to DSH's local TypeScript batch tool. */
   dshPtc?: readonly string[];

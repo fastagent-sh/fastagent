@@ -1593,6 +1593,10 @@ export default defineAgent({
         });
         const invalid = defineDefinition({ ...definition, registry: { tools: [{ file: "x.ts", name, value: tool }] } });
         await expect(openAgent(invalid, { root: base })).rejects.toThrow(/approval|conflicts/);
+        if (name === "codemode") {
+          const plain = defineDefinition({ ...invalid, config: { codingTools: false } });
+          await expect(openAgent(plain, { root: base })).rejects.toThrow(/reserved Pi Code Mode/);
+        }
       }
       expect(existsSync(join(base, ".state", "agent.sqlite"))).toBe(false);
     } finally {

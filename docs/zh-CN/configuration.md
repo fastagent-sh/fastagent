@@ -16,7 +16,7 @@ FastAgent 将提交到 Git 的**不可变 Agent 定义**（`fastagent.config.ts`
 | 配置项 | 存放位置 | 专题指南 |
 | --- | --- | --- |
 | 常驻指令、技能、斜杠模板 | `AGENTS.md`、`SYSTEM.md`、`skills/`、`prompts/` | [提示词、规则与 Skills](prompts-and-skills.md) |
-| 强类型 TypeScript 工具与单轮批处理 | `src/tools/`（`defineTool`）、`codemode` | [工具与 Codemode](tools.md) |
+| 强类型 TypeScript 工具与单轮批处理 | `src/tools/`（`defineTool`）、`piCodemode` / `dshPtc` | [工具与 Codemode](tools.md) |
 | 外部 MCP 工具服务器 | `.mcp.json` / `mcp.json` 或 `mcpServers` | [MCP 服务器](mcp.md) |
 | 模型、引擎、沙箱、自定义网关 | `fastagent.config.ts` | [模型与提供商](models.md) · [沙箱](sandboxes.md) |
 | 密钥、上下文层、存储、OTLP 追踪 | `.env`、CLI 参数、`FASTAGENT_*` / `OTEL_*`、`openAgent()` | [密钥与上下文层](secrets.md) · [存储](sessions-and-storage.md) |
@@ -71,7 +71,7 @@ export default defineAgent({
 --sandbox > FASTAGENT_SANDBOX > fastagent.config.ts 中的 sandbox > "off"
 ```
 
-`pi-durable` 与 `@fastagent-sh/harness-dsh` 通过统一 `SandboxProvider` 执行完全一致的隔离边界，并共享持久化凭据、中断状态与会话映射，详见[沙箱与执行隔离](sandboxes.md)。
+内置文件和 Shell 工具使用 [SandboxProvider](sandboxes.md)。`piCodemode` 使用 QuickJS。`dshPtc` 需要本地 Node.js 和支持的操作系统沙箱，不支持 Bun 或远程沙箱。
 
 ## `codemode` 工具聚合
 

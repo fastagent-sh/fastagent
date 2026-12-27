@@ -13,6 +13,7 @@ import { DEFINITION_FORMAT, defineDefinition } from "../../../packages/fastagent
 it.each([
   ["pi-durable", "safe", "recover"],
   ["pi-durable", "safe", "revoked"],
+  ["pi-durable", "safe", "schema"],
   ["pi-durable", "safe", "disabled"],
   ["pi-durable", "unsafe", "recover"],
   ["dsh", "safe", "recover"],
@@ -33,7 +34,10 @@ it.each([
     } else await run(recovery);
     const observed = await readFile(join(root, "observed"), "utf8");
     const calls = await readFile(join(root, "calls"), "utf8");
-    if (harness === "pi-durable" && replay === "safe" && recovery !== "revoked") {
+    if (recovery === "schema") {
+      expect(calls).toBe("first\nsecond\n");
+      expect(observed).toMatch(/invalid arguments/i);
+    } else if (harness === "pi-durable" && replay === "safe" && recovery !== "revoked") {
       expect(calls).toBe("first\nsecond\nsecond\n");
       expect(observed).toMatch(/read-first.*read-second/s);
     } else {

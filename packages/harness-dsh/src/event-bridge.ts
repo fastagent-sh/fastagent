@@ -5,13 +5,16 @@
 import type { Agent as DshLoopAgent, AgentSetup, AssistantStreamFrame } from "@deepseek-ai/dsh-agent";
 import type { ReasoningEffortId } from "@deepseek-ai/dsh-llm";
 import { SessionId } from "@deepseek-ai/dsh-session";
-import { type Json, hasEnded } from "@fastagent-sh/client/agent-api";
+import { agentError, type Json, hasEnded } from "@fastagent-sh/client/agent-api";
 import { outcome, projectSessionEvent } from "./projection.ts";
 import {
   type DshRuntimeState,
   type LiveSession,
   broadcast,
+  failures,
+  storageFailure,
   commitResults,
+  canDispatch,
   publishResult,
   failSessionWatchersAndWaiters,
   getStoredMessage,
@@ -57,10 +60,15 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
   agentCtx.on("agent/inbox/claimed", ({ message }) => {
     if (message.source.kind === "fastagent-user") live.claimed.add(message.id);
   });
+  agentCtx.on("system-prompt/assemble", (_prompt, context, next) => {
+    if (context.toolStep) live.stepInstructions = live.meta.instructions;
+    return next();
+  });
   agentCtx.on("agent/pre-step", async (payload, next) => {
     if (live.pendingSettlement) await live.pendingSettlement;
+    if (live.stopping) await live.stopping;
     if (live.admission) await live.admission.ready;
-    if (live.writerLost || live.meta.deleted) throw new Error("Session is no longer writable");
+    if (!canDispatch(live)) throw new Error("Session is no longer writable");
     const effectiveMaxSteps = live.meta.maxSteps ?? state.options.maxSteps;
     if (effectiveMaxSteps !== undefined && live.consumedSteps + payload.step > effectiveMaxSteps) {
       // Rejecting a proposed step consumes its claim. v1 keeps these inputs for the next turn.
@@ -110,6 +118,7 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
   });
 
   agentCtx.on("tools/execute", (exec, next) => {
+    if (!canDispatch(live)) throw new Error("Session is no longer writable");
     const tool = live.activeTools.get(exec.callId);
     if (tool?.status === "pending" && !exec.parent && !exec.signal.aborted) {
       live.activeTools.set(exec.callId, { ...tool, status: "running" });
@@ -224,11 +233,10 @@ export function bindDshAgentEvents(state: DshRuntimeState, live: LiveSession, ds
           if (!settled.length || live.meta.deleted) return;
           await state.ctx.sessions.flush(dshAgent.session);
           await commitResults(state, live, settled);
-          live.meta = { ...live.meta, updatedAt: Date.now() };
           live.storageErrored = false;
           for (const row of settled) publishResult(state, live, row);
         })
-        .catch(fail)
+        .catch((error) => failSessionWatchersAndWaiters(state.liveSessions, live.meta.id, error, true))
         .finally(() => {
           if (live.pendingSettlement === settleTask) {
             live.pendingSettlement = undefined;
@@ -261,11 +269,16 @@ export async function ensureDshAgent(state: DshRuntimeState, live: LiveSession):
   if (live.dshAgent !== undefined) return live.dshAgent;
   const effectiveModel = live.meta.model ?? state.options.model;
   const effectiveThinking = live.meta.thinkingLevel ?? state.options.thinkingLevel;
-  const handle = await state.ctx.agents.resume({
-    resumeSessionId: SessionId(live.meta.id),
-    setup: reconcileInbox(state),
-    agentOptions: makeAgentOptions(effectiveModel, effectiveThinking),
-  });
+  const handle = await state.ctx.agents
+    .resume({
+      resumeSessionId: SessionId(live.meta.id),
+      setup: reconcileInbox(state),
+      agentOptions: makeAgentOptions(effectiveModel, effectiveThinking),
+    })
+    .catch((error: unknown) => {
+      failures.publish({ sessionId: live.meta.id, error });
+      throw agentError("unavailable", storageFailure.message, { sessionId: live.meta.id });
+    });
   live.flushedCount = handle.agent.session.firstLiveSeq;
   live.dshHandle = handle;
   live.dshAgent = handle.agent;

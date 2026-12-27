@@ -218,6 +218,8 @@ export function assertNoSkillToolConflicts(
 
 export function assertProgramName(config: AgentConfig, tools: readonly { name: string }[]): void {
   const program = nativeProgram(config);
+  if ((config.harness ?? "pi-durable") === "pi-durable" && tools.some((t) => t.name === "codemode"))
+    throw new Error('Tool "codemode" conflicts with the reserved Pi Code Mode entry');
   if (program && tools.some((t) => t.name === program.name))
     throw new Error(`Tool "${program.name}" conflicts with ${program.setting}`);
 }
