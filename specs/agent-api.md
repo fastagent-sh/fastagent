@@ -9,6 +9,10 @@ status: proposed
 
 Submit input, keep its [message](domain-model.md#task-message-and-execution) ID and follow the same work from any authorized handle to that instance. A message tracks one accepted input, even when several inputs share an answer. An entry records a fact in session history. Callers need no run or execution handle.
 
+This contract is for callers of the Agent API. A trusted host can use a [native program](program-loading.md#what-the-author-supplies) directly or expose a business operation instead. Neither path requires implementing this interface. A binding that offers the Agent API must meet its [capability requirements](harness-contract.md#capability-requirements); hosting the program alone does not qualify it.
+
+The binding validates the request and reports the harness's committed acceptance. A message is a view of that work. The binding cannot issue an earlier receipt for later delivery or resubmit work to answer a read.
+
 ## First call
 
 ```ts
@@ -247,7 +251,7 @@ A creation key identifies one create request, including any requested ID, fork s
 | Accepted work failed | Return a `failed` message with `error` | 200 snapshot or terminal `done` |
 | Established observation failed | Yield `stream_error` and end | SSE error if deliverable; the client reports interrupted delivery otherwise |
 
-For writes, `commit` describes **this runtime operation**, not the business outcome, an earlier attempt or a retry recommendation:
+For writes, `commit` describes **this Agent API operation**, not the business outcome, an earlier attempt or a retry recommendation:
 
 - `not_applied`: confirmed refusal before commit, including local validation failure or an abort known to precede sending.
 - `unknown`: the operation may have committed. Use this for a lost or malformed write reply, untrusted intermediary error or abort after possible delivery without stronger evidence.
