@@ -19,7 +19,7 @@ Three terms distinguish the program, its work, and access to it:
 - **Instance:** whose work am I continuing?
 - **Handle:** how do I interact with that instance?
 
-In TypeScript, `Agent` describes the operations available through a handle. The term *agent* alone does not imply a separate resource or identifier.
+In the [portable TypeScript API](agent-api.md#shared-typescript-interface), `Agent` describes caller operations. A native program can instead expose its own interface to trusted application code. The term *agent* alone does not imply a separate resource or identifier.
 
 An instance combines **identity**, **behavior** from a definition, and **state** that carries work forward. It uses resources such as a workspace and an execution environment. Replacing a resource does not by itself create a new agent.
 
@@ -57,13 +57,15 @@ One X Growth Agent definition
 
 In the [embedding example](developer-experience.md#embed-from-source-or-deploy-a-package), `growthAgent` is the shared program. The first `createAgent()` returns a local handle to A. Tomorrow, `startAgent()` returns a new handle to **the same A**. Creating B at a different address starts independent work. Neither opening a new session in A nor connecting to A over HTTP creates B.
 
-A **worker** is a replaceable process that can run one or more instances. Each instance binds its own configuration at activation. A **service** exposes the Agent API over a network. Neither owns the instance's identity. Closing a local handle releases runtime resources; losing a worker, disconnecting a client, or replacing a service does not delete the instance.
+A **worker** is a replaceable process that can run one or more instances. A **service** exposes operations over a network. Neither owns the instance's identity. A local owner releases the resources acquired for its activation. A connected caller can detach without closing that owner. Losing a worker or replacing a service does not delete the instance.
 
 ## Instance identity
 
 **Identity** answers “which agent?” **Location** answers “where can I find its state?” **Authority** answers “who may act for it?” A storage path, package name, conversation label, or service URL alone cannot answer all three.
 
-FastAgent assigns a stable identity when creating an instance. Moving its state to compatible resources can preserve that identity. Reusing a location after deletion creates a different agent. A copy of the same data may also contain the same ID: the copy alone cannot establish which worker is authorized or which state is current.
+Use a stable identity for one instance lifetime. FastAgent assigns it on local creation. A trusted application can instead establish that lifetime during provisioning. A reusable account or project name alone is insufficient: retiring an instance and creating another must yield distinct identities.
+
+Moving compatible state can preserve identity. **Freshness** is a separate question: an older copy can carry the correct ID. Verify the [recovery set](storage.md#backup-move-and-restore) and current write authority independently.
 
 The host authorizes access. One account can have separate test and production agents; several collaborators can share a single project agent. A deployment may locate state by a directory or a key in a shared database. These are implementation choices, not additional Agent API resources.
 
@@ -83,7 +85,7 @@ Publishing a package does not deploy it. A host can [activate an instance with a
 
 ## Runtime state and application state
 
-The runtime owns the records needed to identify an instance, resume accepted work, and explain its outcome. The application decides what to remember, how to retrieve it, and what to do next. Storage is how these records and files persist. They can share infrastructure without sharing ownership or transaction semantics.
+Each [retained fact](storage.md#what-must-survive) has one authority. The host verifies identity and resource bindings. The harness records accepted work and progress. A caller view can derive outcomes from these commitments. The application decides what to remember and what to do next. Sharing infrastructure does not imply sharing ownership or transaction semantics.
 
 | Example | Authority | What FastAgent preserves |
 | --- | --- | --- |
@@ -93,9 +95,11 @@ The runtime owns the records needed to identify an instance, resume accepted wor
 | A follow-up booked with a scheduler | Application and scheduler | The scheduling tool's recorded outcome and any later accepted invocation |
 | A pending approval | Harness requests a decision under application policy | The interrupt, continuation, and recorded response |
 
-The application decides whether to translate a business event into a message. Execution recovery starts when the runtime accepts the submission. A future job is not a pending execution merely because the agent mentioned it. A goal, plan, memory, or schedule does not need a corresponding Agent API resource.
+The application decides whether to translate a business event into a message. Execution recovery starts when the harness accepts the submission. A future job is not a pending execution merely because the agent mentioned it. A goal, plan, memory, or schedule does not need a corresponding Agent API resource.
 
 ## What belongs to an instance?
+
+An instance can exist before its first session. The following example uses the Agent API. Its session, message, entry and interrupt concepts describe what callers can observe; they do not prescribe kernel records or a native storage layout.
 
 ```text
 Instance: project-a
@@ -143,7 +147,7 @@ Message status answers **what happened to this submission?** Session status answ
 
 The last four states are terminal for that message. Apply the [outcome contract](durability.md#observable-outcomes) when several messages share work or several interrupts are pending. A denial is a decision about a tool call, not necessarily a failed message. A client timeout, lost connection, or change of worker is not a cancellation. Recovery continues the accepted submission; it does not create a second user message.
 
-An idle session can contain a failed message. A session waiting for approval can have no live worker. A `running` message alone is not proof that a worker is healthy. The runtime MUST derive observed status from committed decisions and execution progress, not from an open socket.
+An idle session can contain a failed message. A session waiting for approval can have no live worker. A `running` message alone is not proof that a worker is healthy. The Agent API binding MUST derive observed status from committed decisions and execution progress, not from an open socket.
 
 ## Files, software, and authority
 
