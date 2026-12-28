@@ -42,7 +42,7 @@ For covered regular files, preserve relative paths, bytes, renames, and deletion
 
 ## When a write counts as saved
 
-A write can be **visible** to a tool before it is **recoverable** by a replacement. The runtime coordinates confirmation at the following boundaries, not on every filesystem operation.
+A write can be **visible** to a tool before it is **recoverable** by a replacement. The workspace provider supplies evidence of a save. The harness must enforce the following boundaries before dependent work advances. Delaying just the public response is insufficient.
 
 | Boundary | Required behavior for a durable workspace |
 | --- | --- |
@@ -80,5 +80,5 @@ Apply the [workspace and cross-contract cases](durability.md#claim-to-test-matri
 2. **Remote divergence.** Seed `report.md` with `v1`, write `v2` only inside a disposable sandbox, and hold export open. No dependent success may be reported. Finish the save, discard the sandbox, and require `v2` on replacement. A host-only flush fails this test. Queue a second write to the same path during export. Protect the promised bytes or defer the conflicting write until the [commit boundary](architecture.md#the-commit-boundary); unrelated work may proceed.
 3. **Partial transfer.** Rename one file and delete another. Interrupt export between files and again during restore. Never confirm a mixed set or resume on a partial restore. After successful recovery, verify both old names are absent.
 4. **Empty versus missing.** Save an intentional deletion of every covered file. Reopen the empty workspace without reseeding. Repeat with missing or mismatched storage and require refusal before tool access.
-5. **Stale owner.** Delay an old upload until after handoff and a newer save. The old upload cannot replace the new content. A deployment unable to guarantee this must refuse the unsafe handoff.
+5. **Stale owner.** Delay an old upload until after handoff and a newer save. Release the upload while the successor is still active. The old upload cannot replace the new content. Repeat after closing the successor. A deployment unable to guarantee this must refuse the unsafe handoff.
 6. **Isolation and review.** Check that transfers exclude protected state, credentials, and another instance's files. Fail a required media save before review: no interrupt claiming the file is ready and no publish attempt. In a separate trial, change the reviewed bytes and verify the demo application does not publish the replacement under the original decision.

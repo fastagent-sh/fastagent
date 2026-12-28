@@ -11,6 +11,8 @@ status: proposed
 
 For example, A is waiting for approval and B is queued. A backup that contains a tool result but lacks the question and B's receipt cannot establish that A finished or that B was never accepted. A replacement needs both facts. It does not need two transcripts, two queues or a copy of every message in an approval record.
 
+Each instance has one authoritative set of work state. An application binding, native history and retained resources can supply all the evidence the host needs. Do not require a separate kernel database or a duplicate registry in that case.
+
 ## Default local database
 
 **One agent instance, one local work database by default.** Keep the instance identity, native harness state and any missing runtime facts in `agent.sqlite`. SQLite's write-ahead log (WAL) and shared-memory files belong to that database. Workspace files and referenced content can live separately. [Credentials](#credentials-and-recovery) stay outside the work backup.
@@ -29,15 +31,15 @@ Use the [harness authority rules](harness-contract.md#responsibility-and-authori
 
 | Fact | Who establishes it | What a replacement needs |
 | --- | --- | --- |
-| Instance and compatible state | FastAgent at [creation](instance-opening.md#creation-contract) | Stable identity, compatible native namespace and format, and a way to recognize required retained resources. This must work before the first session exists. Check the [independent identity](instance-opening.md#production-identity-checks) before recovery. |
+| Instance and compatible state | The local creator or trusted [provisioning authority](instance-opening.md#creation-contract) | Stable identity, compatible native namespace and format, and a way to recognize required retained resources. This must work before the first session exists. Check the [independent identity](instance-opening.md#production-identity-checks) before recovery. |
 | Session and settings | Session creation, update, fork or deletion | Session identity, retained history boundary, explicit settings and any retirement needed to prevent ID reuse. A fork has its own lifecycle. |
-| Receipt and retry | The accepting transaction, native where sufficient | Original [request scope](session-model.md#retries-and-identity-reuse), input or durable reference, message ID, order, mode and evidence to compare keyed retries. Preserve the association to the generated session on first invocation. |
-| Incorporation and progress | Harness and integration at the relevant step | Which inputs share work; the continuation, prepared selections, consumed budget and confirmed results. Preserve links across native turn changes when the harness alone cannot. |
+| Receipt and retry | The native acceptance commit and its associated evidence | Original [request scope](session-model.md#retries-and-identity-reuse), input or durable reference, message ID, order, mode and evidence to compare keyed retries. Preserve the association to the generated session on first invocation. |
+| Incorporation and progress | Harness or native extension | Which inputs share work; the continuation, prepared selections, consumed budget and confirmed results across native turns. |
 | History and content | Harness commit and any referenced content store | Ordered entries, stable cursors and readable attachments. Only committed history can back durable replay. |
 | Wait, decision and stop | The transaction establishing each control | Question, owner, dependents and operation; the winning response or stop and its scope. Preserve a stop against late writes without canceling future work in the session. |
 | Tool dispatch | Harness or integration at the [dispatch boundary](execution-model.md#recovery-contract) | Associate possible dispatch with the call and its confirmed result or interruption, including after cancellation. Reuse native progress records when sufficient. |
 | Promised files | [Workspace storage](workspace.md#when-a-write-counts-as-saved) | The saved bytes and removals under the retention contract. Retain a link to a pending or confirmed save only when needed to reconcile dependent work. |
-| Public outcome | FastAgent's settlement rule over committed facts | Each message's irreversible disposition and applicable answer or error. Derive it when the evidence uniquely determines it and cannot later change that outcome. Otherwise commit the missing disposition or association. |
+| Public outcome | [Settlement rules](durability.md#observable-outcomes) applied to confirmed execution, controls and required saves | Each message's irreversible disposition and applicable answer or error. Preserve any necessary association at the authoritative transition. A projection must not decide a different outcome. |
 
 A receipt returned by a tool can be part of its saved result. The application owns any business ledger and interprets the receipt. FastAgent requires no separate record of transactions inside the tool.
 
@@ -69,11 +71,13 @@ The [released remote login](../docs/remotes.md#remote-model-provider-authenticat
 
 1. **Use one authoritative commit.** For example, [Pi](integrations/pi-durable.md#admission-and-placement) can associate a submission and its public receipt in a conversation transaction. A failed transaction publishes neither. A conversation-local request lookup cannot by itself answer a first-invocation retry with no session ID.
 2. **Rebuild a view when sufficient.** A [DSH](integrations/dsh.md#activation-and-input) inbox projection can locate accepted input. Compare identity, mode and target against the admission. A synthetic repair, a model context or a live event cannot replace the original evidence.
-3. **Join independent commits only when necessary.** Follow the [handoff rules](harness-contract.md#joining-two-commits). Before delivery, retain a receiver-recognizable identity independent of the caller's retry key. A queued receipt must remain deliverable even if no other request arrives. The same database or file does not make two writes atomic.
+3. **Check actual handoffs.** If the harness hands off accepted work or decisions across commits, follow the [handoff rules](harness-contract.md#joining-two-commits). The receiver must recognize the work independently of caller key expiry. The same database or file does not make two writes atomic. Do not add a runtime acceptance queue.
 
 On a lost storage commit response, read from an authority that can establish the outcome. A stale replica, unavailable index or timed-out read cannot establish absence. Before retrying, exclude a still-pending first write or use a conditional operation that cannot accept both. Recheck stops and ownership. Repeat this rule if recovery itself fails. Apply the [partial commit cases](harness-contract.md#reconciling-partial-commits); if neither reconciliation nor safe retry is possible, preserve the evidence and report the blocker.
 
 ### First invocation without a session ID
+
+These associations are required for the [Agent API selectors](agent-api.md#target-the-original-request). A native host need not create a public session index to activate a program.
 
 A caller sends `{ content: "Publish", idempotencyKey: "job1" }` and loses the response. The retry has no session ID. A search for `job1` across sessions is ambiguous: another session may legitimately have used that key. Neither the latest session nor a thread name absent from that request can identify it.
 
@@ -89,7 +93,7 @@ Explicit `sessions.create` commits a session without input and has its own retry
 
 ## Write ownership
 
-A takeover must order **all conflicting authoritative writes** with the change of owner. This includes an already submitted write, a deletion, native repair, and a delayed runtime file publication. A write committed before takeover must be visible to the replacement. A former owner's write arriving afterwards must not take effect or receive a success acknowledgment. Checking a lease before sending a write or observing loss on the next heartbeat is insufficient.
+A takeover must order **all conflicting authoritative writes** with the change of owner. This includes an already submitted write, a deletion, native repair, and a delayed runtime file publication. A write committed before takeover must be visible to the replacement. A former owner's write arriving afterwards must not take effect or receive a success acknowledgment. Checking a lease before sending a write or observing loss on the next heartbeat is insufficient. A worker can die while a child or upload still has authority. Either exclude conflicting access until writers are quiescent or enforce the current owner's authority at commit. An active flag alone cannot distinguish successive owners.
 
 | Deployment | Sufficient pattern under the stated conditions |
 | --- | --- |
@@ -117,7 +121,7 @@ Define the recovery set for each deployment: authoritative instance and native s
 
 For live SQLite backups, use a supported snapshot operation coordinated with the owner. Otherwise close cleanly before copying the complete recovery set. Never copy a live main file in isolation. It can pass integrity checks and carry the right instance ID while committed inputs exist only in the WAL. On systems with process-scoped file locks, even opening and closing the live file outside SQLite in the owner process can invalidate writer exclusion.
 
-A backup represents a specific committed state. Verify its origin and coverage against evidence independent of the copy when selecting a restore point. A database cannot prove by itself that a later commit is missing. Do not present an unverified copy as current.
+Replacing a worker against intact storage is different from restoring a backup. Verify the selected recovery point's origin and coverage against evidence independent of the copy. A file can be overwritten in place without changing its path or filesystem identity. Neither an instance ID nor a valid format proves that a later commit is not missing. If the provider or operator cannot establish which state is authoritative, block activation.
 
 Inspect before repair. Reject incompatible formats and incomplete or mixed state before advancing affected work. If it cannot be isolated, refuse activation. Preserve the source during conversion and verify identities, controls and references before switching writers. A compatible program update need not convert storage.
 
@@ -134,8 +138,8 @@ Use fresh readers, independent receipts and the [harness fault cases](harness-co
 | Case | Fault or change | Required observation |
 | --- | --- | --- |
 | S1 | Interrupt [first admission](#first-invocation-without-a-session-id) before commit or lose its reply. Race `invoke` and `stream` across embedded and HTTP, with and without a thread name. Read by original scope with a same-key decoy. | No provisional history or cross-target match. One receipt and action for equivalent retries. Racing a name against its bound session ID with one key yields one admission and one conflict. No dispatch on lookup. Recover the thread after key expiry and refuse rebinding after deletion. |
-| S2 | Stop before delivery, after receiver commit and again during reconciliation. Expire the caller key. | The original input advances once, in order, without a new submission. A confirmed stop still wins. |
-| S3 | Delay a queue or decision write, transfer ownership, confirm cancellation, then release the write. Reverse the commit order. | A new reader sees the committed cancellation and its exact scope. No stale wait or queue reappears. |
+| S2 | Kill before native acceptance, while queued, after incorporation and again during recovery. Lose confirmation at any separate native handoff. Expire the caller key. | No work before acceptance. Eligible accepted input advances once, in order, without resubmission. A confirmed stop still wins. |
+| S3 | Delay a queue or decision write, transfer ownership, confirm cancellation, then release the write. Repeat with the successor still active when the delayed write arrives. Reverse the commit order. | A new reader sees the committed cancellation and its exact scope. No stale wait or queue reappears. |
 | S4 | Open another native namespace against the same target while the first writer is live and after it exits. Try a newer schema marker and interrupt conversion before and after commit. | No competing activation, empty replacement history or overwritten version. Only a verified complete state becomes eligible for use. |
 | S5 | Restore a waiting A and queued B. Omit a required part, mix snapshots, then restore the complete set. | Refuse unsafe recovery. The complete restore preserves both receipts and the original question. An unused optional store remains optional. A valid but older copy cannot establish that all acknowledged work is present. |
 | S6 | Rebuild indexes after compaction and deletion. Reconnect from a retained cursor and request one page as history grows. | Same ordered entries and attachments, no replayed work or retired ID reuse. Measure cold reads, page reads and writes for one new input. |
@@ -143,4 +147,4 @@ Use fresh readers, independent receipts and the [harness fault cases](harness-co
 | S8 | Back up waiting work. Rotate a fixture grant and restore with the current binding, then repeat without it and after logout. Separately place a stale auth file in the restored work directory. | Same receipt and wait. Only the current authorized grant can be used. No credential in the work backup, no revival of a removed grant and no dependent dispatch without access. |
 | S9 | With a durable scratchpad, interrupt a write around result commit. Reopen, fork before and after the write and compare both head selectors. Repeat after conversion or omission of required state. | Recover the values at each promised cut or refuse unsafe recovery. No silent reset, inherited execution or repeated tool call. A separate session starts empty. |
 | S10 | Race local creators. Hold a native transaction open, submit an unrelated write and roll back the first. Take a supported snapshot during work and contend for ownership. | One published identity. No false success or unintended rollback of the unrelated write. Writer exclusion survives backup. A fresh reader of the snapshot recovers the commitments at its cut. |
-| S11 | Take a snapshot, then create a session, submit work and save the IDs outside the worker. Restore the earlier snapshot and attempt new work. Repeat with a named session deleted after the snapshot. | Old reads, retries, decisions and cancellation cannot target new work or revive retired sessions or thread bindings. Verify the actual target and tool log. Refuse unsafe activation. |
+| S11 | Take a snapshot, then create a session, submit work and save the IDs outside the worker. Restore the earlier snapshot, including a trial overwriting the same files in place, and attempt new work. Repeat with a named session deleted after the snapshot. | Old reads, retries, decisions and cancellation cannot target new work or revive retired sessions or thread bindings. Verify the actual target and tool log. Refuse unsafe activation. |

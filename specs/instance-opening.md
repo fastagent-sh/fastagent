@@ -16,7 +16,7 @@ Create a **new instance**, start **an existing instance on this host**, or conne
 | `defineAgent()` | Describe a reusable program without creating an instance or allocating live resources. |
 | `createAgent()` | Establish a new identity and return a ready local handle by default. |
 | `startAgent()` | Activate the intended existing instance and return a local handle. Never create replacement state. |
-| `connectAgent()` | Access an existing service through a remote handle. The service owns activation. |
+| `connectAgent()` | Access an existing service through a remote handle. Connecting does not activate an instance. |
 
 The host calls top-level `createAgent()` or `startAgent()` with a definition it constructs, [loads from a directory](authoring.md#choose-the-source-explicitly) or imports from a package. The definition can contain executable tools and factories, but it has no lifecycle methods. The host selects the runtime. A service client needs only `connectAgent()` and no access to storage. Creation and startup are not remote Agent API operations.
 
@@ -25,8 +25,10 @@ Validate `createAgent` and `startAgent` options at runtime before applying defau
 ## Creation contract
 
 1. Verify that the host is authorized to create an instance for the selected program and that the target is unused. A store that cannot be read is not an empty store. An instance with no messages is still an existing instance.
-2. FastAgent generates the identity and commits it with the initial state. Concurrent creators for the same target must not establish competing instances. A losing call cannot overwrite or silently adopt the winner.
+2. Establish one stable identity and commit its binding to the initial state. FastAgent generates the identity for local creation. Concurrent creators for the same target must not establish competing instances. A losing call cannot overwrite or silently adopt the winner.
 3. Return a ready handle to that exact instance by default. A host may request initialization alone and receive the identity without starting a worker, invoking tool factories, starting native plugins or requiring execution credentials. Creation itself must not invoke a model, dispatch a tool, or start a service.
+
+A trusted application or infrastructure provider may already have provisioned the instance. In that case start the existing instance without a second creation, ID or registry. The provider must establish the same guarantees, including unique creation, retirement and [independent verification](#production-identity-checks) before the first session. If a customer key can name successive agents, distinguish each lifetime independently of that key. An existing directory is never proof of provisioning.
 
 ### Interrupted creation
 
@@ -55,7 +57,13 @@ For copied or restored state, verify the [recovery set and writer transfer](stor
 
 Every restart requires trusted evidence of [which agent to expect](domain-model.md#instance-identity) independent of the state being opened. When opening a location directly, supply the expected instance ID. A trusted host binding may perform the equivalent check. A local `root` locates files; shared storage needs an explicit target independent of the program's display name.
 
-Reject missing, invalid or mismatched evidence. Recheck the identity under [write ownership](storage.md#write-ownership) before native repair or dispatch. A prior lookup can race a target replacement. Checking the returned handle is too late.
+Reject missing, invalid or mismatched evidence. Recheck the identity, native state and required workspace bindings under [write ownership](storage.md#write-ownership) before native repair or dispatch. A prior lookup can race a target replacement. Checking the returned handle is too late.
+
+### Release and replacement
+
+Closing the local owner ends its activation. Stop new dispatch, release the resources acquired for that activation and leave borrowed pools, servers and other instances usable. Closing a connection, closing the owner and [canceling work](session-model.md#admission-and-control) are distinct operations.
+
+Keep conflicting writers excluded until they can no longer commit, or require enforcement at the destination. If cleanup fails, preserve the original failure, report the release problem and refuse unsafe reuse. A replacement cannot rely on a shutdown callback having run.
 
 ## Defaults and limits
 
@@ -113,12 +121,12 @@ Use the same checked startup as in [local development](#local-development) after
 Exercise local and shared backends where applicable. Inspect durable state and external effects, not just return values.
 
 1. Create two independent agents from one definition. Both handles are immediately usable, with different identities and no work submitted by creation itself.
-2. Close and reopen an unused agent. Its identity is unchanged. A second create fails. An empty replacement volume or unknown database key cannot be opened.
+2. Close and reopen an unused agent. Its identity is unchanged. A second create fails. Repeat with a trusted external binding and verify no duplicate provisioning. An empty replacement volume or unknown database key cannot be opened.
 3. Initialize without activation while execution credentials and plugin services are unavailable. Verify the identity receipt, no factory or plugin startup and no dispatch. Pass a variable with `actviate: false` (misspelled) to creation, then pass `activate: false` to startup. Both must fail before allocation, state changes or activation. Supply the prerequisites, start the instance, interrupt accepted work and replace the worker. Verify that startup can resume it without a new submission. Constructing a remote client must not start a local worker.
 4. Point A at B's valid state. Strict opening cannot expose B's work. Repeat with missing and invalid verification evidence. Swap the target after a successful preflight but before acquiring ownership. Verify no native repair or dispatch.
 5. Race two creators for one target. Only one creation commits. The loser does not acquire a handle.
 6. Interrupt creation before commit, fail activation after commit, and lose the response. Verify each [recovery path](#interrupted-creation) without duplicate initialization.
-7. Attempt a conflicting open during handoff. Verify the same identity afterward and that the former owner cannot overwrite confirmed progress.
-8. Retire A and create B at the same location. A's trusted identity must not activate B even with the same definition.
+7. Attempt a conflicting open during handoff. Verify the same identity afterward and that the former owner cannot overwrite confirmed progress. Fail activation and release separately and together. Check both failures remain diagnosable, conflicting reuse is blocked while ownership is uncertain, and borrowed resources still work.
+8. Retire A and create B at the same location. A's trusted identity must not activate B even with the same definition. Repeat with a reused application account key.
 9. Run the local Quickstart, remove the store, and retry with and without `--last`. Neither invocation may create replacement state. Restore the original store, remove only the independent identity record and verify the same refusal.
 10. Open a populated instance with an incompatible harness and an empty native namespace. Verify no new history, dispatch or decision consumption. Reopen with the original compatible harness and recover the same receipts, queue and pending wait.

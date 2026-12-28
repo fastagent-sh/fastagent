@@ -25,7 +25,7 @@ The [storage design](storage.md#what-must-survive) identifies which facts must s
 
 **Guarantee.** An authorized caller can reopen a session and read its retained committed entries in order, with stable IDs and the same content. A fresh session does not inherit the transcript. An explicit [fork](session-model.md#fork-and-delete) copies history, not authority to act.
 
-**Prerequisites and ownership.** The deployment retains session data, including any referenced content promised as readable. The runtime and harness preserve the committed history and enforce session access. The harness decides which entries enter the next model request.
+**Prerequisites and ownership.** The deployment retains session data, including referenced content promised as readable. The harness preserves committed history and decides which entries enter the next model request. The host enforces access to that history.
 
 **Commit and recovery.** Publish a durable entry only after it is recoverable. An accepted but queued message need not have an entry yet. A public entry keeps its identity, position, timestamp and data across live delivery, [cursor replay](agent-api.md#follow-a-session) and history reads. Resume strictly after the retained entry in that session. Reconnecting from an older cursor can repeat previously observed entries; consumers can deduplicate by ID within the session. Reading or replaying history must not dispatch tools.
 
@@ -35,13 +35,13 @@ The [storage design](storage.md#what-must-survive) identifies which facts must s
 
 **Guarantee.** Account for every accepted message from admission through its final outcome, including time spent queued or waiting without a worker. A replacement worker preserves the submission, [committed session settings](runtime-mutability.md#which-settings-apply) and [step usage](execution-model.md#step-budget), including across compatible program upgrades. An interrupt does not replenish the budget.
 
-**Prerequisites and ownership.** FastAgent coordinates admission, ownership, control and publication of outcomes. The harness supplies a recoverable continuation and distinguishes incorporated inputs from pending ones. The [tool recovery boundary](architecture.md#external-actions) applies to calls the harness controls, not to transactions inside a tool.
+**Prerequisites and ownership.** The harness accepts input, distinguishes pending from incorporated work, and owns continuation, decisions, cancellation and settlement. The host establishes authority to run. The [tool recovery boundary](architecture.md#external-actions) covers calls the harness controls, not transactions inside a tool.
 
 **Commit and recovery.** Apply the [commit boundaries](architecture.md#the-commit-boundary) before reporting progress. Resume from the [last confirmed fact](execution-model.md#recovery-contract). Reuse confirmed results. Unconfirmed computation may repeat and may produce different output. For a tool call, follow the [dispatch and recovery rules](execution-model.md#recovery-contract).
 
 ### Observable outcomes
 
-All reads, waits, and streams must agree on committed outcomes for the same message. An internal loop ending is insufficient evidence of completion. A later observation must never reverse a terminal outcome.
+The following observations describe the [Agent API](agent-api.md), not a required native storage format. All reads, waits, and streams must agree on committed outcomes for the same message. An internal loop ending is insufficient evidence of completion. A later observation must never reverse a terminal outcome.
 
 | Observation | What the caller can rely on |
 | --- | --- |
@@ -63,7 +63,7 @@ All reads, waits, and streams must agree on committed outcomes for the same mess
 
 **Guarantee.** A replacement can access the files acknowledged as saved for the instance, including edits made where tools actually run. The guarantee applies until a subsequent covered change, authorized deletion, or declared retention limit. Sessions sharing the workspace can use those files without sharing conversation history.
 
-**Prerequisites and ownership.** A deployment declares covered paths, execution location, save points, retention, and failure coverage. A tool-only agent need not request a workspace. The runtime must verify that these satisfy the agent's requirements and coordinate saving and restoration. Tools and applications own the meaning and consistency of edits. Enforce the configured instance and sandbox isolation on both save and restore.
+**Prerequisites and ownership.** A deployment declares covered paths, execution location, save points, retention, and failure coverage. A tool-only agent need not request a workspace. The host verifies these bindings. The workspace provider confirms saves and restores the files. The harness must not advance past a required save without confirmation. Tools and applications own the meaning and consistency of edits. Enforce the configured instance and sandbox isolation on both save and restore.
 
 **Commit and recovery.** At each [required save point](workspace.md#when-a-write-counts-as-saved), confirm that covered changes, including removals, can be recovered before publishing dependent progress. Reattach or restore them before dependent reads. A local tool returning success, a host-only upload, or a planned shutdown flush is insufficient evidence if the actual changes are still on disposable storage.
 
@@ -87,7 +87,7 @@ These are ordering and recovery requirements, not a distributed transaction. A l
 
 ## Claim-to-test matrix
 
-Use a deterministic model, a controlled tool, a log of tool-body entries outside the worker and a replacement process with no access to its memory. Pause on observable boundaries, not sleeps. Run the same cases through embedded and HTTP callers for each claimed configuration. Test both sides of the relevant commit, including loss of the reply and a second failure during recovery.
+Use a deterministic model, a controlled tool, a log of tool-body entries outside the worker and a replacement process with no access to its memory. Pause on observable boundaries, not sleeps. Test the native path for each claimed configuration. For the Agent API, repeat the same cases through embedded and HTTP callers. Test both sides of the relevant commit, including loss of the reply and a second failure during recovery.
 
 | Case | Inject or exercise | Independent pass condition |
 | --- | --- | --- |
