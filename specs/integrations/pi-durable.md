@@ -5,7 +5,7 @@ status: proposed
 
 # Pi Durable integration
 
-> **Proposed design.** Pi Durable runs the loop and owns the native continuation. FastAgent uses Pi commits for facts that can be recorded together. This does not change the [released adapter](../../packages/fastagent/src/harnesses/pi-durable/agent.ts).
+> **Proposed qualification.** Pi Durable is the first reference candidate. Pi owns execution. Verify the actual registry, storage, configuration and public binding before claiming [durable or Agent API behavior](../harness-contract.md#capability-requirements).
 
 ## Native programs
 
@@ -21,11 +21,11 @@ For [non-activating inspection](../operability.md#inspect-work-without-activatin
 
 ## Admission and placement
 
-Use a Pi conversation for the session's native work. In one `conversation.commit`, check the target and any existing request, call `conversation.admit` and associate the submission with the public receipt. Pi documents can hold additional information such as original input metadata. Treat the ID inside the callback as provisional. A failed commit must not populate a public success cache.
+For the Agent API, map a Pi conversation to a public session and a submission to an input receipt. In one `conversation.commit`, check the target and any existing request. Only for new work, call `conversation.admit` and associate the submission with the receipt. Pi documents can hold additional information such as original input metadata. Treat the ID inside the callback as provisional. A failed commit must not populate a public success cache.
 
 - Compare keyed retries with the original [admission](../execution-model.md#admission-and-steering) before applying new settings, checking capacity or starting work. A request ID match alone does not prove equivalent content.
 - For a [keyed first invocation](../storage.md#first-invocation-without-a-session-id), a Pi session-scoped document family can link the request to its conversation and submission across conversations in one instance. `submissionByRequest` alone needs a conversation ID. Pi requires `admit` before table writes in its commit. If conversation creation commits first, keep that conversation private until admission commits its visibility and receipt. Ownerless status alone cannot establish visibility.
-- Derive queue membership from submissions and incorporation from placement and run inputs. Keep follow-ups in the native inbox when it preserves ordering across a wait. Release eligible work after an unanswered run without admitting it twice. Cover failure and abort separately.
+- Derive queue membership from submissions and incorporation from placement and run inputs. Verify that the native inbox preserves order across a wait and advances eligible work after failure or abort without another caller. A successful wake request alone does not prove progress. Never substitute busy rejection for requested queuing.
 - A busy conversation is not a particular run. Even `whenIdle: "reject"` with `whenBusy: "steer"` can admit input during a final response that Pi places in the next run. Offer targeted steering only if the integration can bind **placement** to the intended work. Otherwise refuse it before admission. A post-placement check is too late.
 
 Keep execution links and outstanding decisions out of a fork's inherited authority. Preserve only the [history and settings the fork should inherit](../session-model.md#fork-and-delete).
@@ -58,11 +58,11 @@ Open for inspection without scheduling work. Before `resume()` or any operation 
 
 Derive the public wait from the confirmed question and its task and run associations. On reopen a stored sleeping gate can already appear pending for reevaluation. A placed submission alone would look running. Keep the human wait visible until its disposition is known. Do not count a parked task or its queued followers as active compute just because their submissions are unsettled.
 
-Reuse prepared requests and confirmed tool results. Pi charges one tool round when the batch enters the run, before its calls execute. Parallel calls share that charge. A text-only final answer adds no tool round. Check the [remaining allowance](../execution-model.md#step-budget) before another round of generation, including after a limit change or run replacement. A parked call resumes within its charged round.
+Reuse confirmed tool results. To qualify for [live settings](../runtime-mutability.md#which-settings-apply), verify the selection actually sent on retries across replacement. A retry that uses updated settings for an already prepared request does not satisfy that rule. Pi charges one tool round when the batch enters the run, before its calls execute. Parallel calls share that charge. A text-only final answer adds no tool round. Check the [remaining allowance](../execution-model.md#step-budget) before another round of generation, including after a limit change or run replacement. A parked call resumes within its charged round.
 
 A submission can settle before `afterRun` work finishes. Do not use native `done` alone to release [dependent work](../architecture.md#the-commit-boundary) or confirm required saves. Unrelated background tasks need not delay settlement.
 
-For a session stop, use conversation abort and verify the affected submissions and recorded stop before acknowledgment. For [narrower controls](../operability.md#intervene-in-the-intended-work), `Submission.abort()` can withdraw queued input; `already_placed` cannot authorize aborting the run. Aborting a task alone can leave a steer in the inbox for the next run. Any supplementary control writes must share the [handoff protection](../storage.md#write-ownership) of the native work. Project committed entries and submission outcomes through the same settlement rules for reads and watches. Watch deltas are transient. Use native paging and compaction; a compacted context must not replace public history.
+For a session stop, verify the recorded stop and every affected submission before acknowledgment. Conversation abort's withdrawn inputs alone need not include the active submission. For [narrower controls](../operability.md#intervene-in-the-intended-work), `Submission.abort()` can withdraw queued input; `already_placed` cannot authorize aborting the run. Aborting a task alone can leave a steer in the inbox for the next run. Any supplementary control writes must share the [handoff protection](../storage.md#write-ownership) of the native work. Project committed entries and submission outcomes through the same settlement rules for reads and watches. Watch deltas are transient. Use native paging and compaction; a compacted context must not replace public history.
 
 ## Integration checks
 
@@ -72,4 +72,4 @@ Apply [H1–H12](../harness-contract.md#conformance-cases) by [capability](../ha
 - Hold the final model response and attempt a targeted steer. Verify refusal or correct incorporation or cancellation, with no entry in the next run.
 - Park on the last allowed tool round. Replace the worker, repeat with a missing gate, and race duplicate decisions with cancellation. Verify the task, action log, remaining budget and every dependent message.
 - Repeat with a tool parked inside `execute` and with a replay-safe call interrupted after intent. Change the schema or revoke access before restart. Verify zero new tool-body entries, not merely an eventual error.
-- Fail or abort a run with a pending queue. Verify eligible follow-ups progress without another caller and canceled inputs stay canceled.
+- Fail or abort a run with a pending queue. Admit another input after the stop commits but before the old run exits. Replace the worker. Verify the exact stopped IDs and that eligible successors progress without another caller.

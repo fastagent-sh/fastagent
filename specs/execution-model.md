@@ -7,9 +7,9 @@ status: proposed
 
 > **Proposed contract.** This defines what FastAgent must preserve across interruptions. It adds no operations, identifiers, or statuses to the [released Agent API](../docs/agent-api.md).
 
-An **execution** is a unit of work that an agent instance can resume as a whole. It starts when the agent takes accepted input for processing and ends when the runtime commits a terminal outcome. A worker can stop, a decision can take days, and another worker can finish the same execution.
+An **execution** is a unit of work that an agent instance can resume as a whole. It starts when the agent takes accepted input for processing and ends when the harness commits its terminal disposition. A worker can stop, a decision can take days, and another worker can finish the same execution.
 
-**FastAgent is responsible for input as soon as it accepts it**, even while it is queued. The runtime must be able to account for every accepted input: what is pending, what progress is confirmed, what prevents continuation, or how the work ended.
+**The harness accepts work.** Acceptance is the first durable commitment to account for that input, including time in a queue. The harness must be able to identify what is pending, what progress is confirmed, what prevents continuation or how the work ended. A gateway that receives an event earlier owns its delivery until then. An Agent API receipt reports native acceptance; it cannot precede it.
 
 ## Where one execution ends and another begins
 
@@ -37,7 +37,7 @@ Execution 1: take M1 → incorporate M3 → wait for input → resume → answer
 Execution 2:                                                     take M2 → answer M2
 ```
 
-An execution through the message API stays in one [session](session-model.md), including when `invoke` selects or creates it for the caller. An event from a scheduler can use this same path. The kernel needs an instance and recoverable input, not a conversation transcript. This proposal introduces no sessionless submission path.
+An execution through the message API stays in one [session](session-model.md), including when `invoke` selects or creates it for the caller. An event from a scheduler can use this same path. A trusted host can use a native program without this API. That does not introduce a sessionless submission path in the API.
 
 In the [proposed interface](agent-api.md#shared-typescript-interface), one message ID locates the submission on the same instance. It is not a handle to cancel every input that shares its execution. A business task can span many executions and remains application-defined.
 
@@ -62,7 +62,7 @@ An explicit [session update](runtime-mutability.md#which-settings-apply) changes
 
 ## Recovery contract
 
-The **runtime** owns admission, authority to commit, and observable outcomes. The **harness** supplies [evidence of incorporation and progress](harness-contract.md#responsibility-and-authority) to continue its model and tool loop safely. A continuation is that information, not a prescribed serialization format. The runtime must not claim recoverability if the selected harness cannot supply it.
+The host establishes authority to run against the intended resources. The harness owns incorporation, execution, control and settlement. Its continuation is the [evidence needed to advance the same work](harness-contract.md#responsibility-and-authority), not a prescribed serialization format. A binding can associate a public receipt with native work but must never drive a second copy of it.
 
 On replacement, use the [instance recovery checks](architecture.md#opening-and-recovering-an-instance) and the last confirmed progress:
 
@@ -78,13 +78,13 @@ On replacement, use the [instance recovery checks](architecture.md#opening-and-r
 
 The harness defines its **steps** and where it can confirm progress. FastAgent does not prescribe one step per model or tool call. Unconfirmed computation may run again and produce different output. Recovery must reuse confirmed results, not regenerate them from the transcript.
 
-Before starting a tool, ensure recovery can identify the call and tell that it may have been dispatched. An existing native step or batch record is sufficient if it identifies the affected calls. Safe replay permits [re-entry under current authority](architecture.md#external-actions); it does not prove the previous attempt never ran. Refuse an execution mode that cannot preserve this evidence.
+Checkpoint execution before dispatch. A native step or batch record suffices if recovery can identify the affected calls and tell that dispatch may have occurred. This applies to replay-safe calls too. Safe replay permits [re-entry under current authority](architecture.md#external-actions); it does not prove the previous attempt never ran. Refuse an execution mode that cannot preserve this evidence.
 
-If a resource required for recovery is temporarily unavailable, preserve the last confirmed state and explain the blocker and next safe action. If safe continuation is impossible, record failure with the reason and any interrupted calls when storage permits. A blocked recovery is not a successful completion or an implicit cancellation. A [missing module in an agent's script](environment.md#agent-managed-dependencies) is a tool error, not by itself a recovery blocker.
+If a resource required for recovery is temporarily unavailable, preserve the last confirmed state and explain the blocker and next safe action. If safe continuation is impossible, record failure against the original input with the reason and any interrupted calls when storage permits. Losing track of an accepted input is not a valid interruption outcome. A blocked recovery is not a successful completion or an implicit cancellation. A [missing module in an agent's script](environment.md#agent-managed-dependencies) is a tool error, not by itself a recovery blocker.
 
 ## Completion and control
 
-Use the existing [message statuses](domain-model.md#observable-state). Apply the [shared-work settlement rule](durability.md#observable-outcomes) before publishing any terminal result. Reaching a limit can end work as `incomplete`; a follow-up is new work. A denied approval can still lead to a useful answer. Ending an execution says nothing about whether the application's longer objective is complete.
+For the Agent API, project [message statuses](domain-model.md#observable-state). Apply the [shared-work settlement rule](durability.md#observable-outcomes) before publishing any terminal result. Reaching a limit can end work as `incomplete`; a follow-up is new work. A denied approval can still lead to a useful answer. Ending an execution says nothing about whether the application's longer objective is complete.
 
 The [wait limit](agent-api.md#submit-wait-and-reconnect), a disconnected stream, and a client abort affect observation only. Order a [stop](session-model.md#admission-and-control) against incorporation, decisions, dispatch and settlement. Exclude work that settled first. Acknowledge only after the stop survives worker loss, even if cleanup is still running.
 
