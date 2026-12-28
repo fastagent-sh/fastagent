@@ -7,7 +7,7 @@ status: proposed
 
 > **Proposed authoring and deployment contract.** The [released SDK](../packages/fastagent/src/harnesses/local-agent.ts) uses `env` for the subprocess base environment and `secrets` for instance inputs. It uses [array-based `needs()`](../docs/secrets.md). Adopting the signatures below requires separate SDK review.
 
-**Declare configuration where it is consumed. Supply values at deployment.** A requirement never grants access. The same package can run for different accounts without a rebuild.
+**Declare configuration where it is consumed. Supply values at deployment.** A requirement never grants access. The same package can run for different accounts without a rebuild. The syntax below is for shared authoring. A [native program](program-loading.md#what-the-author-supplies) can supply equivalent requirements through its integration. Verify the same consumer boundaries without rewriting each tool.
 
 ## Authoring surface
 
@@ -82,8 +82,8 @@ Give each consumer only the values it declares and the deployment allows. A tool
 
 ## Validation and failure
 
-- **Load or build:** reject invalid declarations, unknown fields and conflicts before constructing consumers. Derive package metadata from the same declarations as the source. Include deployment variable names, descriptions, public defaults, required and secret flags, consumers and environment requirements. Exclude deployment values.
-- **Inspect:** `fastagent info` can list a [built package's requirements](program-loading.md#source-and-package) without executing its JavaScript, reading credentials or allocating resources. Loading source can execute code. A valid package is not evidence that a deployment is ready.
+- **Load or build:** reject invalid declarations, unknown fields and conflicts before constructing consumers. For [statically inspectable packages](program-loading.md#source-and-package), derive metadata from the same declarations as the source. Include deployment variable names, descriptions, public defaults, required and secret flags, consumers and environment requirements. Exclude deployment values.
+- **Inspect:** For a package with inspection data, `fastagent info` lists the [declared requirements](program-loading.md#source-and-package) without executing its JavaScript, reading credentials or allocating resources. Refuse static inspection if those data are unavailable. A valid package is not evidence that a deployment is ready.
 - **Activate and recover:** check required inputs and [target capabilities](environment.md#where-to-check). Identify the consumer, missing or denied requirement, location and remedy without exposing values. Never store secrets in recovery records. Apply the [credential boundary](storage.md#credentials-and-recovery) to backups and restores. Do not silently disable tools or discard an [already created instance](instance-opening.md#interrupted-creation).
 
 ## Acceptance cases

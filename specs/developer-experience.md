@@ -7,7 +7,7 @@ status: proposed
 
 > **Proposed walkthrough.** The [agent creation API](instance-opening.md), source imports, requirement syntax, and the [X Growth Agent scenario](reference-agent.md) describe a target experience. For supported commands and APIs, see the [Quickstart](../docs/quickstart.md) and [Agent API](../docs/agent-api.md).
 
-For an existing application, [start with a single TypeScript definition](authoring.md#start-in-an-application). For the CLI walkthrough, start with a file that survives a process exit. Then build an agent that uses the results of one task to make a decision hours later, in another session and on a different worker.
+For an existing application, [embed a native program](#embed-from-source-or-deploy-a-package) or [start with a single TypeScript definition](authoring.md#start-in-an-application). For the CLI walkthrough, start with a file that survives a process exit. Then build an agent that uses the results of one task to make a decision hours later, in another session and on a different worker.
 
 ## First five minutes
 
@@ -69,11 +69,13 @@ The demo uses a local publisher without credentials. In a live package, the [pub
 
 ## Embed from source or deploy a package
 
-Use `defineAgent()` or [load the directory](authoring.md#choose-the-source-explicitly) relative to `src/app.ts`. An existing [native program](program-loading.md#what-the-author-supplies) can keep its extensions or plugins. The host uses the same `createAgent()` and `startAgent()` functions either way. Local development requires no manual build, npm workspace, or registry publication.
+**Already using a harness?** Import the [native program](program-loading.md#what-the-author-supplies) in the application. Keep its extensions, tools and execution API. Let the host bind the intended instance, retained state, workspace and current grants before starting it. Use the native interface inside that activation. For example, a store backend can expose an inventory lookup without exposing prompts, sessions or worker controls. No FastAgent server is required.
+
+**Need a shared caller?** The following walkthrough uses the [Agent API](agent-api.md) in an embedded application and a self-hosted service. Use `defineAgent()` or [load the directory](authoring.md#choose-the-source-explicitly) relative to `src/app.ts`. Local development requires no manual build, npm workspace or registry publication.
 
 **Editing and redeploying.** Load a new definition to change instructions, skills and tools together. An embedded host can reactivate one instance without restarting the application. The [updated program](runtime-mutability.md#which-program-runs) can continue the same instance's work. Keep new tools compatible with pending operations and test upgrades with outstanding approvals. Supply new static credentials at activation without rebuilding the package.
 
-**First use.** Create a new agent for project A. The returned handle is ready for work. FastAgent assigns its ID. This [candidate SDK example](instance-opening.md#candidate-sdk-syntax) uses a dedicated local directory. Assume the host has an independent `projects` record for `projectId`, an isolated shell with Python and FFmpeg, and a retained work directory. `root` alone does not install software, create isolation or protect against disk loss.
+**First use with local storage.** Create a new agent for project A. The returned handle is ready for work. FastAgent assigns its ID. This [candidate SDK example](instance-opening.md#candidate-sdk-syntax) uses a dedicated local directory. Assume the host has an independent `projects` record for `projectId`, an isolated shell with Python and FFmpeg, and a retained work directory. `root` alone does not install software, create isolation or protect against disk loss.
 
 ```ts
 import { resolve } from "node:path";
@@ -119,7 +121,7 @@ const agent = connectAgent("http://127.0.0.1:8787", {
 });
 ```
 
-Only the connection changes in the caller below. Both handles implement the [proposed interaction API](agent-api.md#shared-typescript-interface). The service owns the worker lifecycle. Its API key authenticates the client, not the social account. Test both paths against equivalent fixtures. Use the [portability checks](portability.md#portability-checks) before moving the instance or changing its harness.
+Only the connection changes in the caller below. Both handles implement the [proposed interaction API](agent-api.md#shared-typescript-interface). The host owns the worker lifecycle independently of the listener. Its API key authenticates the client, not the social account. Test both paths against equivalent fixtures. Use the [portability checks](portability.md#portability-checks) before moving the instance or changing its harness.
 
 ## Publish and measure across workers
 

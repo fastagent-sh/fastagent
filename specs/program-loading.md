@@ -28,11 +28,12 @@ An ordinary npm package can distribute the program. The package or host identifi
 | Inspect a built package | Read data describing the supported entry, harness constraints, required native components and [declared inputs](requirements.md#validation-and-failure). | Import program code, run factories, open instance state or claim target readiness. |
 | Load for execution | Resolve the actual program on the target and check compatibility with the selected integration. | Silently drop a required component or substitute another entry to make it load. |
 
-A local source definition needs no build artifact. To ship an agent package, generate inspection data from the same declarations at build time. Do not ask authors to repeat requirements already supplied by a tool or plugin. If the metadata is missing, invalid or unsupported, refuse inspection and packaged activation. Never fall back to importing code to complete an inspection.
+Choose the loading contract **before** evaluating the entry:
 
-When FastAgent loads a package, validate the static metadata before importing its entry. An embedded host can instead import the definition directly. In that case the module has already run; accepting the definition is not static inspection.
+- **Trusted application import.** A host can construct a value or import trusted source or an ordinary npm package directly. No FastAgent build or generated metadata is required. The module has already run. Its return value alone cannot prove package origin, version or static inspection.
+- **Static inspection or FastAgent package loading.** Generate inspection data from the same declarations as the program. Validate it without importing the entry. Refuse missing, invalid or unsupported metadata. Never run code to complete an inspection or switch to trusted import after a failed check.
 
-For both paths, check the deployed package, including conditional exports and [deployment overrides](portability.md#choosing-a-harness). Verify that the loaded definition matches the metadata for that target **before** delivering instance inputs, repairing state or advancing work. Refuse missing or conflicting evidence. A check of another installation with the same name and version is insufficient. No separate CLI invocation is required.
+In both cases verify the actual program, integration and [deployment overrides](portability.md#choosing-a-harness) before delivering instance inputs, repairing state or advancing work. If the deployment relies on a package declaration, match the loaded program to that declaration for the selected installation and conditional export, even when the host imported it. Reject missing or conflicting evidence. A matching package name and version elsewhere is insufficient.
 
 Matching declarations do not establish code integrity or make an import safe. The host decides which code to trust and where to isolate it. Installation, build and import can execute arbitrary code; static inspection does not sandbox them.
 

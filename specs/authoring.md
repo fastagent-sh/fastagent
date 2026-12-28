@@ -9,7 +9,7 @@ status: proposed
 
 ## Start in an application
 
-Define an agent in an existing application, [load a directory](#choose-the-source-explicitly), or import an installed package. Choose the source explicitly. None of these options dictates how many files the program uses.
+Define an agent in an existing application, [load a directory](#choose-the-source-explicitly), or import an installed package. Choose the source explicitly. Use `defineAgent()` for shared authoring or keep a [native program](program-loading.md#what-the-author-supplies) with its own tools and registration. Neither requires a particular project layout.
 
 ```ts
 import { defineAgent } from "@fastagent-sh/fastagent";
@@ -70,7 +70,7 @@ Use the same tool value after moving it to another module. A tool that needs con
 
 Do not merge an explicit module with a neighboring project by convention. Reject ambiguous entry selection. In a directory, an imported tool can be re-exported as a tool module. Reject duplicate tool, skill or MCP server names within the program, identifying both sources. Detect known conflicts before constructing consumers and check factory results and discovered server tools before exposing them. Deliberate deployment overrides are separate from program assembly.
 
-To distribute an [agent package](program-loading.md#source-and-package), use `fastagent build` or the host's build tools to produce the required entry, resources and inspection data. The host imports the definition. Instance operations and caller code stay the same.
+A trusted application can import an ordinary npm package directly. For [static inspection or FastAgent package loading](program-loading.md#source-and-package), use `fastagent build` or the host's build tools to produce the entry, resources and matching inspection data.
 
 ## Decide what goes where
 
