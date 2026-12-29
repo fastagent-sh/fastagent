@@ -11,7 +11,7 @@ An **environment** is what a tool can use where it runs. A sandbox constrains ex
 
 ## Where to check
 
-FastAgent verifies the [required resources](requirements.md#authoring-surface) at the execution location. A shell on the host cannot satisfy a requirement to run in an isolated sandbox. A host tool consuming a sandbox output also needs [access to the saved file](workspace.md#binding-the-actual-files).
+FastAgent verifies the [required resources](requirements.md#authoring-surface) at the execution location. Apply the [trust boundary for the actual caller](trust-boundaries.md#who-directs-the-operation) when binding those resources. A shell on the host cannot satisfy a requirement to run in an isolated sandbox. A host tool consuming a sandbox output also needs [access to the saved file](workspace.md#binding-the-actual-files).
 
 Bind static configuration when activating an instance. Sandboxes, connections and credentials can be acquired on demand. Configuration alone does not establish that a particular resource is ready. On replacement or a relevant change, recheck the affected resources, isolation, and [current authority](runtime-mutability.md#what-stays-current) before dependent work. A retained environment cannot restore revoked access. If the required binding is unavailable or cannot be verified, preserve confirmed progress and report the blocker. Never fall back to a less isolated host.
 
