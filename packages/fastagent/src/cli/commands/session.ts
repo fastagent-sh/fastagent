@@ -51,9 +51,13 @@ export async function runSessionList(dirArg: string, opts: SessionCommandOptions
       }
       for (const s of page.data) {
         const totals = summarizeUsage(s.usage);
+        const cost =
+          totals.costUsd === undefined
+            ? "cost:n/a"
+            : `$${totals.costUsd.toFixed(4)}${totals.partialCost ? " (partial)" : ""}`;
         const title = s.title ? `  "${s.title}"` : "";
         console.log(
-          `${s.id}  ${s.status.padEnd(17)}  in:${totals.inputTokens} out:${totals.outputTokens}  $${totals.costUsd.toFixed(4)}${title}`,
+          `${s.id}  ${s.status.padEnd(17)}  in:${totals.inputTokens} out:${totals.outputTokens}  ${cost}${title}`,
         );
       }
     },

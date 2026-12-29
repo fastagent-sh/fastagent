@@ -112,21 +112,31 @@ export function summarizeUsage(usage: Usage): {
   readonly outputTokens: number;
   readonly cacheReadTokens: number;
   readonly cacheWriteTokens: number;
-  readonly costUsd: number;
+  readonly costUsd: number | undefined;
+  readonly partialCost: boolean;
 } {
   let inputTokens = 0;
   let outputTokens = 0;
   let cacheReadTokens = 0;
   let cacheWriteTokens = 0;
-  let costUsd = 0;
+  let costUsd: number | undefined;
+  let missingCost = false;
   for (const modelUsage of Object.values(usage.models)) {
     inputTokens += modelUsage.inputTokens;
     outputTokens += modelUsage.outputTokens;
     cacheReadTokens += modelUsage.cacheReadTokens ?? 0;
     cacheWriteTokens += modelUsage.cacheWriteTokens ?? 0;
-    costUsd += modelUsage.cost ?? 0;
+    if (modelUsage.cost === undefined) missingCost = true;
+    else costUsd = (costUsd ?? 0) + modelUsage.cost;
   }
-  return { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, costUsd };
+  return {
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    cacheWriteTokens,
+    costUsd,
+    partialCost: missingCost && costUsd !== undefined,
+  };
 }
 
 /** Export a validated, credential-free {@link SessionSnapshot} from any local or remote `Agent`. */

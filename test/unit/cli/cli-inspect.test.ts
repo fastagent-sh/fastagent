@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
+import { SessionId, type Tokens } from "../../../packages/client/src/agent-api.ts";
 import { parseSessionSnapshot } from "../../../packages/fastagent/src/cli/session-snapshot.ts";
 import { agentWorkspace, runInProcess, withRepoModules } from "../../doubles/cli-run.ts";
+import { scriptedAgent } from "../../doubles/scripted-agent.ts";
+import { KEY, served } from "../../harnesses/http-subject.ts";
 import { openSource } from "../../harnesses/open-source.ts";
 
 /** What `info` runs with: no model from this machine's shell. */
@@ -219,6 +222,46 @@ describe("cli: info's MCP servers", () => {
 });
 
 describe("cli: session list/export", () => {
+  it("distinguishes unreported, zero, partial and summed model costs in session list", async () => {
+    const dir = await agentWorkspace("fa-session-cost-");
+    const tokens = { inputTokens: 100, outputTokens: 17 };
+    const row = (id: string, models: Record<string, Tokens>) => ({
+      id: SessionId.make(id),
+      status: "idle",
+      usage: { models, tools: {} },
+    });
+    const priced = { ...tokens, cost: 0.125 };
+    const zero = { ...tokens, cost: 0 };
+    const data = [
+      row("empty", {}),
+      row("missing", { a: tokens }),
+      row("free", { a: zero }),
+      row("mixed", { a: priced, b: tokens }),
+      row("partial-zero", { a: tokens, b: zero }),
+      row("priced", { a: priced, b: priced }),
+    ];
+    const agent = scriptedAgent(() => []);
+    const http = await served({ ...agent, sessions: { ...agent.sessions, list: async () => ({ data }) } });
+    try {
+      const args = ["session", "list", "--url", http.url];
+      const env = { ...withoutModel(), FASTAGENT_API_KEY: KEY };
+      const text = await runInProcess(args, dir, env);
+      expect(text.code, text.stderr).toBe(0);
+      expect(text.stdout.trim().split("\n")).toEqual([
+        expect.stringMatching(/^empty .*cost:n\/a$/),
+        expect.stringMatching(/^missing .*in:100 out:17 +cost:n\/a$/),
+        expect.stringMatching(/^free .*\$0\.0000$/),
+        expect.stringMatching(/^mixed .*in:200 out:34 +\$0\.1250 \(partial\)$/),
+        expect.stringMatching(/^partial-zero .*\$0\.0000 \(partial\)$/),
+        expect.stringMatching(/^priced .*\$0\.2500$/),
+      ]);
+      const json = await runInProcess([...args, "--json"], dir, env);
+      expect(JSON.parse(json.stdout)).toEqual({ data });
+    } finally {
+      await http.close();
+    }
+  });
+
   it("exports credential-free session snapshots locally and via --url, scrubbing echoed secrets and round-tripping Schema", async () => {
     const dir = await agentWorkspace("fa-session-export-", {
       "fastagent.config.ts":
