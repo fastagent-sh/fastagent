@@ -45,6 +45,22 @@ const failedRead = (error: unknown): SessionEvent => ({
   ),
 });
 
+/** A submission has one reader. Refuse another on its first read without opening a second send or sharing events. */
+export function singleConsumer(events: AsyncIterable<MessageStreamEvent>): AsyncIterable<MessageStreamEvent> {
+  let claimed = false;
+  return {
+    [Symbol.asyncIterator]() {
+      if (claimed) {
+        return {
+          next: () => Promise.reject(agentError("invalid_request", "a submission stream can only be consumed once")),
+        };
+      }
+      claimed = true;
+      return events[Symbol.asyncIterator]();
+    },
+  };
+}
+
 export function messageStream(
   source: StreamSource,
   request: SendRequest,
@@ -181,7 +197,7 @@ export function messageStream(
     }
   }
 
-  return { [Symbol.asyncIterator]: () => leavableIterator(events(), leave, signal) };
+  return singleConsumer({ [Symbol.asyncIterator]: () => leavableIterator(events(), leave, signal) });
 }
 
 /**

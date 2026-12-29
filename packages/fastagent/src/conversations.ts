@@ -26,6 +26,7 @@ import {
   agentError,
   decodeRequest,
 } from "@fastagent-sh/client/agent-api";
+import { singleConsumer } from "@fastagent-sh/client/stream";
 import { type SqliteStoreHandle, openPostgresStore, openSqliteStore } from "./storage/instance-store.ts";
 import { log } from "./log.ts";
 import type { PostgresDatabase } from "./postgres.ts";
@@ -479,7 +480,7 @@ export function createInvoker(
         checkSignal(options?.signal);
         yield* agent.messages.stream(sendPayload(sessionId, request), options);
       }
-      return stream();
+      return singleConsumer(stream());
     },
   };
 }

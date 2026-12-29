@@ -40,6 +40,7 @@ import {
   hasEnded,
   isAwaitingAction,
 } from "../agent-api.ts";
+import { singleConsumer } from "../stream.ts";
 import { AgentHttpApi, MESSAGE_STREAM_EVENT_TYPES, Refusal, SESSION_EVENT_TYPES } from "./contract.ts";
 
 export interface ConnectOptions {
@@ -416,7 +417,7 @@ export function connectAgent(url: string, options: ConnectOptions): RemoteAgent 
         // Checked on the first read, which a refusal rejects: until then there is no stage to fail at.
         let stage: SendStage | undefined;
         let messageId: string | undefined;
-        return watched<MessageStreamEvent>(
+        const submission = watched<MessageStreamEvent>(
           Effect.try({ try: () => keyed(sendRequest, "messages.stream"), catch: read }).pipe(
             Effect.flatMap((keying) => {
               stage = keying.stage;
@@ -438,6 +439,7 @@ export function connectAgent(url: string, options: ConnectOptions): RemoteAgent 
             signal: streamOptions?.signal,
           },
         );
+        return singleConsumer(submission);
       },
       get: async (key, getOptions) => {
         const at = checked(MessageKey, key, "messages.get");
@@ -494,7 +496,7 @@ export function connectAgent(url: string, options: ConnectOptions): RemoteAgent 
     invokeStream: (invokeRequest, streamOptions) => {
       let stage: SendStage | undefined;
       let messageId: string | undefined;
-      return watched<MessageStreamEvent>(
+      const submission = watched<MessageStreamEvent>(
         Effect.try({ try: () => keyedInvoke(invokeRequest, "invokeStream"), catch: read }).pipe(
           Effect.flatMap((keying) => {
             stage = keying.stage;
@@ -514,6 +516,7 @@ export function connectAgent(url: string, options: ConnectOptions): RemoteAgent 
           signal: streamOptions?.signal,
         },
       );
+      return singleConsumer(submission);
     },
   };
 }
