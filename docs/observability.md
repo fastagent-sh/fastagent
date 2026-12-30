@@ -28,7 +28,7 @@ console.log(totals, session.usage, session.contextUsage);
 - **Session:** `session.usage` counts the session's own work. A fork inherits history but starts with empty usage. Two inputs can share one answer. Do not add a session total once per message or add it to the instance total.
 - **Context:** `session.contextUsage`, when present, estimates context size from a recent model response. A fork can inherit it. Compaction can clear it. After switching models, wait for a new response before comparing tokens with the new window. It is not an exact count of the next prompt.
 
-Treat costs as estimates, not invoices. Some providers omit pricing. A missing cost or `$0.0000` in `fastagent session list` does not establish that a call was free. An interrupted request may have no usage report. Pi Durable can count reported usage on failed attempts that DSH omits. DSH can also retain the session cost after reopening without retaining the cost on individual assistant entries.
+Treat costs as estimates, not invoices. In `fastagent session list`, `cost:n/a` means no model reported a cost. A subtotal marked `(partial)` includes only the models that reported a cost. An explicit zero appears as `$0.0000`. Even a priced model may lack reports for individual calls. An interrupted request may have no usage report. Pi Durable can count reported usage on failed attempts that DSH omits. DSH can also retain the session cost after reopening without retaining the cost on individual assistant entries.
 
 ## Enable OpenTelemetry (OTLP/HTTP)
 
