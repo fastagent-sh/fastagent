@@ -142,7 +142,9 @@ A delayed cancel can stop a later message, even on the first attempt. The return
 
 ## Streaming and reconnection
 
-Use `messages.get({ sessionId, messageId })` for one request, including queued work. `messages.stream` submits input. Calling it again without the original key can start new work.
+Each stream returned by `messages.stream` or `invokeStream` has one reader. The first read submits the input. A second reader's first read rejects with `invalid_request`, even after the first reader leaves or finishes.
+
+Calling either method again without the original key can start new work. Use `messages.get({ sessionId, messageId })` to check an existing request, including queued work.
 
 **Handle approvals while reading the stream.** An `interrupt_requested` event does not end `messages.stream`. Waiting for the loop to exit before showing the approval can leave both sides waiting. Handle the request in the loop or detach and read the message's current interrupts. The same stream can continue after a decision.
 

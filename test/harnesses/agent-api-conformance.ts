@@ -829,11 +829,13 @@ export function agentApiConformance(name: string, subject: AgentApiSubject): voi
 
       it("delivers a new message as recorded, then its events from its user entry through its done", async () => {
         const sessionId = await newSession(agent);
-        const events = await drain(agent.messages.stream({ sessionId, content: "hi" }));
+        const stream = agent.messages.stream({ sessionId, content: "hi" });
+        const events = await drain(stream);
         const message = firstOf(events);
         expect(message).toMatchObject({ sessionId, status: expect.stringMatching(/^(queued|running)$/) });
         expect(replies(events)).toEqual(["user:", "assistant:answer: hi"]);
         expect(events.at(-1)).toEqual({ type: "done", message: await ended(agent, message) });
+        await expect(drain(stream)).rejects.toMatchObject({ code: "invalid_request" });
       });
 
       it("delivers only its own message's events for a message queued behind another", async () => {

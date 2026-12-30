@@ -140,6 +140,49 @@ describe("the Agent API over HTTP", () => {
     await expect(authClient.logout("openai")).rejects.toMatchObject({ code: "not_found" });
   });
 
+  for (const binding of ["embedded", "HTTP"]) {
+    for (const method of ["invokeStream", "messages.stream"]) {
+      it.each([false, true])(`${binding} ${method} admits once per stream (caller key: %s)`, async (keyed) => {
+        const remote = binding === "HTTP" ? connectAgent(server.url, { apiKey: KEY }) : undefined;
+        const invoker = remote ?? createInvoker(agent, memoryConversationStore());
+        const session = method === "messages.stream" ? await agent.sessions.create() : undefined;
+        const input = { content: "effect", ...(keyed ? { idempotencyKey: "once" } : {}) };
+        const submit = (options?: { signal: AbortSignal }) =>
+          session
+            ? (remote ?? agent).messages.stream({ ...input, sessionId: session.id }, options)
+            : invoker.invokeStream(input, options);
+        const refuseAnotherReader = (stream: AsyncIterable<MessageStreamEvent>) =>
+          expect(stream[Symbol.asyncIterator]().next()).rejects.toMatchObject({ code: "invalid_request" });
+
+        await submit()[Symbol.asyncIterator]().return?.();
+        expect((await agent.sessions.list()).data).toHaveLength(session ? 1 : 0);
+        expect(subject.effects()).toBe(0);
+
+        const stream = submit({ signal: new AbortController().signal });
+        const reader = stream[Symbol.asyncIterator]();
+        const [first] = await Promise.all([reader.next(), refuseAnotherReader(stream)]);
+        if (first.done || first.value.type !== "message") throw new Error("expected a message receipt");
+        const { sessionId, id: messageId } = first.value.message;
+        await reader.return?.();
+        await refuseAnotherReader(stream);
+        expect(await agent.messages.get({ sessionId, messageId }, { wait: 30 })).toMatchObject({ status: "completed" });
+        expect(subject.effects()).toBe(1);
+
+        // Only a fresh method call may submit again. A caller key replays the original receipt.
+        const fresh = submit();
+        const events: MessageStreamEvent[] = [];
+        for await (const event of fresh) events.push(event);
+        await refuseAnotherReader(fresh);
+        const [receipt] = events;
+        if (receipt?.type !== "message") throw new Error("expected a fresh stream's receipt");
+        expect(receipt.message.id === messageId).toBe(keyed);
+        expect(events.at(-1)).toMatchObject({ type: "done", message: { status: "completed" } });
+        expect((await agent.sessions.list()).data).toHaveLength(session || keyed ? 1 : 2);
+        expect(subject.effects()).toBe(keyed ? 1 : 2);
+      });
+    }
+  }
+
   describe("POST /v1/invoke", () => {
     it("creates an ephemeral session, deduplicates retries by Idempotency-Key without creating a second session, and streams SSE", async () => {
       const client = connectAgent(server.url, { apiKey: KEY });
