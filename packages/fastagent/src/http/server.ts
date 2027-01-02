@@ -121,8 +121,8 @@ const json = (status: number, error: AgentError) =>
 
 /**
  * What the contract cannot say itself: a body over the limit, a body that is not JSON (which the contract answers 415
- * with a line of text) and a route it does not have, answered as refusals like any other, and `Retry-After` on every
- * refusal a Caller may send again later.
+ * with a line of text) and a route it does not have, answered as refusals like any other; the Bearer challenge on 401
+ * and `Retry-After` on every refusal a Caller may send again later.
  */
 const Edges = HttpRouter.middleware(
   (app) =>
@@ -147,6 +147,9 @@ const Edges = HttpRouter.middleware(
             400,
             agentError("invalid_request", "a request body is JSON: send Content-Type: application/json"),
           );
+        }
+        if (response.status === 401) {
+          return HttpServerResponse.setHeader(response, "www-authenticate", "Bearer");
         }
         return response.status === 429 || response.status === 503
           ? HttpServerResponse.setHeader(response, "retry-after", RETRY_AFTER_SECONDS)
