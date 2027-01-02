@@ -19,6 +19,19 @@ Qualify three claims independently:
 
 Deploy an application, not a copy of its development instance. Ship software, production dependencies and program assets. Keep instance IDs, mutable workspace, work databases and credentials out of reusable artifacts. Bind them at the destination. One application can run multiple programs and instances. Platform sessions, containers and workers need not correspond one-to-one to agents. Existing rollout and infrastructure tools can supply these bindings; no FastAgent control plane is required.
 
+## Local and self-hosted production
+
+Ship the same business program as a Node.js application or an OCI container image. A local Node.js process can run the production build directly, without a container engine or development server. The [generated project](developer-experience.md#first-five-minutes) defaults to one worker, SQLite, a retained workspace and the deployment's system shell on one host. Neither delivery form requires PostgreSQL, Redis or a cloud service. An API-only program need not allocate a workspace or enable a shell.
+
+| Delivery | What the developer runs | What survives an upgrade |
+| --- | --- | --- |
+| Native Node.js | The built application under an existing service manager or embedded in the host application | Independently bound instance state and working files outside the release directory |
+| OCI image | The application with target dependencies and required software, for example under `/app` | Retained resources mounted separately, for example at `/data`, not the container's writable layer |
+
+Docker Compose is the recommended single-server container path. Generate a standard, editable Dockerfile and Compose file. Bind a stable volume independently of the Compose project name, for example with an explicitly named external volume. A renamed project can select a different volume and an engine can create an empty one. Neither a successful mount nor its name proves [instance identity](instance-opening.md#production-identity-checks).
+
+Use existing tools such as Docker, Kamal, Kubernetes or a system service manager to run and replace processes. FastAgent supplies the application entry point, binding checks and [handoff requirements](operability.md#replace-a-worker-without-canceling-work). This does not require a deployment provider interface, cluster scheduler or Kubernetes operator.
+
 ## What changes when you move
 
 | Change | What stays the same | What the destination must supply or verify |
@@ -61,7 +74,7 @@ Start with a working control. Change one boundary at a time before combining cha
 | Case | Exercise | Independent check |
 | --- | --- | --- |
 | P1 · Package | Run from source. Pack the build, install it with production dependencies in a separate app and run without the checkout. Include a required peer declared only in `peerDependencies`. | Check declared and resolved versions. Compile independent host and remote consumers without additional engines. Inspect the installed tree and the modules actually loaded. Compare prompts, tool behavior, packaged assets and requirements. No dependency on source paths, development state or embedded credentials. |
-| P2 · Host | Run the same program with its target artifact on each claimed runtime and in a self-hosted container. Remove a required integration, then change only the deployment override. | The configured target works without a FastAgent service. A missing integration is identified before work; a build-only check cannot certify the target. |
+| P2 · Host | Run the default program under Node.js and in a self-hosted image. Test other targets as claimed. Remove a required integration, then change only the deployment override. Recreate the container under another Compose project name. | No FastAgent service or development compiler required. Verify the actual volume and original identity. Refuse missing or substituted state without initializing it. Report missing requirements before dependent work. A build alone cannot certify a target. |
 | P3 · Caller | Use the same caller locally and over authenticated HTTP. Disconnect, reconnect and retrieve the original receipt. Try an unauthorized client. | Same authorized result without resubmission, no disclosure on refusal. Compare committed events, not live chunk boundaries. |
 | P4 · Replacement | Stop a worker without cleanup after a confirmed wait. Reopen on another supported runtime, retry the original input and resolve once. | Same message, question, committed entries and one fixture action. Also test queued work without requiring interrupt support. |
 | P5 · Move | Quiesce the writer, move the complete state and workspace to another location, and verify a competing open is excluded during ownership. Repeat with missing or stale state. | Preserve identity and valid references. Apply [storage recovery checks](storage.md#recovery-checks), including refusal of unsafe restores. |

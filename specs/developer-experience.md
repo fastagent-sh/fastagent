@@ -58,6 +58,15 @@ The first four commands need no development instance or live credentials. Use a 
 - **Development:** watch actual program inputs, not instance data, workspace writes, dependencies or generated output. Apply a coherent release in a replacement worker under safe handoff. Keep the agent ID and confirmed work.
 - **Production:** build once for the target. `fastagent start` uses the existing artifact and binding, without an implicit build or development compiler.
 
+## Run in production
+
+Choose a [native process or container](portability.md#local-and-self-hosted-production). For a standalone Node.js release, build in a clean checkout with `npm ci` and `npm run build`. Deliver the build, its assets and production dependencies. Select the production resources separately from the development instance.
+
+- **First deployment of a new agent:** provision once with `npm run create` or the application's trusted provisioner. Keep the resulting identity independently of the data being opened. Skip creation for an existing agent.
+- **Start or restart:** use `npm start` with that established binding. A service manager can run this command on boot. Never put creation in a restart policy or run it as a fallback after a failed load.
+- **Single-server Compose:** use the generated Dockerfile and Compose file. Provision the selected volume and new agent explicitly, then start the service with `docker compose up -d --wait` and a [readiness check](operability.md#check-service-health). A detached launch alone does not verify admission.
+- **Upgrade:** prepare the new release before stopping the old worker. Follow the [replacement sequence](operability.md#replace-a-worker-without-canceling-work) and reuse the binding. If activation fails, preserve the data and report the failed prerequisite. Restore a previous release only if it can safely resume the current state.
+
 ## Define the X Growth Agent
 
 One application can contain `agents/growth/instructions.md`, native tools in `agents/growth/tools/*.tool.ts`, the complete `skills/research/` tree and reusable prompts. Share code with a support agent through ESM exports. Keep the publication ledger and external scheduler in the application.
