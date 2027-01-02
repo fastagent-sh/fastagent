@@ -39,7 +39,7 @@ export default {
 
 Use a durable workspace and the deployment's system shell by default. An author can remove the selection. No implicit extra sandbox. Do not generate unused resource directories, a default credentials example, a Git repository or a commit. The package manager generates the lockfile; commit it with the source, never the development state.
 
-Map `create`, `dev`, `build` and `start` scripts to the corresponding local `fastagent` commands. Provide `typecheck` via `tsc --noEmit` and `test` via `node --test test/*.test.ts`. After cloning:
+Map `create`, `dev`, `build` and `start` scripts to the corresponding local `fastagent` commands. Provide `typecheck` via `tsc --noEmit` and `test` via `node --test "test/*.test.ts"`. After cloning:
 
 ```bash
 npm ci
@@ -50,13 +50,30 @@ npm run create
 npm run dev
 ```
 
-The first four commands need no development instance or live credentials. Use a real native harness and temporary persistent storage with a controlled model. Load the actual project, invoke, verify a deterministic answer, close, reopen and read the original message without another model call. An empty suite is not a passing starter.
+The first four commands require neither a development instance nor live credentials for models or business services. [Test the source](#test-the-source-and-the-release) before building. Run creation only when establishing a new instance.
 
 - **New instance:** `fastagent create` establishes a new durable lifecycle. With `--no-install` the generator writes only source files. If installation fails, preserve edits, report the failed step and continue via the package manager and explicit creation. If creation may have committed, [reconcile first](instance-opening.md#interrupted-creation).
 - **Existing instance:** `dev`, `start`, `invoke` and `--last` never infer first use. A missing binding can also mean lost storage. Explain how to restore existing work or explicitly create a genuinely new agent.
 - **Live model:** reuse an [authorized unambiguous selection](requirements.md#consumer-declarations). Otherwise return `need_user_action` immediately with a concrete next step such as listing models, selecting `--model` or authorizing the chosen provider. Do not wait for terminal input. Distinguish a malformed flag (exit 2) from a runtime refusal (exit 1).
-- **Development:** watch actual program inputs, not instance data, workspace writes, dependencies or generated output. Apply a coherent release in a replacement worker under safe handoff. Keep the agent ID and confirmed work.
+- **Development:** watch the selected program's source, local imports and resources, including instructions, tools, skills, prompts and MCP declarations. Exclude instance data, workspace writes, installed dependencies and generated output. Apply edits as [one coherent program](program-loading.md#activation-and-replacement), normally by [replacing the worker](operability.md#replace-a-worker-without-canceling-work). Keep the same agent and work. Report broken edits and allow a corrected save to retry. Explain when an external input needs a manual restart. Embedded hosts can use their own watcher.
 - **Production:** build once for the target. `fastagent start` uses the existing artifact and binding, without an implicit build or development compiler.
+
+## Test the source and the release
+
+The generated `test/agent.test.ts` loads the current project, not a previous `dist/`. Bind a controlled native model through the normal SDK or integration, for example Pi AI's `fauxProvider()` in a test-local registry. Declare direct test dependencies in the project. No global provider registration, private imports, production configuration edits or fallback to a live model.
+
+Use the real harness with a fresh temporary database and any required workspace. Create an instance, invoke it and check both the actual model input and the deterministic answer. Close it, load the same instance and read the original message by ID. Verify its answer and that the model call count did not increase. Release handles and remove test resources even on failure. Never use the developer's instance or write to live business services.
+
+Keep `npm test` an ordinary project script. The starter uses `node:test`; existing applications can keep their runner. Use the public fixtures of the selected harness or model library. This path needs no `@fastagent-sh/fastagent/testing` entry, separate runtime or FastAgent test runner.
+
+| Question | Evidence |
+| --- | --- |
+| Does the business rule work? | Exercise application code directly with controlled external clients. |
+| Did the agent follow the intended path? | Use the actual program and harness. Check model inputs, offered tools, arguments, results and independent effects. A fixed reply alone can hide broken instructions. |
+| Did the work survive? | Replace the process without cleanup at a confirmed boundary. Verify original receipts, files, pending decisions and subsequent actions against actual storage. A scripted agent can test a caller, not durability. |
+| Is the result useful? | Run evaluations separately with an explicit dataset and criteria. Opt into live models, budgets and authorized external resources separately from offline tests. |
+
+FastAgent CI owns runtime and integration [conformance](harness-contract.md#conformance-cases). Applications test their own behavior and critical paths. Before release, install the actual packed package in an independent consumer or run the final image without the checkout. Verify the [delivered program](portability.md#portability-checks), including resources and execution dependencies. The deployment owner verifies bindings, handoff and [recovery](storage.md#backup-move-and-restore) on the intended target.
 
 ## Run in production
 
@@ -188,7 +205,8 @@ The harness receives the decision. Inspect the [remaining interrupts](durability
 
 1. Generate from scratch and from a clone. Check the six source files and lockfile, one automatic instance only on successful fresh setup, and independent IDs after explicit creation. Compare a clean clone with total local state loss. No load path creates state.
 2. Fail installation, edit instructions and retry installation. Verify no overwritten edits or partial agent publication. Test no-install mode and an existing ESM and CommonJS monorepo with conflicting scripts.
-3. Run the offline test without credentials and with the development store absent. Break the fixture expectation to verify failure. Build, then start with production dependencies only. Refuse missing artifacts without compiling.
-4. Change program inputs during work. Verify a coherent replacement, no reload from generated files, no hidden model fallback and no re-execution on observation.
+3. In generator CI, type-check and run the offline test with no build, development store, network or live grants after installation. Verify the lifecycle case actually passed. Repeat with the test missing, empty or skipped and with only an unrelated passing test. None qualifies the starter, even with exit 0. Break an assertion and verify failure and cleanup.
+4. Change an imported module and instructions during work. Observe the code and instructions used together on each request. Break an edit, repair it and verify the original instance and history. No mixed versions, reload from generated files, hidden model fallback or re-execution on observation.
 5. Generate each target with an import trap and no cloud credentials. Edit the files and repeat. Verify no import, provisioning, deployment or lost edits. Start Compose without setup on an empty volume: no instance appears. Provision explicitly, restart without creation and verify the independent binding.
 6. Compare human and JSON [deployment checks](portability.md#checking-a-deployment) with only an artifact, an unavailable selected harness and an unverified volume. Verify the scope, known failures and unchecked requirements. Validate a broken Compose file separately with Compose. No successful static check implies readiness.
+7. Build, then change a required source instruction while keeping the fixture reply fixed. The source test must detect the change despite the stale build. Restore, rebuild and run with production dependencies only. Change the installed resource separately and verify the release check catches it. Refuse missing artifacts without compiling.
