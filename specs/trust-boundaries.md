@@ -27,6 +27,8 @@ The same code can act on behalf of different callers. Trust in the implementatio
 
 For example, the host may load its own `instructions.md`. An agent may edit `report.md` in its assigned workspace. A path in a user message cannot grant access to another instance's files. All three involve file access; the filename or tool name alone cannot decide permission.
 
+Use existing platform controls for the permissions they enforce. Permission to invoke a service or reuse a pinned session need not include permission to review work. Isolation between virtual machines does not restrict a shell inside one from using the host application's execution role. Check effective access, including credentials available through metadata services. Enforce any required separation at the resource or execution boundary.
+
 ## When to check
 
 - **At setup**, derive requirements from the effective tool selection and compare them with the deployment's bindings. Reject known conflicts. An unallocated resource is [unverified](environment.md#where-to-check), not ready.
@@ -71,8 +73,8 @@ Use synthetic credentials and two independently authorized instances. Observe re
 1. Select an editor once. Run it twice on an authorized workspace, then repeat on a read-only mount. Verify the first two edits, no duplicate permission declaration and no alternate write on refusal.
 2. Place a tool in the selected program and a lookalike in the workspace. Restart and inspect the package separately. Only the trusted tool registers on activation; inspection imports neither.
 3. Bind the publisher's client for A but no shell credential. Check an unrelated tool and a nested child process. Neither receives the publisher's secret. Try another account through a direct and a nested call; neither may publish there.
-4. Select a shell with restricted network access. Verify that a child process cannot reach a denied fixture destination. Remove the required isolation and verify refusal before executing a command on the host. As a control, use the existing system shell without additional isolation. Verify the explicit tool selection, actual working directory and scoped child variables.
-5. Give a caller access to one receipt but no review authority. Refuse its decision without consuming the wait. Let an authorized reviewer approve, then revoke resource access before dispatch. Verify zero protected writes and no lost decision.
+4. Select a shell with restricted network access. Verify that a child process cannot reach a denied fixture destination. Remove the required isolation and verify refusal before executing a command on the host. As a control, use the existing system shell without additional isolation. Verify the explicit tool selection, actual working directory and scoped child variables. Where isolation from a host role is claimed, also test access to a protected fixture resource using ambient credentials.
+5. Give a caller access to one receipt but no review authority. Include a caller admitted by the platform to the correct session. Refuse its decision without consuming the wait. Let an authorized reviewer approve, then revoke resource access before dispatch. Verify zero protected writes and no lost decision.
 6. Test startup with a missing volume, then a valid but wrong instance. Separately delay a write from a former owner until after handoff. Check that startup never initializes replacement state and that the delayed write cannot supersede the successor's work.
 
 On refusal, identify the unmet requirement and the next safe action within the caller's scope. Preserve confirmed work. Do not expose secret values or another instance's content in diagnostics.

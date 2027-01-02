@@ -356,7 +356,9 @@ Read `m42` directly. If only the key and target are known, use `messages.get({ .
 
 A client that loses the reply may know less than the server. Preserve the original target locally. Never infer `not_applied` from a status code alone. Use `unconfirmed` for an uncertain write when there is no more specific cause.
 
-Stored execution errors, pure read errors and their stream errors carry no write commitment. After the first valid submission receipt, the SDK reports a delivery failure with `commit: "applied"`, the receipt IDs, original target and supplied or generated key. Combine local evidence with any server error, including on abort. A raw HTTP caller that omitted a key must not be assigned a fictitious one. Do not let the abort reason replace them. Do not automatically repeat an uncertain mutation.
+Stored execution errors, pure read errors and their stream errors carry no write commitment. After the first valid submission receipt, the SDK reports a delivery failure with `commit: "applied"`, the receipt IDs, original target and supplied or generated key. Combine local evidence with any server error, including on abort. A raw HTTP caller that omitted a key must not be assigned a fictitious one. Do not let the abort reason replace them.
+
+Do not automatically repeat an uncertain mutation. Apply this rule at every transport layer, including cloud SDKs and proxies. Disable incompatible default retries. Safe reads can use bounded retries. If a write is known not to have committed, retry only as the operation permits. Preserve the authorized caller scope, original target, intent and key across any retry.
 
 ## HTTP binding
 
