@@ -83,13 +83,13 @@ A caller sends `{ content: "Publish", idempotencyKey: "job1" }` and loses the re
 
 Preserve the [original request scope](session-model.md#retries-and-identity-reuse). Within the retry window, resolve a scoped input key to the original session and message or recognize retirement. A read must not submit work, create a session or wake a worker. A per-session index alone cannot recover an omitted selector.
 
-For `conversation`, retain the binding independently of any individual request key. A new event in that thread still needs the same session after earlier keys expire. A native document or indexed admission can establish the association without a separate database or a second copy of the message.
+For `sessionKey`, retain the binding independently of any individual request key. A new event in that thread still needs the same session after earlier keys expire. A native document or indexed admission can establish the association without a separate database or a second copy of the message.
 
 - **Before acceptance:** native preparation may allocate an ID or write a header. Keep it out of public lookup, listing and latest-session selection. It must not authorize execution. Reuse or reclaim abandoned preparation only after excluding an outstanding commit.
-- **At acceptance:** commit visibility of the new session, its first receipt, any thread binding and any retry association together. Competing first inputs to a thread must not expose two sessions. Enforce the [same-session key conflict](session-model.md#retries-and-identity-reuse) at the admission commit, including when a thread name and its session ID race. Distinct events can each be admitted to that history. A lost reply must not make work depend on a retry.
+- **At acceptance:** commit visibility of the new session, its first receipt, any thread binding and any retry association together. Competing first inputs to a thread must not expose two sessions. Enforce the [same-session key conflict](session-model.md#retries-and-identity-reuse) at the admission commit, including when a thread name and its session ID race. Distinct events can each be admitted to that history. A lost reply must not make work depend on a retry. Preserve committed admission order, the effective composed input and sufficient original intent to check retry equivalence even after prompt or skill changes.
 - **After deletion:** preserve retirement of the session ID and external thread binding beyond the retry window. Keep enough evidence to refuse a still-recognized retry without retaining the deleted content.
 
-Explicit `sessions.create` commits a session without input and has its own retry scope. A reusable business name belongs to the application. If a caller-chosen session ID differs from the harness's ID, keep the binding with session creation and honor its retirement.
+Explicit `sessions.create` commits a session without input and has its own retry scope. The service allocates the session ID. A caller-supplied business identifier may select an external thread through first input, never the session ID to allocate.
 
 ## Write ownership
 

@@ -11,7 +11,7 @@ After a worker disappears, an authorized replacement must be able to identify th
 
 ## Scope of a claim
 
-Identify the instance, compatible definition and harness, retained data, execution location, and failures covered. A durable configuration must survive loss of the worker process **without shutdown hooks**, provided its durable resources survive. Claims about replacement on another host also require access to those resources independently of the original host. A client disconnect, a clean restart, a process crash, and loss of the worker's disk are separate tests.
+Identify the instance, compatible program and harness, retained data, execution location, and failures covered. A durable configuration must survive loss of the worker process **without shutdown hooks**, provided its durable resources survive. Claims about replacement on another host also require access to those resources independently of the original host. A client disconnect, a clean restart, a process crash, and loss of the worker's disk are separate tests.
 
 - The deployment supplies durable resources and states retention, retry windows, and access limits. Expiring a retry key does not discard accepted work. Do not expire information needed by unfinished work without an explicit disposition.
 - The runtime verifies [identity and authority](architecture.md#opening-and-recovering-an-instance) before exposing content or resuming. A matching ID alone cannot prove that a restored copy is current. A former owner cannot advance work after handoff.
@@ -46,12 +46,12 @@ The following observations describe the [Agent API](agent-api.md), not a require
 | Observation | What the caller can rely on |
 | --- | --- |
 | Accepted | Recover the same message ID, session, input, and any supplied retry key. This does not imply the input has run. |
-| `awaiting_approval` or `input_required` | Recover the pending requests, their owners, the continuation, and any outputs required to act on the requests. No dependent action proceeds without its required decision. |
+| `requires_action` | Recover the pending requests, their owners, the continuation, and any outputs required to act on the requests. No dependent action proceeds without its required decision. |
 | Decision accepted | Preserve the decision before advancing. A duplicate cannot advance work twice. Other requests may remain pending. Approval does not prove dispatch or success. |
 | `completed` | Recover the outcome, any answer, and every output promised by completion. A tool-only success may have no text. No required decision is outstanding. |
 | `incomplete`, `failed`, or `canceled` | Preserve the terminal disposition and previously confirmed work. Failure includes an error. A stop does not undo a dispatched call. |
 
-**Shared work.** Each interrupt has one stable owner message and at most one accepted decision. Every message whose outcome still depends on the decision remains nonterminal. A waiting snapshot includes the full set blocking that message and each request's owning message ID. If the caller cannot see that set, refuse the observation rather than returning a partial set or hiding the wait. Resolve against the owner only. For each affected message, report `awaiting_approval` if its blocking set includes an approval, otherwise `input_required` for pending input. Recompute after each decision. Do not attach unrelated queued messages to the wait.
+**Shared work.** Each interrupt has one stable owner message and at most one accepted decision. Every message whose outcome still depends on the decision remains nonterminal. A waiting snapshot includes the full set blocking that message and each request's owning message ID. If the caller cannot see that set, refuse the observation rather than returning a partial set or hiding the wait. Resolve by the stable interrupt ID and verify its owner. Project `requires_action` for either kind or a mixture, without priority. Recompute after every decision. A subsequent question needs a new ID even within the same call. Do not attach unrelated queued messages to the wait.
 
 **Dispatch and settlement.** Check the decisions required by each operation. An independent approved action can proceed while another waits. A joint prerequisite must be explicit in application or harness policy; sharing a message or tool batch does not create one. Report all currently pending blockers, not hypothetical future requests. No message settles while its own blockers remain.
 

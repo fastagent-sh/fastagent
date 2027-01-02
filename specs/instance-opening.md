@@ -1,32 +1,30 @@
 ---
-title: Define, create, start, and connect to an agent
+title: Create, load, and connect to an agent
 status: proposed
 ---
 
-# Define, create, start, and connect to an agent
+# Create, load, and connect to an agent
 
-> **Target behavior, not the released SDK.** Today `defineAgent()` types a configuration object and [embedding](../docs/embedding.md) uses `openAgent()`, which can initialize missing state. The proposed `startAgent()` requires an existing instance. SDK signatures and migration require separate review.
-
-Create a **new instance**, start **an existing instance on this host**, or connect to **a service that runs it**. Starting can resume accepted work before the caller sends a message or checks status. Do not use startup for inspection.
+> **Proposed lifecycle.** For current behavior see [embedding](../docs/embedding.md). Loading can resume accepted work before the caller sends a message. For inspection use [non-activating reads](operability.md#inspect-work-without-activating-it).
 
 ## Four operations
 
 | Operation | Contract |
 | --- | --- |
-| `defineAgent()` | Describe a reusable program without creating an instance or allocating live resources. |
-| `createAgent()` | Establish a new identity and return a ready local handle by default. |
-| `startAgent()` | Activate the intended existing instance and return a local handle. Never create replacement state. |
-| `connectAgent()` | Access an existing service through a remote handle. Connecting does not activate an instance. |
+| `await createAgent(source, options?)` | Create a new durable agent and return its ready local handle. |
+| `await loadAgent(source, options?)` | Activate the intended existing agent. Never create replacement state. |
+| `connectAgent(url, options?)` | Return a remote caller handle. Connecting does not activate an instance. |
+| `await agent.close()` (local only) | End this handle's participation and release owned resources. Idempotent; not cancellation, drain or deletion. |
 
-The host calls top-level `createAgent()` or `startAgent()` with a definition it constructs, [loads from a directory](authoring.md#choose-the-source-explicitly) or imports from a package. The definition can contain executable tools and factories, but it has no lifecycle methods. The host selects the runtime. A service client needs only `connectAgent()` and no access to storage. Creation and startup are not remote Agent API operations.
+Pass a [selected directory, URL, TypeScript or ESM source, or imported program](authoring.md#choose-the-source-explicitly) to the appropriate integration. No intermediate definition or separate start step is required. Await the local operation before calling methods. A remote client has no worker lifecycle or native control privileges.
 
-Validate `createAgent` and `startAgent` options at runtime before applying defaults, allocating resources or touching instance state. Reject unknown fields, invalid values and incompatible combinations, including options passed through variables or spreads. Only omission selects a default. For example, `activate` belongs to creation only; a misspelled flag must never start a worker.
+Validate options before defaulting, allocating resources or touching state, including variables and spreads. Reject unknown fields, invalid values and conflicting selectors. On load, use exactly one of a stable `id`, a scoped `name` or, when both are omitted, an established default binding. Never guess the selector from the spelling. A name can be reassigned; save `agent.id` for continuation. `agent.name` is optional. `root` and `database` locate resources, not agents.
 
 ## Creation contract
 
 1. Verify that the host is authorized to create an instance for the selected program and that the target is unused. A store that cannot be read is not an empty store. An instance with no messages is still an existing instance.
-2. Establish one stable identity and commit its binding to the initial state. FastAgent generates the identity for local creation. Concurrent creators for the same target must not establish competing instances. A losing call cannot overwrite or silently adopt the winner.
-3. Return a ready handle to that exact instance by default. A host may request initialization alone and receive the identity without starting a worker, invoking tool factories, starting native plugins or requiring execution credentials. Creation itself must not invoke a model, dispatch a tool, or start a service.
+2. Acquire exclusive creation rights before initialization. Generate a fresh local ID, bind the initial native state and required resources, then publish one complete identity binding. A competing create must not overwrite or adopt the winner. A requested name must be free in its scope.
+3. Activate only after publication. Return the handle for exactly that agent. Creation submits no user input, invokes no model or tool and starts no server. Provisioning alone is an internal step, not an activation flag on either SDK operation.
 
 A trusted application or infrastructure provider may already have provisioned the instance. In that case start the existing instance without a second creation, ID or registry. The provider must establish the same guarantees, including unique creation, retirement and [independent verification](#production-identity-checks) before the first session. If a customer key can name successive agents, distinguish each lifetime independently of that key. An existing directory is never proof of provisioning.
 
@@ -38,11 +36,11 @@ A trusted application or infrastructure provider may already have provisioned th
 
 ## Opening contract
 
-Before `startAgent()` can release work, verify the intended instance and the program selected by the deployment. A directory locates data; its path does not establish identity. A package name alone cannot establish [upgrade compatibility](runtime-mutability.md#which-program-runs).
+Before `loadAgent()` can release work, verify the intended instance and the program selected by the deployment. A directory locates data; its path does not establish identity. A package name alone cannot establish [upgrade compatibility](runtime-mutability.md#which-program-runs).
 
 | Condition | Required behavior |
 | --- | --- |
-| Ambiguous target or insufficient access | Refuse. A definition name is not authorization. |
+| Ambiguous target or insufficient access | Refuse. A program name is not authorization. |
 | Missing, inaccessible, or incompatible instance state | Distinguish the cause, preserve existing data and refuse activation before native repair. An empty namespace for another harness cannot substitute for the original history. |
 | Required identity check fails | Refuse before exposing user content, restoring files, or running work. Do not disclose the other account's identity. |
 | Conflicting ownership | Coordinate a safe handoff or report contention. Do not allow conflicting runtime commits. |
@@ -55,7 +53,7 @@ For copied or restored state, verify the [recovery set and writer transfer](stor
 
 ### Production identity checks
 
-Every restart requires trusted evidence of [which agent to expect](domain-model.md#instance-identity) independent of the state being opened. When opening a location directly, supply the expected instance ID. A trusted host binding may perform the equivalent check. A local `root` locates files; shared storage needs an explicit target independent of the program's display name.
+Verify [which lifetime to load](domain-model.md#instance-identity) independently of the state being opened. Resolve a name or established default to the intended ID under trusted authority. For a direct storage location supply `id` or an equivalent independent binding. A tenant or shop ID is sufficient only if it identifies exactly one non-reused lifecycle. No duplicate ID or kernel registry is required. Bind each remote base URL to one lifetime through replacements and upgrades. A moving alias may aid discovery but cannot safely identify a retry; never reuse retired lifecycle addresses.
 
 Reject missing, invalid or mismatched evidence. Recheck the identity, native state and required workspace bindings under [write ownership](storage.md#write-ownership) before native repair or dispatch. A prior lookup can race a target replacement. Checking the returned handle is too late.
 
@@ -67,66 +65,48 @@ Keep conflicting writers excluded until they can no longer commit, or require en
 
 ## Defaults and limits
 
-- **Quickstart:** the CLI may provision a fresh project's development target once and keep its trusted identity outside that target. Never infer first use from missing state or a missing identity record. Repeating `init` must not reset an agent.
-- **Restarts:** `fastagent start`, `--last`, explicit storage targets, and subsequent CLI invocations require existing state. Never fall back to `createAgent()` when `startAgent()` fails.
+- **New project:** the standalone generator provisions a fresh development agent after installation. Keep trusted identity evidence independent of the resource being opened. A clone needs an explicit `fastagent create`. Adding program files with `fastagent init` never provisions or resets an instance.
+- **Restarts:** `dev`, `start`, `invoke` and `--last` require existing state. Missing identity or storage cannot distinguish a new checkout from lost work. Never fall back from load to create.
 - **Replacement:** reuse of a retired location creates a new identity. A compatible [program upgrade](domain-model.md#program-upgrades) retains the original identity.
 
 ## Candidate SDK syntax
 
-The operation names and outcomes above are the design baseline. The option names, return fields, and storage examples below are **illustrative**. They do not require a public storage provider, binding object, or central registry.
-
 ### Local development
 
-Assume `growth-agent.ts` exports a [definition](authoring.md#start-in-an-application). The application keeps `projects` outside the work directory. The same operations apply to a loaded directory or installed package.
-
 ```ts
-import { resolve } from "node:path";
-import { createAgent, startAgent } from "@fastagent-sh/fastagent";
-import growthAgent from "./growth-agent.ts";
+import { createAgent, loadAgent } from "@fastagent-sh/fastagent";
 
-const root = resolve("./data/project-a");
-const agent = await createAgent(growthAgent, { root });
-try {
-  await projects.saveAgentId(projectId, agent.id);
-  await agent.invoke({ content: "Research developer questions about shared files." });
-} finally {
-  await agent.close();
-}
+const fresh = await createAgent("./agent", { name: "campaign" });
+const id = fresh.id;
+await fresh.close();
 
-const expectedId = await projects.getAgentId(projectId);
-if (!expectedId) throw new Error("Missing agent identity for this project");
-const restarted = await startAgent(growthAgent, { root, expectedId });
+const same = await loadAgent("./agent", { id });
 try {
-  console.log(restarted.id === expectedId); // true
+  console.log(same.id, same.name);
 } finally {
-  await restarted.close();
+  await same.close();
 }
 ```
 
 ### Initialize without activating
 
-A provisioning job can request only an identity receipt. Save it in the same independent application record before starting a worker.
-
-```ts
-const { id } = await createAgent(growthAgent, { root, activate: false });
-await projects.saveAgentId(projectId, id);
-```
+The generator, `fastagent create` or a trusted provisioner may establish and return the binding without running factories, starting native plugins or requiring execution credentials. Publish only once. A failed installation must not publish an agent.
 
 ### Start or restart
 
-Use the same checked startup as in [local development](#local-development) after either form of creation. If saving the identity fails, [reconcile creation](#interrupted-creation) before retrying. Do not read the expected ID from the storage being verified.
+Use `await loadAgent(program, { name: "campaign" })` to select today's named instance, or `await loadAgent("./agent")` for an established default. For a remote lifecycle, import `connectAgent` from `@fastagent-sh/client`. The handle from `connectAgent(url, { apiKey })` exposes its ID through `info()`. Save the stable address and message ID for automation. No preliminary discovery call is necessary.
 
 ## Acceptance cases
 
 Exercise local and shared backends where applicable. Inspect durable state and external effects, not just return values.
 
-1. Create two independent agents from one definition. Both handles are immediately usable, with different identities and no work submitted by creation itself.
+1. Create two independent agents from one program. Both handles are immediately usable, with different identities and no work submitted by creation itself.
 2. Close and reopen an unused agent. Its identity is unchanged. A second create fails. Repeat with a trusted external binding and verify no duplicate provisioning. An empty replacement volume or unknown database key cannot be opened.
-3. Initialize without activation while execution credentials and plugin services are unavailable. Verify the identity receipt, no factory or plugin startup and no dispatch. Pass a variable with `actviate: false` (misspelled) to creation, then pass `activate: false` to startup. Both must fail before allocation, state changes or activation. Supply the prerequisites, start the instance, interrupt accepted work and replace the worker. Verify that startup can resume it without a new submission. Constructing a remote client must not start a local worker.
+3. Initialize without activation while execution credentials and plugin services are unavailable. Verify the identity receipt, no factory or plugin startup and no dispatch. Pass an unsupported activation flag to both SDK operations and a misspelled selector via a spread to `loadAgent`. All must fail before allocation, state changes or activation. Supply the prerequisites, start the instance, interrupt accepted work and replace the worker. Verify that startup can resume it without a new submission. Constructing a remote client must not start a local worker.
 4. Point A at B's valid state. Strict opening cannot expose B's work. Repeat with missing and invalid verification evidence. Swap the target after a successful preflight but before acquiring ownership. Verify no native repair or dispatch.
 5. Race two creators for one target. Only one creation commits. The loser does not acquire a handle.
 6. Interrupt creation before commit, fail activation after commit, and lose the response. Verify each [recovery path](#interrupted-creation) without duplicate initialization.
 7. Attempt a conflicting open during handoff. Verify the same identity afterward and that the former owner cannot overwrite confirmed progress. Fail activation and release separately and together. Check both failures remain diagnosable, conflicting reuse is blocked while ownership is uncertain, and borrowed resources still work.
-8. Retire A and create B at the same location. A's trusted identity must not activate B even with the same definition. Repeat with a reused application account key.
-9. Run the local Quickstart, remove the store, and retry with and without `--last`. Neither invocation may create replacement state. Restore the original store, remove only the independent identity record and verify the same refusal.
+8. Retire A and create B at the same location. A's trusted identity must not activate B even with the same program. Repeat with a reused application account key.
+9. Run the local Quickstart, remove the store, and retry with and without `--last`. Neither invocation may create replacement state. Restore the original store, remove only the independent identity record and verify the same refusal. Compare a clean clone and total local state loss. Require explicit creation in the former, and preserve recoverability in the latter. Reject a dual selector even if both resolve to the same instance. Reassign a name and verify that the former ID cannot follow it.
 10. Open a populated instance with an incompatible harness and an empty native namespace. Verify no new history, dispatch or decision consumption. Reopen with the original compatible harness and recover the same receipts, queue and pending wait.
