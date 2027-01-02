@@ -34,10 +34,11 @@ import type { AgentConfig } from "@fastagent-sh/fastagent";
 
 export default {
   builtinTools: ["read", "write", "edit", "bash"],
+  environment: { workspace: "durable" },
 } satisfies AgentConfig;
 ```
 
-Use a durable workspace and the deployment's system shell by default. An author can remove the selection. No implicit extra sandbox. Do not generate unused resource directories, a default credentials example, a Git repository or a commit. The package manager generates the lockfile; commit it with the source, never the development state.
+Ship the [retention requirement](requirements.md#authoring-surface) with the program. The tools alone do not require durable files. Bash uses the deployment's system shell. Authors can remove either choice independently. No implicit extra sandbox. Do not generate unused resource directories, a default credentials example, a Git repository or a commit. The package manager generates the lockfile; commit it with the source, never the development state.
 
 Map `create`, `dev`, `build` and `start` scripts to the corresponding local `fastagent` commands. Provide `typecheck` via `tsc --noEmit` and `test` via `node --test "test/*.test.ts"`. After cloning:
 
@@ -57,6 +58,25 @@ The first four commands require neither a development instance nor live credenti
 - **Live model:** reuse an [authorized unambiguous selection](requirements.md#consumer-declarations). Otherwise return `need_user_action` immediately with a concrete next step such as listing models, selecting `--model` or authorizing the chosen provider. Do not wait for terminal input. Distinguish a malformed flag (exit 2) from a runtime refusal (exit 1).
 - **Development:** watch the selected program's source, local imports and resources, including instructions, tools, skills, prompts and MCP declarations. Exclude instance data, workspace writes, installed dependencies and generated output. Apply edits as [one coherent program](program-loading.md#activation-and-replacement), normally by [replacing the worker](operability.md#replace-a-worker-without-canceling-work). Keep the same agent and work. Report broken edits and allow a corrected save to retry. Explain when an external input needs a manual restart. Embedded hosts can use their own watcher.
 - **Production:** build once for the target. `fastagent start` uses the existing artifact and binding, without an implicit build or development compiler.
+
+### See work survive a restart
+
+Once you opt into a live model, use a second terminal in the project directory. Target the running development agent. Use the returned `id` in place of `m42` below. Check that the work completed and the file exists in the reported workspace.
+
+```bash
+npm exec -- fastagent invoke --json "Write a short project checklist to checklist.md"
+message_id='m42'
+npm exec -- fastagent message get "$message_id"
+```
+
+Stop the development server and run `npm run dev` again. Check the same agent ID, then read the original message and start a fresh session without a selector:
+
+```bash
+npm exec -- fastagent message get "$message_id"
+npm exec -- fastagent invoke --json "Read checklist.md and append a testing section."
+```
+
+Verify the new session ID and the updated file, including the original checklist. Neither setup nor the offline test runs this live walkthrough.
 
 ## Test the source and the release
 
@@ -210,3 +230,4 @@ The harness receives the decision. Inspect the [remaining interrupts](durability
 5. Generate each target with an import trap and no cloud credentials. Edit the files and repeat. Verify no import, provisioning, deployment or lost edits. Start Compose without setup on an empty volume: no instance appears. Provision explicitly, restart without creation and verify the independent binding.
 6. Compare human and JSON [deployment checks](portability.md#checking-a-deployment) with only an artifact, an unavailable selected harness and an unverified volume. Verify the scope, known failures and unchecked requirements. Validate a broken Compose file separately with Compose. No successful static check implies readiness.
 7. Build, then change a required source instruction while keeping the fixture reply fixed. The source test must detect the change despite the stale build. Restore, rebuild and run with production dependencies only. Change the installed resource separately and verify the release check catches it. Refuse missing artifacts without compiling.
+8. Run the [restart walkthrough](#see-work-survive-a-restart) with a controlled model. Check the original receipt without another model request. Verify a fresh history with no prior transcript, an actual read of the retained file and the appended section. Deploy the same built program with only temporary storage for files: refuse the unmet retention requirement before promising durable work. A bare API-only program needs no workspace.

@@ -67,17 +67,29 @@ function agentApiBindings(markdown) {
   const bindings = Array.from(rows, ([, method, route]) => [method.replace(/\(\)$/, ""), route]);
   const routes = new Map(bindings);
   assert.equal(routes.size, bindings.length, "Duplicate SDK binding in specs/agent-api.md");
-  assert.equal(routes.size, 21, "Expected 20 operations plus the second message lookup");
-  for (const [name, route] of [
-    ["models", "GET /models"],
-    ["messages.events", "GET /messages/{id}/events"],
-    ["messages.withdraw", "POST /messages/{id}/withdraw"],
-    ["interrupts.resolve", "POST /interrupts/{id}/resolve"],
-  ]) assert.equal(routes.get(name), route, name);
-  assert.equal(routes.get("messages.get(id)"), "GET /messages/{id}");
-  assert.equal(routes.get("messages.get(key)"), "GET /messages");
-  assert.equal(routes.get("invoke"), "POST /invoke");
-  assert.equal(routes.get("stream"), routes.get("invoke"));
+  assert.deepEqual(Object.fromEntries(routes), {
+    info: "GET /agent",
+    models: "GET /models",
+    usage: "GET /usage",
+    invoke: "POST /invoke",
+    stream: "POST /invoke",
+    "messages.get(id)": "GET /messages/{id}",
+    "messages.get(key)": "GET /messages",
+    "messages.steer": "POST /messages/{id}/steer",
+    "messages.events": "GET /messages/{id}/events",
+    "messages.withdraw": "POST /messages/{id}/withdraw",
+    "interrupts.resolve": "POST /interrupts/{id}/resolve",
+    "sessions.create": "POST /sessions",
+    "sessions.get": "GET /sessions/{id}",
+    "sessions.list": "GET /sessions",
+    "sessions.update": "PATCH /sessions/{id}",
+    "sessions.delete": "DELETE /sessions/{id}",
+    "sessions.entries": "GET /sessions/{id}/entries",
+    "sessions.events": "GET /sessions/{id}/events",
+    "sessions.cancel": "POST /sessions/{id}/cancel",
+    "sessions.compact": "POST /sessions/{id}/compact",
+    "sessions.attachment": "GET /sessions/{id}/attachments",
+  });
   assert.equal(new Set(routes.values()).size, routes.size - 1, "Only invoke and stream share an HTTP route");
 
   return `
@@ -109,6 +121,15 @@ const active: readonly import("./agent-api.js").MessageId[] = (await agent.sessi
 type InvokeRequest = Parameters<Agent["invoke"]>[0];
 type MessageRef = Parameters<Agent["messages"]["get"]>[0];
 type Reject<T extends false> = T;
+const partial: import("./agent-api.js").Usage = {
+  coverage: "partial", models: { reasoning: { inputTokens: 100 }, draft: { outputTokens: 0 } }, tools: { search: { cost: 0.02 } },
+};
+const image = { type: "image", mimeType: "image/png", data: "AQ==" } as const;
+await agent.invoke({ content: [{ type: "text", text: "Describe" }, image] });
+type ContentRequest = InvokeRequest | Parameters<Agent["stream"]>[0] | Parameters<Agent["messages"]["steer"]>[1];
+type Reference = { type: "image"; mimeType: string; ref: string };
+type HistoryImage = Reject<{ content: [Reference] } extends ContentRequest ? true : false>;
+type MixedImage = Reject<{ content: [Reference & typeof image] } extends ContentRequest ? true : false>;
 type Both = { sessionKey: string; sessionId: SessionId };
 type DualInput = Reject<Both & { content: string } extends InvokeRequest ? true : false>;
 type DualLookup = Reject<Both & { idempotencyKey: string } extends MessageRef ? true : false>;
@@ -159,6 +180,26 @@ assert.equal(declarations.length, 1, `Expected one Agent interface in ${spec}`);
 const examples = blocks.filter((block) => block !== declarations[0]);
 assert.ok(examples.length, `No TypeScript examples in ${spec}`);
 
+// Walkthrough blocks share variables. Preserve their Markdown line numbers in one module per file.
+function agentWalkthrough(file, expected) {
+  const source = readFileSync(join(repoRoot, file), "utf8");
+  const calls = extractTsBlocks(source).filter(({ code }) => !code.includes('from "@fastagent-sh/fastagent"'));
+  assert.equal(calls.length, expected, `Unexpected Agent example count in ${file}`);
+  const lines = [
+    'import type { Agent, PendingInterrupt } from "./agent-api.js";',
+    'declare const agent: Agent, approval: Extract<PendingInterrupt, { kind: "approval" }>;',
+  ];
+  for (const { startLine, code } of calls) {
+    lines.length = startLine - 1;
+    lines.push(...code.split("\n"));
+  }
+  return { file, startLine: 1, code: lines.join("\n"), count: calls.length };
+}
+
+const walkthroughs = [
+  agentWalkthrough("specs/developer-experience.md", 4),
+  agentWalkthrough("specs/session-model.md", 1),
+];
 const workDir = mkdtempSync(join(tmpdir(), "fa-doc-snippets-"));
 try {
   // Place snippets two levels deep (`a/b/`) so relative doc imports (`./`, `../`, `../../`) resolve inside `workDir`.
@@ -229,7 +270,7 @@ declare module "vitest" {
     startLine: startLine - 1,
     code: `import type { Agent } from "./agent-api.js"; declare const agent: Agent;\n${code}`,
   }));
-  [...snippets, ...proposed].forEach((snippet, idx) => {
+  [...snippets, ...proposed, ...walkthroughs].forEach((snippet, idx) => {
     const name = `snippet-${String(idx).padStart(3, "0")}.ts`;
     metaByName.set(name, snippet);
     writeFileSync(join(snippetsDir, name), `${snippet.code}\n`);
@@ -286,7 +327,8 @@ declare module "vitest" {
       stdio: ["ignore", "pipe", "pipe"],
     });
     console.log(`Checked ${snippets.length} TypeScript documentation snippets.`);
-    console.log(`Checked ${spec}: Agent interface, ${examples.length} examples, input types and HTTP bindings.`);
+    const count = walkthroughs.reduce((sum, walkthrough) => sum + walkthrough.count, examples.length);
+    console.log(`Checked ${spec}: Agent interface, ${count} examples across three specs, input types and HTTP bindings.`);
   } catch (error) {
     const rawOut = `${error.stdout ?? ""}\n${error.stderr ?? ""}`.trim();
     if (!rawOut) {

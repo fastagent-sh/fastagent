@@ -34,9 +34,9 @@ Evaluate three claims separately:
 
 | Scope | Obligation |
 | --- | --- |
-| Required | Preserve identity, admission, input order, confirmed progress, recovery, cancellation, observation and settlement for accepted work. |
+| Required | Preserve identity, admission, input order, confirmed progress, recovery, session cancellation, observation and settlement for accepted work. |
 | Conditional | When the program or deployment requires a capability, or the integration accepts its use, honor the entire contract. Examples include tool execution, interrupts, step limits, live settings and durable files. |
-| Optional | Targeted steering and manual compaction may be unavailable. Refuse unsupported operations before they change work. Once supported, their guarantees apply. |
+| Optional | Targeted steering, queued withdrawal and manual compaction may be unavailable. Refuse unsupported operations before they change work. Once supported, their guarantees apply. |
 
 Apply these rules to every acceptance case and matrix, per harness, backend and binding:
 

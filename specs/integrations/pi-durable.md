@@ -62,7 +62,9 @@ Open for inspection without scheduling work. Before `resume()` or any operation 
 
 Derive the public wait from the confirmed question and its task and run associations. On reopen a stored sleeping gate can already appear pending for reevaluation. A placed submission alone would look running. Keep the human wait visible until its disposition is known. Do not count a parked task or its queued followers as active compute just because their submissions are unsettled.
 
-Reuse confirmed tool results. Even without [live settings](../runtime-mutability.md#which-settings-apply), verify the selection actually sent on retries across replacement. A retry that uses updated settings for an already prepared request does not satisfy that rule. Pi charges one tool round when the batch enters the run, before its calls execute. Parallel calls share that charge. A text-only final answer adds no tool round. Check the [remaining allowance](../execution-model.md#step-budget) before another round of generation, including after a trusted policy change or run replacement. A parked call resumes within its charged round.
+Reuse confirmed tool results. Even without [live settings](../runtime-mutability.md#which-settings-apply), verify the selection actually sent on retries across replacement. A retry that uses updated settings for an already prepared request does not satisfy that rule.
+
+Count `maxSteps` in Pi tool rounds (`maxTurns`). Pi charges one round when the batch enters the run, before its calls execute. Parallel calls share that charge. A text-only final answer adds no tool round. Check the [remaining allowance](../execution-model.md#step-budget) before another round of generation, including after a trusted policy change or run replacement. A parked call resumes within its charged round. A native continuation can start a fresh run counter. Carry forward the remaining execution budget or refuse the continuation; never grant a fresh allowance.
 
 A submission can settle before `afterRun` work finishes. Do not use native `done` alone to release [dependent work](../architecture.md#the-commit-boundary) or confirm required saves. Unrelated background tasks need not delay settlement.
 
@@ -74,6 +76,6 @@ Apply [H1–H12](../harness-contract.md#conformance-cases) by [capability](../ha
 
 - Throw after provisional admission. Then commit, lose the response and retry after replacement. Only the committed case retains both receipt and submission.
 - Hold the final model response and attempt a targeted steer. Verify refusal or correct incorporation or cancellation, with no entry in the next run.
-- Park on the last allowed tool round. Replace the worker, repeat with a missing gate, and race duplicate decisions with cancellation. Verify the task, action log, remaining budget and every dependent message.
+- With `maxSteps: 1`, run two tools in one batch and require another generation to answer. Verify both results, no second generation and `incomplete` with `max_steps`, including across a native continuation. With two rounds allowed, verify the final answer. Park on the last allowed tool round. Replace the worker, repeat with a missing gate, and race duplicate decisions with cancellation. Verify the task, action log, remaining budget and every dependent message.
 - Repeat with a tool parked inside `execute` and with a replay-safe call interrupted after intent. Change the schema or revoke access before restart. Verify zero new tool-body entries, not merely an eventual error.
 - Fail or abort a run with a pending queue. Admit another input after the stop commits but before the old run exits. Replace the worker. Verify the exact stopped IDs and that eligible successors progress without another caller.

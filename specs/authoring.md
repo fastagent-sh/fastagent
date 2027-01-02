@@ -89,7 +89,7 @@ export default {
 } satisfies AgentConfig;
 ```
 
-`model` is a `provider/modelId` preference. Apply `maxSteps` in the integration's [documented unit](execution-model.md#step-budget). `environment` expresses needed behavior, not a vendor binding. Keep native registries, advanced harness options, storage, credentials, optional sandboxes and code mode in trusted composition.
+`model` is a `provider/modelId` preference. When supplied, `maxSteps` must be a positive safe integer in the integration's [documented unit](execution-model.md#step-budget). Omission adds no program limit; host and harness policies still apply. `environment` expresses needed behavior, not a vendor binding. Keep native registries, advanced harness options, storage, credentials, optional sandboxes and code mode in trusted composition.
 
 ## Select tools
 
@@ -105,3 +105,4 @@ Registration, visibility to the model, callability by another tool and authoriza
 4. Exercise duplicate names from static declarations and factories, conflicting server sources and ambiguous entries. Verify actionable refusals without model execution. Compare discovered and explicitly imported native tools in source and package builds, including requirements and duplicate detection.
 5. Use the same host and caller with a compatible native program. Apply [P8–P12](portability.md#portability-checks) without requiring native tools to be rewritten.
 6. Compare a bare directory with a generated project. Verify the latter offers exactly the four declared built-ins. Remove the selection, rebuild and verify neither CLI nor embedded loading adds them. Test named prompts and explicit skills against actual model input, including a fresh session with no accidental activation.
+7. Accept an omitted `maxSteps` and a limit of one. Reject zero, negative, fractional, non-finite and unsafe integer values before execution. Check the effective [step budget](execution-model.md#step-budget) under host limits.
