@@ -25,7 +25,7 @@ The same code can act on behalf of different callers. Trust in the implementatio
 | **Agent-directed execution** | The harness can offer selected tools and run authorized actions, including generated programs. | Validate the actual call and arguments. Enforce resource scope and isolation where the tool runs, including nested calls, child processes and re-entry. |
 | **External caller** | The application authenticates the caller and determines what they may do. | Enforce access to the intended instance, operation and affected work on every request. Knowing an ID or reading a receipt does not authorize approval, cancellation or access to a whole session. |
 
-For example, the host may load its own `SYSTEM.md`. An agent may edit `report.md` in its assigned workspace. A path in a user message cannot grant access to another instance's files. All three involve file access; the filename or tool name alone cannot decide permission.
+For example, the host may load its own `instructions.md`. An agent may edit `report.md` in its assigned workspace. A path in a user message cannot grant access to another instance's files. All three involve file access; the filename or tool name alone cannot decide permission.
 
 ## When to check
 
@@ -39,7 +39,7 @@ For example, the host may load its own `SYSTEM.md`. An agent may edit `report.md
 | --- | --- | --- |
 | Load code | Discover tools in an [explicitly selected, trusted program directory](authoring.md#choose-the-source-explicitly). | Never promote a downloaded file, generated script or workspace configuration to trusted host code on restart. Static [package inspection](program-loading.md#source-and-package) must not execute the program. |
 | Bind credentials | Reuse an application-supplied client or deliver [declared inputs](requirements.md#deployment-and-delivery) to authorized consumers. | A grant to one tool does not authorize passing its credential to a model, shell, child process or another instance. |
-| Enable a shell | A template can record the author's [tool selection](authoring.md#select-tools). Derive the need for a shell from that selection. | Finding a shell does not enable it. Verify the required isolation at the [execution location](environment.md#where-to-check); do not fall back to a host shell. |
+| Enable a shell | The standalone template records Bash in the [tool selection](authoring.md#select-tools). Use the system shell in the selected deployment by default. | Presence alone never enables it. Disclose the actual account authority and working location. Enforce any required [isolation](environment.md#where-to-check); never downgrade a missing remote or isolated binding to the host. |
 | Access the network | Reuse deployment network controls and authorized service clients. | A shell or HTTP tool does not override destination restrictions. If required restrictions cannot be enforced, refuse the configuration. |
 | Share files | Bind the intended [working files](workspace.md#binding-the-actual-files) wherever tools run. | Sharing a volume or using the same path does not authorize cross-instance access. Require an explicit shared binding with enforceable access rules. |
 | Change existing data | Allow ordinary edits within an authorized scope. | Editing a report does not authorize resetting an instance, replacing its database or discarding unfinished work. Require a separately authorized operation for those changes. |
@@ -52,7 +52,9 @@ For example, the host may load its own `SYSTEM.md`. An agent may edit `report.md
 
 ### A coding agent edits a file
 
-A project template selects `read`, `write` and `edit`. The host derives the required file access and binds the project's workspace. The agent can update `release.md` repeatedly within that grant. It has no built-in shell merely because `bash` is installed. If the program also needs files after worker replacement, declare [durability](workspace.md#what-a-developer-declares) separately. Write access alone says nothing about retention.
+The standalone project selects `read`, `write`, `edit` and `bash`. The host binds its retained workspace. The agent may edit `release.md` within the grant without repeated approval. The default shell and native file tools can exercise the system account's permissions. A workspace is not a confinement boundary. Project only the necessary base environment and authorized values into child processes. Filtering variables cannot protect files or services available to that account.
+
+For a restricted deployment, use an enforceable account, mount, network, container or sandbox policy. Do not claim that path filtering in one file tool also constrains a shell. An API-only agent gains no built-ins just because Bash is installed.
 
 ### A publisher uses an existing client
 
@@ -69,7 +71,7 @@ Use synthetic credentials and two independently authorized instances. Observe re
 1. Select an editor once. Run it twice on an authorized workspace, then repeat on a read-only mount. Verify the first two edits, no duplicate permission declaration and no alternate write on refusal.
 2. Place a tool in the selected program and a lookalike in the workspace. Restart and inspect the package separately. Only the trusted tool registers on activation; inspection imports neither.
 3. Bind the publisher's client for A but no shell credential. Check an unrelated tool and a nested child process. Neither receives the publisher's secret. Try another account through a direct and a nested call; neither may publish there.
-4. Select a shell with restricted network access. Verify that a child process cannot reach a denied fixture destination. Remove the required isolation and verify refusal before executing a command on the host.
+4. Select a shell with restricted network access. Verify that a child process cannot reach a denied fixture destination. Remove the required isolation and verify refusal before executing a command on the host. As a control, use the existing system shell without additional isolation. Verify the explicit tool selection, actual working directory and scoped child variables.
 5. Give a caller access to one receipt but no review authority. Refuse its decision without consuming the wait. Let an authorized reviewer approve, then revoke resource access before dispatch. Verify zero protected writes and no lost decision.
 6. Test startup with a missing volume, then a valid but wrong instance. Separately delay a write from a former owner until after handoff. Check that startup never initializes replacement state and that the delayed write cannot supersede the successor's work.
 
