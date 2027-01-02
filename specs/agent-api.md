@@ -45,12 +45,13 @@ export declare const MessageId: { parse(value: unknown): MessageId };
 export declare const SessionId: { parse(value: unknown): SessionId };
 export declare const InterruptId: { parse(value: unknown): InterruptId };
 
-export type AgentErrorData = {
+type ErrorFields = {
   readonly code: string;
   readonly message: string;
   readonly details?: Data.Json;
 };
-export type WriteErrorData = AgentErrorData & {
+export type AgentErrorData = ErrorFields & { readonly commit?: never };
+export type WriteErrorData = ErrorFields & {
   readonly commit: "not_applied" | "unknown" | "applied";
   readonly target?: InputTarget;
   readonly messageId?: MessageId;
@@ -137,12 +138,20 @@ export type Session = SessionSummary & SessionSettings & {
 type Activity =
   | Extract<Data.SessionEvent, { type: "delta" | "tool_started" | "tool_progress" | "retrying" | "interrupt_resolved" }>
   | { readonly type: "interrupt_requested"; readonly interrupt: PendingInterrupt }
-  | { readonly type: "done"; readonly message: Terminal }
-  | { readonly type: "stream_error"; readonly error: AgentErrorData | WriteErrorData };
-export type SessionEvent = Activity
+  | { readonly type: "done"; readonly message: Terminal };
+type SubmissionStreamError = WriteErrorData & {
+  readonly commit: "applied";
+  readonly messageId: MessageId;
+  readonly sessionId: SessionId;
+  readonly target: InputTarget;
+  readonly idempotencyKey: string;
+};
+type StreamFailure<E> = { readonly type: "stream_error"; readonly error: E };
+export type SessionEvent = Activity | StreamFailure<AgentErrorData>
   | Extract<Data.SessionEvent, { type: "entry" | "compaction_started" | "compaction_failed" }>
   | { readonly type: "state"; readonly session: Session };
-export type MessageStreamEvent = Activity | { readonly type: "message"; readonly message: Message };
+export type MessageStreamEvent<E = AgentErrorData | SubmissionStreamError> =
+  | Activity | StreamFailure<E> | { readonly type: "message"; readonly message: Message };
 
 type Content = string | readonly [Data.ContentPart, ...Data.ContentPart[]];
 type InputOptions = { readonly metadata?: Data.Metadata; readonly idempotencyKey?: string };
@@ -186,11 +195,11 @@ export interface Agent {
   models(): Promise<ModelCatalog>;
   usage(): Promise<Usage>;
   invoke(request: InvokeRequest, options?: WaitOptions): Promise<Message>;
-  stream(request: InvokeRequest, options?: StreamOptions): AsyncIterable<MessageStreamEvent>;
+  stream(request: InvokeRequest, options?: StreamOptions): AsyncIterable<MessageStreamEvent<SubmissionStreamError>>;
 
   readonly messages: {
     get(ref: MessageRef, options?: WaitOptions): Promise<Message>;
-    events(id: MessageId, options?: StreamOptions): AsyncIterable<MessageStreamEvent>;
+    events(id: MessageId, options?: StreamOptions): AsyncIterable<MessageStreamEvent<AgentErrorData>>;
     steer(id: MessageId, input: MessageInput): Promise<Message>;
     withdraw(id: MessageId): Promise<void>;
   };
@@ -299,7 +308,7 @@ Detach with the signal or iterator return. `messages.events(id)` requires only a
 
 `sessions.events` observes an authorized session, not a particular message. It does not submit input. Reading one receipt does not grant access to the whole session. Recheck access on every connection, including retries. A session can continue after one message's `done`.
 
-1. **Replay entries.** Omit `after` for no backlog, use `"start"` for all retained entries, or pass the last applied public entry ID for the strictly later entries. The cursor belongs to the selected instance and session. Reject an unavailable cursor before opening the stream. Only entry events set the SSE ID. If HTTP `Last-Event-ID` and `after` are both supplied they must agree; reject conflicts. The client may have received an entry it has not yet applied. When reconnecting from a saved cursor, omit the header or set it to that same cursor.
+1. **Replay entries.** Use `after` or, on HTTP, `Last-Event-ID` as the applied cursor. Accept either alone. If both are present require an exact match. Only when both are absent is there no backlog. Reserve `"start"` for all retained entries; never issue it as a public entry ID. Any other cursor selects entries strictly after that entry in this instance and session. Reject conflicting or unavailable cursors before opening SSE. Only entry events set the SSE ID. Never resume from a transport's last received ID if the application has not applied it.
 2. **Send current state.** Follow replay with a `state` snapshot at the transition to live observation. Include the outstanding waits and queue within scope. A session snapshot does not replace a message lookup.
 3. **Continue live.** Deliver subsequent committed entries in history order without a gap or overlap at the transition. Live deltas, progress, decision notifications and `done` are not a replay log. A commit during replay must appear on one side of the transition, or the observer must learn that continuity was lost.
 
@@ -347,7 +356,7 @@ Read `m42` directly. If only the key and target are known, use `messages.get({ .
 
 A client that loses the reply may know less than the server. Preserve the original target locally. Never infer `not_applied` from a status code alone. Use `unconfirmed` for an uncertain write when there is no more specific cause.
 
-Stored execution errors, pure read errors and their stream errors carry no write commitment. A submitting SDK must retain known commitment and receipt fields on interrupted observation, even on abort. Do not let the abort reason replace them. Do not automatically repeat an uncertain mutation.
+Stored execution errors, pure read errors and their stream errors carry no write commitment. After the first valid submission receipt, the SDK reports a delivery failure with `commit: "applied"`, the receipt IDs, original target and supplied or generated key. Combine local evidence with any server error, including on abort. A raw HTTP caller that omitted a key must not be assigned a fictitious one. Do not let the abort reason replace them. Do not automatically repeat an uncertain mutation.
 
 ## HTTP binding
 
@@ -447,7 +456,7 @@ Run the same caller against embedded and authenticated HTTP bindings, then check
 1. Complete the [first call](#first-call), including a tool-only answer. Continue by ID. Race first use of a named thread. Reject unknown IDs, dual selectors and misspelled fields, including nonliteral SDK inputs, without creating work. Retire the thread and refuse delayed delivery.
 2. Queue B before and after A parks. Distinguish ordinary queueing, predecessor wait, own wait and terminal completion. Stop even a positive wait at a confirmed human blocker; test expiry separately. Abort without cancellation. Verify single-consumer streams, including return before first read and concurrent iteration.
 3. Drop the request before delivery and separately lose the reply after commit. Replace the worker. Read each original scope with same-key decoys, then retry through the other submission method. Verify one admission and action. Race a thread name and its bound session ID with one key in both orders. Verify one winner and one conflict. Test expiry, deletion and delayed delivery after a miss. Round-trip dot segments, spaces, plus, percent, Unicode and maximum-length keys and names. Reject malformed or duplicate encodings, NUL and lone surrogates before submission. Distinguish a literal `U+FFFD` from invalid input.
-4. Disconnect before and after a receipt. Reject a nonterminal `done`, changed ID, mismatched SSE name and missing end marker. Verify no session leakage. Replay from the last applied cursor, then state and live, with concurrent commits and conflicting SSE header/query positions. Keep a second observer independent.
+4. Disconnect before and after a receipt. Reject a nonterminal `done`, changed ID, mismatched SSE name and missing end marker. Verify no session leakage. Replay from the last applied cursor, then state and live, with concurrent commits. Compare a header alone, query alone and both equal. Reject conflicts and verify no public entry collides with `"start"`. Keep a second observer independent. Interrupt both submission and read streams after a receipt; only the former reports an applied write.
 5. Race steering against completion and a queued successor. Check incorporation or cancellation, never retargeting. Race a settings change with preparation, retry a fork after the source changes and admit new work between cancel and delete. Check the actual committed history and overrides.
 6. Exercise [shared waits](durability.md#claim-to-test-matrix) and mixed approval/input. Reject the wrong owner, unauthorized or partial view, invalid answer and changed retry. Resolve one question across replacement. Verify the remaining set, schema, same owning receipt and no duplicate dispatch.
 7. Kill immediately after a session stop. Check public IDs, unrelated work, late decisions and later admissions. Drop mutation replies and fail a poll after admission. Recover each original selector from the serialized write error alone, even with a resolved session ID. Verify commit evidence, no implicit repeats, challenge headers, guarded writes and no mixed-major downgrade. Check that unknown or partial prices never appear as complete totals.

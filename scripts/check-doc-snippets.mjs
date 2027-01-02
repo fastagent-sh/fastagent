@@ -98,7 +98,13 @@ const report = await agent.invoke({ prompt: "report", arguments: { period: 7 }, 
 if (report.status === "requires_action") {
   const decision: void = await agent.interrupts.resolve(report.interrupts[0].id, { action: "deny" });
 }
-const stream: AsyncIterable<import("./agent-api.js").MessageStreamEvent> = agent.messages.events(report.id);
+type StreamError<T> = T extends AsyncIterable<infer E> ? Extract<E, { type: "stream_error" }> : never;
+declare const submission: StreamError<ReturnType<Agent["stream"]>>;
+declare const observation: StreamError<ReturnType<Agent["messages"]["events"] | Agent["sessions"]["events"]>>;
+const applied: "applied" = submission.error.commit;
+const receipt = await agent.messages.get(submission.error.messageId);
+await agent.messages.get({ ...submission.error.target, idempotencyKey: submission.error.idempotencyKey });
+const noWrite: undefined = observation.error.commit;
 const active: readonly import("./agent-api.js").MessageId[] = (await agent.sessions.get(sessionId)).activeMessageIds;
 type InvokeRequest = Parameters<Agent["invoke"]>[0];
 type MessageRef = Parameters<Agent["messages"]["get"]>[0];
