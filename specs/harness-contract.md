@@ -41,7 +41,7 @@ Evaluate three claims separately:
 Apply these rules to every acceptance case and matrix, per harness, backend and binding:
 
 - Verify required behavior and every supported capability with positive cases. A missing required behavior disqualifies the integration.
-- For an unavailable capability, test explicit refusal. Reject a known unmet program or deployment requirement before activation or admission. Refuse an unsupported optional operation without changing work. Neither refusal passes a positive case.
+- For an unavailable capability, test explicit refusal. Reject a known unmet requirement before promising dependent behavior. Keep unrelated work available where it can be safely separated. Refuse an unsupported optional operation without changing work. Neither refusal passes a positive case.
 - If a case combines capabilities, still test the supported parts. For example, verify queue recovery without steering, then test that unsupported steering is refused.
 - A replacement cannot downgrade an accepted obligation. Preserve the work and report any blocker.
 
@@ -55,7 +55,7 @@ Check [callability for the actual caller](runtime-mutability.md#which-settings-a
 
 ### Interaction capabilities
 
-**The harness owns the interaction. The Agent API binding exposes the request and delivers the response.** An application chooses how to present it and who may answer. The integration uses the harness's native protocol, or a harness-specific extension, to meet the public contract. The shared runtime never reconstructs a tool's call stack.
+**The harness owns the interaction. The Agent API binding exposes the request and delivers the response.** An application chooses how to present it and who may answer. The integration uses the harness's native protocol, or a harness-specific extension, to meet the public contract. The shared runtime never reconstructs a tool's call stack. `interrupts.resolve` belongs to Agent Access, not a mandatory tool authoring API. One opaque question ID identifies the owner and operation; neither a tool call ID nor a session ID is enough.
 
 Qualify each supported interaction by what happens **after the original worker disappears**:
 
@@ -104,7 +104,7 @@ Authority belongs to a fact, not a component. Correlate the same work and operat
 
 ### Tool re-entry
 
-The harness or its integration supplies the tool context behind `api.requestInput()`. Deliver the answer to that continuation. The host does not re-invoke the tool. A model asking a question through a dedicated tool is not evidence that arbitrary tools can suspend mid-call.
+The harness or its integration supplies its native tool interaction context. Deliver the answer to that continuation. The host does not re-invoke the tool. A model asking a question through a dedicated tool is not evidence that arbitrary tools can suspend mid-call.
 
 Distinguish **approval before dispatch** from **input inside a tool**. A tool can have done work before asking a question. Resuming an async function after process loss may require re-entering it from the beginning. Do not promise to restore its stack. The tool must make repeated setup safe or retain its own progress. Require [safe re-entry](architecture.md#external-actions) before invoking the body again.
 
@@ -113,7 +113,7 @@ Match each response to its specific question within the call. A later question c
 ## Advancing work
 
 - **Admission and control.** Follow the [admission and steering rules](execution-model.md#admission-and-steering). Preserve queue order and the target of each steer. Refuse unsupported targeting before acceptance. A failed predecessor must not strand eligible follow-ups. Acknowledge [session cancellation](session-model.md#admission-and-control) only once a replacement will honor it; draining a running tool can take longer.
-- **Requests and limits.** Apply [live settings](runtime-mutability.md#which-settings-apply) at their own boundaries. Document what a step consumes. Recover the [execution budget](execution-model.md#step-budget) across retries, native turns, waits and worker attempts. Retrying an unconfirmed attempt is distinct from starting a new step.
+- **Requests and limits.** Apply [permitted settings](runtime-mutability.md#which-settings-apply) at their own boundaries. Document what a step consumes. Recover the [execution budget](execution-model.md#step-budget) across retries, native turns, waits and worker attempts. Keep prepared selections across worker loss even when a live update is refused. Retrying an unconfirmed attempt is distinct from starting a new step.
 - **Dispatch.** Before starting or resuming an action, enforce current argument validation, required decisions, resources, isolation and authority. Cover initial dispatch, nested calls, approval wake, tool wake and replay. A prior check suffices only while still valid. Apply the [dispatch boundary](execution-model.md#recovery-contract) to each path. If required persistence fails, do not enter the tool.
 - **Interrupts.** Preserve a required wait and the inputs it blocks before publishing it. An interrupted transition into a wait must never appear as success. Resolve only the matching request, restore remaining waits and deliver the decision to the original work. Losing a hook, process or connection does not remove the obligation.
 - **Settlement.** Apply the [commit boundary](architecture.md#the-commit-boundary) before releasing dependent work as well as before reporting success. A placeholder, idle notification or internal stop is insufficient.
@@ -144,9 +144,9 @@ These cases refine the [durability matrix](durability.md#claim-to-test-matrix). 
 | H4 | Delay or fail the required dispatch commit. Crash inside a non-repeatable tool. For a replay-safe call compare retained and revoked authority on replacement. Cover wake and nested calls. | No entry before commit or after revocation. Retain the original call identity and possible dispatch even when re-entry is refused. |
 | H5 | Stop after confirming a tool result; exercise native repair. For resumable programs, stop between two nested calls and again after the script result commits. | Reuse confirmed results without repeating calls. An incompatible replay cannot start fresh work under the old operation. |
 | H6 | Disconnect a viewer, then separately replace the worker. Stop while establishing a shared wait; repeat with native repair before setup | No early terminal result or dependent action. Recover the wait or report the blocker. Preserve confirmed IDs and owners. Reads, waits and streams agree. A durable wait alone needs no live worker. |
-| H7 | Retry a decision after commit and after native completion. Change the reply under the same key. Test independent calls, joint prerequisites, revocation and successive same-schema questions | Reject conflicts. Only authorized actions run, once in the fixture. Each answer reaches its own question after replacement. Remaining waits stay visible. |
+| H7 | Retry a decision after commit and after native completion. Change the reply, reason or authenticated subject for the same interrupt ID. Test independent calls, joint prerequisites, revocation and successive same-schema questions | Reject conflicts. Only authorized actions run, once in the fixture. Each answer reaches its own question after replacement. Remaining waits stay visible. |
 | H8 | Lose continuation confirmation. Interrupt recovery again after an inbox claim and before the next model request, with B queued behind A | Continue A once before B. No invented user prompt, lost B, duplicate dispatch or contradictory result for one call. |
 | H9 | Stop immediately after cancellation returns. Deliver a late tool result | No new steps or revival. Preserve earlier dispatch evidence and confirmed results. Other sessions remain usable. |
 | H10 | Stop between a final native answer and public settlement. Hold a required save and read each shared receipt | Finish the save and settlement without another model call. No conflicting overwrite or early success. Reads, waits and streams agree. |
-| H11 | Queue B and steer A with S. Stop before incorporation and separately race A's final response | Incorporate S into A or cancel an accepted S without an entry if A ends first. Never deliver S to B. |
+| H11 | Queue B and steer A with S. Stop before incorporation and separately race A's final response | Incorporate S into A or cancel an accepted S without an entry if A ends first. Never deliver S to B. Race withdrawal of B with placement; an eligible survivor progresses without another submission. |
 | H12 | Interrupt preparation, the first attempt and a retry. Repeat across turns, waits and limit changes | Check charge boundaries, settings and remaining steps against actual requests and actions. A new attempt does not reset usage. |
