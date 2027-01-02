@@ -118,14 +118,21 @@ A receipt identifies the affected work. Verify the [outcome](execution-model.md#
 
 Closing a listener ends access through that service. It need not stop a worker used by the host. For worker shutdown, stop admission on that worker. The host may allow a bounded time for work to finish. Expiry can interrupt an attempt; it does not cancel accepted input. A human wait need not resolve for shutdown to finish.
 
+**Default for exclusive resources: stop, then start.** Allow a short service interruption. Prepare the replacement first, withdraw readiness and stop admission on the old worker, then allow bounded shutdown. Establish that old writers can no longer commit conflicting work, including children and pending uploads. Only then activate the replacement against the intended resources and restore traffic once ready. Draining requests or losing readiness does not release [write ownership](storage.md#write-ownership).
+
+**Rolling replacement** requires verified coordination. Starting a new worker before stopping the old one can deadlock a rollout if readiness requires a lock held until the old worker exits. Permit overlap only when the deployment can transfer admission and enforce write ownership at every affected destination. A replica count of one or a single-node volume mount does not establish either guarantee. Qualify uninterrupted availability separately from durability.
+
 To keep work offline, the host must also prevent reactivation. Restarting with a [compatible program](runtime-mutability.md#which-program-runs) can advance eligible work before the first read. It cannot supply a missing decision, undo a stop or reset a limit. Neither a durable pause switch nor a public resume operation is required.
 
 ## Check service health
 
 A probe answers a question about **one serving path now**. Keep public probes cheap and free of work details. They must not activate an instance, repair storage, refresh credentials or run test prompts.
 
-- **Liveness:** can the process respond? The host decides whether to restart it.
-- **Readiness:** is this worker accepting traffic for the advertised service? Withdraw readiness when admission stops. A listener can respond without serving the Agent API.
+The default standalone HTTP service exposes two probes outside the Agent API. Embedded applications can use equivalent checks on their existing server.
+
+- **Liveness** (`GET /health`): return 200 when the process can respond. The host decides whether to restart it.
+- **Readiness** (`GET /ready`): return 200 only when accepting traffic for the advertised service. While the listener is up but admission is unavailable, return 503, including during drain. Use this check for traffic routing and deployment verification.
+- **Work progress:** inspect the original message and confirmed steps separately. Waiting for a human is not a process failure, and neither probe proves that work advanced.
 - **Availability to this caller:** can the caller reach the intended instance and perform the requested operation? A successful read proves neither write access nor capacity for another request.
 
 For example, a reviewer can read A while B cannot start. A worker can be busy with C without advancing either. Check [activity and confirmed progress](#read-the-evidence-at-the-right-scope) on the original work. Only [recovery checks](architecture.md#opening-and-recovering-an-instance) can establish whether a replacement can continue it. A failed probe alone never grants write authority.
@@ -176,8 +183,8 @@ Apply the [capability rules](harness-contract.md#capability-requirements) to eac
 | O16 · Target changes | Delay the first control for A until B starts. Race withdrawal of B with incorporation. Repeat without authority over the affected work. | Narrow controls affect only their original targets or are refused. No escalation from withdrawal to stopping shared work. Contrast an explicit session stop that includes B. |
 | O17 · Shared answer | With B queued, stop before and after S joins A. Kill immediately after acknowledgment. | Check the exact IDs and new model inputs after replacement. No revival or stray S. Only a session-wide stop includes B. |
 | O18 · Competing decisions | Race approval with denial and separately with cancellation. Hold a dispatched tool past the stop. | One decision at most. Check its receipt, actual dispatch and final disposition separately. A late result cannot advance stopped work. |
-| O19 · Worker handoff | Close only the listener, then compare draining, deadline expiry and abrupt loss with a request in flight, a follow-up and an independent wait. | Check admission, both receipts, model attempts and the original pending question. Recover without resubmission or an implicit decision. |
-| O20 · Service scope | Probe a listener without the API, then with and without caller access, while waiting, busy and shutting down. | Distinguish response, admission and caller access. No work or protected detail from probes. |
+| O19 · Worker handoff | Close only the listener, then compare draining, deadline expiry and abrupt loss with a request in flight, a follow-up and an independent wait. Attempt takeover during drain and after release. | Readiness withdrawal alone cannot enable conflicting writes. Verify admission, both receipts, attempts and the original question. Recover without resubmission or an implicit decision. |
+| O20 · Service scope | Probe a listener with the advertised API disabled, then with and without caller access, while waiting, busy and shutting down. Launch a replacement with the wrong binding. | Verify live but not ready when admission is disabled. A successful launch followed by failed activation must not pass rollout verification. Distinguish caller access and work progress. No work or protected detail from probes. |
 | O21 · Attempt usage | Compare independent reports for a failed attempt, retry, shared answer, canceled call and lost response. Replace the worker and replay receipts. | Count each confirmed report once. Show any coverage gap. No inferred charge for the missing response or extra step charge for a retry. |
 | O22 · Usage scope | Fork, switch models, compact, reopen and delete the source. Mix positive, zero and missing prices within one model. | Check retained entries, session and instance totals separately. No duplicated history, stale context ratio, implicit refund or partial cost presented as complete. |
 | O23 · Missing telemetry | Recover after worker loss without traces. Where supported, repeat with a pending decision and with export blocked, refused or interrupted. | Follow the same messages without an exporter. Check diagnostic fields with synthetic sensitive values on success and failure. For export, verify bounded buffering, local loss signals and unchanged work. |
