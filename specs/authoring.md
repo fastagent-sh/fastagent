@@ -5,108 +5,103 @@ status: proposed
 
 # Agent authoring
 
-> **Target behavior.** Today [`defineAgent()`](../packages/fastagent/src/harnesses/define.ts) returns configuration, [embedding](../docs/embedding.md) uses a built package, and [coding tools](../docs/tools.md#built-in-coding-tools) are on by default. Review exact SDK signatures and migration separately before release.
+> **Proposed authoring contract.** See [embedding](../docs/embedding.md) and [tools](../docs/tools.md) for the released SDK. The application chooses its structure. Conventions start inside an explicitly selected program.
 
 ## Start in an application
 
-Define an agent in an existing application, [load a directory](#choose-the-source-explicitly), or import an installed package. Choose the source explicitly. None of these options dictates how many files the program uses.
+Use an existing TypeScript or ESM program, a trusted package export or an agent directory. The application may construct a native extension with an ordinary function. Capture the intended business client per instance, not in shared mutable module state.
 
 ```ts
-import { defineAgent } from "@fastagent-sh/fastagent";
+import { loadAgent } from "@fastagent-sh/fastagent/pi";
+import { support } from "@acme/agents/support";
 
-export const analyst = defineAgent({
-  instructions: "Explain campaign results. Distinguish observations from estimates.",
-});
+const agent = await loadAgent(support(orders), { id: installation.agentId, models });
+try {
+  const result = await agent.invoke({ content: "Check order 42" });
+  console.log(result.id, result.status);
+} finally {
+  await agent.close();
+}
 ```
 
-Pass `analyst` directly to [`createAgent()` or `startAgent()`](instance-opening.md#four-operations). The host can supply the model and credentials. No project directory, program name, build step or instance configuration is required to define the agent.
-
-`defineAgent()` takes values and returns a reusable definition synchronously. Instructions are text, never a path. Do not discover files or import additional tools from the module's neighbors, process working directory or instance workspace. Defining an agent does not call a factory, contact a server or start a worker.
+The subpath identifies the integration; the program is a native Pi Durable extension. Keep its tools, prompt sections, hooks and documents. No FastAgent definition, plugin registry or per-tool wrapper is required. The [lifecycle](instance-opening.md#four-operations) has the same meaning for local directories and native programs.
 
 ## Add a tool
 
-Keep business logic in ordinary functions. Describe the model-facing operation once:
+In a selected directory discover `tools/**/*.tool.ts` or its JavaScript form `tools/**/*.tool.js`. Each entry default-exports one native tool. Its native name, not the path, determines its identity. Helpers, tests and shared libraries are ordinary imports. Reject duplicate names, two forms of one entry, missing exports and discovery outside the selected tree. Do not search a second tools directory.
+
+For example, a Pi tool can re-export an existing native definition:
 
 ```ts
-import { defineAgent, defineTool } from "@fastagent-sh/fastagent";
-
-const rate = defineTool({
-  name: "click_rate",
-  description: "Calculate the percentage of impressions that resulted in clicks.",
-  parameters: {
-    type: "object",
-    properties: {
-      clicks: { type: "integer", minimum: 0 },
-      impressions: { type: "integer", minimum: 1 },
-    },
-    required: ["clicks", "impressions"],
-  },
-  execute({ clicks, impressions }) {
-    return `${(100 * clicks) / impressions}%`;
-  },
-});
-
-export default defineAgent({
-  instructions: "Report click-through rates for the supplied campaigns.",
-  tools: [rate],
-});
+// tools/analytics/rate.tool.ts
+export { rate as default } from "@acme/analytics";
 ```
 
-Infer arguments from inline literal schemas without a cast. Enforce declared constraints before the business function runs. Reuse native validation where sufficient; refuse unsupported constraints. A bare function has no model-facing schema. Do not infer one from TypeScript source.
-
-A Standard JSON Schema converter describes shapes. Infer transformed output only when a validator produces that value for `execute`. Without such a validator, pass checked input with its input type or reject the schema. Describing string input and numeric output does not convert `"4"` to `4`.
-
-Use the same tool value after moving it to another module. A tool that needs configuration can export [`needs(declarations, factory)`](requirements.md#consumer-declarations); put that export directly in `tools`. Do not call the factory or repeat its inputs in the agent definition. A native tool that depends on a harness transaction or continuation belongs in its [native program](program-loading.md#what-the-author-supplies).
+Use the harness's own schema and execution contract. A schema shown to the model does not prove the type reaching the implementation. Check validation, coercion, transformation and business constraints at the actual call, including nested and resumed calls. A converter alone is not validation.
 
 ## Choose the source explicitly
 
-| Source | How it contributes to the definition |
+```text
+<agent-directory>/
+  instructions.md
+  fastagent.config.ts
+  mcp.json
+  skills/research/SKILL.md
+  skills/research/references/
+  tools/analytics/rate.tool.ts
+  prompts/weekly-report.prompt.md
+  prompts/review-pr.prompt.ts
+```
+
+Use only the files needed. A bare `instructions.md` is sufficient. Neither the directory's name nor its parent layout is prescribed. Place multiple programs anywhere in a monorepo and share code through explicit imports or npm exports. Do not search the working directory, module neighbors, ancestors, home, developer configuration or the agent's workspace for additional resources. A trusted application can explicitly select other sources.
+
+| Concern | Convention |
 | --- | --- |
-| TypeScript module | Import or export the definition directly. Use `tools` for built-in and authored tools and `skills` for inline skills with a name, description and Markdown content. Use normal imports to share values. |
-| Agent directory | Load the selected directory. Use `SYSTEM.md` for instructions, `AGENTS.md` for project context, `skills/` for file-backed skills, `prompts/` for templates, `.mcp.json` for servers and `src/tools/` for tool modules. All are optional. |
-| Native component | Select the integration explicitly. Preserve its native registration, hooks and state. Do not require the author to translate them to shared tools. |
+| What the agent is | `instructions.md` is the sole production instruction convention. Developer files such as `AGENTS.md` are not implicit input. Disable native ambient discovery where necessary. |
+| How it works | [Agent Skills](https://agentskills.io/specification) in `skills/<name>/SKILL.md`. Expose discovery information first, load instructions on use and ship referenced resources. A skill grants no new authority. |
+| What it can execute | Native tools and explicitly connected MCP servers. |
+| What a caller can request | Named templates in `prompts/*.prompt.md` or `prompts/*.prompt.ts`, with emitted JavaScript for code. The filename stem identifies the prompt. |
 
-`loadDefinition(directory)` asynchronously assembles a definition from the [selected directory](developer-experience.md#embed-from-source-or-deploy-a-package). It can execute trusted source modules. Like `defineAgent()`, it returns a reusable definition without creating or opening an instance. Neither route requires an `index.ts` wrapper. The optional `fastagent.config.ts` supplies directory configuration, not a second definition.
+Reject duplicate names within a resource kind. A prompt and skill may share a name. Callers can compose content themselves or ask for a named prompt via [the same invocation](agent-api.md#first-call). Keep content literal, including leading slashes. Server composition validates arguments and resolves ordered, explicitly requested skills before admission. Preserve the accepted input across edits and removal; never re-render an equivalent retry. A skill activation promises delivery of instructions, not model compliance.
 
-Do not merge an explicit module with a neighboring project by convention. Reject ambiguous entry selection. In a directory, an imported tool can be re-exported as a tool module. Reject duplicate tool, skill or MCP server names within the program, identifying both sources. Detect known conflicts before constructing consumers and check factory results and discovered server tools before exposing them. Deliberate deployment overrides are separate from program assembly.
-
-To distribute an [agent package](program-loading.md#source-and-package), use `fastagent build` or the host's build tools to produce the required entry, resources and inspection data. The host imports the definition. Instance operations and caller code stay the same.
+For MCP, prefer an existing client or a trusted program-local `mcp.json` with `mcpServers`. This is a configuration convention, not an MCP wire standard. Distinguish HTTP URL and headers from stdio command, arguments and projected environment. Reject ambiguous sources and tool collisions. Enforce explicit subsets even if a server adds tools. A stdio child must not receive unrelated application credentials.
 
 ## Decide what goes where
 
-| Decision | Owner |
+| Concern | Owner |
 | --- | --- |
-| Instructions, tools, skills, MCP server declarations, provider definitions and required native behavior | Program. Use `mcpServers` and `providers` for programmatic configuration. Declare [requirements](requirements.md#authoring-surface), never deployed values. |
-| Model, thinking level and step limit | Program defaults. The deployment supplies or overrides defaults; [session settings](runtime-mutability.md#which-settings-apply) apply to that session. |
-| Storage, workspace binding, sandbox provider, credentials and actual grants | Deployment. A target must satisfy program requirements. Selecting a tool does not grant access to a resource. |
-| What to ask and which session to continue | Caller, through the [Agent API](agent-api.md#first-call). A request does not register tools or reconfigure the program. |
+| Behavior, model preference, native budget and tool selection | Agent program |
+| Business clients, policy, caller identity and account bindings | Application |
+| Concrete model access, credentials, storage, execution location and isolation | Trusted host or deployment |
+| Requests, session selection and decisions | Authorized [caller](agent-api.md#first-call) |
+
+The ordinary `AgentConfig` surface has five optional fields. Use TypeScript `satisfies` for author feedback and validate runtime inputs as well.
+
+```ts
+import type { AgentConfig } from "@fastagent-sh/fastagent";
+
+export default {
+  model: "company/reasoning",
+  thinkingLevel: "high",
+  maxSteps: 20,
+  builtinTools: ["read", "write", "edit", "bash"],
+  environment: { workspace: "durable" },
+} satisfies AgentConfig;
+```
+
+`model` is a `provider/modelId` preference. Apply `maxSteps` in the integration's [documented unit](execution-model.md#step-budget). `environment` expresses needed behavior, not a vendor binding. Keep native registries, advanced harness options, storage, credentials, optional sandboxes and code mode in trusted composition.
 
 ## Select tools
 
-Use one `tools` list in `defineAgent()` or directory configuration. Mix built-in selectors, tool values and [`needs()` declarations](requirements.md#consumer-declarations). Strings select only built-ins: `"read"`, `"write"`, `"edit"` and `"bash"`. The corresponding imports are equivalent selectors, not functions that access the host directly.
+Omitting `builtinTools` or supplying an empty list selects no built-ins. A [generated project](developer-experience.md#first-five-minutes) writes its choice into source. CLI, SDK, build and deployment must not add or drop tools based on the invocation path. An API-only program need not allocate a workspace.
 
-```ts
-import { defineAgent } from "@fastagent-sh/fastagent";
-import { read } from "@fastagent-sh/fastagent/tools";
-import rate from "./rate.ts";
-
-export default defineAgent({
-  instructions: "Read the campaign data and save a report.",
-  tools: [read, "write", rate],
-});
-```
-
-Here `./rate.ts` default-exports the [tool above](#add-a-tool). Pass the value, not its name. Reject unknown strings and duplicate effective names, including `[read, "read"]`. Derive [resource requirements](requirements.md#what-fastagent-can-derive) from the same selection for either spelling.
-
-**Built-in file and shell tools are opt-in.** Omitting `tools` or passing `[]` selects none. Tools discovered in the selected directory, MCP tools and native registrations remain separate sources. The [CLI quickstart](developer-experience.md#first-five-minutes) declares its file tools in the generated project. Running the CLI does not add tools. Neither an instruction nor a workspace requirement enables a shell. Loading a skill must not require general filesystem access.
-
-A session's tool selection restricts what the harness offers; it does not register implementations or replace [dispatch authorization](runtime-mutability.md#which-settings-apply).
+Registration, visibility to the model, callability by another tool and authorization are distinct. Check the effective selection after native registration. Selecting Bash uses the deployment's system shell by default; directory selection does not confine it. Respect [required execution boundaries](environment.md#where-to-check).
 
 ## Acceptance cases
 
 1. Define a text-only agent inside an application containing unrelated instructions, tools and MCP configuration. Place lookalikes in the workspace. Verify the actual model input, offered tools and required bindings. Verify no unrelated module loads and no built-in file or shell tool is offered.
-2. Add a typed tool and an inline skill. Move the tool to an imported module, then reuse it in a directory and an installed package. Compare the result, skill access and declared inputs. Verify missing required configuration prevents work and two instances receive independent values.
+2. Add a typed tool and a skill with a referenced file. Move the tool to an imported module, then reuse it in a directory and an installed package. Compare the result, skill access and declared inputs. Verify missing required configuration blocks dependent work and two instances receive independent values.
 3. Compile the public examples under strict TypeScript with exact optional properties. Check literal and supported library schemas, optional fields and invalid accesses. Compare a string-to-number validator with a converter alone. Check the actual argument type in `execute`. With 30 clicks, verify that 2,000 impressions yield 1.5% and zero impressions never reach the calculation. Inspect the tool result separately from the final reply.
-4. Exercise duplicate names from static declarations and factories, conflicting server sources and ambiguous entries. Verify actionable refusals without model execution. Compare string and imported selectors in source and package builds, including requirements and duplicate detection.
-5. Use the same host and caller with a compatible native definition. Apply [P8–P12](portability.md#portability-checks) without requiring native tools to be rewritten.
-6. Compare a bare directory with a CLI-generated project. Verify that the checklist works with the declared file tools and no shell. Remove the selection, rebuild and check that neither the CLI nor the embedded host adds those tools.
+4. Exercise duplicate names from static declarations and factories, conflicting server sources and ambiguous entries. Verify actionable refusals without model execution. Compare discovered and explicitly imported native tools in source and package builds, including requirements and duplicate detection.
+5. Use the same host and caller with a compatible native program. Apply [P8–P12](portability.md#portability-checks) without requiring native tools to be rewritten.
+6. Compare a bare directory with a generated project. Verify the latter offers exactly the four declared built-ins. Remove the selection, rebuild and verify neither CLI nor embedded loading adds them. Test named prompts and explicit skills against actual model input, including a fresh session with no accidental activation.

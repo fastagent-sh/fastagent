@@ -7,119 +7,88 @@ status: proposed
 
 > **Proposed walkthrough.** The [agent creation API](instance-opening.md), source imports, requirement syntax, and the [X Growth Agent scenario](reference-agent.md) describe a target experience. For supported commands and APIs, see the [Quickstart](../docs/quickstart.md) and [Agent API](../docs/agent-api.md).
 
-For an existing application, [start with a single TypeScript definition](authoring.md#start-in-an-application). For the CLI walkthrough, start with a file that survives a process exit. Then build an agent that uses the results of one task to make a decision hours later, in another session and on a different worker.
-
 ## First five minutes
 
-Install the CLI with npm or Bun. The target is the same `fastagent` command on Node.js and on Bun without Node.js.
+Create a standalone application with no global CLI:
 
 ```bash
-fastagent init my-agent
-cd my-agent
-fastagent invoke "Create a release checklist and save it to release.md."
-fastagent invoke --last "Add a rollback plan to the same file."
+npm create fastagent@latest research-agent
+cd research-agent
+npm test
+npm run dev
 ```
 
-- `fastagent init` writes the file tool selection into the project so the checklist works without a shell. [Omitting the selection](authoring.md#select-tools) enables no built-in file or shell tools.
-- Configure a tool-capable model once. Project setup can offer to remember the model identifier, never the credential. An explicit `--model` overrides `FASTAGENT_MODEL`, which overrides the project default.
-- Unattended commands MUST return instead of waiting for input. Missing setup tells the caller what to configure next. Data commands support `--json`; diagnostics go to stderr.
-- The CLI can [provision the project-local instance once](instance-opening.md#defaults-and-limits) and retain its ID separately from the work directory. `--last` reopens the latest session. If its instance or session is missing, report the problem instead of starting over.
-- The result identifies `release.md` and how to open it. Verify the rollback plan without knowing the runtime's directory layout.
+The lightweight generator writes six files, installs dependencies and uses **the installed project's runtime** to provision a fresh local development agent. Report its ID, workspace, system shell authority and next steps. Do not submit work, start a server, call a live model, require execution credentials or open a remote sandbox during setup.
 
-This example requires no social account or scheduler. It demonstrates continuity on one host, not recovery after losing a worker's disk.
-
-## Define the X Growth Agent
-
-The [reference application](reference-agent.md) researches developer questions, tests answers, produces posts and media, and measures how readers respond. Start in demo mode with synthetic data and a local publisher. For the handoff exercise, keep state and saved files available independently of each worker. Reattaching a persistent volume and restoring a temporary sandbox are two ways to do this.
-
-```text
-app/
-├── src/
-│   ├── app.ts                    # Authenticate callers and select an instance
-│   └── follow-ups.ts             # Register and deliver measurement jobs
-├── agents/x-growth-agent/
-│   ├── SYSTEM.md                 # Account goals and editorial constraints
-│   ├── skills/                   # Research, editing, and analysis methods
-│   ├── fastagent.config.ts       # Model and execution requirements
-│   └── src/tools/                # Read sources, publish, and inspect receipts
-└── package.json
-```
-
-The author defines how to select topics, when to publish, and what to remember. A host can use its existing scheduler and database. None of these decisions require a FastAgent goal, schedule, or memory API.
-
-### Declare capabilities, not infrastructure
-
-The agent needs its scripts and media across workers, plus Python and FFmpeg wherever the shell runs. Select the tools and declare the [baseline environment](requirements.md#authoring-surface) in `fastagent.config.ts`:
+| Generated file | Purpose |
+| --- | --- |
+| `instructions.md` | Production behavior |
+| `fastagent.config.ts` | Explicit defaults shown below |
+| `package.json` | Private ESM project, runtime, development compiler and scripts |
+| `tsconfig.json` | Project type checking and build |
+| `.gitignore` | Exclude instance state, workspace, secrets, dependencies and output |
+| `test/agent.test.ts` | Deterministic offline lifecycle test |
 
 ```ts
 import type { AgentConfig } from "@fastagent-sh/fastagent";
 
 export default {
-  tools: ["read", "write", "edit", "bash"],
-  environment: {
-    workspace: "durable",
-    executables: ["python3", "ffmpeg"],
-  },
+  builtinTools: ["read", "write", "edit", "bash"],
 } satisfies AgentConfig;
 ```
 
-The deployment supplies [storage](workspace.md#deployment-choices) and an isolated shell. The demo provides Python and FFmpeg there. The agent can [install additional dependencies](environment.md#agent-managed-dependencies) through authorized tools without changing its definition.
+Use a durable workspace and the deployment's system shell by default. An author can remove the selection. No implicit extra sandbox. Do not generate unused resource directories, a default credentials example, a Git repository or a commit. The package manager generates the lockfile; commit it with the source, never the development state.
 
-The demo uses a local publisher without credentials. In a live package, the [publisher declares its own inputs](requirements.md#consumer-declarations). Inspect the built package with `fastagent info` before deploying it. A key listed for the publisher does not belong in `environment.env` unless every shell command may use it.
+Map `create`, `dev`, `build` and `start` scripts to the corresponding local `fastagent` commands. Provide `typecheck` via `tsc --noEmit` and `test` via `node --test test/*.test.ts`. After cloning:
+
+```bash
+npm ci
+npm run typecheck
+npm test
+npm run build
+npm run create
+npm run dev
+```
+
+The first four commands need no development instance or live credentials. Use a real native harness and temporary persistent storage with a controlled model. Load the actual project, invoke, verify a deterministic answer, close, reopen and read the original message without another model call. An empty suite is not a passing starter.
+
+- **New instance:** `fastagent create` establishes a new durable lifecycle. With `--no-install` the generator writes only source files. If installation fails, preserve edits, report the failed step and continue via the package manager and explicit creation. If creation may have committed, [reconcile first](instance-opening.md#interrupted-creation).
+- **Existing instance:** `dev`, `start`, `invoke` and `--last` never infer first use. A missing binding can also mean lost storage. Explain how to restore existing work or explicitly create a genuinely new agent.
+- **Live model:** reuse an [authorized unambiguous selection](requirements.md#consumer-declarations). Otherwise return `need_user_action` immediately with a concrete next step such as listing models, selecting `--model` or authorizing the chosen provider. Do not wait for terminal input. Distinguish a malformed flag (exit 2) from a runtime refusal (exit 1).
+- **Development:** watch actual program inputs, not instance data, workspace writes, dependencies or generated output. Apply a coherent release in a replacement worker under safe handoff. Keep the agent ID and confirmed work.
+- **Production:** build once for the target. `fastagent start` uses the existing artifact and binding, without an implicit build or development compiler.
+
+## Define the X Growth Agent
+
+One application can contain `agents/growth/instructions.md`, native tools in `agents/growth/tools/*.tool.ts`, the complete `skills/research/` tree and reusable prompts. Share code with a support agent through ESM exports. Keep the publication ledger and external scheduler in the application.
+
+### Declare capabilities, not infrastructure
+
+Select file tools and Bash in the program. Require retained files and bind Python and FFmpeg where the commands run. A platform can provide a container, retained volume or explicitly isolated execution environment. Bind the publisher's authorized client to the publisher alone. Use a local fixture with no live credentials for the [reference scenario](reference-agent.md#one-cycle-across-three-workers).
 
 ## Embed from source or deploy a package
 
-Use `defineAgent()` or [load the directory](authoring.md#choose-the-source-explicitly) relative to `src/app.ts`. An existing [native program](program-loading.md#what-the-author-supplies) can keep its extensions or plugins. The host uses the same `createAgent()` and `startAgent()` functions either way. Local development requires no manual build, npm workspace, or registry publication.
-
-**Editing and redeploying.** Load a new definition to change instructions, skills and tools together. An embedded host can reactivate one instance without restarting the application. The [updated program](runtime-mutability.md#which-program-runs) can continue the same instance's work. Keep new tools compatible with pending operations and test upgrades with outstanding approvals. Supply new static credentials at activation without rebuilding the package.
-
-**First use.** Create a new agent for project A. The returned handle is ready for work. FastAgent assigns its ID. This [candidate SDK example](instance-opening.md#candidate-sdk-syntax) uses a dedicated local directory. Assume the host has an independent `projects` record for `projectId`, an isolated shell with Python and FFmpeg, and a retained work directory. `root` alone does not install software, create isolation or protect against disk loss.
+Install `@fastagent-sh/fastagent` in the existing application. No CLI is required. Optional `npx fastagent init agents/support` scaffolds only program files, starting with `instructions.md`. Do not provision state, overwrite files or take over the application's scripts, module type, TypeScript settings or Git repository. Reuse the enclosing ESM scope; if necessary, isolate a TypeScript entry in a local ESM scope without changing a CommonJS host.
 
 ```ts
-import { resolve } from "node:path";
-import { createAgent, loadDefinition } from "@fastagent-sh/fastagent";
+import { createAgent, loadAgent } from "@fastagent-sh/fastagent";
+import growthAgent from "@acme/agents/growth";
 
-const growthAgent = await loadDefinition(new URL("../agents/x-growth-agent/", import.meta.url));
+const fresh = await createAgent(growthAgent, { name: "campaign" });
+try {
+  await projects.saveAgentId(projectId, fresh.id);
+} finally {
+  await fresh.close();
+}
 
-const root = resolve("./data/project-a");
-const agent = await createAgent(growthAgent, { root });
-await projects.saveAgentId(projectId, agent.id);
+const id = await projects.getAgentId(projectId);
+if (!id) throw new Error("Missing agent binding");
+const local = await loadAgent(growthAgent, { id });
 ```
 
-Creation starts the instance by default. Reuse the handle in the [caller below](#publish-and-measure-across-workers). Call `await agent.close()` at shutdown or if saving the ID fails. To operate a second account, create another agent from `growthAgent` with its own root.
+Persist the creation outcome or reconcile it before retrying a failed onboarding. For native Pi programs import the same lifecycle operations from `@fastagent-sh/fastagent/pi`. Reuse existing servers, authentication, database pools, model registries and per-account clients. Close local handles in a `finally` block when ownership ends; leave borrowed resources usable. Remote consumers need only `@fastagent-sh/client` and `connectAgent(url, options)`.
 
-**Later local startups.** Load the expected ID from `projects` and [start the same instance](instance-opening.md#start-or-restart) with `{ root, expectedId }`. Startup can resume accepted work. If the ID was never saved, [reconcile creation](instance-opening.md#interrupted-creation). Never adopt whatever happens to be at the path.
-
-**Live configuration.** Supply the publisher's key from the host at each activation. For example, given an existing live instance, its trusted ID and a key for the intended account:
-
-```ts
-import { startAgent } from "@fastagent-sh/fastagent";
-
-const live = await startAgent(liveDefinition, {
-  root: liveRoot,
-  expectedId,
-  env: { DUANG_API_KEY: apiKey },
-});
-```
-
-Use the same `env` option on `createAgent()` for first use. The host supplies `DUANG_API_KEY`; the [publisher factory](requirements.md#consumer-declarations) receives it as `apiKey`. Renaming the factory option does not change deployment configuration.
-
-**Package and serve.** Use `fastagent build` in the agent directory or an existing build that meets the [package contract](program-loading.md#source-and-package). An embedded host can import the package instead of loading source. For a self-hosted service, deploy the build with service authentication:
-
-1. **First deployment only:** an authorized [provisioning job](instance-opening.md#initialize-without-activating) calls `createAgent(definition, { root, activate: false })` on the intended storage. Save the returned ID in the deployment record outside that storage. If the job loses the receipt, [reconcile creation](instance-opening.md#interrupted-creation) before proceeding.
-2. **First start and every restart:** supply the selected build, the same storage, the trusted identity from that record and current execution inputs. Run `fastagent start`. [Verify the identity](instance-opening.md#production-identity-checks) before recovery. A missing record, empty mount or wrong instance stops startup. Never rerun provisioning to repair a failed start.
-
-For later releases, deploy a compatible build and repeat only step 2. A backend connecting to that service uses:
-
-```ts
-import { connectAgent } from "@fastagent-sh/client";
-
-const agent = connectAgent("http://127.0.0.1:8787", {
-  apiKey: process.env.FASTAGENT_API_KEY!,
-});
-```
-
-Only the connection changes in the caller below. Both handles implement the [proposed interaction API](agent-api.md#shared-typescript-interface). The service owns the worker lifecycle. Its API key authenticates the client, not the social account. Test both paths against equivalent fixtures. Use the [portability checks](portability.md#portability-checks) before moving the instance or changing its harness.
+Deploy the application with its artifacts, not the development instance. Establish the production binding separately. Embedded and remote callers use the [same operations](agent-api.md#shared-typescript-interface).
 
 ## Publish and measure across workers
 
@@ -136,7 +105,7 @@ const reply = await agent.invoke(request, { waitMs: 0 });
 const messageId = reply.id;
 ```
 
-This request omits both `sessionId` and `conversation` to start a fresh history. Save `messageId` on acceptance. If the reply is lost, [check the original request](session-model.md#retries-and-identity-reuse) by its key alone. A miss does not rule out a delayed request. Resend only within the retry window, with the same request and only if research should still start.
+This request omits both `sessionId` and `sessionKey` to start a fresh history. Save `messageId` on acceptance. If the reply is lost, [check the original request](session-model.md#retries-and-identity-reuse) by its key alone. A miss does not rule out a delayed request. Resend only within the retry window, with the same request and only if research should still start.
 
 For this demo, stop worker 1 after the draft and media are confirmed durable but before the publish request. Discard only the worker's temporary disk.
 
@@ -147,7 +116,7 @@ Reopen the same instance with its persistent resources. Reconnect to the service
 ```ts
 const current = await agent.messages.get(messageId);
 const session = await agent.sessions.get(current.sessionId);
-console.log(current.status, session.activeTools?.map((tool) => tool.name), session.usage);
+console.log(current.status, session.activeMessageIds, session.usage);
 ```
 
 Check that the publisher can read the saved files. Follow the original message to its outcome. The demo application checks the publisher's log to confirm publication. [FastAgent preserves the tool result](architecture.md#external-actions); it does not verify the post.
@@ -167,14 +136,10 @@ Check `review.status` and follow `review.id` if work is still pending. Use the s
 
 ## Respond to an optional approval request
 
-If the harness requests approval, the message reports `awaiting_approval`. Show the request to an authorized reviewer. After the reviewer chooses to approve, pass the selected approval's owning message ID and interrupt ID to the [approval interface](architecture.md#optional-approval-interface). Here `approval` is the reviewed request, which may belong to a steering message:
+When the message reports `requires_action`, show each question to its authorized reviewer. After the reviewer chooses to approve a specific approval:
 
 ```ts
-const result = await agent.messages.resolve(approval.messageId, {
-  interruptId: approval.id,
-  action: "approve",
-  idempotencyKey: "project-a:approve:42",
-});
+await agent.interrupts.resolve(approval.id, { action: "approve" });
 ```
 
 The harness receives the decision. Inspect the [remaining interrupts](durability.md#observable-outcomes) and follow the original message to its outcome. A decision is not a publication receipt.
@@ -184,3 +149,10 @@ The harness receives the decision. Inspect the [remaining interrupts](durability
 - **Reconnect:** pass the last entry ID your consumer successfully applied to `agent.sessions.events(sessionId, { after })`. Inspect the current snapshot; live token fragments are not a durable log.
 - **Redirect:** while research is running, use `agent.messages.steer(messageId, { content: "Include the benchmark results." })`. Track the [steering message](execution-model.md#admission-and-steering) by its own ID. If the target has finished, submit a follow-up explicitly instead.
 - **Stop:** `agent.sessions.cancel(sessionId)` targets active, waiting, and queued work in one session. Cancel future scheduler deliveries separately in the application. Neither operation reverses an existing post.
+
+## Acceptance cases
+
+1. Generate from scratch and from a clone. Check the six source files and lockfile, one automatic instance only on successful fresh setup, and independent IDs after explicit creation. Compare a clean clone with total local state loss. No load path creates state.
+2. Fail installation, edit instructions and retry installation. Verify no overwritten edits or partial agent publication. Test no-install mode and an existing ESM and CommonJS monorepo with conflicting scripts.
+3. Run the offline test without credentials and with the development store absent. Break the fixture expectation to verify failure. Build, then start with production dependencies only. Refuse missing artifacts without compiling.
+4. Change program inputs during work. Verify a coherent replacement, no reload from generated files, no hidden model fallback and no re-execution on observation.

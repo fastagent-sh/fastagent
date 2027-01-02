@@ -5,70 +5,25 @@ status: proposed
 
 # Declarative requirements
 
-> **Proposed authoring and deployment contract.** The [released SDK](../packages/fastagent/src/harnesses/local-agent.ts) uses `env` for the subprocess base environment and `secrets` for instance inputs. It uses [array-based `needs()`](../docs/secrets.md). Adopting the signatures below requires separate SDK review.
-
-**Declare configuration where it is consumed. Supply values at deployment.** A requirement never grants access. The same package can run for different accounts without a rebuild.
+> **Proposed contract.** For current configuration see [secrets](../docs/secrets.md). A requirement describes a prerequisite. It cannot grant authority.
 
 ## Authoring surface
 
-A coding agent that relies on saved files, Git and token-based GitHub CLI authentication can declare:
+An application can construct its own clients, read its trusted environment and import ordinary dependencies. Use [native composition](program-loading.md#what-the-author-supplies) when it already supplies a resource. Do not require every program to describe every dependency in a second manifest.
 
-```ts
-export default defineAgent({
-  tools: ["bash"],
-  environment: {
-    workspace: "durable",
-    executables: ["git", "gh"],
-    env: {
-      GH_TOKEN: { secret: true, description: "GitHub CLI token" },
-      GH_REPO: { optional: true },
-    },
-  },
-});
-```
+Use `environment: { workspace: "durable" }` in [program configuration](authoring.md#decide-what-goes-where) to require retained working files across worker replacement. This does not enable tools, impose confinement, grant network access or pin a sandbox vendor. The distribution supplies retained storage by default for its generated local project. An API-only program may have no filesystem needs.
 
-All three `environment` fields are optional. [Select built-in tools explicitly](authoring.md#select-tools). Omit `environment` when the enabled tools already describe everything the deployment must provide.
-
-| Field | Required capability |
-| --- | --- |
-| `workspace?: "durable"` | Read, write and [recover saved files](workspace.md#when-a-write-counts-as-saved). Omission does not require discarding files. |
-| `executables?: readonly string[]` | Resolve each executable name on the [actual shell's search path](environment.md#where-to-check). Names only, not command lines, install instructions or version constraints. |
-| `env?: EnvDeclaration` | Deliver the declared variables to the agent's shell environment. **Any command or child process there may read them**, including agent-generated scripts. |
-
-Neither `executables` nor `env` enables a shell. Reject these requirements if the program has no shell to receive them. `GH_TOKEN` configures `gh`; it does not by itself configure Git authentication or authorize a push. A deployment can provide Git credentials through a helper without exposing a private key to the shell.
+A program that must run Git can declare that prerequisite through its integration. Check Git where commands run; a copy on the worker does not satisfy a remote requirement. A command discovered during a task can instead fail locally and let the agent adapt. Do not infer all future software needs from prose.
 
 ## Consumer declarations
 
-For a tool or provider, name each property after the factory option and use `env` to identify its deployment variable. Pass the factory directly:
+A tool may close over a trusted client. A host that automates binding may also use an optional helper such as `needs()` to associate deployment variable names with local consumer inputs. This is not a required tool factory protocol. Preserve equivalent native declarations without translating them to a common SDK.
 
-```ts
-export default needs(
-  {
-    apiKey: { env: "DUANG_API_KEY", secret: true },
-    maxCostUsd: { env: "DUANG_MAX_COST_USD", default: "5" },
-    integrationId: { env: "POSTIZ_INTEGRATION_ID", optional: true },
-  },
-  createPublisher,
-);
-```
-
-`createPublisher` receives one options object: `{ apiKey: string; maxCostUsd: string; integrationId?: string }`. An inline factory can destructure those properties with the same inferred types. FastAgent omits missing optional properties. The publisher parses and validates the cost limit. It never needs to know the deployment variable names.
-
-```ts
-type EnvSpec = { readonly description?: string } & (
-  | { readonly secret?: boolean; readonly optional?: boolean; readonly default?: never }
-  | { readonly secret?: false; readonly optional?: never; readonly default: string }
-);
-
-type EnvDeclaration = Readonly<Record<string, EnvSpec>>;
-type DependencySpec = EnvSpec & { readonly env: string };
-```
-
-`environment.env` maps variable names to `EnvSpec` directly. `needs()` maps local option names to `DependencySpec`. Both use the same rules:
-
-- Validate the [variable name](../packages/fastagent/src/needs.ts) at the source: the shell declaration key or the factory declaration's `env` field. Inputs are required by default. Treat an unset or empty input as missing. Use a nonempty public default if declared, omit a missing optional input, otherwise refuse activation.
-- Mark sensitive inputs with `secret: true`. Never put secrets in defaults or descriptions. FastAgent must not expose bound values in configuration reports, logs or errors. Consumers are responsible for keeping credentials out of their own outputs.
-- Group declarations by deployment variable, never by local option name. List every consumer, require a value if any consumer requires it, and reject conflicting sensitivity or defaults (including a default on only one declaration). Sharing a variable does not merge access.
+- Validate input names, presence, optionality and permitted non-secret defaults before delivering inputs to the affected consumer. Empty required values are missing. Secrets must have no public default or value in a description.
+- Group references by deployment variable, not local option name. Preserve all consumers and their independent grants. Reject conflicting declarations. Allow two factories to name the same deployment variable differently.
+- Shell, model, MCP and business tool bindings are separate. Pass necessary base variables and specifically authorized values to subprocesses. Do not automatically forward application or model credentials, including through a nested tool. Projecting variables does not confine the process.
+- Resolve the effective model in order: explicit session selection, explicit SDK or CLI selection, `FASTAGENT_MODEL` in the CLI environment, program default, then an unambiguous authorized recommendation. Use only the caller's allowed scope. A configured credential alone grants no permission to use that account.
+- Without an explicit choice, use a single authorized provider's applicable native recommendation or sole eligible model. If ambiguous, missing or invalid, request selection. Never choose by catalog order, hardcode a commercial default or switch account, endpoint or cost boundary on failure. An unrelated provider outage must not block a valid explicit selection. Checking credentials does not prove a future request will succeed.
 
 ## What FastAgent can derive
 
@@ -76,15 +31,15 @@ Use the tools actually enabled, including defaults. Workspace `read` needs read 
 
 ## Deployment and delivery
 
-The CLI takes declared inputs from the deployment environment. Local development can load `.env`; explicitly set host variables take precedence. Embedded applications supply the instance's `env` explicitly at activation, including when creation starts a worker. [Initialization alone](instance-opening.md#initialize-without-activating) requires no execution inputs. Never mutate or implicitly inherit the host's `process.env` to configure an embedded instance. Messages carry no deployment values.
+Local CLI configuration can load a project `.env`; explicitly set host values take precedence. Embedded applications can bind existing registries, clients or selected inputs without mutating global process state. Do not scan an ambient environment on behalf of embedded instances. [Provisioning alone](instance-opening.md#initialize-without-activating) requires no live execution credentials. Messages are not a deployment channel.
 
 Give each consumer only the values it declares and the deployment allows. A tool declaration does not supply a shell, model provider or MCP server. Adding a consumer requires deployment authorization even if the value is already bound. Never use the full input map as a child environment or allow a declaration to override host isolation controls. Filtering inputs does not isolate untrusted code running in the host process.
 
 ## Validation and failure
 
-- **Load or build:** reject invalid declarations, unknown fields and conflicts before constructing consumers. Derive package metadata from the same declarations as the source. Include deployment variable names, descriptions, public defaults, required and secret flags, consumers and environment requirements. Exclude deployment values.
-- **Inspect:** `fastagent info` can list a [built package's requirements](program-loading.md#source-and-package) without executing its JavaScript, reading credentials or allocating resources. Loading source can execute code. A valid package is not evidence that a deployment is ready.
-- **Activate and recover:** check required inputs and [target capabilities](environment.md#where-to-check). Identify the consumer, missing or denied requirement, location and remedy without exposing values. Never store secrets in recovery records. Apply the [credential boundary](storage.md#credentials-and-recovery) to backups and restores. Do not silently disable tools or discard an [already created instance](instance-opening.md#interrupted-creation).
+- **Load or build:** reject invalid declarations, unknown fields and conflicts before constructing consumers. For [statically inspectable packages](program-loading.md#source-and-package), derive metadata from the same declarations as the source. Include deployment variable names, descriptions, public defaults, required and secret flags, consumers and environment requirements. Exclude deployment values.
+- **Inspect:** For a package with inspection data, `fastagent info` lists the [declared requirements](program-loading.md#source-and-package) without executing its JavaScript, reading credentials or allocating resources. Refuse static inspection if those data are unavailable. A valid package is not evidence that a deployment is ready.
+- **Activate and recover:** check required inputs and [target capabilities](environment.md#where-to-check). Identify the consumer, missing or denied requirement, location and remedy without exposing values. Never store secrets in recovery records. Apply the [credential boundary](storage.md#credentials-and-recovery) to backups and restores. Do not silently disable tools or discard an [already created instance](instance-opening.md#interrupted-creation). Check before making the corresponding promise. Defer acquisition where possible. Block only dependent work if isolation is reliable; refuse activation when an essential binding cannot be established.
 
 ## Acceptance cases
 
@@ -96,3 +51,4 @@ Give each consumer only the values it declares and the deployment allows. A tool
 6. Check defaults, overrides, optional absence and empty required values. Reject secret defaults, conflicting declarations, invalid names, unknown fields and invalid workspace values before factory execution.
 7. Run two instances of one package with different values in the same process. Reopen one with a replacement value. Check actual consumer inputs, the other instance and the unchanged host environment.
 8. Map `DUANG_API_KEY` to `apiKey` in one factory and `token` in another. Verify one deployment input, two consumers and only the local property in each factory. Bind a different variable to `apiKey` in a third factory. Verify independent values and that supplying `apiKey` alone cannot satisfy `DUANG_API_KEY`.
+9. With a controlled registry test no provider, one eligible model, one valid recommendation among several, invalid recommendations, multiple eligible accounts and an unavailable explicit choice. Verify precedence at the actual provider, no unauthorized fallback and no live calls during setup, build or offline testing.
