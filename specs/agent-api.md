@@ -447,9 +447,20 @@ Do not open a submission stream successfully before admission. Loss before the f
 
 Use a controlled SSE reader with bounded buffering. Test proxy buffering and slow observers. Preserve the last applied entry across reconnect. Do not auto-resubmit. Optional adapters preserve semantics or refuse: A2A cannot widen task cancellation to the session or report incomplete work as completed; AG-UI validates the complete resume set before applying decisions. UI-specific end markers and MCP prompt lookup are not Agent API frames or durable admission.
 
-**CLI.** Preserve stdin verbatim. Use `--session-id`, `--session-key`, `--idempotency-key`, `--wait-ms`, `--stream`, `--json`, `--prompt`, `--args-json` and repeatable `--skill` for the corresponding fields. Never use an authentication key as the request key. Write results to stdout (one JSON value per stream line), diagnostics to stderr. Exit 0 for success or an explicit nonterminal receipt, 1 for failed, incomplete, canceled, refused or uncertain work, 2 for invalid arguments. Never wait at a terminal for a human decision.
-
 Allow additive response fields that carry no required semantics. Preserve unknown error codes. Skip only explicitly informational extensions. Reject unknown statuses, invalid known events and any unsupported semantics needed to establish identity, authorization, commitment or termination. A malformed success cannot prove non-delivery.
+
+## CLI
+
+Use the Agent API's operations and [non-activating reads](operability.md#inspect-work-without-activating-it). Distinguish [static package information](requirements.md#validation-and-failure) from a service's `info()`.
+
+| Command | What it observes |
+| --- | --- |
+| `fastagent message get <message-id>` | `messages.get(id)`. Return a snapshot by default or honor `--wait-ms`. |
+| `fastagent message get --idempotency-key <key>` | Ordinary input by [original target](#target-the-original-request). Repeat the original `--session-id` or `--session-key`. Omit both for automatic selection. Same wait rules. Never combine a message ID with a key or selector. |
+| `fastagent message events <message-id>` | `messages.events(id)` from the current snapshot. Detaching does not cancel. [Entry replay](#follow-a-session) belongs to session observation. |
+| `fastagent usage` | `usage()` for the authorized instance, including [coverage and known costs](operability.md#interpret-usage-and-context). |
+
+Preserve stdin verbatim. Use `--session-id`, `--session-key`, `--idempotency-key`, `--wait-ms`, `--stream`, `--json`, `--prompt`, `--args-json` and repeatable `--skill` for the corresponding fields. Never use an authentication key as the request key. Write results to stdout (one JSON value per stream line), diagnostics to stderr. Exit 0 for success or an explicit nonterminal receipt, 1 for failed, incomplete, canceled, refused or uncertain work, 2 for invalid arguments. Never wait at a terminal for a human decision.
 
 ## Acceptance cases
 
@@ -465,3 +476,4 @@ Run the same caller against embedded and authenticated HTTP bindings, then check
 8. Change or remove a named prompt after admission. Retry with reordered argument keys, then changed arguments and reversed skill order. Only the first retry matches. Verify literal slash text and isolation from unrelated work.
 9. Attach two message-only observers through a decision. Detach one, settle the work and reattach. Check terminal framing, zero submissions and no activation by reads. Withdraw an unused successor, then attempt withdrawal after incorporation.
 10. Verify lightweight lists and shared active IDs, independent discovery during a catalog failure, and effective compaction before success. Refuse stale attachment references. Check CLI stdout and exit status, JSON key transport, conflicting cursors, redirects and malformed Problem Details.
+11. Lose an invocation reply. Use `message get` with the original key and selector, then the returned ID. Reject mixed selectors and refuse a wrong scope. Reattach `message events` through a human wait, detach and check `usage`. Compare JSON output with the SDK, including coverage. No new input, cancellation or usage from observation.
