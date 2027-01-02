@@ -74,6 +74,52 @@ describe("the Agent API over HTTP", () => {
     await subject.stop();
   });
 
+  it("challenges missing and invalid Agent API bearer credentials without changing the refusal", async () => {
+    for (const { method, path } of [
+      { method: "GET", path: "/v1/agent" },
+      { method: "GET", path: "/v1/sessions" },
+      { method: "POST", path: "/v1/invoke" },
+      { method: "POST", path: "/v1/sessions" },
+    ]) {
+      for (const headers of [{}, auth("not-a-key")]) {
+        const response = await server.api.fetch(
+          new Request(`${server.url}${path}`, {
+            method,
+            headers,
+            ...(method === "GET" ? {} : { body: "{}" }),
+          }),
+        );
+        expect([method, path, response.status, response.headers.get("www-authenticate")]).toEqual([
+          method,
+          path,
+          401,
+          "Bearer",
+        ]);
+        const error = await response.json();
+        expect(error).toMatchObject({ error: { code: "unauthorized", retryable: false } });
+        expect(JSON.stringify(error)).not.toContain("not-a-key");
+      }
+    }
+    expect((await agent.sessions.list()).data).toHaveLength(0);
+
+    const info = await server.api.fetch(new Request(`${server.url}/v1/agent`, { headers: auth() }));
+    expect(info.status).toBe(200);
+    expect(info.headers.has("www-authenticate")).toBe(false);
+
+    const created = await server.api.fetch(
+      new Request(`${server.url}/v1/sessions`, { method: "POST", headers: auth(), body: "{}" }),
+    );
+    expect(created.status).toBe(201);
+    expect(created.headers.has("www-authenticate")).toBe(false);
+    expect(await created.json()).toMatchObject({ id: expect.any(String) });
+
+    const malformed = await server.api.fetch(
+      new Request(`${server.url}/v1/sessions`, { method: "POST", headers: auth(), body: "{invalid" }),
+    );
+    expect(malformed.status).toBe(400);
+    expect(malformed.headers.has("www-authenticate")).toBe(false);
+  });
+
   it("refuses a request without a key or with one the instance does not hold, and takes each key it holds", async () => {
     // Every route the contract has, so one added where the key's middleware does not reach it fails here.
     const routes = Object.entries(OpenApi.fromApi(AgentHttpApi).paths).flatMap(([path, operations]) =>
@@ -88,6 +134,7 @@ describe("the Agent API over HTTP", () => {
           ...(method === "GET" ? {} : { body: "{}" }),
         });
         expect([method, path, response.status]).toEqual([method, path, 401]);
+        expect([method, path, response.headers.get("www-authenticate")]).toEqual([method, path, "Bearer"]);
         expect(await response.json()).toMatchObject({ error: { code: "unauthorized", retryable: false } });
       }
     }
