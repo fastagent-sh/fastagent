@@ -5,7 +5,7 @@ status: proposed
 
 # DSH integration
 
-> **Proposed design.** DSH owns its loop, native session and event history. FastAgent coordinates admission, delivery and public outcomes with that history. The [released adapter](../../packages/harness-dsh/src/agent.ts) is not evidence that the recovery cases below pass.
+> **Proposed qualification.** DSH is an independent candidate for [native hosting, durable execution and Agent API checks](../harness-contract.md#capability-requirements). DSH owns its session, inbox and execution. The cases below do not establish production support.
 
 ## Native programs
 
@@ -15,35 +15,34 @@ Derive discovery and selection from the native registry, including the effects o
 
 ## Activation and input
 
-Verify the [instance binding](../storage.md#default-local-database) and native schema version before creating tables or writing a format marker. A missing or unknown marker in a populated store does not authorize initialization. Keep any additional admission writes inside the store's own transaction.
+Verify the [instance binding](../storage.md#default-local-database) and native format before opening a writer. A missing or unknown marker in a populated store does not authorize initialization.
 
 Inspect the retained log and native inbox projection without starting an agent. Follow the [opening sequence](../architecture.md#opening-and-recovering-an-instance) before calling `ctx.agents.resume()`: it acquires a writer and can persist synthetic tool results, step ends and an interrupted turn end **before** `setup`. A rejected setup does not roll those writes back.
 
 Where available, `ctx.sessionData.open(id, { mode: "read" })` can preview recovery without writing. Its view can already include synthetic closures. Compare it with the underlying persisted events when distinguishing an actual outcome from a repair. Preserve that evidence across a failed setup. Install scoped settings, restrictions, listeners and dispatch checks in setup. Do not drive the agent from setup. Reconcile the repaired history before a wake or new request. If setup fails, the next attempt must still find the original inputs and controls.
 
-A recoverable admission identifies the original input, its order, mode, target and public receipt. If an admission record precedes native delivery, use that same identity in the DSH message source. Do not expose provisional IDs or request keys through memory indexes. On an ambiguous write, check storage before retrying.
+Identify the native commitment for the original input, order, mode, target and any public receipt. An inbox message ID and a Session Controller request ID serve different purposes. Verify request equivalence separately from duplicate detection. A prompt acknowledgment alone does not establish incorporation or completion. On an ambiguous write, check the original evidence before retrying.
 
 For a [keyed first invocation](../storage.md#first-invocation-without-a-session-id), the accepting message can carry an instance-scoped first-request key distinct from ordinary session-scoped matching. Enforce uniqueness within the retry window. Commit public session metadata and the first receipt together before updating in-memory indexes. A prepared native header alone must not appear in the session list or start work.
 
-On recovery, compare each admission with the committed session, not just a cached `running` flag:
+On recovery, correlate each input with the committed session, not a cached `running` flag:
 
 | Evidence | Action |
 | --- | --- |
-| Accepted but not delivered | Deliver once in admission order, unless already canceled. |
-| Pending in the native inbox | Preserve its identity and target. Arrange a wake when eligible; restoring a pending item alone does not prove the driver will run. |
-| Claimed but no committed user batch | Reuse native claim recovery where available. Match returned items to the original admission before redelivery. A splice, `agent/pre-step` or `step/start` alone is not incorporation. |
+| Pending in the native inbox | Preserve identity, order and target. Verify DSH advances eligible work without another caller. |
+| Claimed but no committed user batch | Prove that DSH can recover the original input or account for its interruption. A splice, `agent/pre-step` or `step/start` alone is not incorporation. A missing claim does not authorize reinsertion. |
 | Incorporated with unfinished work | Resume using the confirmed results, remaining limits and outstanding controls. Do not append the user's input again. |
 | Confirmed answer and corresponding completed turn | Finish pending [settlement](../durability.md#observable-outcomes) without a new model call. Exclude interrupted turns, internal stops and unresolved waits. |
 
 An event can describe a different input in the same session. Correlate the entire batch before recovering each receipt. A recovered claim can reappear in `nextTurn` even if it came from `nextStep`. Never treat that placement as authorization to change a steering target. Never clear and repopulate an inbox from a stale snapshot. A recovery wake must not create a new public message or let an ordinary follow-up join earlier work. Retain enough evidence to reconcile a crash during the wake itself.
 
-Do not enable an independent auto-resume driver that sends a continuation before FastAgent reconciles stops, targets, limits and decisions. A new turn is not proof that the original work may continue.
+A claim can disappear at `step/start` before asynchronous request preparation records the user batch. If the original input is neither recoverable nor accounted for, the configuration fails durable execution qualification. Do not bridge the gap with a FastAgent queue or synthetic continuation prompt.
 
 ## Which facts survive
 
 For [non-activating inspection](../operability.md#inspect-work-without-activating-it), read the stored messages, events and required controls without constructing an agent or bootstrapping the store. An empty in-memory active set after restart cannot establish that a session has no unfinished work. Preserve the distinction between a recorded outcome and a synthetic closure.
 
-Apply [write ownership](../storage.md#write-ownership) to the native log and supplementary admission and control records alike. A synchronous `session/event` can precede persistence. Use the configured backend's durability barrier, such as `ctx.sessions.flush(session)`, where a guarantee depends on a pending append. Do not require a separate flush for every event if a confirmed batch already covers it.
+Apply [write ownership](../storage.md#write-ownership) to the native log and any required receipt or control associations alike. A synchronous `session/event` can precede persistence. Use the configured backend's durability barrier, such as `ctx.sessions.flush(session)`, where a guarantee depends on a pending append. Do not require a separate flush for every event if a confirmed batch already covers it.
 
 - **Actions.** Before any tool dispatch, confirm the corresponding `tool/call` or [equivalent evidence](../execution-model.md#recovery-contract), including for replay-safe tools. On failure, do not dispatch. DSH can distinguish `TOOL_NOT_STARTED` from `TOOL_OUTCOME_UNKNOWN` only if the integration enforces this ordering. Never infer non-dispatch from an incomplete log. Reuse committed results.
 - **Decisions.** A live listener cannot preserve an outstanding wait. Before recording a wait, ensure its question, owner, dependents, operation and continuation can survive native repair. A synthetic `TOOL_OUTCOME_UNKNOWN` cannot resolve a recorded wait or override a confirmed result. A wait alone cannot rule out earlier dispatch. Reconcile by call and operation before projecting the next model context or public history; never present contradictory results for one call. If this cannot be done safely, block recovery. Do not advertise durable interrupts until this path is verified.
@@ -60,13 +59,13 @@ After replacement, distinguish three cases before a repairing open:
 - **Decision but no confirmed result:** reconcile dispatch. Use a supported native execution path only if it retains the required agent scope, validation, isolation and authority. An unscoped replay is not a substitute. If continuation is unsafe, report the blocker.
 - **Confirmed result:** preserve one result for the original call through repair. A new turn may be needed to continue the model. A log closer or an idle agent is not evidence that this request happened.
 
-Keep the [wake separate from ordinary inputs](../harness-contract.md#interrupts-without-a-second-execution-loop). Appending a wake behind B can let B overtake A. Reordering the live inbox is insufficient: after a second crash, identify both B and whether A still needs a request, even if the wake has disappeared. Do not enable this mode until those cases and the original budget are recoverable.
+Verify that DSH can [wake the original operation](../harness-contract.md#interrupts-without-a-second-execution-loop) without appending another input behind B. Interrupt recovery again. The decision must still belong to A, B must retain its place and the original budget must hold. Without this evidence, refuse durable blocking waits before creating the obligation.
 
 ### Questions that outlive a tool
 
 Distinguish an answer delivered to an open `ask_user_question` call from an answer to a **continued** question. Where DSH supports timed questions, its projection can reconstruct answerable questions from the native log. A late answer can enter the inbox as a `user-question-reply` after the original call ended. It does not replace that call's result. A queued reply is not proof of incorporation.
 
-Do not map that path to `messages.resolve` for a suspended operation or use it for approval. Check the [actual interaction capability](../harness-contract.md#interaction-capabilities) before promising a blocking wait. Verify the tool schema, retained question and answer IDs, next model input and whether the original operation can still continue.
+Do not map that path to `interrupts.resolve` for a suspended operation or use it for approval. Check the [actual interaction capability](../harness-contract.md#interaction-capabilities) before promising a blocking wait. Verify the tool schema, retained question and answer IDs, next model input and whether the original operation can still continue.
 
 ## Programmatic tool calling
 
@@ -78,7 +77,7 @@ Treat retained variables in the Node provider as [live program state](../storage
 
 Use `nextStep` and `nextTurn` for their respective input modes. Admission to `nextStep` alone does not constrain the eventual turn. Reject unsupported [targeted steering](../execution-model.md#admission-and-steering); never restore a steer as an ordinary follow-up.
 
-Check the [execution budget](../execution-model.md#step-budget) at `agent/pre-step`. Charge one logical model step, including its tool batch, when committing the first attempt for dispatch. Neither an inbox claim nor `step/start` alone proves this: preparation can still fail. Preserve the charge and selection before sending the request. Reuse both on retry, even across native turns. A turn-local step number or a synthetic step end cannot establish prior consumption. Apply [session updates](../runtime-mutability.md#which-settings-apply) to later requests.
+For a binding that counts one logical model step with its tool batch, check the [budget](../execution-model.md#step-budget) at `agent/pre-step` and charge the step when committing its first attempt for dispatch. Neither an inbox claim nor `step/start` alone proves this: preparation can still fail. Preserve the charge and selection before sending the request. Reuse both on retry, even across native turns. A turn-local step number or a synthetic step end cannot establish prior consumption. Apply [session updates](../runtime-mutability.md#which-settings-apply) to later requests.
 
 Project history from committed session events. Keep the model surface separate. Replacing it with a message count is not a summary. If no meaningful compaction strategy is available, report that before altering context. A fork may inherit history but not inbox ownership, pending decisions or authority to advance the parent.
 
