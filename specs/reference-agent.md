@@ -38,9 +38,9 @@ The session names below are demo labels, not API selectors. Timing and data are 
 
 ### 1. Research and create
 
-A scheduled delivery for account `project-a` opens session A, `research-42`. A developer asks whether a new conversation can reuse a file after a restart. The agent checks the thread, project documentation, and recent changes. It saves source references and separates reported claims from results it reproduced.
+A scheduled delivery for account `project-a` uses an application key for `research-42`; admission assigns session A. A developer asks whether a new conversation can reuse a file after a restart. The agent checks the thread, project documentation, and recent changes. It saves source references and separates reported claims from results it reproduced.
 
-In an isolated environment, the agent writes and runs a Python analysis script, compares observations, generates a chart, and edits a short clip with FFmpeg. It drafts an original post grounded in the evidence. Relevant files include:
+In the isolated environment this deployment chooses, the agent writes and runs a Python analysis script, compares observations, generates a chart, and edits a short clip with FFmpeg. It drafts an original post grounded in the evidence. Relevant files include:
 
 ```text
 research/42/sources.json
@@ -60,7 +60,7 @@ Worker 2 reopens the instance. The harness continues the original research execu
 
 Once publication is confirmed, the application records a follow-up due six hours later in its scheduler. Terminate worker 2. Advance the demo clock and have the scheduler deliver `measure-post-42-6h` to the host. The host starts worker 3 against the same instance and opens session B, `analysis-42`.
 
-B reads the receipt and reuses `scripts/analyze.py`. It has no transcript from A. Give worker 3 an isolated shell and Python, but omit a module used on worker 1. The scripted agent observes the import error, [installs the module](environment.md#agent-managed-dependencies) from an authorized local fixture, and retries the analysis. Compare two synthetic observations with the same measurement window:
+B reads the receipt and reuses `scripts/analyze.py`. It has no transcript from A. Give worker 3 the system shell and Python in the selected environment, but omit a module used on worker 1. The scripted agent observes the import error, [installs the module](environment.md#agent-managed-dependencies) from an authorized local fixture, and retries the analysis. Compare two synthetic observations with the same measurement window:
 
 | Post | Impressions | Link clicks | Click-through rate |
 | --- | ---: | ---: | ---: |
@@ -75,7 +75,7 @@ An incoming mention can arrive before the follow-up. The application may queue i
 
 Use the demo for the [claim-to-test matrix](durability.md#claim-to-test-matrix). Compare independent evidence rather than generated prose:
 
-- **Host, harness and caller:** verify the same instance and access to saved files. Check native inputs, committed entries, decisions and tool results, including delivery of the shell error and retry result to the harness. Compare the original receipt and outcome through both embedded and HTTP bindings. Check that B starts new work without resubmitting A.
+- **Host, harness and caller:** verify the same instance and access to saved files. Check native inputs, committed entries, decisions and tool results, including delivery of the shell error and retry result to the harness. Compare the original receipt and outcome through both embedded and HTTP bindings. Check that B starts new work without resubmitting A. Repeat with a compatible release while waiting and after approval commits. Change the action without changing its tool name or schema: verify no incompatible dispatch and no loss of the original work.
 - **Application:** compare file digests and inspect the external ledger, publisher receipts, scheduler deliveries, computed rates, and saved next experiment. Reconcile a missing follow-up from confirmed receipts if the host stops between publishing and scheduling. Deliver the same event twice and verify one logical follow-up.
 - **Isolation:** repeat with a second account. Its instance cannot reuse the first account's files, decisions, or credentials.
 

@@ -67,6 +67,13 @@ function agentApiBindings(markdown) {
   const bindings = Array.from(rows, ([, method, route]) => [method.replace(/\(\)$/, ""), route]);
   const routes = new Map(bindings);
   assert.equal(routes.size, bindings.length, "Duplicate SDK binding in specs/agent-api.md");
+  assert.equal(routes.size, 21, "Expected 20 operations plus the second message lookup");
+  for (const [name, route] of [
+    ["models", "GET /models"],
+    ["messages.events", "GET /messages/{id}/events"],
+    ["messages.withdraw", "POST /messages/{id}/withdraw"],
+    ["interrupts.resolve", "POST /interrupts/{id}/resolve"],
+  ]) assert.equal(routes.get(name), route, name);
   assert.equal(routes.get("messages.get(id)"), "GET /messages/{id}");
   assert.equal(routes.get("messages.get(key)"), "GET /messages");
   assert.equal(routes.get("invoke"), "POST /invoke");
@@ -82,18 +89,37 @@ type Binding = { [K in Method]: K extends "messages.get" ? "messages.get(id)" | 
 const routes = ${JSON.stringify(Object.fromEntries(routes), null, 2)} satisfies Record<Binding, string>;
 
 declare const agent: Agent, sessionId: SessionId, failure: WriteErrorData;
-await agent.invoke({ content: "check", conversation: "thread", idempotencyKey: "key" });
+await agent.invoke({ content: "check", sessionKey: "thread", idempotencyKey: "key" });
 await agent.messages.get({ sessionId, idempotencyKey: "key" });
 if (failure.target && failure.idempotencyKey) {
   await agent.messages.get({ ...failure.target, idempotencyKey: failure.idempotencyKey });
 }
+const report = await agent.invoke({ prompt: "report", arguments: { period: 7 }, skills: ["research"] });
+if (report.status === "requires_action") {
+  const decision: void = await agent.interrupts.resolve(report.interrupts[0].id, { action: "deny" });
+}
+const stream: AsyncIterable<import("./agent-api.js").MessageStreamEvent> = agent.messages.events(report.id);
+const active: readonly import("./agent-api.js").MessageId[] = (await agent.sessions.get(sessionId)).activeMessageIds;
 type InvokeRequest = Parameters<Agent["invoke"]>[0];
 type MessageRef = Parameters<Agent["messages"]["get"]>[0];
 type Reject<T extends false> = T;
-type Both = { conversation: string; sessionId: SessionId };
+type Both = { sessionKey: string; sessionId: SessionId };
 type DualInput = Reject<Both & { content: string } extends InvokeRequest ? true : false>;
 type DualLookup = Reject<Both & { idempotencyKey: string } extends MessageRef ? true : false>;
-type MissingKey = Reject<{ conversation: string } extends MessageRef ? true : false>;
+type MissingKey = Reject<{ sessionKey: string } extends MessageRef ? true : false>;
+type MixedPrompt = Reject<{ content: string; prompt: string } extends InvokeRequest ? true : false>;
+type OrphanArguments = Reject<{ content: string; arguments: {} } extends InvokeRequest ? true : false>;
+type SkillsOnly = Reject<{ skills: ["review"] } extends InvokeRequest ? true : false>;
+type EmptySkills = Reject<{ content: string; skills: [] } extends InvokeRequest ? true : false>;
+type SessionIdNotAllowed = Reject<"id" extends keyof import("./agent-api.js").CreateSessionOptions ? true : false>;
+type WrongId = Reject<SessionId extends Parameters<Agent["interrupts"]["resolve"]>[0] ? true : false>;
+type ForbiddenPatch = Reject<Extract<"maxSteps" | "tools" | "instructions", keyof import("./agent-api.js").SessionChanges> extends never ? false : true>;
+type ExpectedStatus = "queued" | "running" | "requires_action" | "completed" | "incomplete" | "failed" | "canceled";
+type Status = import("./agent-api.js").Message["status"];
+type UnknownStatus = Reject<Exclude<Status, ExpectedStatus> extends never ? false : true>;
+type MissingStatus = Reject<Exclude<ExpectedStatus, Status> extends never ? false : true>;
+type NoLegacySelector = Reject<"conversation" extends keyof InvokeRequest ? true : false>;
+type InvalidVote = Reject<{ action: "approve"; input: {} } extends import("./agent-api.js").InterruptResponse ? true : false>;
 type MissingCommit = Reject<{ code: string; message: string } extends WriteErrorData ? true : false>;
 `;
 }
