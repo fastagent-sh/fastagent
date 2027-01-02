@@ -9,44 +9,41 @@ status: proposed
 
 ## What is an agent?
 
-An **agent** is a program that uses a model to decide how to respond to input and which actions to take within the capabilities it is given. It may answer one request or pursue an ongoing objective. FastAgent does not prescribe a planning loop, tool set, or memory system.
+An **agent program** defines behavior. An **agent** is an independently addressable, durable instance of that software. It can answer one request or pursue a longer objective as inputs arrive.
 
 For example, you can write one X Growth Agent and use it to operate two accounts. The accounts share the program, but each has its own conversations, files, and unfinished work. Each of those independent agents is an **agent instance**.
 
 Three terms distinguish the program, its work, and access to it:
 
-- **Definition:** what can I run?
+- **Program:** what can I run?
 - **Instance:** whose work am I continuing?
 - **Handle:** how do I interact with that instance?
 
-In TypeScript, `Agent` describes the operations available through a handle. The term *agent* alone does not imply a separate resource or identifier.
+In the [portable TypeScript API](agent-api.md#shared-typescript-interface), `Agent` describes caller operations. A native program can instead expose its own interface to trusted application code. The handle is distinct from the lifetime it addresses.
 
-An instance combines **identity**, **behavior** from a definition, and **state** that carries work forward. It uses resources such as a workspace and an execution environment. Replacing a resource does not by itself create a new agent.
+An instance combines **identity**, **behavior** from a program, and **state** that carries work forward. It uses resources such as a workspace and an execution environment. Replacing a resource does not by itself create a new agent.
 
 ## From source to a definition
 
-```text
-TypeScript module ── defineAgent() ──────┐
-Agent directory ──── loadDefinition() ───┼──► Definition
-Agent package ────── import ─────────────┘
-```
+A directory, an imported TypeScript or ESM module and an installed npm package can define the same behavior. A [loader](program-loading.md#what-the-author-supplies) may assemble an immutable definition internally. Callers need no definition object. Instructions, tools, skills and transitive modules must come from one coherent release.
 
-| Term | Role | What changes it |
-| --- | --- | --- |
-| Agent directory | Editable source: instructions, configuration, skills, tools, and static resources | Editing the project |
-| Agent definition | An assembled, reusable value describing behavior, capabilities, requirements, and defaults | Loading a new definition |
-| Agent package | A versioned artifact that distributes a definition and its resources | Building another artifact |
+| Term | What it identifies |
+| --- | --- |
+| Program | Reusable behavior, defaults and requirements |
+| Application | One or more programs, business dependencies and the entry point that composes them |
+| Artifact | A build output such as an ESM package or container image |
+| Deployment | A selected application release running with a target's configuration and bindings |
+| Agent instance | One durable lifecycle, including its accepted work and confirmed results |
+| Worker | A replaceable process that activates one or more agents |
 
-In the [proposed API](instance-opening.md#four-operations), `defineAgent()` is one way to produce a reusable definition. A [program loader](program-loading.md#what-the-author-supplies) can also assemble one from shared resources or a native program. A source entry point and a package entry point can export the assembled definition directly. Loading, building, and importing MUST NOT create an instance or select a customer's state.
-
-A loaded definition is an immutable snapshot of the assembled program, including its [instructions, skills and tools](runtime-mutability.md#which-program-runs). Loading the same program from source or a package must yield equivalent behavior and requirements. A definition can declare secret names; credentials, mutable working files and per-instance data do not belong in it.
+These are distinctions, not additional public resources. One application release can serve many independent agents. A service, container, process or platform session is not by itself an agent identity.
 
 ## Instance and handle
 
 An **instance** keeps its identity from creation until deletion, even when no worker is running. A **handle** is how a caller interacts with it. Opening another handle does not create another agent.
 
 ```text
-One X Growth Agent definition
+One X Growth Agent program
 ├── FastAgent account → Agent A
 │   ├── Conversations, work history, and files for FastAgent
 │   └── Access from the host and its HTTP clients
@@ -55,15 +52,17 @@ One X Growth Agent definition
     └── Access from its own authorized callers
 ```
 
-In the [embedding example](developer-experience.md#embed-from-source-or-deploy-a-package), `growthAgent` is the shared program. The first `createAgent()` returns a local handle to A. Tomorrow, `startAgent()` returns a new handle to **the same A**. Creating B at a different address starts independent work. Neither opening a new session in A nor connecting to A over HTTP creates B.
+In the [embedding example](developer-experience.md#embed-from-source-or-deploy-a-package), the imported source is the shared program. The first `createAgent()` returns a local handle to A. Tomorrow, `loadAgent()` returns a new handle to **the same A**. Creating B at a different address starts independent work. Neither opening a new session in A nor connecting to A over HTTP creates B.
 
-A **worker** is a replaceable process that can run one or more instances. Each instance binds its own configuration at activation. A **service** exposes the Agent API over a network. Neither owns the instance's identity. Closing a local handle releases runtime resources; losing a worker, disconnecting a client, or replacing a service does not delete the instance.
+A **worker** is a replaceable process that can run one or more instances. A **service** exposes operations over a network. Neither owns the instance's identity. A local owner releases the resources acquired for its activation. A connected caller can detach without closing that owner. Losing a worker or replacing a service does not delete the instance.
 
 ## Instance identity
 
 **Identity** answers “which agent?” **Location** answers “where can I find its state?” **Authority** answers “who may act for it?” A storage path, package name, conversation label, or service URL alone cannot answer all three.
 
-FastAgent assigns a stable identity when creating an instance. Moving its state to compatible resources can preserve that identity. Reusing a location after deletion creates a different agent. A copy of the same data may also contain the same ID: the copy alone cannot establish which worker is authorized or which state is current.
+Use a stable identity for one instance lifetime. FastAgent assigns it on local creation. A trusted application can instead establish that lifetime during provisioning. A reusable account or project name alone is insufficient: retiring an instance and creating another must yield distinct identities. An optional `name` selects an agent in a scope and can later point elsewhere. A remote base address used for continuation must stay bound to one lifecycle. Use `info().id` for remote discovery.
+
+Moving compatible state can preserve identity. **Freshness** is a separate question: an older copy can carry the correct ID. Verify the [recovery set](storage.md#backup-move-and-restore) and current write authority independently.
 
 The host authorizes access. One account can have separate test and production agents; several collaborators can share a single project agent. A deployment may locate state by a directory or a key in a shared database. These are implementation choices, not additional Agent API resources.
 
@@ -73,17 +72,17 @@ The host authorizes access. One account can have separate test and production ag
 
 ### Program upgrades
 
-Publishing a package does not deploy it. A host can [activate an instance with an updated definition](runtime-mutability.md#which-program-runs) in the same process or a replacement worker. The same instance keeps its identity, history, queue, confirmed progress and pending decisions. Developers own application compatibility across releases.
+Publishing a package does not deploy it. A host can [activate an instance with a compatible program](runtime-mutability.md#which-program-runs) in the same process or a replacement worker. The same instance keeps its identity, history, queue, confirmed progress and pending decisions. The application and integration must establish compatibility before affected work can resume, including an already approved tool not yet dispatched.
 
 ### Identity checks
 
-- Open the same definition for A and B. An instance-specific marker written in A must be absent in B, even with identical session IDs.
+- Open the same program for A and B. An instance-specific marker written in A must be absent in B, even with identical session IDs.
 - Reach A through a second client, then close and reopen A. The remote client and the reopened handle must observe A's marker. A missing volume must not be mistaken for first use.
 - Deploy an updated program to A only. A retains its identity and continues compatible work. B keeps running its existing program.
 
 ## Runtime state and application state
 
-The runtime owns the records needed to identify an instance, resume accepted work, and explain its outcome. The application decides what to remember, how to retrieve it, and what to do next. Storage is how these records and files persist. They can share infrastructure without sharing ownership or transaction semantics.
+Each [retained fact](storage.md#what-must-survive) has one authority. The host verifies identity and resource bindings. The harness records accepted work and progress. A caller view can derive outcomes from these commitments. The application decides what to remember and what to do next. Sharing infrastructure does not imply sharing ownership or transaction semantics.
 
 | Example | Authority | What FastAgent preserves |
 | --- | --- | --- |
@@ -93,9 +92,11 @@ The runtime owns the records needed to identify an instance, resume accepted wor
 | A follow-up booked with a scheduler | Application and scheduler | The scheduling tool's recorded outcome and any later accepted invocation |
 | A pending approval | Harness requests a decision under application policy | The interrupt, continuation, and recorded response |
 
-The application decides whether to translate a business event into a message. Execution recovery starts when the runtime accepts the submission. A future job is not a pending execution merely because the agent mentioned it. A goal, plan, memory, or schedule does not need a corresponding Agent API resource.
+The application decides whether to translate a business event into a message. Execution recovery starts when the harness accepts the submission. A future job is not a pending execution merely because the agent mentioned it. A goal, plan, memory, or schedule does not need a corresponding Agent API resource.
 
 ## What belongs to an instance?
+
+An instance can exist before its first session. The following example uses the Agent API. Its session, message, entry and interrupt concepts describe what callers can observe; they do not prescribe kernel records or a native storage layout.
 
 ```text
 Instance: project-a
@@ -110,7 +111,7 @@ Instance: project-a
 
 ### Conversation and session
 
-A [**session**](session-model.md) groups messages that share history and a scope for control within one instance. A **conversation** is the exchange recorded there. Callers can [select a session](session-model.md#choosing-a-session) by ID, address one external thread lifetime with `conversation`, or request a fresh history. The external label is a selector, not a second history resource. A fresh history does not imply a private workspace.
+A [**session**](session-model.md) groups messages that share history and a scope for control within one instance. A **conversation** is the exchange recorded there. Callers can [select a session](session-model.md#choosing-a-session) by ID, address one external thread lifetime with `sessionKey`, or request a fresh history. The external label is a selector, not a second history resource. A fresh history does not imply a private workspace.
 
 ### Task, message, and execution
 
@@ -122,7 +123,7 @@ A **task** is a unit of work defined by the application. A **message** tracks on
 | Session ID | Instance | The specific history and inbox |
 | Request idempotency key | Instance, authorized caller namespace, operation and original target | Within the [retry window](session-model.md#retries-and-identity-reuse), find the original submission or refuse if retired; reject conflicting reuse |
 | Message ID | Instance | [Direct access](agent-api.md#submit-wait-and-reconnect) to one accepted input and its outcome, even when several inputs share an answer |
-| Interrupt ID | Session and owning message | One request for input or a decision about a specific action |
+| Interrupt ID | Instance | One immutable question, linked to its owning message, independent of the tool call ID |
 
 A request key protects admission, not writes inside a tool. The [application or tool](architecture.md#external-actions) can use its own business identifiers. No identifier grants access by itself.
 
@@ -132,10 +133,9 @@ Message status answers **what happened to this submission?** Session status answ
 
 | Message status | Meaning | What the caller can do |
 | --- | --- | --- |
-| `queued` | Accepted but not yet executing | Observe or cancel session work |
+| `queued` | Accepted but not yet incorporated | Observe, withdraw if supported, or cancel session work |
 | `running` | Execution has started and has no terminal result or pending human decision | Observe, send instructions, or request cancellation |
-| `awaiting_approval` | The harness requested approval | Inspect the request and approve or deny the matching interrupt |
-| `input_required` | Execution needs structured input | Submit input matching the request |
+| `requires_action` | One or more outstanding human decisions block this work | Inspect each interrupt kind and answer that question by ID |
 | `completed` | The message finished successfully under its declared contracts | Read the result and any committed artifacts |
 | `incomplete` | Work ended at a limit without a complete answer | Inspect partial output and decide whether to send new work |
 | `failed` | The accepted submission could not finish | Inspect the error and last confirmed step |
@@ -143,7 +143,7 @@ Message status answers **what happened to this submission?** Session status answ
 
 The last four states are terminal for that message. Apply the [outcome contract](durability.md#observable-outcomes) when several messages share work or several interrupts are pending. A denial is a decision about a tool call, not necessarily a failed message. A client timeout, lost connection, or change of worker is not a cancellation. Recovery continues the accepted submission; it does not create a second user message.
 
-An idle session can contain a failed message. A session waiting for approval can have no live worker. A `running` message alone is not proof that a worker is healthy. The runtime MUST derive observed status from committed decisions and execution progress, not from an open socket.
+An idle session can contain a failed message. A session waiting for approval can have no live worker. A `running` message alone is not proof that a worker is healthy. The Agent API binding MUST derive observed status from committed decisions and execution progress, not from an open socket.
 
 ## Files, software, and authority
 
