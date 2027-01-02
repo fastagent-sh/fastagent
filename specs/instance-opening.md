@@ -68,7 +68,7 @@ Keep conflicting writers excluded until they can no longer commit, or require en
 ## Defaults and limits
 
 - **New project:** the standalone generator provisions a fresh development agent after installation. Keep trusted identity evidence independent of the resource being opened. A clone needs an explicit `fastagent create`. Adding program files with `fastagent init` never provisions or resets an instance.
-- **Restarts:** `dev`, `start`, `invoke` and `--last` require existing state. Missing identity or storage cannot distinguish a new checkout from lost work. Never fall back from load to create.
+- **Restarts:** `dev`, `start` and `invoke` (including [the `--last` shortcut](agent-api.md#cli)) require existing state. Missing identity or storage cannot distinguish a new checkout from lost work. Never fall back from load to create.
 - **Replacement:** reuse of a retired location creates a new identity. A compatible [program upgrade](domain-model.md#program-upgrades) retains the original identity.
 
 ## Candidate SDK syntax
