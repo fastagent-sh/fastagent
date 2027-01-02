@@ -38,9 +38,9 @@ The session names below are demo labels, not API selectors. Timing and data are 
 
 ### 1. Research and create
 
-A scheduled delivery for account `project-a` opens session A, `research-42`. A developer asks whether a new conversation can reuse a file after a restart. The agent checks the thread, project documentation, and recent changes. It saves source references and separates reported claims from results it reproduced.
+A scheduled delivery for account `project-a` uses an application key for `research-42`; admission assigns session A. A developer asks whether a new conversation can reuse a file after a restart. The agent checks the thread, project documentation, and recent changes. It saves source references and separates reported claims from results it reproduced.
 
-In an isolated environment, the agent writes and runs a Python analysis script, compares observations, generates a chart, and edits a short clip with FFmpeg. It drafts an original post grounded in the evidence. Relevant files include:
+In the isolated environment this deployment chooses, the agent writes and runs a Python analysis script, compares observations, generates a chart, and edits a short clip with FFmpeg. It drafts an original post grounded in the evidence. Relevant files include:
 
 ```text
 research/42/sources.json
@@ -54,13 +54,13 @@ content/42/demo.mp4
 
 The demo promises that all five files above are durable at the last step before publication. Record their digests outside worker 1. Kill it after that step is confirmed but before dispatch. Discard its temporary disk. The publisher log should be empty. In the optional approval variant, [save the review files](workspace.md#when-a-write-counts-as-saved) before exposing the request. The demo records the reviewed digests and compares them with the bytes it sends. If they differ, stop and request a new review. This is application policy.
 
-Worker 2 reopens the instance and continues from confirmed progress. Compare the files available to the publisher with the demo's saved digests. The demo publisher assigns post ID `post-42`. Record the receipt. A compose link or a successful request submission alone is not proof of publication.
+Worker 2 reopens the instance. The harness continues the original research execution from confirmed progress. A second user prompt to publish would test file reuse, not recovery of that execution. Compare the files available to the publisher with the demo's saved digests. The demo publisher assigns post ID `post-42`. Record the receipt. A compose link or a successful request submission alone is not proof of publication.
 
 ### 3. Measure and adapt in a new session
 
 Once publication is confirmed, the application records a follow-up due six hours later in its scheduler. Terminate worker 2. Advance the demo clock and have the scheduler deliver `measure-post-42-6h` to the host. The host starts worker 3 against the same instance and opens session B, `analysis-42`.
 
-B reads the receipt and reuses `scripts/analyze.py`. It has no transcript from A. Give worker 3 an isolated shell and Python, but omit a module used on worker 1. The scripted agent observes the import error, [installs the module](environment.md#agent-managed-dependencies) from an authorized local fixture, and retries the analysis. Compare two synthetic observations with the same measurement window:
+B reads the receipt and reuses `scripts/analyze.py`. It has no transcript from A. Give worker 3 the system shell and Python in the selected environment, but omit a module used on worker 1. The scripted agent observes the import error, [installs the module](environment.md#agent-managed-dependencies) from an authorized local fixture, and retries the analysis. Compare two synthetic observations with the same measurement window:
 
 | Post | Impressions | Link clicks | Click-through rate |
 | --- | ---: | ---: | ---: |
@@ -75,12 +75,12 @@ An incoming mention can arrive before the follow-up. The application may queue i
 
 Use the demo for the [claim-to-test matrix](durability.md#claim-to-test-matrix). Compare independent evidence rather than generated prose:
 
-- **Runtime:** verify instance and session identity, committed entries, message outcomes, requested interrupts, access to saved files, and delivery of the shell error and retry result to the harness. Repeat with embedded and HTTP callers.
+- **Host, harness and caller:** verify the same instance and access to saved files. Check native inputs, committed entries, decisions and tool results, including delivery of the shell error and retry result to the harness. Compare the original receipt and outcome through both embedded and HTTP bindings. Check that B starts new work without resubmitting A. Repeat with a compatible release while waiting and after approval commits. Change the action without changing its tool name or schema: verify no incompatible dispatch and no loss of the original work.
 - **Application:** compare file digests and inspect the external ledger, publisher receipts, scheduler deliveries, computed rates, and saved next experiment. Reconcile a missing follow-up from confirmed receipts if the host stops between publishing and scheduling. Deliver the same event twice and verify one logical follow-up.
 - **Isolation:** repeat with a second account. Its instance cannot reuse the first account's files, decisions, or credentials.
 
 ## Cross-domain check: Shopify
 
-Replace the feed with an inventory webhook, the post with a proposed catalog update, and the metrics follow-up with a stock check. Shopify remains authoritative for stock and orders. The application owns reorder thresholds, merchant permissions, and event mapping.
+Replace the feed with an inventory webhook, the post with a proposed catalog update, and the metrics follow-up with a stock check. A store can expose a stock lookup without exposing the Agent API. Shopify remains authoritative for stock and orders. The application owns reorder thresholds, merchant permissions, and event mapping.
 
-For a lost refund response, the application matches the merchant and refund operation against the provider's records and decides whether to retry or ask for help. The [runtime contract](architecture.md#external-actions) covers the tool call and its recorded result or interruption. It requires no knowledge of merchants, orders or refunds.
+For a lost refund response, the application matches the merchant and refund operation against the provider's records and decides whether to retry or ask for help. The [execution contract](architecture.md#external-actions) covers the tool call and its recorded result or interruption. The harness must not blindly replay a possibly dispatched refund. The host needs no knowledge of merchants, orders or refunds.
