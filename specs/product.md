@@ -9,9 +9,15 @@ status: proposed
 
 **FastAgent is the open-source runtime for durable agents.** Our goal is to make AI agents as easy to build, ship, and run as ordinary software.
 
-A **durable agent** keeps its identity and work across tasks, sessions, restarts, and deployments. One [definition](domain-model.md#what-is-an-agent) can power many independent instances. An agent can answer individual requests or pursue an ongoing objective as new inputs arrive. It does not need a continuously running process.
+A **durable agent** keeps its identity and work across tasks, sessions, restarts, and compatible deployments. One [program](domain-model.md#what-is-an-agent) can power many independent instances. An agent can answer individual requests or pursue an ongoing objective as new inputs arrive. It does not need a continuously running process.
 
 **You define what your agent does. FastAgent hosts the instance.** Embed a native program in an existing application, or offer the [Agent API](agent-api.md) to independent callers. The [X Growth Agent](reference-agent.md) illustrates one autonomous application. A request-driven assistant uses the same runtime without adopting its operating model.
+
+**Durable by design. Runs on your stack. Under your control.**
+
+- **Build:** start with a complete [default project](developer-experience.md#first-five-minutes) or keep an existing application's native program and infrastructure.
+- **Ship:** deliver the same business program to compatible targets. A different entry point or target artifact need not change the program. [Portability](portability.md) does not require harness interchangeability.
+- **Run:** keep the agent's identity and work across compatible releases. [Operability](operability.md) includes inspecting confirmed facts, diagnosing limits and intervening without accidentally starting work.
 
 Read the [developer experience](developer-experience.md) for the end-to-end example, the [domain model](domain-model.md) for identity and ownership, and the [runtime architecture](architecture.md) for enforcement. **MUST** and **MUST NOT** describe required target behavior. Examples illustrate that behavior without fixing a public API.
 
@@ -19,7 +25,7 @@ Read the [developer experience](developer-experience.md) for the end-to-end exam
 
 | Developer | Job | What success looks like |
 | --- | --- | --- |
-| Application developer | Add an agent to an existing backend | Import a local definition, reuse application authentication, and keep each customer's work separate. |
+| Application developer | Add an agent to an existing backend | Import a program, reuse application authentication, and keep each customer's work separate. |
 | Service developer | Run an agent for callers in different languages | Ship a versioned package, serve it over HTTP, and let clients reconnect without resubmitting work. |
 | Operator | Keep agents working across restarts and deployments | Identify a blocker, replace the worker and check what execution resumed. |
 

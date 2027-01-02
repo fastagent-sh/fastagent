@@ -13,6 +13,10 @@ An agent can exist without a running process. FastAgent borrows identity and act
 
 The kernel hosts an instance for the lifetime of an activation. A trusted application can supply its own program, state, resources and ownership mechanisms.
 
+The distribution provides conventions, generators, tests, build and run commands and a verified default combination. The kernel stays independent of any particular harness. These responsibilities need not be separate npm packages or a public provider interface. A native integration can use its own registration, storage transaction and execution environment.
+
+**Deployment unit.** Normally deploy the application, activate agents and replace workers. A single program, agent and container is a useful default topology, not a constraint. Applications can host multiple programs and agents; moving an instance requires a verified [transfer](storage.md#backup-move-and-restore). Reuse platform provisioning, routing, rollout and scheduling. A healthy process or traffic switch alone cannot authorize a new writer.
+
 | Responsibility | Observable contract |
 | --- | --- |
 | **Identify** | [Create or reopen](instance-opening.md) the intended instance. Verify the program and retained work before any repair, disclosure or dispatch. |
@@ -33,7 +37,7 @@ A harness can also let the model batch lookups and filter results in a program. 
 
 ## Opening and recovering an instance
 
-Keep loaded definitions immutable. The [runtime mutability contract](runtime-mutability.md) distinguishes program upgrades, instance activation, live session settings and execution progress.
+Keep loaded programs immutable. The [runtime mutability contract](runtime-mutability.md) distinguishes program upgrades, instance activation, permitted session changes and execution progress.
 
 1. **Inspect without execution.** Verify access and the intended identity before exposing content. Check retained state and native history for compatibility using [read-only inspection](instance-opening.md#opening-contract). Never initialize missing state or invoke a repairing resume to inspect it.
 2. **Establish ownership.** Recheck the target and resource bindings under write authority before native repair. Exclude conflicting writes from former owners at every affected destination.
