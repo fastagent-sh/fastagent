@@ -31,7 +31,15 @@ Use the tools actually enabled, including defaults. Workspace `read` needs read 
 
 ## Deployment and delivery
 
-Local CLI configuration can load a project `.env`; explicitly set host values take precedence. Embedded applications can bind existing registries, clients or selected inputs without mutating global process state. Do not scan an ambient environment on behalf of embedded instances. [Provisioning alone](instance-opening.md#initialize-without-activating) requires no live execution credentials. Messages are not a deployment channel.
+Local CLI configuration can load a project `.env`; explicitly set host values take precedence. Embedded applications can bind existing registries, clients or selected inputs without mutating global process state. Do not scan an ambient environment on behalf of embedded instances. Messages are not a deployment channel.
+
+Scope grants by operation, even when using one image:
+
+| Operation | What to provide |
+| --- | --- |
+| Build | Source and build inputs. Use a build-only secret mount for private dependencies when needed. Do not require production database, model or tool access. |
+| [Provision without activation](instance-opening.md#initialize-without-activating) | Access to establish state, required files and the identity binding. No model, business tool or serving credentials. A separate service or job can omit them. Skipping service dependencies alone does not remove inherited inputs. |
+| Run | Bind the intended account and authorized inputs at activation. Deliver them to consumers as needed and check [current authority](runtime-mutability.md#what-stays-current) before use. |
 
 Give each consumer only the values it declares and the deployment allows. A tool declaration does not supply a shell, model provider or MCP server. Adding a consumer requires deployment authorization even if the value is already bound. Never use the full input map as a child environment or allow a declaration to override host isolation controls. Filtering inputs does not isolate untrusted code running in the host process.
 
@@ -52,3 +60,4 @@ Give each consumer only the values it declares and the deployment allows. A tool
 7. Run two instances of one package with different values in the same process. Reopen one with a replacement value. Check actual consumer inputs, the other instance and the unchanged host environment.
 8. Map `DUANG_API_KEY` to `apiKey` in one factory and `token` in another. Verify one deployment input, two consumers and only the local property in each factory. Bind a different variable to `apiKey` in a third factory. Verify independent values and that supplying `apiKey` alone cannot satisfy `DUANG_API_KEY`.
 9. With a controlled registry test no provider, one eligible model, one valid recommendation among several, invalid recommendations, multiple eligible accounts and an unavailable explicit choice. Verify precedence at the actual provider, no unauthorized fallback and no live calls during setup, build or offline testing.
+10. Use distinct fixture grants for a private dependency, provisioning and publication. Inspect actual environment variables and mounted secrets at each stage. Build and provision without runtime grants. Verify the worker receives no build secret and that only the authorized publisher receives the publication input.

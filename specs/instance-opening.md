@@ -32,7 +32,7 @@ A trusted application or infrastructure provider may already have provisioned th
 
 - **Before commit:** never activate partial state. Confirm absence on the intended store before retrying. Report incomplete or unrecognized state for repair.
 - **After commit, activation fails:** preserve the instance. Tell the authorized creator that creation succeeded, identify the instance and failed activation step, and direct them to start that instance after repair.
-- **Response lost:** reconcile against trusted evidence of the original creation. If identity is uncertain, stop automatic onboarding and require operator intervention. Finding data at a location is not proof of ownership.
+- **Binding delivery fails or response is lost:** preserve any committed instance and existing binding. Report the last confirmed step and reconcile against trusted evidence of the original creation. If identity is uncertain, stop automatic onboarding and require operator intervention. Finding data at a location is not proof of ownership.
 
 ## Opening contract
 
@@ -55,7 +55,9 @@ For copied or restored state, verify the [recovery set and writer transfer](stor
 
 Verify [which lifetime to load](domain-model.md#instance-identity) independently of the state being opened. Resolve a name or established default to the intended ID under trusted authority. For a direct storage location supply `id` or an equivalent independent binding. A tenant or shop ID is sufficient only if it identifies exactly one non-reused lifecycle. No duplicate ID or kernel registry is required. Bind each remote base URL to one lifetime through replacements and upgrades. A moving alias may aid discovery but cannot safely identify a retry; never reuse retired lifecycle addresses.
 
-Reject missing, invalid or mismatched evidence. Recheck the identity, native state and required workspace bindings under [write ownership](storage.md#write-ownership) before native repair or dispatch. A prior lookup can race a target replacement. Checking the returned handle is too late.
+The default production setup records the expected ID in deployment-owned configuration outside the resources it verifies. Reuse an authoritative installation record when available. Publish the complete binding atomically without overwriting an existing one, even under concurrent creation or retry. For example, redirecting creation output straight into the live file can truncate it before creation is refused. If publication is uncertain, follow [interrupted creation](#interrupted-creation).
+
+Reject missing, invalid or mismatched evidence. An ambient name, alternate store or working directory must not silently change the selected target. Recheck the identity, native state and required workspace bindings under [write ownership](storage.md#write-ownership) before native repair or dispatch. A prior lookup can race a target replacement. Checking the returned handle is too late.
 
 ### Release and replacement
 
@@ -105,7 +107,7 @@ Exercise local and shared backends where applicable. Inspect durable state and e
 3. Initialize without activation while execution credentials and plugin services are unavailable. Verify the identity receipt, no factory or plugin startup and no dispatch. Pass an unsupported activation flag to both SDK operations and a misspelled selector via a spread to `loadAgent`. All must fail before allocation, state changes or activation. Supply the prerequisites, start the instance, interrupt accepted work and replace the worker. Verify that startup can resume it without a new submission. Constructing a remote client must not start a local worker.
 4. Point A at B's valid state. Strict opening cannot expose B's work. Repeat with missing and invalid verification evidence. Swap the target after a successful preflight but before acquiring ownership. Verify no native repair or dispatch.
 5. Race two creators for one target. Only one creation commits. The loser does not acquire a handle.
-6. Interrupt creation before commit, fail activation after commit, and lose the response. Verify each [recovery path](#interrupted-creation) without duplicate initialization.
+6. Interrupt creation before commit, lose the binding after commit, fail activation and lose the response separately. Retry against an existing binding. Verify each [recovery path](#interrupted-creation) without duplicate initialization, truncation or replacement of an earlier receipt.
 7. Attempt a conflicting open during handoff. Verify the same identity afterward and that the former owner cannot overwrite confirmed progress. Fail activation and release separately and together. Check both failures remain diagnosable, conflicting reuse is blocked while ownership is uncertain, and borrowed resources still work.
 8. Retire A and create B at the same location. A's trusted identity must not activate B even with the same program. Repeat with a reused application account key.
 9. Run the local Quickstart, remove the store, and retry with and without `--last`. Neither invocation may create replacement state. Restore the original store, remove only the independent identity record and verify the same refusal. Compare a clean clone and total local state loss. Require explicit creation in the former, and preserve recoverability in the latter. Reject a dual selector even if both resolve to the same instance. Reassign a name and verify that the former ID cannot follow it.

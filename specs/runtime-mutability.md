@@ -28,6 +28,12 @@ A replacement uses a compatible deployed program for queued and unfinished work.
 
 For example, a bug fix to a refund tool can ship while a refund awaits approval. The updated tool can honor the same decision. If the change alters what the reviewer would authorize, the application must not apply that decision to the changed operation. It can decline the action or request a new decision through the harness. The application or integration establishes compatibility before resumption can dispatch. The runtime cannot infer business equivalence from a code diff.
 
+### Software rollback
+
+Rolling back selects earlier software against **current** instance state, files, decisions and authority. Apply the same compatibility checks as for an upgrade, including changes made since that release last ran. Preserve incompatible work and report what must be repaired. Never implicitly restore an older database, workspace, approval or grant. [State restore](storage.md#backup-move-and-restore) is a separate operation.
+
+Stopping or removing compute does not authorize cancellation, instance retirement or data deletion. Require separate authority for each, including when a platform couples teardown to volume deletion.
+
 ## Which settings apply
 
 A successful `sessions.update` commits one change. Omitted fields stay unchanged; `null` clears a title or returns to inheritance. Store explicit selections even when identical to current defaults. Recompute inherited values from host and program defaults. An invalid or unsafe patch changes nothing. Updates neither start work nor restart requests.
@@ -49,6 +55,8 @@ Before accepting a new call for dispatch or approval, verify the tool is still e
 
 Settings are not grants. Check current authority and isolation before dependent actions, even after approval. The host or integration must bind the intended external account. If it cannot do so, block the affected action. A past decision or a cached token alone cannot establish current authority.
 
+Apply changed static deployment inputs through [safe worker replacement](operability.md#replace-a-worker-without-canceling-work) by default. Recreate a container when necessary: editing an environment file and restarting the same container may leave old values in use. Verify the effective account and access at the consumer, not just the configuration file.
+
 A provider can [refresh credentials independently of work recovery](storage.md#credentials-and-recovery) and an MCP client can reconnect without changing the program. The runtime need not offer in-place secret updates, manage external authorization lifecycles, or keep streams connected across worker replacement.
 
 ## Acceptance cases
@@ -59,5 +67,6 @@ Use a scripted model, controlled pauses and an independent tool log. Repeat for 
 2. **Live settings.** Hold A in a tool and queue B. Change the title. Verify an unsafe combined patch fails atomically. Where live model changes are supported, race both orders against preparation, then retry across worker loss. Inspect the actual provider requests: one coherent selection per prepared request, new settings only on subsequent preparations.
 3. **Upgrade while queued.** Admit B on version 1. Start a worker on version 2 without access to the old package. B runs under version 2 with its original ID, queue position and committed session overrides. No resubmission is needed.
 4. **Approval across replacement.** Deploy a compatible tool change while approval is pending. Repeat after the decision commits but before dispatch. Recover the same interrupt or decision and verify one authorized action by the new implementation. Repeat with incompatible saved arguments: report the mismatch and record zero dispatches. Apply the same [dispatch checks](harness-contract.md#advancing-work) to nested calls, tool wake and safe replay. Inspect tool-body entries before any external effects. Repeat with identical names and schemas but changed action semantics; block before use and resume with a verified compatible release.
-5. **Current authority.** Replace a worker with a new credential for the same account. Verify subsequent access uses the new binding. Repeat with access revoked or the wrong account bound: no dependent action, no fallback to old credentials, and no lost progress.
+5. **Current authority.** Change a static grant. Compare a restart retaining the old environment with a replacement that actually receives the new credential for the same account. Verify subsequent access uses the new binding. Repeat with access revoked or the wrong account bound: no dependent action, no fallback to old credentials, and no lost progress.
 6. **Tool selection.** Remove a tool while the model is generating a call to it. Verify an error and zero dispatches. Repeat after dispatch and after parking for approval. The former finishes normally; the latter retains its interrupt. Revoke access before approval and verify zero dispatches even if approved. For nested calls, offer only the program tool to the model. Verify an authorized program can call its bound lookup, a direct model call to that lookup fails, and disabling the binding prevents a new nested call.
+7. **Rollback.** Commit a decision, fail an upgrade and resume with compatible older software using a rotated grant. Then commit state the old release cannot read. Refuse unsafe rollback, restore compatible software and check the same records, files and one authorized action. No grant or decision reverts.

@@ -62,10 +62,35 @@ The first four commands need no development instance or live credentials. Use a 
 
 Choose a [native process or container](portability.md#local-and-self-hosted-production). For a standalone Node.js release, build in a clean checkout with `npm ci` and `npm run build`. Deliver the build, its assets and production dependencies. Select the production resources separately from the development instance.
 
-- **First deployment of a new agent:** provision once with `npm run create` or the application's trusted provisioner. Keep the resulting identity independently of the data being opened. Skip creation for an existing agent.
+- **First deployment of a new agent:** provision once with `npm run create` or the application's trusted provisioner. The default setup saves the [production binding](instance-opening.md#production-identity-checks) without manual ID copying. Skip creation for an existing agent.
 - **Start or restart:** use `npm start` with that established binding. A service manager can run this command on boot. Never put creation in a restart policy or run it as a fallback after a failed load.
-- **Single-server Compose:** use the generated Dockerfile and Compose file. Provision the selected volume and new agent explicitly, then start the service with `docker compose up -d --wait` and a [readiness check](operability.md#check-service-health). A detached launch alone does not verify admission.
-- **Upgrade:** prepare the new release before stopping the old worker. Follow the [replacement sequence](operability.md#replace-a-worker-without-canceling-work) and reuse the binding. If activation fails, preserve the data and report the failed prerequisite. Restore a previous release only if it can safely resume the current state.
+- **Upgrade:** prepare the new release before stopping the old worker. Follow the [replacement sequence](operability.md#replace-a-worker-without-canceling-work) and reuse the binding. If activation fails, preserve the data and report the failed prerequisite. Check [rollback compatibility](runtime-mutability.md#software-rollback) before reverting the software.
+
+### Prepare a deployment
+
+The `deploy` commands prepare files and check delivery requirements. Use the platform's own tools to deploy. `fastagent deploy init <target>` generates editable files:
+
+| Target | Output |
+| --- | --- |
+| `docker` | Dockerfile and build context rules |
+| `compose` | Container files plus a Compose file for one-time creation and normal service |
+| `agentcore` | [AWS entry point](portability.md#amazon-bedrock-agentcore) and target packaging files |
+
+Show the platform commands, where to bind identity, storage and credentials, and which teardown operations can destroy data. Generation requires no cloud access, program import or provisioning. Preserve existing files, including edits to previously generated files. Report conflicts and the changes needed before use.
+
+For example, on a single server with the built program available:
+
+```sh
+npm exec -- fastagent deploy init compose
+npm exec -- fastagent deploy check --json
+docker compose config -q
+docker compose build
+# Follow the generated instructions to prepare storage and configure runtime inputs.
+docker compose run --rm create   # Once, only for a new agent.
+docker compose up -d --wait
+```
+
+Run `create` only by explicit request, never as a dependency of `up`. The one-off service and worker use the same image with [different grants](requirements.md#deployment-and-delivery). The service loads the saved binding on every start, including automatic replacement and scaling. Check [readiness](operability.md#check-service-health), not just a detached launch. Existing applications can use their own build, provisioning and rollout tools without generating files or installing a FastAgent deployment service.
 
 ## Define the X Growth Agent
 
@@ -165,3 +190,5 @@ The harness receives the decision. Inspect the [remaining interrupts](durability
 2. Fail installation, edit instructions and retry installation. Verify no overwritten edits or partial agent publication. Test no-install mode and an existing ESM and CommonJS monorepo with conflicting scripts.
 3. Run the offline test without credentials and with the development store absent. Break the fixture expectation to verify failure. Build, then start with production dependencies only. Refuse missing artifacts without compiling.
 4. Change program inputs during work. Verify a coherent replacement, no reload from generated files, no hidden model fallback and no re-execution on observation.
+5. Generate each target with an import trap and no cloud credentials. Edit the files and repeat. Verify no import, provisioning, deployment or lost edits. Start Compose without setup on an empty volume: no instance appears. Provision explicitly, restart without creation and verify the independent binding.
+6. Compare human and JSON [deployment checks](portability.md#checking-a-deployment) with only an artifact, an unavailable selected harness and an unverified volume. Verify the scope, known failures and unchecked requirements. Validate a broken Compose file separately with Compose. No successful static check implies readiness.

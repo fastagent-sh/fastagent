@@ -19,6 +19,12 @@ Qualify three claims independently:
 
 Deploy an application, not a copy of its development instance. Ship software, production dependencies and program assets. Keep instance IDs, mutable workspace, work databases and credentials out of reusable artifacts. Bind them at the destination. One application can run multiple programs and instances. Platform sessions, containers and workers need not correspond one-to-one to agents. Existing rollout and infrastructure tools can supply these bindings; no FastAgent control plane is required.
 
+## Build and bind the application
+
+Build standard ESM and ship the required assets and production dependencies. Generate an ordinary entry point or configuration for a target that needs it. Reuse the program build when only the process manager changes. The default path needs no provider preset registry or `build --target` option.
+
+Default container builds use a controlled build context and multiple stages. Keep development state and deployment values out of uploaded inputs and image layers. Separate build tools from software needed by the agent: leave the compiler behind unless the running program needs it. Include required executables where tools actually run. Verify the installed dependencies on the target OS and architecture.
+
 ## Local and self-hosted production
 
 Ship the same business program as a Node.js application or an OCI container image. A local Node.js process can run the production build directly, without a container engine or development server. The [generated project](developer-experience.md#first-five-minutes) defaults to one worker, SQLite, a retained workspace and the deployment's system shell on one host. Neither delivery form requires PostgreSQL, Redis or a cloud service. An API-only program need not allocate a workspace or enable a shell.
@@ -27,6 +33,8 @@ Ship the same business program as a Node.js application or an OCI container imag
 | --- | --- | --- |
 | Native Node.js | The built application under an existing service manager or embedded in the host application | Independently bound instance state and working files outside the release directory |
 | OCI image | The application with target dependencies and required software, for example under `/app` | Retained resources mounted separately, for example at `/data`, not the container's writable layer |
+
+For replaceable compute with external state, prefer [PostgreSQL](storage.md#default-local-database) and bind a [retained workspace](workspace.md#deployment-choices) only when required. Verify ownership at each [commit destination](storage.md#write-ownership). A database transaction cannot fence a separate file upload.
 
 Docker Compose is the recommended single-server container path. Generate a standard, editable Dockerfile and Compose file. Bind a stable volume independently of the Compose project name, for example with an explicitly named external volume. A renamed project can select a different volume and an engine can create an empty one. Neither a successful mount nor its name proves [instance identity](instance-opening.md#production-identity-checks).
 
@@ -77,7 +85,9 @@ Evaluate three claims separately:
 
 ## Checking a deployment
 
-A build checks the artifact. A deployment check must say which target and [requirements](requirements.md#validation-and-failure) it actually checked. If only the package is available, report unverified host capabilities rather than claiming readiness. An agent that loads without its source tree can still lack a required provider at activation.
+A build checks the artifact. `fastagent deploy check` reports the target and the [requirements](requirements.md#validation-and-failure) it actually verified. Compare the artifact and entry point with the effective harness, dependencies, architecture and available deployment settings. Flag known conflicts in identity, storage or file retention. Check for known instance data or credentials that would ship with the software. Use [static inspection](program-loading.md#source-and-package) for package data and native tools for platform validation. Do not activate an instance or execute author code to fill a gap.
+
+Report failures and unverified requirements separately, with the same scope and next steps in human and `--json` output. Return a nonzero exit code for known violations. A successful check covers only what ran. For example, valid Compose configuration does not establish that the volume exists. An artifact alone cannot establish resource access, activation, [readiness](operability.md#check-service-health) or recovery.
 
 Before accepting dependent work, verify the selected integration and known prerequisites. For resources allocated on demand, follow the [execution-location checks](environment.md#where-to-check). Rebind [current credentials](storage.md#credentials-and-recovery) without copying the previous worker's grants. A missing prerequisite cannot turn recovery into first use.
 
@@ -89,7 +99,7 @@ Start with a working control. Change one boundary at a time before combining cha
 
 | Case | Exercise | Independent check |
 | --- | --- | --- |
-| P1 · Package | Run from source. Pack the build, install it with production dependencies in a separate app and run without the checkout. Include a required peer declared only in `peerDependencies`. | Check declared and resolved versions. Compile independent host and remote consumers without additional engines. Inspect the installed tree and the modules actually loaded. Compare prompts, tool behavior, packaged assets and requirements. No dependency on source paths, development state or embedded credentials. |
+| P1 · Package | Run from source. Pack the build, install it with production dependencies in a separate app and run without the checkout. Include a required peer declared only in `peerDependencies`. | Check declared and resolved versions. Compile independent host and remote consumers without additional engines. Inspect the installed tree and the modules actually loaded. For images, check the build context and all shipped layers for fixture credentials and development data. Verify required runtime tools independently of build tools. Compare prompts, tool behavior, packaged assets and requirements. No dependency on source paths, development state or embedded credentials. |
 | P2 · Host | Run the default program under Node.js and in a self-hosted image. Test other targets as claimed. Remove a required integration, then change only the deployment override. Recreate the container under another Compose project name. | No FastAgent service or development compiler required. Verify the actual volume and original identity. Refuse missing or substituted state without initializing it. Report missing requirements before dependent work. A build alone cannot certify a target. |
 | P3 · Caller | Use the same caller locally and over authenticated HTTP. For each transport, interrupt a stream, reconnect and retrieve the original receipt. Exercise binary attachments and cursor replay. Where proxied, contrast a platform error with an application refusal of the same status. Try an unauthorized client. | Same authorized result without resubmission, no disclosure on refusal. Compare committed events, not live chunk boundaries. |
 | P4 · Replacement | Stop a worker without cleanup after a confirmed wait. Reopen on another supported runtime, retry the original input and resolve once. On AgentCore repeat with the same and a new runtime session, inspecting before activation. | Same agent, message, question, committed entries and one fixture action. No instance creation or work from inspection. Also test queued work without requiring interrupt support. |
